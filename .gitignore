@@ -1,0 +1,14 @@
+node_modules/
+build/
+dist/
+coverage/
+.vercel/
+.DS_Store
+*.log
+*.tsbuildinfo
+.env*
+!.env.example
+*service-account*.json
+*firebase-adminsdk*.json
+.aistudio/
+

@@ -1,0 +1,41 @@
+{
+  "id": "/",
+  "name": "MozFácil — Moçambique na Palma da Sua Mão",
+  "short_name": "MozFácil",
+  "description": "Encontre o que precisa, divulgue o que oferece e conecte-se a novas oportunidades em todo Moçambique de forma rápida e segura.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#07214E",
+  "theme_color": "#07214E",
+  "lang": "pt-MZ",
+  "dir": "ltr",
+  "categories": ["business", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

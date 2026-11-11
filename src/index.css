@@ -1,0 +1,59 @@
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: #F4F7FB;
+    color: #0F172A;
+    margin: 0;
+    padding: 0;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not(.moz-inline-search),
+  select {
+    min-height: 44px;
+    line-height: 1.4;
+  }
+
+  textarea {
+    line-height: 1.5;
+  }
+}
+
+@keyframes meetingCtaPop {
+  0% {
+    opacity: 0;
+    transform: translateX(15px) scale(0.9);
+    pointer-events: none;
+  }
+  3% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    pointer-events: auto;
+  }
+  20% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    pointer-events: auto;
+  }
+  23% {
+    opacity: 0;
+    transform: translateX(15px) scale(0.9);
+    pointer-events: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(15px) scale(0.9);
+    pointer-events: none;
+  }
+}
+
+.animate-meeting-cta {
+  animation: meetingCtaPop 30s infinite ease-in-out;
+}

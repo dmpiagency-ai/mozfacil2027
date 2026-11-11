@@ -1,0 +1,2289 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // 0. GLOBAL SAFETY NET (Default-Deny Catch-All)
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // 1. GLOBAL PRIMITIVE HELPERS
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.phone_number != null
+      );
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (
+          request.auth.token.email_verified == true &&
+          request.auth.token.email == 'inuxforty@gmail.com'
+        ) ||
+        (
+          isVerifiedUser() &&
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        )
+      );
+    }
+
+    // =========================================================================
+    // 2. ENTITY VALIDATION BLUEPRINTS
+    // =========================================================================
+
+    function hasValidCurrentConsentFields(data, expectedUserId, expectedEntityId) {
+      return data.termsAccepted == true &&
+        data.privacyPolicyAccepted == true &&
+        data.termsVersion == '2026.1' &&
+        data.privacyPolicyVersion == '2026.1' &&
+        isValidId(data.latestConsentRecordId) &&
+        data.consentAcceptedAt == request.time &&
+        getAfter(/databases/$(database)/documents/consent_records/$(data.latestConsentRecordId)).data.userId == expectedUserId &&
+        getAfter(/databases/$(database)/documents/consent_records/$(data.latestConsentRecordId)).data.entityId == expectedEntityId &&
+        getAfter(/databases/$(database)/documents/consent_records/$(data.latestConsentRecordId)).data.termsAccepted == true &&
+        getAfter(/databases/$(database)/documents/consent_records/$(data.latestConsentRecordId)).data.privacyPolicyAccepted == true &&
+        getAfter(/databases/$(database)/documents/consent_records/$(data.latestConsentRecordId)).data.termsVersion == '2026.1' &&
+        getAfter(/databases/$(database)/documents/consent_records/$(data.latestConsentRecordId)).data.privacyPolicyVersion == '2026.1';
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll([
+        'id', 'displayName', 'email', 'phone', 'whatsapp',
+        'province', 'district', 'neighborhood', 'termsAccepted',
+        'creditsBalance', 'consultationsCount',
+        'role', 'phoneVerified', 'emailVerified', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'displayName', 'email', 'phone', 'whatsapp',
+        'province', 'district', 'neighborhood', 'termsAccepted',
+        'privacyPolicyAccepted', 'termsVersion', 'privacyPolicyVersion',
+        'marketingConsentAccepted', 'latestConsentRecordId', 'consentAcceptedAt',
+        'creditsBalance', 'consultationsCount',
+        'role', 'phoneVerified', 'emailVerified', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      (data.id == request.auth.uid || isAdmin()) &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+      data.email is string && data.email.size() <= 120 &&
+      data.phone is string && data.phone.size() <= 40 &&
+      data.whatsapp is string && data.whatsapp.size() <= 40 &&
+      data.province is string && data.province.size() <= 80 &&
+      data.district is string && data.district.size() <= 80 &&
+      data.neighborhood is string && data.neighborhood.size() <= 100 &&
+      data.termsAccepted is bool &&
+      (!('privacyPolicyAccepted' in data) || data.privacyPolicyAccepted is bool) &&
+      (!('termsVersion' in data) || (data.termsVersion is string && data.termsVersion.size() <= 40)) &&
+      (!('privacyPolicyVersion' in data) || (data.privacyPolicyVersion is string && data.privacyPolicyVersion.size() <= 40)) &&
+      (!('marketingConsentAccepted' in data) || data.marketingConsentAccepted is bool) &&
+      (!('latestConsentRecordId' in data) || isValidId(data.latestConsentRecordId)) &&
+      (!('consentAcceptedAt' in data) || data.consentAcceptedAt is timestamp) &&
+      data.creditsBalance is number && data.creditsBalance >= 0 && data.creditsBalance <= 1000000 &&
+      data.consultationsCount is number && data.consultationsCount >= 0 && data.consultationsCount <= 1000000 &&
+      data.role is string && data.role in ['visitor', 'professional', 'admin'] &&
+      data.phoneVerified is bool &&
+      data.emailVerified is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidUserConsultation(data) {
+      return data.keys().hasAll([
+        'id', 'userId', 'targetProfileId', 'targetProfileName',
+        'creditsDebited', 'amountMzn', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'userId', 'targetProfileId', 'targetProfileName',
+        'creditsDebited', 'amountMzn', 'createdAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.userId) &&
+      data.userId == request.auth.uid &&
+      isValidId(data.targetProfileId) &&
+      data.id == (data.userId + '_' + data.targetProfileId) &&
+      data.targetProfileName is string && data.targetProfileName.size() >= 1 && data.targetProfileName.size() <= 120 &&
+      data.creditsDebited == 1 &&
+      data.amountMzn == 1 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['id', 'email', 'createdAt']) &&
+      data.keys().hasOnly(['id', 'email', 'createdAt']) &&
+      isValidId(data.id) &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidProfessionalProfile(data) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'profileType', 'displayName', 'responsibleName', 'responsibleRole',
+        'nuit', 'photoUrl', 'primaryCategoryId', 'primaryCategoryName',
+        'specialtyIds', 'specialtyNames', 'experienceYears', 'description',
+        'phone', 'whatsapp', 'email', 'phoneVerified', 'authorizedPublication',
+        'province', 'district', 'locality', 'neighborhood', 'streetOrReference', 'nearestStop',
+        'hasGps', 'latitude', 'longitude', 'coverageAreaType', 'coverageLocations',
+        'deliveryMode', 'availabilityStatus', 'operationalState',
+        'workingDaysSummary', 'openingTime', 'closingTime',
+        'activityField1Label', 'activityField1Value', 'activityField2Label', 'activityField2Value',
+        'publicationStatus', 'rejectionReason', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.ownerId) &&
+      (data.ownerId == request.auth.uid || isAdmin()) &&
+      data.profileType is string && data.profileType in ['independent', 'service_provider', 'street_vendor'] &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+      data.responsibleName is string && data.responsibleName.size() <= 120 &&
+      data.responsibleRole is string && data.responsibleRole.size() <= 80 &&
+      data.nuit is string && data.nuit.size() <= 30 &&
+      data.photoUrl is string && data.photoUrl.size() <= 250000 &&
+      data.primaryCategoryId is string && data.primaryCategoryId.size() <= 128 &&
+      data.primaryCategoryName is string && data.primaryCategoryName.size() <= 100 &&
+      data.specialtyIds is list && data.specialtyIds.size() <= 10 &&
+      (data.specialtyIds.size() == 0 || (data.specialtyIds[0] is string && data.specialtyIds[0].size() <= 128)) &&
+      data.specialtyNames is list && data.specialtyNames.size() <= 10 &&
+      (data.specialtyNames.size() == 0 || (data.specialtyNames[0] is string && data.specialtyNames[0].size() <= 100)) &&
+      data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 80 &&
+      data.description is string && data.description.size() <= 2000 &&
+      data.phone is string && data.phone.size() <= 40 &&
+      data.whatsapp is string && data.whatsapp.size() <= 40 &&
+      data.email is string && data.email.size() <= 120 &&
+      data.phoneVerified is bool &&
+      data.authorizedPublication is bool &&
+      data.province is string && data.province.size() <= 80 &&
+      data.district is string && data.district.size() <= 80 &&
+      data.locality is string && data.locality.size() <= 100 &&
+      data.neighborhood is string && data.neighborhood.size() <= 100 &&
+      data.streetOrReference is string && data.streetOrReference.size() <= 250 &&
+      data.nearestStop is string && data.nearestStop.size() <= 200 &&
+      data.hasGps is bool &&
+      data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+      data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+      data.coverageAreaType is string && data.coverageAreaType in ['neighborhood', 'district', 'province', 'selected_locations'] &&
+      data.coverageLocations is string && data.coverageLocations.size() <= 500 &&
+      data.deliveryMode is string && data.deliveryMode in ['customer_location', 'professional_location', 'both', 'mobile_route'] &&
+      data.availabilityStatus is string && data.availabilityStatus in ['available', 'unavailable'] &&
+      data.operationalState is string && data.operationalState in ['on', 'off', 'stop'] &&
+      data.workingDaysSummary is string && data.workingDaysSummary.size() <= 200 &&
+      data.openingTime is string && data.openingTime.size() <= 20 &&
+      data.closingTime is string && data.closingTime.size() <= 20 &&
+      data.activityField1Label is string && data.activityField1Label.size() <= 100 &&
+      data.activityField1Value is string && data.activityField1Value.size() <= 500 &&
+      data.activityField2Label is string && data.activityField2Label.size() <= 100 &&
+      data.activityField2Value is string && data.activityField2Value.size() <= 500 &&
+      data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
+      data.rejectionReason is string && data.rejectionReason.size() <= 500 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isPublishableProfile(data) {
+      return data.displayName.size() >= 2 &&
+        data.photoUrl.size() >= 50 &&
+        isValidId(data.primaryCategoryId) &&
+        data.primaryCategoryName.size() >= 2 &&
+        data.phone.size() >= 6 &&
+        data.province.size() >= 2 &&
+        data.district.size() >= 2 &&
+        data.neighborhood.size() >= 1 &&
+        data.authorizedPublication == true &&
+        getAfter(/databases/$(database)/documents/professional_categories/$(data.primaryCategoryId)).data.categoryType == 'profession' &&
+        (
+          (
+            data.publicationStatus == 'pending_review' &&
+            getAfter(/databases/$(database)/documents/professional_categories/$(data.primaryCategoryId)).data.reviewStatus in ['approved', 'pending']
+          ) ||
+          (
+            data.publicationStatus == 'published' &&
+            getAfter(/databases/$(database)/documents/professional_categories/$(data.primaryCategoryId)).data.reviewStatus == 'approved'
+          )
+        );
+    }
+
+    function isValidProfessionalCategory(data) {
+      return data.keys().hasAll([
+        'id', 'originalName', 'normalizedName', 'categoryType', 'parentCategoryId',
+        'reviewStatus', 'creatorId', 'reviewerId', 'canonicalCategoryId',
+        'activityField1Label', 'activityField1Placeholder', 'activityField1Required',
+        'activityField2Label', 'activityField2Placeholder', 'activityField2Required',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'originalName', 'normalizedName', 'categoryType', 'parentCategoryId',
+        'reviewStatus', 'creatorId', 'reviewerId', 'canonicalCategoryId',
+        'activityField1Label', 'activityField1Placeholder', 'activityField1Required',
+        'activityField2Label', 'activityField2Placeholder', 'activityField2Required',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.originalName is string && data.originalName.size() >= 2 && data.originalName.size() <= 100 &&
+      data.normalizedName is string && data.normalizedName.size() >= 2 && data.normalizedName.size() <= 100 &&
+      data.categoryType is string && data.categoryType in ['profession', 'specialty'] &&
+      data.parentCategoryId is string && data.parentCategoryId.size() <= 128 &&
+      data.reviewStatus is string && data.reviewStatus in ['pending', 'approved', 'rejected', 'merged'] &&
+      isValidId(data.creatorId) &&
+      (data.creatorId == request.auth.uid || isAdmin()) &&
+      data.reviewerId is string && data.reviewerId.size() <= 128 &&
+      data.canonicalCategoryId is string && data.canonicalCategoryId.size() <= 128 &&
+      data.activityField1Label is string && data.activityField1Label.size() <= 100 &&
+      data.activityField1Placeholder is string && data.activityField1Placeholder.size() <= 150 &&
+      data.activityField1Required is bool &&
+      data.activityField2Label is string && data.activityField2Label.size() <= 100 &&
+      data.activityField2Placeholder is string && data.activityField2Placeholder.size() <= 150 &&
+      data.activityField2Required is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidProfessionalSpecialty(data) {
+      return data.keys().hasAll([
+        'id', 'profileId', 'ownerId', 'categoryId', 'specialtyName',
+        'publicationStatus', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'profileId', 'ownerId', 'categoryId', 'specialtyName',
+        'publicationStatus', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.profileId) &&
+      isValidId(data.ownerId) &&
+      (data.ownerId == request.auth.uid || isAdmin()) &&
+      isValidId(data.categoryId) &&
+      data.specialtyName is string && data.specialtyName.size() >= 1 && data.specialtyName.size() <= 100 &&
+      data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidProfessionalService(data) {
+      return data.keys().hasAll([
+        'id', 'profileId', 'ownerId', 'serviceName', 'description',
+        'conditions', 'price', 'hasFixedPrice', 'deliveryMethod',
+        'availabilityStatus', 'publicationStatus', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'profileId', 'ownerId', 'serviceName', 'description',
+        'conditions', 'price', 'hasFixedPrice', 'deliveryMethod',
+        'availabilityStatus', 'publicationStatus', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.profileId) &&
+      isValidId(data.ownerId) &&
+      (data.ownerId == request.auth.uid || isAdmin()) &&
+      data.serviceName is string && data.serviceName.size() >= 2 && data.serviceName.size() <= 120 &&
+      data.description is string && data.description.size() <= 1000 &&
+      data.conditions is string && data.conditions.size() <= 500 &&
+      data.price is number && data.price >= 0 && data.price <= 100000000 &&
+      data.hasFixedPrice is bool &&
+      data.deliveryMethod is string && data.deliveryMethod in ['customer_location', 'professional_location', 'both', 'remote'] &&
+      data.availabilityStatus is string && data.availabilityStatus in ['available', 'unavailable'] &&
+      data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidProfessionalMedia(data) {
+      return data.keys().hasAll([
+        'id', 'profileId', 'ownerId', 'fileType', 'caption',
+        'storageRef', 'uploadStatus', 'publicationStatus', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'profileId', 'ownerId', 'fileType', 'caption',
+        'storageRef', 'uploadStatus', 'publicationStatus', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.profileId) &&
+      isValidId(data.ownerId) &&
+      (data.ownerId == request.auth.uid || isAdmin()) &&
+      data.fileType is string && data.fileType in ['profile_photo', 'work_photo', 'certificate'] &&
+      data.caption is string && data.caption.size() <= 200 &&
+      data.storageRef is string && data.storageRef.size() >= 1 && data.storageRef.size() <= 300000 &&
+      data.uploadStatus is string && data.uploadStatus in ['completed', 'pending', 'failed'] &&
+      data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAvailabilitySchedule(data) {
+      return data.keys().hasAll([
+        'id', 'profileId', 'ownerId', 'dayOfWeek', 'dayLabel',
+        'isOpen', 'openingTime', 'closingTime', 'notes',
+        'publicationStatus', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'profileId', 'ownerId', 'dayOfWeek', 'dayLabel',
+        'isOpen', 'openingTime', 'closingTime', 'notes',
+        'publicationStatus', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.profileId) &&
+      isValidId(data.ownerId) &&
+      (data.ownerId == request.auth.uid || isAdmin()) &&
+      data.dayOfWeek is number && data.dayOfWeek >= 0 && data.dayOfWeek <= 6 &&
+      data.dayLabel is string && data.dayLabel.size() >= 2 && data.dayLabel.size() <= 40 &&
+      data.isOpen is bool &&
+      data.openingTime is string && data.openingTime.size() >= 1 && data.openingTime.size() <= 10 &&
+      data.closingTime is string && data.closingTime.size() >= 1 && data.closingTime.size() <= 10 &&
+      data.notes is string && data.notes.size() <= 200 &&
+      data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+        'id', 'actorId', 'actorName', 'operation',
+        'targetCollection', 'targetRecordId', 'details', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'actorId', 'actorName', 'operation',
+        'targetCollection', 'targetRecordId', 'details', 'createdAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.actorId) &&
+      data.actorId == request.auth.uid &&
+      data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+      data.operation is string && (
+        data.operation in [
+          'utente_registered', 'consultation_debit',
+          'credit_package_activated',
+          'referral_link_created', 'referral_attributed',
+          'payment_record_created', 'professional_review_submitted',
+          'company_review_submitted',
+          'profile_created', 'profile_updated', 'category_created',
+          'company_created', 'company_updated', 'company_category_created',
+          'video_viewed', 'public_place_created', 'consent_recorded'
+        ] ||
+        (
+          isAdmin() &&
+          data.operation in [
+            'referral_qualified', 'referral_rejected',
+            'referral_reward_credited', 'referral_reward_reversed',
+            'referral_reward_policy_updated', 'referral_upline_overridden',
+            'payment_verified', 'payment_failed', 'payment_cancelled', 'payment_refunded',
+            'promotional_credits_allocated', 'review_moderated',
+            'profile_status_changed', 'contact_verified',
+            'category_approved', 'category_rejected',
+            'category_renamed', 'category_merged', 'category_fields_configured',
+            'company_status_changed', 'company_verified', 'company_category_approved',
+            'public_place_updated'
+          ]
+        )
+      ) &&
+      data.targetCollection is string && data.targetCollection.size() >= 1 && data.targetCollection.size() <= 80 &&
+      isValidId(data.targetRecordId) &&
+      data.details is string && data.details.size() >= 1 && data.details.size() <= 1000 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidCompany(data) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'entityType', 'officialName', 'displayName',
+        'nuit', 'primaryCategoryId', 'primaryCategoryName', 'subcategory',
+        'description', 'logoUrl', 'photoUrl', 'videoUrl', 'videoViews', 'viewsCount',
+        'responsibleName', 'responsibleRole', 'phone', 'whatsapp', 'email',
+        'phoneVerified', 'companyVerified', 'authorizedPublication',
+        'province', 'district', 'locality', 'neighborhood', 'streetOrReference', 'nearestStop',
+        'hasGps', 'latitude', 'longitude', 'operationalState',
+        'workingDaysSummary', 'openingTime', 'closingTime',
+        'publicationStatus', 'rejectionReason', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.ownerId) &&
+      (data.ownerId == request.auth.uid || isAdmin()) &&
+      data.entityType is string && data.entityType in ['private_company', 'public_institution', 'state_institution', 'ngo', 'agency'] &&
+      data.officialName is string && data.officialName.size() >= 1 && data.officialName.size() <= 120 &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+      data.nuit is string && data.nuit.size() <= 30 &&
+      data.logoUrl is string && data.logoUrl.size() <= 250000 &&
+      data.photoUrl is string && data.photoUrl.size() <= 250000 &&
+      data.videoUrl is string && data.videoUrl.size() <= 500 &&
+      data.videoViews is number && data.videoViews >= 0 &&
+      data.viewsCount is number && data.viewsCount >= 0 &&
+      isValidId(data.primaryCategoryId) &&
+      data.primaryCategoryName is string && data.primaryCategoryName.size() <= 100 &&
+      data.subcategory is string && data.subcategory.size() <= 100 &&
+      data.description is string && data.description.size() <= 2000 &&
+      data.responsibleName is string && data.responsibleName.size() <= 120 &&
+      data.responsibleRole is string && data.responsibleRole.size() <= 80 &&
+      data.phone is string && data.phone.size() <= 40 &&
+      data.whatsapp is string && data.whatsapp.size() <= 40 &&
+      data.email is string && data.email.size() <= 120 &&
+      data.phoneVerified is bool &&
+      data.companyVerified is bool &&
+      data.authorizedPublication is bool &&
+      data.province is string && data.province.size() <= 80 &&
+      data.district is string && data.district.size() <= 80 &&
+      data.locality is string && data.locality.size() <= 100 &&
+      data.neighborhood is string && data.neighborhood.size() <= 100 &&
+      data.streetOrReference is string && data.streetOrReference.size() <= 250 &&
+      data.nearestStop is string && data.nearestStop.size() <= 200 &&
+      data.hasGps is bool &&
+      data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+      data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+      data.operationalState is string && data.operationalState in ['on', 'off', 'stop'] &&
+      data.workingDaysSummary is string && data.workingDaysSummary.size() <= 200 &&
+      data.openingTime is string && data.openingTime.size() <= 20 &&
+      data.closingTime is string && data.closingTime.size() <= 20 &&
+      data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
+      data.rejectionReason is string && data.rejectionReason.size() <= 500 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isPublishableCompany(data) {
+      return data.displayName.size() >= 2 &&
+        data.officialName.size() >= 2 &&
+        data.nuit.size() == 9 &&
+        data.nuit.matches('^[0-9]{9}$') &&
+        isValidId(data.primaryCategoryId) &&
+        data.primaryCategoryId != 'comp_cat_rascunho' &&
+        data.primaryCategoryName.size() >= 2 &&
+        data.responsibleName.size() >= 2 &&
+        data.phone.size() >= 6 &&
+        data.province.size() >= 2 &&
+        data.district.size() >= 2 &&
+        data.neighborhood.size() >= 1 &&
+        data.authorizedPublication == true;
+    }
+
+    function isValidCompanyCategory(data) {
+      return data.keys().hasAll([
+        'id', 'originalName', 'normalizedName', 'entityType',
+        'reviewStatus', 'creatorId', 'subcategories', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'originalName', 'normalizedName', 'entityType',
+        'reviewStatus', 'creatorId', 'subcategories', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.originalName is string && data.originalName.size() >= 2 && data.originalName.size() <= 100 &&
+      data.normalizedName is string && data.normalizedName.size() >= 2 && data.normalizedName.size() <= 100 &&
+      data.entityType is string && data.entityType.size() <= 50 &&
+      data.subcategories is list && data.subcategories.size() <= 50 &&
+      data.reviewStatus is string && data.reviewStatus in ['pending', 'approved', 'rejected', 'merged'] &&
+      isValidId(data.creatorId) &&
+      (data.creatorId == request.auth.uid || isAdmin()) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCompanyService(data) {
+      return data.keys().hasAll([
+        'id', 'companyId', 'ownerId', 'serviceName', 'description', 'conditions',
+        'price', 'hasFixedPrice', 'deliveryMethod', 'availabilityStatus',
+        'publicationStatus', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.companyId) &&
+      isValidId(data.ownerId) &&
+      (data.ownerId == request.auth.uid || isAdmin()) &&
+      data.serviceName is string && data.serviceName.size() >= 2 && data.serviceName.size() <= 120 &&
+      data.description is string && data.description.size() <= 1000 &&
+      data.conditions is string && data.conditions.size() <= 500 &&
+      data.price is number && data.price >= 0 && data.price <= 100000000 &&
+      data.hasFixedPrice is bool &&
+      data.deliveryMethod is string && data.deliveryMethod in ['customer_location', 'professional_location', 'both', 'remote'] &&
+      data.availabilityStatus is string && data.availabilityStatus in ['available', 'unavailable'] &&
+      data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCompanyHour(data) {
+      return data.keys().hasAll([
+        'id', 'companyId', 'ownerId', 'dayOfWeek', 'dayLabel',
+        'isOpen', 'openingTime', 'closingTime', 'notes',
+        'publicationStatus', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.companyId) &&
+      isValidId(data.ownerId) &&
+      (data.ownerId == request.auth.uid || isAdmin()) &&
+      data.dayOfWeek is number && data.dayOfWeek >= 0 && data.dayOfWeek <= 6 &&
+      data.dayLabel is string && data.dayLabel.size() >= 2 && data.dayLabel.size() <= 40 &&
+      data.isOpen is bool &&
+      data.openingTime is string && data.openingTime.size() >= 1 && data.openingTime.size() <= 10 &&
+      data.closingTime is string && data.closingTime.size() <= 10 &&
+      data.notes is string && data.notes.size() <= 200 &&
+      data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCompanyMedia(data) {
+      return data.keys().hasAll([
+        'id', 'companyId', 'ownerId', 'fileType', 'caption',
+        'storageRef', 'uploadStatus', 'publicationStatus', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.companyId) &&
+      isValidId(data.ownerId) &&
+      (data.ownerId == request.auth.uid || isAdmin()) &&
+      data.fileType is string && data.fileType in ['profile_photo', 'work_photo', 'certificate', 'video', 'logo', 'cover', 'photo'] &&
+      data.caption is string && data.caption.size() <= 200 &&
+      data.storageRef is string && data.storageRef.size() >= 1 && data.storageRef.size() <= 300000 &&
+      data.uploadStatus is string && data.uploadStatus in ['completed', 'pending', 'failed'] &&
+      data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCompanyDocument(data) {
+      return data.keys().hasAll([
+        'id', 'companyId', 'ownerId', 'docType', 'title', 'fileName',
+        'storageRef', 'verificationStatus', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.companyId) &&
+      isValidId(data.ownerId) &&
+      (data.ownerId == request.auth.uid || isAdmin()) &&
+      data.docType is string && data.docType in ['nuit_doc', 'alvara', 'statutes', 'other'] &&
+      data.title is string && data.title.size() <= 120 &&
+      data.fileName is string && data.fileName.size() <= 120 &&
+      data.storageRef is string && data.storageRef.size() >= 1 && data.storageRef.size() <= 300000 &&
+      data.verificationStatus is string && data.verificationStatus in ['pending', 'verified', 'rejected'] &&
+      data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // 3. COLLECTION RULES
+    // =========================================================================
+
+    // --- /users/{userId} (PII Isolated + 0 Initial Credit Balance & Package Top-Up / Consultation Debit) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin() && existing().id is string;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUser(incoming()) &&
+        incoming().id == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            request.auth.uid == userId &&
+            incoming().role in ['visitor', 'professional'] &&
+            incoming().creditsBalance == 0 &&
+            incoming().consultationsCount == 0 &&
+            incoming().phoneVerified == (request.auth.token.phone_number != null) &&
+            incoming().emailVerified == (request.auth.token.email_verified == true) &&
+            (
+              // Background login initialization (ensureUserDocument) sets termsAccepted == false (NOT a consent event)
+              (
+                incoming().termsAccepted == false &&
+                (!('privacyPolicyAccepted' in incoming()) || incoming().privacyPolicyAccepted == false)
+              ) ||
+              // Explicit Utente registration requires verified current-version consent record
+              hasValidCurrentConsentFields(incoming(), userId, userId)
+            )
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUser(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action 1: Owner updates Utente registration data (cannot inflate creditsBalance or self-forge phoneVerified; requires current consent confirmation)
+          (
+            request.auth.uid == userId &&
+            incoming().role == existing().role &&
+            incoming().creditsBalance == existing().creditsBalance &&
+            incoming().consultationsCount == existing().consultationsCount &&
+            hasValidCurrentConsentFields(incoming(), userId, userId) &&
+            (
+              incoming().phoneVerified == existing().phoneVerified ||
+              incoming().phoneVerified == (request.auth.token.phone_number != null)
+            ) &&
+            (
+              incoming().emailVerified == existing().emailVerified ||
+              incoming().emailVerified == (request.auth.token.email_verified == true)
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'email', 'phone', 'whatsapp',
+              'province', 'district', 'neighborhood', 'termsAccepted',
+              'privacyPolicyAccepted', 'termsVersion', 'privacyPolicyVersion',
+              'marketingConsentAccepted', 'latestConsentRecordId', 'consentAcceptedAt',
+              'phoneVerified', 'emailVerified', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Direct Consultation Debit (debits exactly 1 credit = 1 MT; requires termsAccepted == true)
+          (
+            request.auth.uid == userId &&
+            incoming().role == existing().role &&
+            existing().termsAccepted == true &&
+            incoming().termsAccepted == true &&
+            existing().creditsBalance >= 1 &&
+            incoming().creditsBalance == existing().creditsBalance - 1 &&
+            incoming().consultationsCount == existing().consultationsCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'creditsBalance', 'consultationsCount', 'updatedAt'
+            ])
+          ) ||
+          // Action 3: Emergency Direct Contact Call Debit (debits 50 credits = 50 MT)
+          // NOTE: Client-initiated credit additions are STRICTLY FORBIDDEN. All credit increases
+          // (verified payments, referral rewards, promotional credits) require trusted Admin / backend authorization.
+          (
+            request.auth.uid == userId &&
+            incoming().role == existing().role &&
+            existing().termsAccepted == true &&
+            incoming().termsAccepted == true &&
+            existing().creditsBalance >= 50 &&
+            incoming().creditsBalance == existing().creditsBalance - 50 &&
+            incoming().consultationsCount == existing().consultationsCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'creditsBalance', 'consultationsCount', 'updatedAt'
+            ])
+          ) ||
+          isAdmin()
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // --- /user_consultations/{consultationId} (Idempotent Consultation Receipt Ledger) ---
+    match /user_consultations/{consultationId} {
+      allow get: if isSignedIn() && isValidId(consultationId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(consultationId) &&
+        !exists(/databases/$(database)/documents/user_consultations/$(consultationId)) &&
+        isValidUserConsultation(incoming()) &&
+        incoming().id == consultationId &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/professional_profiles/$(incoming().targetProfileId)) &&
+        get(/databases/$(database)/documents/professional_profiles/$(incoming().targetProfileId)).data.publicationStatus == 'published' &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.creditsBalance ==
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.creditsBalance - 1 &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.consultationsCount ==
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.consultationsCount + 1;
+
+      allow update, delete: if false;
+    }
+
+    // --- /test/{testId} (SDK connectivity probe) ---
+    match /test/{testId} {
+      allow get: if true;
+    }
+
+    // --- /admins/{adminId} ---
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin() && existing().id is string;
+      allow create: if isAdmin() && isValidId(adminId) && isValidAdmin(incoming()) && incoming().id == adminId && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // --- /professional_profiles/{profileId} ---
+    match /professional_profiles/{profileId} {
+      allow get: if isValidId(profileId) && (
+        existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
+      );
+
+      allow list: if existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()));
+
+      allow create: if isVerifiedUser() &&
+        isValidId(profileId) &&
+        isValidProfessionalProfile(incoming()) &&
+        incoming().id == profileId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().publicationStatus == 'draft' ||
+          isPublishableProfile(incoming())
+        ) &&
+        (
+          (
+            incoming().ownerId == request.auth.uid &&
+            hasValidCurrentConsentFields(incoming(), incoming().ownerId, profileId) &&
+            (
+              incoming().phoneVerified == false ||
+              incoming().phoneVerified == (request.auth.token.phone_number != null)
+            ) &&
+            incoming().publicationStatus in ['draft', 'pending_review', 'published']
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(profileId) &&
+        isValidProfessionalProfile(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().publicationStatus == 'draft' ||
+          isPublishableProfile(incoming())
+        ) &&
+        (
+          // Action 1: Owner updates their own non-suspended profile (cannot self-forge phoneVerified; requires explicit current-version consent confirmation)
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().publicationStatus != 'suspended' &&
+            hasValidCurrentConsentFields(incoming(), existing().ownerId, profileId) &&
+            (
+              incoming().phoneVerified == existing().phoneVerified ||
+              incoming().phoneVerified == (request.auth.token.phone_number != null)
+            ) &&
+            incoming().publicationStatus in ['draft', 'pending_review', 'published'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'profileType', 'displayName', 'responsibleName', 'responsibleRole',
+              'nuit', 'photoUrl', 'primaryCategoryId', 'primaryCategoryName',
+              'specialtyIds', 'specialtyNames', 'experienceYears', 'description',
+              'phone', 'whatsapp', 'email', 'phoneVerified', 'authorizedPublication',
+              'termsAccepted', 'privacyPolicyAccepted', 'termsVersion', 'privacyPolicyVersion',
+              'marketingConsentAccepted', 'latestConsentRecordId', 'consentAcceptedAt',
+              'province', 'district', 'locality', 'neighborhood', 'streetOrReference', 'nearestStop',
+              'hasGps', 'latitude', 'longitude', 'coverageAreaType', 'coverageLocations',
+              'deliveryMode', 'availabilityStatus', 'operationalState',
+              'workingDaysSummary', 'openingTime', 'closingTime',
+              'activityField1Label', 'activityField1Value', 'activityField2Label', 'activityField2Value',
+              'publicationStatus', 'rejectionReason', 'videoUrl', 'videoViews', 'viewsCount', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Owner toggles availability/operational state only
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().publicationStatus != 'suspended' &&
+            incoming().publicationStatus == existing().publicationStatus &&
+            incoming().phoneVerified == existing().phoneVerified &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'availabilityStatus', 'operationalState', 'updatedAt'
+            ])
+          ) ||
+          // Action 3: Anyone increments videoViews and viewsCount on a published profile (when user accesses video)
+          (
+            existing().publicationStatus == 'published' &&
+            incoming().id == existing().id &&
+            incoming().ownerId == existing().ownerId &&
+            incoming().publicationStatus == existing().publicationStatus &&
+            incoming().phoneVerified == existing().phoneVerified &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'videoViews', 'viewsCount', 'updatedAt'
+            ])
+          ) ||
+          // Action 4: Administrator full lifecycle, contact verification & category merge management
+          isAdmin()
+        );
+
+      allow delete: if isAdmin() && isValidId(profileId);
+    }
+
+    // --- /professional_categories/{categoryId} ---
+    match /professional_categories/{categoryId} {
+      allow get: if isValidId(categoryId) && (
+        existing().reviewStatus in ['approved', 'pending', 'merged'] ||
+        (isSignedIn() && (existing().creatorId == request.auth.uid || isAdmin()))
+      );
+
+      allow list: if existing().reviewStatus in ['approved', 'pending', 'merged'] ||
+        (isSignedIn() && (existing().creatorId == request.auth.uid || isAdmin()));
+
+      allow create: if isVerifiedUser() &&
+        isValidId(categoryId) &&
+        isValidProfessionalCategory(incoming()) &&
+        incoming().id == categoryId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            incoming().creatorId == request.auth.uid &&
+            incoming().reviewStatus == 'pending' &&
+            incoming().reviewerId == '' &&
+            incoming().canonicalCategoryId == ''
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(categoryId) &&
+        isValidProfessionalCategory(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().creatorId == existing().creatorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'originalName', 'normalizedName', 'parentCategoryId',
+          'reviewStatus', 'reviewerId', 'canonicalCategoryId',
+          'activityField1Label', 'activityField1Placeholder', 'activityField1Required',
+          'activityField2Label', 'activityField2Placeholder', 'activityField2Required',
+          'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    // --- /professional_specialties/{specialtyAssocId} ---
+    match /professional_specialties/{specialtyAssocId} {
+      allow get: if isValidId(specialtyAssocId) && (
+        existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
+      );
+
+      allow list: if existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()));
+
+      allow create: if isVerifiedUser() &&
+        isValidId(specialtyAssocId) &&
+        isValidProfessionalSpecialty(incoming()) &&
+        incoming().id == specialtyAssocId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        getAfter(/databases/$(database)/documents/professional_categories/$(incoming().categoryId)).data.categoryType == 'specialty' &&
+        (
+          (
+            getAfter(/databases/$(database)/documents/professional_profiles/$(incoming().profileId)).data.ownerId == request.auth.uid &&
+            incoming().publicationStatus == getAfter(/databases/$(database)/documents/professional_profiles/$(incoming().profileId)).data.publicationStatus
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(specialtyAssocId) &&
+        isValidProfessionalSpecialty(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().profileId == existing().profileId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().publicationStatus == getAfter(/databases/$(database)/documents/professional_profiles/$(incoming().profileId)).data.publicationStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'categoryId', 'specialtyName', 'publicationStatus', 'updatedAt'
+            ])
+          ) ||
+          isAdmin()
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(specialtyAssocId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // --- /professional_services/{serviceId} ---
+    match /professional_services/{serviceId} {
+      allow get: if isValidId(serviceId) && (
+        existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
+      );
+
+      allow list: if existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()));
+
+      allow create: if isVerifiedUser() &&
+        isValidId(serviceId) &&
+        isValidProfessionalService(incoming()) &&
+        incoming().id == serviceId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            getAfter(/databases/$(database)/documents/professional_profiles/$(incoming().profileId)).data.ownerId == request.auth.uid &&
+            incoming().publicationStatus == getAfter(/databases/$(database)/documents/professional_profiles/$(incoming().profileId)).data.publicationStatus
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(serviceId) &&
+        isValidProfessionalService(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().profileId == existing().profileId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().publicationStatus == getAfter(/databases/$(database)/documents/professional_profiles/$(incoming().profileId)).data.publicationStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'serviceName', 'description', 'conditions', 'price', 'hasFixedPrice',
+              'deliveryMethod', 'availabilityStatus', 'publicationStatus', 'updatedAt'
+            ])
+          ) ||
+          isAdmin()
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(serviceId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // --- /professional_media/{mediaId} ---
+    match /professional_media/{mediaId} {
+      allow get: if isValidId(mediaId) && (
+        existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
+      );
+
+      allow list: if existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()));
+
+      allow create: if isVerifiedUser() &&
+        isValidId(mediaId) &&
+        isValidProfessionalMedia(incoming()) &&
+        incoming().id == mediaId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            getAfter(/databases/$(database)/documents/professional_profiles/$(incoming().profileId)).data.ownerId == request.auth.uid &&
+            incoming().publicationStatus == getAfter(/databases/$(database)/documents/professional_profiles/$(incoming().profileId)).data.publicationStatus
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(mediaId) &&
+        isValidProfessionalMedia(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().profileId == existing().profileId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().publicationStatus == getAfter(/databases/$(database)/documents/professional_profiles/$(incoming().profileId)).data.publicationStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fileType', 'caption', 'storageRef', 'uploadStatus', 'publicationStatus', 'updatedAt'
+            ])
+          ) ||
+          isAdmin()
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(mediaId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // --- /availability_schedules/{scheduleId} ---
+    match /availability_schedules/{scheduleId} {
+      allow get: if isValidId(scheduleId) && (
+        existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
+      );
+
+      allow list: if existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()));
+
+      allow create: if isVerifiedUser() &&
+        isValidId(scheduleId) &&
+        isValidAvailabilitySchedule(incoming()) &&
+        incoming().id == scheduleId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            getAfter(/databases/$(database)/documents/professional_profiles/$(incoming().profileId)).data.ownerId == request.auth.uid &&
+            incoming().publicationStatus == getAfter(/databases/$(database)/documents/professional_profiles/$(incoming().profileId)).data.publicationStatus
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(scheduleId) &&
+        isValidAvailabilitySchedule(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().profileId == existing().profileId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().publicationStatus == getAfter(/databases/$(database)/documents/professional_profiles/$(incoming().profileId)).data.publicationStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'dayOfWeek', 'dayLabel', 'isOpen', 'openingTime', 'closingTime', 'notes', 'publicationStatus', 'updatedAt'
+            ])
+          ) ||
+          isAdmin()
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(scheduleId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // --- /audit_logs/{logId} (Immutable Audit Trail) ---
+    match /audit_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (existing().actorId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().actorId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isValidId(logId) &&
+        isValidAuditLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // 4. MODULE 2: COMPANIES & INSTITUTIONS (EMPRESAS E INSTITUIÇÕES)
+    // =========================================================================
+
+    // --- /companies/{companyId} ---
+    match /companies/{companyId} {
+      allow get: if isValidId(companyId) && (
+        existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
+      );
+
+      allow list: if existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()));
+
+      allow create: if isVerifiedUser() &&
+        isValidId(companyId) &&
+        isValidCompany(incoming()) &&
+        incoming().id == companyId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().publicationStatus == 'draft' ||
+          isPublishableCompany(incoming())
+        ) &&
+        (
+          (
+            incoming().ownerId == request.auth.uid &&
+            hasValidCurrentConsentFields(incoming(), incoming().ownerId, companyId) &&
+            (
+              incoming().phoneVerified == false ||
+              incoming().phoneVerified == (request.auth.token.phone_number != null)
+            ) &&
+            incoming().companyVerified == false &&
+            incoming().publicationStatus in ['draft', 'pending_review', 'published']
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(companyId) &&
+        isValidCompany(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().publicationStatus == 'draft' ||
+          isPublishableCompany(incoming())
+        ) &&
+        (
+          // Action 1: Owner updates their company details (cannot forge companyVerified; requires explicit current-version consent confirmation)
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().publicationStatus != 'suspended' &&
+            incoming().companyVerified == existing().companyVerified &&
+            hasValidCurrentConsentFields(incoming(), existing().ownerId, companyId) &&
+            (
+              incoming().phoneVerified == existing().phoneVerified ||
+              incoming().phoneVerified == (request.auth.token.phone_number != null)
+            ) &&
+            incoming().publicationStatus in ['draft', 'pending_review', 'published'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'entityType', 'officialName', 'displayName', 'nuit',
+              'primaryCategoryId', 'primaryCategoryName', 'subcategory', 'description',
+              'logoUrl', 'photoUrl', 'videoUrl', 'videoViews', 'viewsCount',
+              'responsibleName', 'responsibleRole', 'phone', 'whatsapp', 'email',
+              'phoneVerified', 'authorizedPublication',
+              'termsAccepted', 'privacyPolicyAccepted', 'termsVersion', 'privacyPolicyVersion',
+              'marketingConsentAccepted', 'latestConsentRecordId', 'consentAcceptedAt',
+              'province', 'district', 'locality', 'neighborhood', 'streetOrReference', 'nearestStop',
+              'hasGps', 'latitude', 'longitude',
+              'operationalState', 'workingDaysSummary', 'openingTime', 'closingTime',
+              'publicationStatus', 'rejectionReason', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Owner toggles operational state only
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().publicationStatus != 'suspended' &&
+            incoming().publicationStatus == existing().publicationStatus &&
+            incoming().companyVerified == existing().companyVerified &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'operationalState', 'updatedAt'
+            ])
+          ) ||
+          // Action 3: Anyone increments videoViews and viewsCount when accessing video
+          (
+            existing().publicationStatus == 'published' &&
+            incoming().id == existing().id &&
+            incoming().ownerId == existing().ownerId &&
+            incoming().publicationStatus == existing().publicationStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'videoViews', 'viewsCount', 'updatedAt'
+            ])
+          ) ||
+          // Action 4: Administrator full moderation & company verification
+          isAdmin()
+        );
+
+      allow delete: if isAdmin() && isValidId(companyId);
+    }
+
+    // --- /company_categories/{categoryId} ---
+    match /company_categories/{categoryId} {
+      allow get: if isValidId(categoryId) && (
+        existing().reviewStatus in ['approved', 'pending', 'merged'] ||
+        (isSignedIn() && (existing().creatorId == request.auth.uid || isAdmin()))
+      );
+
+      allow list: if existing().reviewStatus in ['approved', 'pending', 'merged'] ||
+        (isSignedIn() && (existing().creatorId == request.auth.uid || isAdmin()));
+
+      allow create: if isVerifiedUser() &&
+        isValidId(categoryId) &&
+        isValidCompanyCategory(incoming()) &&
+        incoming().id == categoryId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            incoming().creatorId == request.auth.uid &&
+            incoming().reviewStatus == 'pending'
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(categoryId) &&
+        isValidCompanyCategory(incoming()) &&
+        incoming().id == existing().id &&
+        isAdmin();
+
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    // --- /company_services/{serviceId} ---
+    match /company_services/{serviceId} {
+      allow get: if isValidId(serviceId) && (
+        existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
+      );
+
+      allow list: if existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()));
+
+      allow create: if isVerifiedUser() &&
+        isValidId(serviceId) &&
+        isValidCompanyService(incoming()) &&
+        incoming().id == serviceId &&
+        (
+          (
+            getAfter(/databases/$(database)/documents/companies/$(incoming().companyId)).data.ownerId == request.auth.uid &&
+            incoming().publicationStatus == getAfter(/databases/$(database)/documents/companies/$(incoming().companyId)).data.publicationStatus
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(serviceId) &&
+        isValidCompanyService(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().companyId == existing().companyId &&
+        incoming().ownerId == existing().ownerId &&
+        (
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'serviceName', 'description', 'conditions', 'price',
+              'hasFixedPrice', 'deliveryMethod', 'availabilityStatus',
+              'publicationStatus', 'updatedAt'
+            ])
+          ) ||
+          isAdmin()
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(serviceId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // --- /company_hours/{scheduleId} ---
+    match /company_hours/{scheduleId} {
+      allow get: if isValidId(scheduleId) && (
+        existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
+      );
+
+      allow list: if existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()));
+
+      allow create: if isVerifiedUser() &&
+        isValidId(scheduleId) &&
+        isValidCompanyHour(incoming()) &&
+        incoming().id == scheduleId &&
+        (
+          (
+            getAfter(/databases/$(database)/documents/companies/$(incoming().companyId)).data.ownerId == request.auth.uid &&
+            incoming().publicationStatus == getAfter(/databases/$(database)/documents/companies/$(incoming().companyId)).data.publicationStatus
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(scheduleId) &&
+        isValidCompanyHour(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().companyId == existing().companyId &&
+        incoming().ownerId == existing().ownerId &&
+        (
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'dayOfWeek', 'dayLabel', 'isOpen', 'openingTime', 'closingTime', 'notes',
+              'publicationStatus', 'updatedAt'
+            ])
+          ) ||
+          isAdmin()
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(scheduleId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // --- /company_media/{mediaId} ---
+    match /company_media/{mediaId} {
+      allow get: if isValidId(mediaId) && (
+        existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
+      );
+
+      allow list: if existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()));
+
+      allow create: if isVerifiedUser() &&
+        isValidId(mediaId) &&
+        isValidCompanyMedia(incoming()) &&
+        incoming().id == mediaId &&
+        (
+          (
+            getAfter(/databases/$(database)/documents/companies/$(incoming().companyId)).data.ownerId == request.auth.uid &&
+            incoming().publicationStatus == getAfter(/databases/$(database)/documents/companies/$(incoming().companyId)).data.publicationStatus
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(mediaId) &&
+        isValidCompanyMedia(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().companyId == existing().companyId &&
+        incoming().ownerId == existing().ownerId &&
+        (
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fileType', 'caption', 'storageRef', 'uploadStatus', 'publicationStatus', 'viewsCount', 'updatedAt'
+            ])
+          ) ||
+          isAdmin()
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(mediaId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // --- /company_documents/{docId} (PROTECTED PRIVATE VERIFICATION DOCUMENTS) ---
+    // Strictly confidential: Only the company owner and platform administrators can view or manage documents!
+    match /company_documents/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(docId) &&
+        isValidCompanyDocument(incoming()) &&
+        incoming().id == docId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().verificationStatus == 'pending';
+
+      allow update: if isVerifiedUser() &&
+        isValidId(docId) &&
+        isValidCompanyDocument(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        (
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().verificationStatus == existing().verificationStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'docType', 'title', 'fileName', 'storageRef', 'updatedAt'
+            ])
+          ) ||
+          isAdmin()
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(docId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // =========================================================================
+    // 5. COMMUNITY PUBLIC INSTITUTIONS (/public_places/{placeId})
+    // =========================================================================
+
+    function isValidPublicPlace(data) {
+      return data.keys().hasAll([
+        'id', 'placeName', 'normalizedPlaceName', 'placeCategory',
+        'hasGps', 'latitude', 'longitude', 'gpsAccuracyMeters',
+        'province', 'district', 'locality', 'neighborhood',
+        'streetOrAvenue', 'nearestChapaStop', 'nearbyInstitutions', 'referenceDescription',
+        'secretaryPhone', 'operationalState', 'photoUrl',
+        'contributorId', 'publicationStatus', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'placeName', 'normalizedPlaceName', 'placeCategory',
+        'customCategoryName',
+        'hasGps', 'latitude', 'longitude', 'gpsAccuracyMeters',
+        'province', 'district', 'locality', 'neighborhood',
+        'streetOrAvenue', 'nearestChapaStop', 'nearbyInstitutions', 'referenceDescription',
+        'secretaryPhone', 'operationalState', 'photoUrl',
+        'termsAccepted', 'privacyPolicyAccepted', 'termsVersion', 'privacyPolicyVersion',
+        'marketingConsentAccepted', 'latestConsentRecordId', 'consentAcceptedAt',
+        'contributorId', 'publicationStatus', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.placeName is string && data.placeName.size() >= 2 && data.placeName.size() <= 120 &&
+      data.normalizedPlaceName is string && data.normalizedPlaceName.size() >= 2 && data.normalizedPlaceName.size() <= 120 &&
+      data.placeCategory is string && data.placeCategory in [
+        'escola_publica',
+        'hospital_centro_saude',
+        'tribunal_procuradoria',
+        'reparticao_direccao',
+        'posto_administrativo_municipio',
+        'outro'
+      ] &&
+      (!('customCategoryName' in data) || (data.customCategoryName is string && data.customCategoryName.size() <= 100)) &&
+      data.hasGps is bool &&
+      data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+      data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+      data.gpsAccuracyMeters is number && data.gpsAccuracyMeters >= 0 && data.gpsAccuracyMeters <= 100000 &&
+      data.province is string && data.province.size() <= 80 &&
+      data.district is string && data.district.size() <= 80 &&
+      data.locality is string && data.locality.size() <= 100 &&
+      data.neighborhood is string && data.neighborhood.size() <= 100 &&
+      data.streetOrAvenue is string && data.streetOrAvenue.size() <= 200 &&
+      data.nearestChapaStop is string && data.nearestChapaStop.size() <= 150 &&
+      data.nearbyInstitutions is string && data.nearbyInstitutions.size() <= 300 &&
+      data.referenceDescription is string && data.referenceDescription.size() <= 500 &&
+      data.secretaryPhone is string && data.secretaryPhone.size() <= 40 &&
+      data.operationalState is string && data.operationalState in ['on', 'off'] &&
+      data.photoUrl is string && data.photoUrl.size() <= 250000 &&
+      (!('termsAccepted' in data) || data.termsAccepted is bool) &&
+      (!('privacyPolicyAccepted' in data) || data.privacyPolicyAccepted is bool) &&
+      (!('termsVersion' in data) || (data.termsVersion is string && data.termsVersion.size() <= 40)) &&
+      (!('privacyPolicyVersion' in data) || (data.privacyPolicyVersion is string && data.privacyPolicyVersion.size() <= 40)) &&
+      (!('marketingConsentAccepted' in data) || data.marketingConsentAccepted is bool) &&
+      (!('latestConsentRecordId' in data) || isValidId(data.latestConsentRecordId)) &&
+      (!('consentAcceptedAt' in data) || data.consentAcceptedAt is timestamp) &&
+      isValidId(data.contributorId) &&
+      data.publicationStatus is string && data.publicationStatus in ['draft', 'published', 'pending_review', 'suspended'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isPublishablePublicPlace(data) {
+      return data.placeName.size() >= 2 &&
+        data.normalizedPlaceName.size() >= 2 &&
+        data.province.size() >= 2 &&
+        data.district.size() >= 2 &&
+        data.locality.size() >= 1 &&
+        data.neighborhood.size() >= 1 &&
+        data.streetOrAvenue.size() >= 2 &&
+        data.nearestChapaStop.size() >= 1 &&
+        data.nearbyInstitutions.size() >= 1;
+    }
+
+    match /public_places/{placeId} {
+      allow get: if isValidId(placeId) && (
+        existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().contributorId == request.auth.uid || isAdmin()))
+      );
+
+      allow list: if existing().publicationStatus == 'published' ||
+        (isSignedIn() && (existing().contributorId == request.auth.uid || isAdmin()));
+
+      // Community contributions and progressive drafts allowed, strictly requiring current consent & preventing overwrite of existing IDs
+      allow create: if isValidId(placeId) &&
+        !exists(/databases/$(database)/documents/public_places/$(placeId)) &&
+        isValidPublicPlace(incoming()) &&
+        incoming().id == placeId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().publicationStatus in ['draft', 'published'] &&
+        (
+          incoming().publicationStatus == 'draft' ||
+          isPublishablePublicPlace(incoming())
+        ) &&
+        incoming().termsAccepted == true &&
+        incoming().privacyPolicyAccepted == true &&
+        incoming().termsVersion == '2026.1' &&
+        incoming().privacyPolicyVersion == '2026.1' &&
+        (
+          (
+            isSignedIn() &&
+            incoming().contributorId == request.auth.uid &&
+            hasValidCurrentConsentFields(incoming(), request.auth.uid, placeId)
+          ) ||
+          (!isSignedIn() && incoming().contributorId == 'community' && incoming().publicationStatus == 'published') ||
+          isAdmin()
+        );
+
+      // Contributors can update/publish their own drafts; administrators can moderate any record
+      allow update: if isValidId(placeId) &&
+        isValidPublicPlace(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().contributorId == existing().contributorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().publicationStatus == 'draft' ||
+          isPublishablePublicPlace(incoming())
+        ) &&
+        (
+          (
+            isSignedIn() &&
+            existing().contributorId == request.auth.uid &&
+            existing().publicationStatus == 'draft' &&
+            incoming().publicationStatus in ['draft', 'published'] &&
+            hasValidCurrentConsentFields(incoming(), request.auth.uid, placeId)
+          ) ||
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'placeName', 'normalizedPlaceName', 'placeCategory', 'customCategoryName',
+              'hasGps', 'latitude', 'longitude', 'gpsAccuracyMeters',
+              'province', 'district', 'locality', 'neighborhood',
+              'streetOrAvenue', 'nearestChapaStop', 'nearbyInstitutions', 'referenceDescription',
+              'secretaryPhone', 'operationalState', 'photoUrl',
+              'publicationStatus', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(placeId);
+    }
+
+    // =========================================================================
+    // 6. PHASE 1: REFERRAL LINKS, ATTRIBUTION/UPLINE, PAYMENTS, REWARDS,
+    //    CREDIT LEDGER & PROFESSIONAL REVIEWS
+    // =========================================================================
+
+    function isValidReferralLink(data) {
+      return data.keys().hasAll([
+        'id', 'code', 'referrerUserId', 'referrerDisplayName', 'referrerPhoneE164',
+        'targetProfessionalId', 'targetProfessionalName',
+        'linkType', 'status', 'clicksCount', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'code', 'referrerUserId', 'referrerDisplayName', 'referrerPhoneE164',
+        'targetProfessionalId', 'targetProfessionalName',
+        'targetCompanyId', 'targetCompanyName',
+        'targetEntityType', 'targetEntityId',
+        'linkType', 'status', 'clicksCount', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.code is string && data.code.size() >= 4 && data.code.size() <= 40 &&
+      isValidId(data.referrerUserId) &&
+      data.referrerDisplayName is string && data.referrerDisplayName.size() >= 1 && data.referrerDisplayName.size() <= 120 &&
+      data.referrerPhoneE164 is string && data.referrerPhoneE164.size() <= 40 &&
+      data.targetProfessionalId is string && data.targetProfessionalId.size() <= 128 &&
+      data.targetProfessionalName is string && data.targetProfessionalName.size() <= 120 &&
+      (!('targetCompanyId' in data) || (data.targetCompanyId is string && data.targetCompanyId.size() <= 128)) &&
+      (!('targetCompanyName' in data) || (data.targetCompanyName is string && data.targetCompanyName.size() <= 160)) &&
+      (!('targetEntityType' in data) || (data.targetEntityType is string && data.targetEntityType in ['', 'professional', 'employee', 'company'])) &&
+      (!('targetEntityId' in data) || (data.targetEntityId is string && data.targetEntityId.size() <= 128)) &&
+      data.linkType is string && data.linkType in ['platform_invite', 'professional_recommendation', 'company_recommendation'] &&
+      (
+        (data.linkType == 'platform_invite' && data.targetProfessionalId == '' && (!('targetCompanyId' in data) || data.targetCompanyId == '')) ||
+        (data.linkType == 'professional_recommendation' && isValidId(data.targetProfessionalId) && (!('targetCompanyId' in data) || data.targetCompanyId == '')) ||
+        (data.linkType == 'company_recommendation' && data.targetProfessionalId == '' && 'targetCompanyId' in data && isValidId(data.targetCompanyId))
+      ) &&
+      data.status is string && data.status in ['active', 'paused', 'revoked'] &&
+      data.clicksCount is number && data.clicksCount >= 0 && data.clicksCount <= 100000000 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /referral_links/{referralLinkId} {
+      // Publicly resolvable ONLY when active
+      allow get: if isValidId(referralLinkId) && (
+        existing().status == 'active' ||
+        (isSignedIn() && existing().referrerUserId == request.auth.uid) ||
+        isAdmin()
+      );
+
+      allow list: if existing().status == 'active' ||
+        (isSignedIn() && existing().referrerUserId == request.auth.uid) ||
+        isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(referralLinkId) &&
+        !exists(/databases/$(database)/documents/referral_links/$(referralLinkId)) &&
+        isValidReferralLink(incoming()) &&
+        incoming().id == referralLinkId &&
+        (incoming().referrerUserId == request.auth.uid || isAdmin()) &&
+        incoming().status == 'active' &&
+        incoming().clicksCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(referralLinkId) &&
+        isValidReferralLink(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().code == existing().code &&
+        incoming().referrerUserId == existing().referrerUserId &&
+        incoming().targetProfessionalId == existing().targetProfessionalId &&
+        (!('targetCompanyId' in existing()) || incoming().targetCompanyId == existing().targetCompanyId) &&
+        incoming().linkType == existing().linkType &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action 1: Owner updates display name, verified phone E.164, or status
+          (
+            isVerifiedUser() &&
+            existing().referrerUserId == request.auth.uid &&
+            incoming().clicksCount == existing().clicksCount &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'referrerDisplayName', 'referrerPhoneE164', 'status', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Visitor/user increments clicksCount by +1 on an active referral link
+          (
+            existing().status == 'active' &&
+            incoming().status == 'active' &&
+            incoming().clicksCount == existing().clicksCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'clicksCount', 'updatedAt'
+            ])
+          ) ||
+          isAdmin()
+        );
+
+      allow delete: if isAdmin() && isValidId(referralLinkId);
+    }
+
+    function isValidReferralAttribution(data) {
+      return data.keys().hasAll([
+        'id', 'referredUserId', 'referrerUserId', 'uplinePhoneE164',
+        'referralLinkId', 'referralCode',
+        'targetProfessionalId', 'lifecycleState', 'uplineLocked',
+        'qualifyingPaymentId', 'rewardId', 'rejectionReason',
+        'previousReferrerUserId', 'uplineOverriddenByAdminId', 'uplineOverrideReason',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'referredUserId', 'referrerUserId', 'uplinePhoneE164',
+        'referralLinkId', 'referralCode',
+        'targetProfessionalId', 'targetCompanyId', 'targetEntityType', 'targetEntityId',
+        'lifecycleState', 'uplineLocked',
+        'qualifyingPaymentId', 'rewardId', 'rejectionReason',
+        'previousReferrerUserId', 'uplineOverriddenByAdminId', 'uplineOverrideReason',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.referredUserId) &&
+      data.id == data.referredUserId &&
+      isValidId(data.referrerUserId) &&
+      // Anti-self-referral invariant enforced at database rule level
+      data.referrerUserId != data.referredUserId &&
+      data.uplinePhoneE164 is string && data.uplinePhoneE164.size() <= 40 &&
+      isValidId(data.referralLinkId) &&
+      data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 40 &&
+      data.targetProfessionalId is string && data.targetProfessionalId.size() <= 128 &&
+      (!('targetCompanyId' in data) || (data.targetCompanyId is string && data.targetCompanyId.size() <= 128)) &&
+      (!('targetEntityType' in data) || (data.targetEntityType is string && data.targetEntityType in ['', 'professional', 'employee', 'company'])) &&
+      (!('targetEntityId' in data) || (data.targetEntityId is string && data.targetEntityId.size() <= 128)) &&
+      data.lifecycleState is string && data.lifecycleState in [
+        'pending_attribution', 'attributed', 'qualified', 'rejected', 'rewarded'
+      ] &&
+      data.uplineLocked is bool &&
+      data.qualifyingPaymentId is string && data.qualifyingPaymentId.size() <= 128 &&
+      data.rewardId is string && data.rewardId.size() <= 128 &&
+      data.rejectionReason is string && data.rejectionReason.size() <= 500 &&
+      data.previousReferrerUserId is string && data.previousReferrerUserId.size() <= 128 &&
+      data.uplineOverriddenByAdminId is string && data.uplineOverriddenByAdminId.size() <= 128 &&
+      data.uplineOverrideReason is string && data.uplineOverrideReason.size() <= 500 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /referral_attributions/{referredUserId} {
+      // Attribution & recommendation record: visible to the referred user, their upline referrer, Admin,
+      // or when querying persisted recommendation counts for a specific targetProfessionalId or targetCompanyId.
+      allow get: if isValidId(referredUserId) && (
+        existing().targetProfessionalId != '' ||
+        ('targetCompanyId' in existing() && existing().targetCompanyId != '') ||
+        (
+          isSignedIn() && (
+            request.auth.uid == referredUserId ||
+            existing().referrerUserId == request.auth.uid ||
+            isAdmin()
+          )
+        )
+      );
+
+      allow list: if existing().targetProfessionalId != '' ||
+        ('targetCompanyId' in existing() && existing().targetCompanyId != '') ||
+        (
+          isSignedIn() && (
+            existing().referredUserId == request.auth.uid ||
+            existing().referrerUserId == request.auth.uid ||
+            isAdmin()
+          )
+        );
+
+      // Duplicate attribution prevented by `!exists(...)` on deterministic ID `referredUserId`.
+      // Clicking a link or registering NEVER allows creating a record in 'qualified' or 'rewarded' state!
+      allow create: if isVerifiedUser() &&
+        isValidId(referredUserId) &&
+        !exists(/databases/$(database)/documents/referral_attributions/$(referredUserId)) &&
+        isValidReferralAttribution(incoming()) &&
+        incoming().id == referredUserId &&
+        incoming().referredUserId == referredUserId &&
+        (incoming().referredUserId == request.auth.uid || isAdmin()) &&
+        incoming().lifecycleState in ['pending_attribution', 'attributed'] &&
+        (
+          incoming().lifecycleState == 'pending_attribution' ||
+          incoming().uplinePhoneE164.size() >= 12
+        ) &&
+        incoming().uplineLocked == true &&
+        incoming().qualifyingPaymentId == '' &&
+        incoming().rewardId == '' &&
+        incoming().previousReferrerUserId == '' &&
+        incoming().uplineOverriddenByAdminId == '' &&
+        incoming().uplineOverrideReason == '' &&
+        exists(/databases/$(database)/documents/referral_links/$(incoming().referralLinkId)) &&
+        get(/databases/$(database)/documents/referral_links/$(incoming().referralLinkId)).data.status == 'active' &&
+        get(/databases/$(database)/documents/referral_links/$(incoming().referralLinkId)).data.referrerUserId == incoming().referrerUserId &&
+        get(/databases/$(database)/documents/referral_links/$(incoming().referralLinkId)).data.targetProfessionalId == incoming().targetProfessionalId &&
+        (
+          !('targetCompanyId' in incoming()) ||
+          incoming().targetCompanyId == '' ||
+          (
+            'targetCompanyId' in get(/databases/$(database)/documents/referral_links/$(incoming().referralLinkId)).data &&
+            get(/databases/$(database)/documents/referral_links/$(incoming().referralLinkId)).data.targetCompanyId == incoming().targetCompanyId
+          )
+        ) &&
+        (
+          get(/databases/$(database)/documents/referral_links/$(incoming().referralLinkId)).data.referrerPhoneE164 == '' ||
+          incoming().uplinePhoneE164 == '' ||
+          incoming().uplinePhoneE164 == get(/databases/$(database)/documents/referral_links/$(incoming().referralLinkId)).data.referrerPhoneE164
+        ) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      // Upline immutability & qualification protection:
+      // 1. Regular users can only transition their own record from 'pending_attribution' -> 'attributed' (and confirm uplinePhoneE164) WITHOUT changing referrerUserId, referralLinkId, targetProfessionalId, or targetCompanyId.
+      // 2. Only Admin / trusted backend can mark a referral as 'qualified', 'rejected', or 'rewarded' (requiring a verified payment), or execute an audited upline override.
+      allow update: if isVerifiedUser() &&
+        isValidId(referredUserId) &&
+        isValidReferralAttribution(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().referredUserId == existing().referredUserId &&
+        incoming().uplineLocked == true &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            request.auth.uid == referredUserId &&
+            existing().lifecycleState in ['pending_attribution', 'attributed'] &&
+            incoming().lifecycleState == 'attributed' &&
+            incoming().uplinePhoneE164.size() >= 12 &&
+            (
+              existing().lifecycleState == 'pending_attribution' ||
+              existing().uplinePhoneE164 == '' ||
+              incoming().uplinePhoneE164 == existing().uplinePhoneE164
+            ) &&
+            incoming().referrerUserId == existing().referrerUserId &&
+            incoming().referralLinkId == existing().referralLinkId &&
+            incoming().referralCode == existing().referralCode &&
+            incoming().targetProfessionalId == existing().targetProfessionalId &&
+            (!('targetCompanyId' in existing()) || incoming().targetCompanyId == existing().targetCompanyId) &&
+            (!('targetEntityType' in existing()) || incoming().targetEntityType == existing().targetEntityType) &&
+            (!('targetEntityId' in existing()) || incoming().targetEntityId == existing().targetEntityId) &&
+            incoming().qualifyingPaymentId == '' &&
+            incoming().rewardId == '' &&
+            (
+              get(/databases/$(database)/documents/referral_links/$(existing().referralLinkId)).data.referrerPhoneE164 == '' ||
+              incoming().uplinePhoneE164 == get(/databases/$(database)/documents/referral_links/$(existing().referralLinkId)).data.referrerPhoneE164
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lifecycleState', 'uplinePhoneE164', 'updatedAt'
+            ])
+          ) ||
+          (
+            isAdmin() &&
+            (
+              // Authorized qualification/reward transition backed by a verified payment
+              (
+                incoming().lifecycleState in ['qualified', 'rewarded'] &&
+                isValidId(incoming().qualifyingPaymentId) &&
+                exists(/databases/$(database)/documents/payment_records/$(incoming().qualifyingPaymentId)) &&
+                getAfter(/databases/$(database)/documents/payment_records/$(incoming().qualifyingPaymentId)).data.paymentState == 'verified' &&
+                getAfter(/databases/$(database)/documents/payment_records/$(incoming().qualifyingPaymentId)).data.userId == existing().referredUserId
+              ) ||
+              // Authorized administrative rejection or upline override
+              (
+                incoming().lifecycleState in ['attributed', 'rejected']
+              )
+            )
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(referredUserId);
+    }
+
+    function isValidPaymentRecord(data) {
+      return data.keys().hasAll([
+        'id', 'userId', 'packageId', 'creditsAmount', 'amountMzn', 'currency',
+        'paymentMethod', 'paymentState', 'externalReference',
+        'verifiedByActorId', 'failureOrRefundReason', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'userId', 'packageId', 'creditsAmount', 'amountMzn', 'currency',
+        'paymentMethod', 'paymentState', 'externalReference',
+        'verifiedByActorId', 'failureOrRefundReason', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.userId) &&
+      data.packageId is string && data.packageId in ['pack_1', 'pack_5', 'pack_30', 'pack_100'] &&
+      data.creditsAmount is number && data.creditsAmount in [1, 5, 30, 100] &&
+      data.amountMzn is number && data.amountMzn == data.creditsAmount &&
+      data.currency == 'MZN' &&
+      data.paymentMethod is string && data.paymentMethod in [
+        'mpesa', 'emola', 'ponto24', 'bank_transfer', 'admin_verified'
+      ] &&
+      data.paymentState is string && data.paymentState in [
+        'pending', 'processing', 'verified', 'failed', 'refunded', 'cancelled'
+      ] &&
+      data.externalReference is string && data.externalReference.size() <= 120 &&
+      data.verifiedByActorId is string && data.verifiedByActorId.size() <= 128 &&
+      data.failureOrRefundReason is string && data.failureOrRefundReason.size() <= 500 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /payment_records/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+
+      // Users can only create a payment intent in 'pending' state; they can NEVER self-verify a payment.
+      allow create: if isVerifiedUser() &&
+        isValidId(paymentId) &&
+        !exists(/databases/$(database)/documents/payment_records/$(paymentId)) &&
+        isValidPaymentRecord(incoming()) &&
+        incoming().id == paymentId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            incoming().userId == request.auth.uid &&
+            incoming().paymentState == 'pending' &&
+            incoming().verifiedByActorId == '' &&
+            incoming().failureOrRefundReason == ''
+          ) ||
+          isAdmin()
+        );
+
+      // Only trusted backend / Admin can verify, fail, cancel, or refund a payment record.
+      allow update: if isAdmin() &&
+        isValidId(paymentId) &&
+        isValidPaymentRecord(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().packageId == existing().packageId &&
+        incoming().creditsAmount == existing().creditsAmount &&
+        incoming().amountMzn == existing().amountMzn &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(paymentId);
+    }
+
+    function isValidReferralRewardRecord(data) {
+      return data.keys().hasAll([
+        'id', 'referralAttributionId', 'referralLinkId',
+        'referrerUserId', 'referredUserId', 'targetProfessionalId',
+        'paymentId', 'rewardCredits', 'rewardAmountMzn',
+        'rewardState', 'ledgerEntryId', 'approvedByActorId',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'referralAttributionId', 'referralLinkId',
+        'referrerUserId', 'referredUserId', 'targetProfessionalId',
+        'targetCompanyId', 'targetEntityType', 'targetEntityId',
+        'paymentId', 'rewardCredits', 'rewardAmountMzn',
+        'rewardState', 'ledgerEntryId', 'approvedByActorId',
+        'policyId', 'policyVersion', 'paymentAmountMzn', 'currency',
+        'reversalReason', 'reversalLedgerEntryId',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.referralAttributionId) &&
+      isValidId(data.referralLinkId) &&
+      isValidId(data.referrerUserId) &&
+      isValidId(data.referredUserId) &&
+      data.referrerUserId != data.referredUserId &&
+      data.id == ('reward_' + data.referredUserId) &&
+      data.referralAttributionId == data.referredUserId &&
+      data.targetProfessionalId is string && data.targetProfessionalId.size() <= 128 &&
+      (!('targetCompanyId' in data) || (data.targetCompanyId is string && data.targetCompanyId.size() <= 128)) &&
+      (!('targetEntityType' in data) || (data.targetEntityType is string && data.targetEntityType in ['', 'professional', 'employee', 'company'])) &&
+      (!('targetEntityId' in data) || (data.targetEntityId is string && data.targetEntityId.size() <= 128)) &&
+      isValidId(data.paymentId) &&
+      data.rewardCredits is number && data.rewardCredits >= 1 && data.rewardCredits <= 1000 &&
+      data.rewardAmountMzn == data.rewardCredits &&
+      data.rewardState is string && data.rewardState in [
+        'pending_qualification', 'approved', 'credited', 'rejected', 'reversed'
+      ] &&
+      isValidId(data.ledgerEntryId) &&
+      isValidId(data.approvedByActorId) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /referral_rewards/{rewardId} {
+      // Private financial reward record: strictly visible only to the reward recipient (referrerUserId) or Admin
+      allow get: if isSignedIn() && isValidId(rewardId) && (
+        existing().referrerUserId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        existing().referrerUserId == request.auth.uid ||
+        isAdmin()
+      );
+
+      // Strictly controlled by Admin / trusted backend.
+      // Verifies that the reward recipient is the attributed `referrerUserId` (not `targetProfessionalId`)
+      // and that the qualifying `paymentId` is in 'verified' state.
+      allow create: if isAdmin() &&
+        isValidId(rewardId) &&
+        !exists(/databases/$(database)/documents/referral_rewards/$(rewardId)) &&
+        isValidReferralRewardRecord(incoming()) &&
+        incoming().id == rewardId &&
+        exists(/databases/$(database)/documents/referral_attributions/$(incoming().referredUserId)) &&
+        get(/databases/$(database)/documents/referral_attributions/$(incoming().referredUserId)).data.referrerUserId == incoming().referrerUserId &&
+        exists(/databases/$(database)/documents/payment_records/$(incoming().paymentId)) &&
+        getAfter(/databases/$(database)/documents/payment_records/$(incoming().paymentId)).data.paymentState == 'verified' &&
+        getAfter(/databases/$(database)/documents/payment_records/$(incoming().paymentId)).data.userId == incoming().referredUserId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(rewardId) &&
+        isValidReferralRewardRecord(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().referrerUserId == existing().referrerUserId &&
+        incoming().referredUserId == existing().referredUserId &&
+        incoming().paymentId == existing().paymentId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    function isValidReferralRewardPolicy(data) {
+      return data.keys().hasAll([
+        'id', 'version', 'isApprovedAndActive', 'packageRewardCredits',
+        'requireFirstVerifiedRealMoneyPayment', 'excludePromotionalCredits',
+        'currency', 'notes', 'updatedByAdminId', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'version', 'isApprovedAndActive', 'packageRewardCredits',
+        'requireFirstVerifiedRealMoneyPayment', 'excludePromotionalCredits',
+        'currency', 'notes', 'updatedByAdminId', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.version is int && data.version >= 1 &&
+      data.isApprovedAndActive is bool &&
+      data.packageRewardCredits is map &&
+      data.requireFirstVerifiedRealMoneyPayment == true &&
+      data.excludePromotionalCredits == true &&
+      data.currency == 'MZN' &&
+      data.notes is string && data.notes.size() <= 1000 &&
+      isValidId(data.updatedByAdminId) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /referral_reward_policies/{policyId} {
+      allow get, list: if isSignedIn() && isValidId(policyId);
+
+      allow create: if isAdmin() &&
+        isValidId(policyId) &&
+        isValidReferralRewardPolicy(incoming()) &&
+        incoming().id == policyId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(policyId) &&
+        isValidReferralRewardPolicy(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    function isValidCreditLedgerEntry(data) {
+      return data.keys().hasAll([
+        'id', 'userId', 'entryType', 'direction',
+        'creditsDelta', 'balanceBefore', 'balanceAfter', 'amountMznEquivalent',
+        'referenceCollection', 'referenceDocumentId', 'actorId', 'notes', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'userId', 'entryType', 'direction',
+        'creditsDelta', 'balanceBefore', 'balanceAfter', 'amountMznEquivalent',
+        'referenceCollection', 'referenceDocumentId', 'actorId', 'notes', 'createdAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.userId) &&
+      data.entryType is string && data.entryType in [
+        'promotional_credit',
+        'consultation_debit', 'emergency_call_debit',
+        'payment_topup_credit', 'payment_refund_debit',
+        'referral_reward_credit', 'referral_reward_reversal_debit',
+        'admin_adjustment'
+      ] &&
+      data.direction is string && data.direction in ['debit', 'credit'] &&
+      data.creditsDelta is number && data.creditsDelta >= 1 && data.creditsDelta <= 100000 &&
+      data.balanceBefore is number && data.balanceBefore >= 0 &&
+      data.balanceAfter is number && data.balanceAfter >= 0 &&
+      (
+        (data.direction == 'debit' && data.balanceAfter == data.balanceBefore - data.creditsDelta) ||
+        (data.direction == 'credit' && data.balanceAfter == data.balanceBefore + data.creditsDelta)
+      ) &&
+      data.amountMznEquivalent == data.creditsDelta &&
+      data.referenceCollection is string && data.referenceCollection.size() >= 1 && data.referenceCollection.size() <= 80 &&
+      isValidId(data.referenceDocumentId) &&
+      isValidId(data.actorId) &&
+      data.notes is string && data.notes.size() <= 500 &&
+      data.createdAt is timestamp;
+    }
+
+    match /credit_ledger/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(entryId) &&
+        !exists(/databases/$(database)/documents/credit_ledger/$(entryId)) &&
+        isValidCreditLedgerEntry(incoming()) &&
+        incoming().id == entryId &&
+        incoming().createdAt == request.time &&
+        (
+          // Client-initiated debit ledger entries must match an atomic debit on their own user balance
+          (
+            incoming().userId == request.auth.uid &&
+            incoming().actorId == request.auth.uid &&
+            incoming().direction == 'debit' &&
+            incoming().entryType in ['consultation_debit', 'emergency_call_debit'] &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.creditsBalance == incoming().balanceAfter
+          ) ||
+          // All credit allocations and reversals (payment_topup_credit, referral_reward_credit, promotional_credit, refunds, admin_adjustment) require Admin / trusted backend
+          isAdmin()
+        );
+
+      allow update, delete: if false;
+    }
+
+    function isValidProfessionalReview(data) {
+      return data.keys().hasAll([
+        'id', 'reviewerUserId', 'reviewerDisplayName',
+        'targetProfessionalId', 'targetProfessionalOwnerId',
+        'consultationId', 'rating', 'comment',
+        'isCompetenceProof', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'reviewerUserId', 'reviewerDisplayName',
+        'targetEntityType', 'targetEntityId',
+        'targetProfessionalId', 'targetProfessionalOwnerId',
+        'consultationId', 'rating', 'comment',
+        'isCompetenceProof', 'status',
+        'moderatedAt', 'moderatedByAdminId', 'moderationNotes',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.reviewerUserId) &&
+      data.reviewerDisplayName is string && data.reviewerDisplayName.size() >= 1 && data.reviewerDisplayName.size() <= 120 &&
+      isValidId(data.targetProfessionalId) &&
+      isValidId(data.targetProfessionalOwnerId) &&
+      // Strict entity separation: never allow a company review inside /professional_reviews
+      (!('targetEntityType' in data) || data.targetEntityType in ['professional', 'employee']) &&
+      (!('targetEntityId' in data) || data.targetEntityId == data.targetProfessionalId) &&
+      // Reviewer cannot review their own professional profile
+      data.reviewerUserId != data.targetProfessionalOwnerId &&
+      data.id == (data.reviewerUserId + '_' + data.targetProfessionalId) &&
+      data.consultationId == (data.reviewerUserId + '_' + data.targetProfessionalId) &&
+      data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+      data.comment is string && data.comment.size() <= 600 &&
+      // Explicit domain invariant: a review is subjective customer feedback, NOT proof of professional competence
+      data.isCompetenceProof == false &&
+      data.status is string && data.status in ['published', 'flagged', 'removed'] &&
+      (!('moderatedAt' in data) || data.moderatedAt == null || data.moderatedAt is timestamp) &&
+      (!('moderatedByAdminId' in data) || (data.moderatedByAdminId is string && data.moderatedByAdminId.size() <= 128)) &&
+      (!('moderationNotes' in data) || (data.moderationNotes is string && data.moderationNotes.size() <= 500)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /professional_reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && (
+        existing().status == 'published' ||
+        (isSignedIn() && existing().reviewerUserId == request.auth.uid) ||
+        isAdmin()
+      );
+
+      allow list: if existing().status == 'published' ||
+        (isSignedIn() && existing().reviewerUserId == request.auth.uid) ||
+        isAdmin();
+
+      // Requires a verified prior consultation receipt in `/user_consultations/${reviewerUserId}_${targetProfessionalId}`
+      allow create: if isVerifiedUser() &&
+        isValidId(reviewId) &&
+        !exists(/databases/$(database)/documents/professional_reviews/$(reviewId)) &&
+        isValidProfessionalReview(incoming()) &&
+        incoming().id == reviewId &&
+        incoming().reviewerUserId == request.auth.uid &&
+        incoming().status == 'published' &&
+        exists(/databases/$(database)/documents/user_consultations/$(incoming().consultationId)) &&
+        exists(/databases/$(database)/documents/professional_profiles/$(incoming().targetProfessionalId)) &&
+        get(/databases/$(database)/documents/professional_profiles/$(incoming().targetProfessionalId)).data.ownerId == incoming().targetProfessionalOwnerId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(reviewId) &&
+        isValidProfessionalReview(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().reviewerUserId == existing().reviewerUserId &&
+        incoming().targetProfessionalId == existing().targetProfessionalId &&
+        incoming().targetProfessionalOwnerId == existing().targetProfessionalOwnerId &&
+        incoming().consultationId == existing().consultationId &&
+        incoming().isCompetenceProof == false &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            existing().reviewerUserId == request.auth.uid &&
+            existing().status == 'published' &&
+            incoming().status == 'published' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'rating', 'comment', 'updatedAt'
+            ])
+          ) ||
+          isAdmin()
+        );
+
+      allow delete: if isAdmin() && isValidId(reviewId);
+    }
+
+    // --- /company_reviews/{reviewId} (Phase 3: Strictly separated company reviews) ---
+    function isValidCompanyReview(data) {
+      return data.keys().hasAll([
+        'id', 'reviewerUserId', 'reviewerDisplayName',
+        'targetEntityType', 'targetEntityId',
+        'targetCompanyId', 'targetCompanyOwnerId',
+        'rating', 'comment',
+        'isCompetenceProof', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'reviewerUserId', 'reviewerDisplayName',
+        'targetEntityType', 'targetEntityId',
+        'targetCompanyId', 'targetCompanyOwnerId',
+        'rating', 'comment',
+        'isCompetenceProof', 'status',
+        'moderatedAt', 'moderatedByAdminId', 'moderationNotes',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.reviewerUserId) &&
+      data.reviewerDisplayName is string && data.reviewerDisplayName.size() >= 1 && data.reviewerDisplayName.size() <= 120 &&
+      data.targetEntityType == 'company' &&
+      isValidId(data.targetEntityId) &&
+      isValidId(data.targetCompanyId) &&
+      data.targetEntityId == data.targetCompanyId &&
+      isValidId(data.targetCompanyOwnerId) &&
+      // Reviewer cannot review their own company
+      data.reviewerUserId != data.targetCompanyOwnerId &&
+      data.id == (data.reviewerUserId + '_' + data.targetCompanyId) &&
+      data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+      data.comment is string && data.comment.size() <= 600 &&
+      // Explicit domain invariant: ratings are subjective user feedback, NOT proof of legal/business legitimacy
+      data.isCompetenceProof == false &&
+      data.status is string && data.status in ['published', 'flagged', 'removed'] &&
+      (!('moderatedAt' in data) || data.moderatedAt == null || data.moderatedAt is timestamp) &&
+      (!('moderatedByAdminId' in data) || (data.moderatedByAdminId is string && data.moderatedByAdminId.size() <= 128)) &&
+      (!('moderationNotes' in data) || (data.moderationNotes is string && data.moderationNotes.size() <= 500)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /company_reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && (
+        existing().status == 'published' ||
+        (isSignedIn() && existing().reviewerUserId == request.auth.uid) ||
+        isAdmin()
+      );
+
+      allow list: if existing().status == 'published' ||
+        (isSignedIn() && existing().reviewerUserId == request.auth.uid) ||
+        isAdmin();
+
+      // Requires an authenticated registered Utente (termsAccepted == true) who is not the company owner
+      allow create: if isVerifiedUser() &&
+        isValidId(reviewId) &&
+        !exists(/databases/$(database)/documents/company_reviews/$(reviewId)) &&
+        isValidCompanyReview(incoming()) &&
+        incoming().id == reviewId &&
+        incoming().reviewerUserId == request.auth.uid &&
+        incoming().status == 'published' &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.termsAccepted == true &&
+        exists(/databases/$(database)/documents/companies/$(incoming().targetCompanyId)) &&
+        get(/databases/$(database)/documents/companies/$(incoming().targetCompanyId)).data.ownerId == incoming().targetCompanyOwnerId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(reviewId) &&
+        isValidCompanyReview(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().reviewerUserId == existing().reviewerUserId &&
+        incoming().targetEntityType == 'company' &&
+        incoming().targetEntityId == existing().targetEntityId &&
+        incoming().targetCompanyId == existing().targetCompanyId &&
+        incoming().targetCompanyOwnerId == existing().targetCompanyOwnerId &&
+        incoming().isCompetenceProof == false &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            existing().reviewerUserId == request.auth.uid &&
+            existing().status == 'published' &&
+            incoming().status == 'published' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'rating', 'comment', 'updatedAt'
+            ])
+          ) ||
+          isAdmin()
+        );
+
+      allow delete: if isAdmin() && isValidId(reviewId);
+    }
+
+    // =========================================================================
+    // 7. PHASE 2: IMMUTABLE VERSIONED LEGAL CONSENT RECORDS (/consent_records/{consentId})
+    // =========================================================================
+
+    function isValidConsentRecord(data) {
+      return data.keys().hasAll([
+        'id', 'userId', 'submissionType', 'entityType', 'entityId',
+        'termsVersion', 'privacyPolicyVersion',
+        'termsAccepted', 'privacyPolicyAccepted', 'marketingConsentAccepted', 'acceptedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'userId', 'submissionType', 'entityType', 'entityId',
+        'termsVersion', 'privacyPolicyVersion',
+        'termsAccepted', 'privacyPolicyAccepted', 'marketingConsentAccepted', 'acceptedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.userId) &&
+      data.userId == request.auth.uid &&
+      data.submissionType is string && data.submissionType in [
+        'utente_registration', 'utente_update',
+        'professional_registration', 'professional_update', 'professional_draft',
+        'employee_registration', 'employee_update', 'employee_draft',
+        'company_registration', 'company_update', 'company_draft',
+        'public_place_submission'
+      ] &&
+      data.entityType is string && data.entityType in [
+        'user', 'professional', 'employee', 'professional_profile', 'employee_profile', 'company', 'public_place'
+      ] &&
+      isValidId(data.entityId) &&
+      data.termsVersion == '2026.1' &&
+      data.privacyPolicyVersion == '2026.1' &&
+      data.termsAccepted == true &&
+      data.privacyPolicyAccepted == true &&
+      data.marketingConsentAccepted is bool &&
+      data.acceptedAt is timestamp;
+    }
+
+    match /consent_records/{consentId} {
+      // Only the consenting user or an administrator may read consent records
+      allow get: if isSignedIn() && isValidId(consentId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+
+      // Consent records can ONLY be created when both Terms & Conditions and Privacy Policy
+      // are explicitly accepted for the current active versions with a server-generated timestamp.
+      allow create: if isSignedIn() &&
+        isValidId(consentId) &&
+        !exists(/databases/$(database)/documents/consent_records/$(consentId)) &&
+        isValidConsentRecord(incoming()) &&
+        incoming().id == consentId &&
+        incoming().acceptedAt == request.time;
+
+      // Strict immutability: historical consent records can NEVER be altered or deleted
+      allow update, delete: if false;
+    }
+  }
+}
