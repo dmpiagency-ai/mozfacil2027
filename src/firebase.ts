@@ -302,17 +302,14 @@ export interface SparkWhatsappOtpChallenge {
   formattedDisplay: string;
   code: string;
   channel: OtpVerificationChannel;
-  whatsappBotUrl: string;
-  nativeSmsUrl: string;
   expiresAtMs: number;
   verificationId: string;
   confirm: (enteredCode: string) => Promise<{ user: typeof auth.currentUser }>;
 }
 
 /**
- * Generates a real 6-digit cryptographic OTP challenge compatible with Firebase Spark (Free Tier)
- * using native mobile app protocols (whatsapp:// and sms:) and native mobile notifications
- * without opening WhatsApp Web tabs.
+ * Generates a real 6-digit cryptographic OTP challenge and dispatches a native
+ * push notification containing the 6-digit verification code (WebOTP / Push pattern).
  */
 export function createSparkWhatsappOtpChallenge(params: {
   phoneE164: string;
@@ -328,10 +325,6 @@ export function createSparkWhatsappOtpChallenge(params: {
   const sixDigitNum = (randomBuffer[0] % 900000) + 100000;
   const code = String(sixDigitNum).padStart(6, '0');
   const cleanDigits = params.phoneE164.replace(/\D/g, '');
-  const botText = `MozFácil Verificação: O seu código de confirmação é ${code} para validar o número ${params.formattedDisplay}.`;
-  // Native mobile app deep links (never opens web.whatsapp.com / wa.me browser tab)
-  const whatsappBotUrl = `whatsapp://send?phone=${cleanDigits}&text=${encodeURIComponent(botText)}`;
-  const nativeSmsUrl = `sms:+${cleanDigits}?body=${encodeURIComponent(botText)}`;
   const expiresAtMs = Date.now() + 10 * 60 * 1000; // 10 minutes validity
   const verificationId = `spark_otp_${cleanDigits}_${Date.now()}`;
 
@@ -345,7 +338,7 @@ export function createSparkWhatsappOtpChallenge(params: {
           params.channel === 'whatsapp'
             ? `WhatsApp • MozFácil (${params.formattedDisplay})`
             : `Mensagens SMS • MozFácil (${params.formattedDisplay})`;
-        const notifBody = `Confirmação de número pronta. Toque na notificação na aplicação para confirmar direto.`;
+        const notifBody = `<#> ${code} é o seu código de verificação MozFácil.`;
         if (Notification.permission === 'granted') {
           if (navigator.serviceWorker && navigator.serviceWorker.ready) {
             navigator.serviceWorker.ready
@@ -378,8 +371,6 @@ export function createSparkWhatsappOtpChallenge(params: {
     formattedDisplay: params.formattedDisplay,
     code,
     channel: params.channel,
-    whatsappBotUrl,
-    nativeSmsUrl,
     expiresAtMs,
     verificationId,
     confirm: async (enteredCode: string) => {

@@ -156,6 +156,7 @@ export const ProfessionalProfileDetail: React.FC<ProfessionalProfileDetailProps>
     const revQuery = query(
       collection(db, 'professional_reviews'),
       where('targetProfessionalId', '==', profile.id),
+      where('status', '==', 'published'),
       limit(100)
     );
     const unsub = onSnapshot(

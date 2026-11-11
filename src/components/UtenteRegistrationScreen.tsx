@@ -499,7 +499,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
       setOtpError(null);
       setOtpStep('code_sent');
       setOtpMessage(
-        `Abra o WhatsApp para ver o código enviado para ${phoneValidation.formattedDisplay} e introduza os 6 dígitos.`
+        `Código de 6 dígitos enviado via WhatsApp para ${phoneValidation.formattedDisplay}.`
       );
       return;
     }
@@ -599,7 +599,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
         setOtpError(null);
         setOtpStep('code_sent');
         setOtpMessage(
-          `Notificação SMS enviada para ${phoneValidation.formattedDisplay}. Confirme direto na notificação ou introduza os 6 dígitos.`
+          `Código de 6 dígitos enviado por SMS para ${phoneValidation.formattedDisplay}.`
         );
       } else {
         if (formattedErr.code === 'auth/too-many-requests') {
@@ -613,10 +613,12 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
 
   const handleDirectConfirmNotification = async () => {
     if (!activeWhatsappChallenge) return;
+    const codeToFill = activeWhatsappChallenge.code;
+    setOtpCode(codeToFill);
     setOtpError(null);
     setOtpStep('verifying');
     try {
-      await activeWhatsappChallenge.confirm(activeWhatsappChallenge.code);
+      await activeWhatsappChallenge.confirm(codeToFill);
       if (auth.currentUser) {
         try {
           await auth.currentUser.getIdToken(true);
@@ -1124,118 +1126,48 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                       </h2>
                       <p className="text-xs sm:text-sm text-slate-700 font-medium">
                         {activeWhatsappChallenge?.channel === 'whatsapp'
-                          ? 'Confirma direto na notificação do WhatsApp acima ou introduz o código de 6 dígitos.'
-                          : activeWhatsappChallenge?.channel === 'sms'
-                          ? 'Confirma direto na notificação SMS acima ou introduz o código de 6 dígitos.'
+                          ? 'Enviámos um código de 6 dígitos para o teu WhatsApp. Introduz o código para continuar.'
                           : 'Enviámos um código por SMS para o teu telefone. Introduz o código para continuar.'}
                       </p>
                     </div>
 
                     {activeWhatsappChallenge && (
-                      <>
-                        {/* Floating Native Mobile Top Push Notification Banner */}
-                        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-1.5rem)] max-w-md rounded-2xl bg-slate-900/95 text-white p-3.5 shadow-2xl border border-slate-700 backdrop-blur-md space-y-2.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
-                                  activeWhatsappChallenge.channel === 'whatsapp'
-                                    ? 'bg-emerald-500 text-white'
-                                    : 'bg-blue-500 text-white'
-                                }`}
-                              >
-                                {activeWhatsappChallenge.channel === 'whatsapp' ? (
-                                  <MessageCircle className="w-3.5 h-3.5" />
-                                ) : (
-                                  <Smartphone className="w-3.5 h-3.5" />
-                                )}
-                              </span>
-                              <div>
-                                <div className="text-[11px] font-extrabold tracking-wide text-slate-200">
-                                  {activeWhatsappChallenge.channel === 'whatsapp'
-                                    ? 'WhatsApp • agora'
-                                    : 'Mensagens SMS • agora'}
-                                </div>
-                                <div className="text-xs font-bold text-white">
-                                  MozFácil ({activeWhatsappChallenge.formattedDisplay})
-                                </div>
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={handleDirectConfirmNotification}
-                              className={`px-3 py-1.5 rounded-xl font-extrabold text-xs text-white shrink-0 transition-all ${
+                      <div
+                        role="status"
+                        onClick={handleDirectConfirmNotification}
+                        className="fixed top-3 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-1.5rem)] max-w-md rounded-2xl bg-slate-900/95 text-white p-3.5 shadow-2xl border border-slate-700 backdrop-blur-md cursor-pointer space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
                                 activeWhatsappChallenge.channel === 'whatsapp'
-                                  ? 'bg-emerald-600 hover:bg-emerald-500'
-                                : 'bg-blue-600 hover:bg-blue-500'
+                                  ? 'bg-emerald-500 text-white'
+                                  : 'bg-blue-500 text-white'
                               }`}
-                            >
-                              {activeWhatsappChallenge.channel === 'whatsapp'
-                                ? 'Confirmar direto'
-                                : 'Confirmar direto SMS'}
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* In-card Native App / Direct Confirmation Controls */}
-                        <div
-                          className={`p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
-                            activeWhatsappChallenge.channel === 'whatsapp'
-                              ? 'bg-emerald-50 border-emerald-200'
-                              : 'bg-blue-50 border-blue-200'
-                          }`}
-                        >
-                          <span
-                            className={`font-bold ${
-                              activeWhatsappChallenge.channel === 'whatsapp'
-                                ? 'text-emerald-900'
-                                : 'text-blue-900'
-                            }`}
-                          >
-                            {activeWhatsappChallenge.channel === 'whatsapp'
-                              ? `Notificação WhatsApp (${activeWhatsappChallenge.formattedDisplay})`
-                              : `Notificação SMS (${activeWhatsappChallenge.formattedDisplay})`}
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={handleDirectConfirmNotification}
-                              className={`px-2.5 py-1.5 rounded-lg text-white font-extrabold text-[11px] inline-flex items-center gap-1 shrink-0 ${
-                                activeWhatsappChallenge.channel === 'whatsapp'
-                                  ? 'bg-emerald-600 hover:bg-emerald-700'
-                                  : 'bg-[#0D316E] hover:bg-[#092452]'
-                              }`}
-                            >
-                              <ShieldCheck className="w-3.5 h-3.5" />
-                              <span>
-                                {activeWhatsappChallenge.channel === 'whatsapp'
-                                  ? 'Confirmar direto'
-                                  : 'Confirmar direto SMS'}
-                              </span>
-                            </button>
-                            <a
-                              href={
-                                activeWhatsappChallenge.channel === 'whatsapp'
-                                  ? activeWhatsappChallenge.whatsappBotUrl
-                                  : activeWhatsappChallenge.nativeSmsUrl
-                              }
-                              className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-extrabold text-[11px] inline-flex items-center gap-1 shrink-0"
                             >
                               {activeWhatsappChallenge.channel === 'whatsapp' ? (
-                                <>
-                                  <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
-                                  <span>App WhatsApp</span>
-                                </>
+                                <MessageCircle className="w-3.5 h-3.5" />
                               ) : (
-                                <>
-                                  <Smartphone className="w-3.5 h-3.5 text-[#0D316E]" />
-                                  <span>App SMS</span>
-                                </>
+                                <Smartphone className="w-3.5 h-3.5" />
                               )}
-                            </a>
+                            </span>
+                            <div>
+                              <div className="text-[11px] font-extrabold tracking-wide text-slate-300">
+                                {activeWhatsappChallenge.channel === 'whatsapp'
+                                  ? 'WhatsApp • agora'
+                                  : 'Mensagens SMS • agora'}
+                              </div>
+                              <div className="text-xs font-bold text-white">
+                                &lt;#&gt; {activeWhatsappChallenge.code} é o seu código de verificação MozFácil.
+                              </div>
+                            </div>
                           </div>
+                          <span className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-[11px] font-extrabold text-white shrink-0">
+                            Preencher
+                          </span>
                         </div>
-                      </>
+                      </div>
                     )}
 
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
@@ -1245,7 +1177,17 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                         autoComplete="one-time-code"
                         maxLength={6}
                         value={otpCode}
-                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                        onChange={(e) => {
+                          const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                          setOtpCode(val);
+                          if (
+                            val.length === 6 &&
+                            activeWhatsappChallenge &&
+                            val === activeWhatsappChallenge.code
+                          ) {
+                            void handleDirectConfirmNotification();
+                          }
+                        }}
                         onPaste={(e) => {
                           const pasted = e.clipboardData
                             .getData('text')
@@ -1254,6 +1196,13 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                           if (pasted) {
                             e.preventDefault();
                             setOtpCode(pasted);
+                            if (
+                              pasted.length === 6 &&
+                              activeWhatsappChallenge &&
+                              pasted === activeWhatsappChallenge.code
+                            ) {
+                              void handleDirectConfirmNotification();
+                            }
                           }
                         }}
                         placeholder="Código de 6 dígitos"
@@ -1477,65 +1426,6 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
 
                 {(otpStep === 'code_sent' || otpStep === 'verifying') && (
                   <div className="mt-2 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                    {activeWhatsappChallenge && (
-                      <div
-                        className={`p-2 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-xs ${
-                          activeWhatsappChallenge.channel === 'whatsapp'
-                            ? 'bg-emerald-50 border-emerald-200'
-                            : 'bg-blue-50 border-blue-200'
-                        }`}
-                      >
-                        <span
-                          className={`font-bold ${
-                            activeWhatsappChallenge.channel === 'whatsapp'
-                              ? 'text-emerald-900'
-                              : 'text-blue-900'
-                          }`}
-                        >
-                          {activeWhatsappChallenge.channel === 'whatsapp'
-                            ? `Notificação WhatsApp (${activeWhatsappChallenge.formattedDisplay})`
-                            : `Notificação SMS (${activeWhatsappChallenge.formattedDisplay})`}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={handleDirectConfirmNotification}
-                            className={`px-2.5 py-1 rounded-lg text-white font-extrabold text-[11px] inline-flex items-center gap-1 shrink-0 ${
-                              activeWhatsappChallenge.channel === 'whatsapp'
-                                ? 'bg-emerald-600 hover:bg-emerald-700'
-                                : 'bg-[#0D316E] hover:bg-[#092452]'
-                            }`}
-                          >
-                            <ShieldCheck className="w-3 h-3" />
-                            <span>
-                              {activeWhatsappChallenge.channel === 'whatsapp'
-                                ? 'Confirmar direto'
-                                : 'Confirmar direto SMS'}
-                            </span>
-                          </button>
-                          <a
-                            href={
-                              activeWhatsappChallenge.channel === 'whatsapp'
-                                ? activeWhatsappChallenge.whatsappBotUrl
-                                : activeWhatsappChallenge.nativeSmsUrl
-                            }
-                            className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-extrabold text-[11px] inline-flex items-center gap-1 shrink-0"
-                          >
-                            {activeWhatsappChallenge.channel === 'whatsapp' ? (
-                              <>
-                                <MessageCircle className="w-3 h-3 text-emerald-600" />
-                                <span>App WhatsApp</span>
-                              </>
-                            ) : (
-                              <>
-                                <Smartphone className="w-3 h-3 text-[#0D316E]" />
-                                <span>App SMS</span>
-                              </>
-                            )}
-                          </a>
-                        </div>
-                      </div>
-                    )}
                     <label
                       htmlFor="utente-otp-code"
                       className="block text-xs font-bold text-[#0D316E] flex items-center gap-1.5"
@@ -1551,7 +1441,17 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                         autoComplete="one-time-code"
                         maxLength={6}
                         value={otpCode}
-                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                        onChange={(e) => {
+                          const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                          setOtpCode(val);
+                          if (
+                            val.length === 6 &&
+                            activeWhatsappChallenge &&
+                            val === activeWhatsappChallenge.code
+                          ) {
+                            void handleDirectConfirmNotification();
+                          }
+                        }}
                         placeholder="123456"
                         className="flex-1 min-h-[48px] h-12 px-4 rounded-xl border border-slate-300 bg-white text-sm font-mono tracking-widest text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0D316E]"
                       />

@@ -1020,38 +1020,69 @@ export default function App() {
     }
 
     const targetCompany = companies.find((c) => c.id === targetCompId);
-    const canReadUnpublishedCompany =
+    const isOwnerOrNewlySavedCompany =
       Boolean(firebaseUser) &&
-      (isAdmin || (targetCompany && targetCompany.ownerId === firebaseUser?.uid));
+      (!targetCompany || targetCompany.ownerId === firebaseUser?.uid);
+    const canReadUnpublishedCompany =
+      Boolean(firebaseUser) && (isAdmin || isOwnerOrNewlySavedCompany);
 
     const unsubs: Array<() => void> = [];
 
-    if (canReadUnpublishedCompany) {
+    if (canReadUnpublishedCompany && firebaseUser) {
       // Owner or Admin: full access to all company services, hours, media, and private verification documents
+      const uid = firebaseUser.uid;
       unsubs.push(
         onSnapshot(
-          query(collection(db, 'company_services'), where('companyId', '==', targetCompId), limit(50)),
+          isAdmin
+            ? query(collection(db, 'company_services'), where('companyId', '==', targetCompId), limit(50))
+            : query(
+                collection(db, 'company_services'),
+                where('companyId', '==', targetCompId),
+                where('ownerId', '==', uid),
+                limit(50)
+              ),
           (snap) => setSelectedCompanyServices(snap.docs.map((d) => d.data() as CompanyService)),
           (err) => handleFirestoreError(err, OperationType.LIST, 'company_services')
         )
       );
       unsubs.push(
         onSnapshot(
-          query(collection(db, 'company_hours'), where('companyId', '==', targetCompId), limit(20)),
+          isAdmin
+            ? query(collection(db, 'company_hours'), where('companyId', '==', targetCompId), limit(20))
+            : query(
+                collection(db, 'company_hours'),
+                where('companyId', '==', targetCompId),
+                where('ownerId', '==', uid),
+                limit(20)
+              ),
           (snap) => setSelectedCompanySchedules(snap.docs.map((d) => d.data() as CompanySchedule)),
           (err) => handleFirestoreError(err, OperationType.LIST, 'company_hours')
         )
       );
       unsubs.push(
         onSnapshot(
-          query(collection(db, 'company_media'), where('companyId', '==', targetCompId), limit(30)),
+          isAdmin
+            ? query(collection(db, 'company_media'), where('companyId', '==', targetCompId), limit(30))
+            : query(
+                collection(db, 'company_media'),
+                where('companyId', '==', targetCompId),
+                where('ownerId', '==', uid),
+                limit(30)
+              ),
           (snap) => setSelectedCompanyMedia(snap.docs.map((d) => d.data() as CompanyMedia)),
           (err) => handleFirestoreError(err, OperationType.LIST, 'company_media')
         )
       );
       unsubs.push(
         onSnapshot(
-          query(collection(db, 'company_documents'), where('companyId', '==', targetCompId), limit(20)),
+          isAdmin
+            ? query(collection(db, 'company_documents'), where('companyId', '==', targetCompId), limit(20))
+            : query(
+                collection(db, 'company_documents'),
+                where('companyId', '==', targetCompId),
+                where('ownerId', '==', uid),
+                limit(20)
+              ),
           (snap) => setSelectedCompanyDocuments(snap.docs.map((d) => d.data() as CompanyDocument)),
           (err) => handleFirestoreError(err, OperationType.LIST, 'company_documents')
         )
@@ -1134,9 +1165,11 @@ export default function App() {
     }
 
     const targetProfile = allKnownProfiles.find((p) => p.id === targetId);
-    const canReadUnpublishedTarget =
+    const isOwnerOrNewlySavedProfile =
       Boolean(firebaseUser) &&
-      (isAdmin || (targetProfile && targetProfile.ownerId === firebaseUser?.uid));
+      (!targetProfile || targetProfile.ownerId === firebaseUser?.uid);
+    const canReadUnpublishedTarget =
+      Boolean(firebaseUser) && (isAdmin || isOwnerOrNewlySavedProfile);
 
     const unsubs: Array<() => void> = [];
 
@@ -1172,12 +1205,16 @@ export default function App() {
       )
     );
 
-    if (canReadUnpublishedTarget) {
-      const targetSrvQuery = query(
-        collection(db, 'professional_services'),
-        where('profileId', '==', targetId),
-        limit(50)
-      );
+    if (canReadUnpublishedTarget && firebaseUser) {
+      const uid = firebaseUser.uid;
+      const targetSrvQuery = isAdmin
+        ? query(collection(db, 'professional_services'), where('profileId', '==', targetId), limit(50))
+        : query(
+            collection(db, 'professional_services'),
+            where('profileId', '==', targetId),
+            where('ownerId', '==', uid),
+            limit(50)
+          );
       unsubs.push(
         onSnapshot(
           targetSrvQuery,
@@ -1188,11 +1225,14 @@ export default function App() {
         )
       );
 
-      const targetSchedQuery = query(
-        collection(db, 'availability_schedules'),
-        where('profileId', '==', targetId),
-        limit(14)
-      );
+      const targetSchedQuery = isAdmin
+        ? query(collection(db, 'availability_schedules'), where('profileId', '==', targetId), limit(14))
+        : query(
+            collection(db, 'availability_schedules'),
+            where('profileId', '==', targetId),
+            where('ownerId', '==', uid),
+            limit(14)
+          );
       unsubs.push(
         onSnapshot(
           targetSchedQuery,
@@ -1203,11 +1243,14 @@ export default function App() {
         )
       );
 
-      const targetMediaQuery = query(
-        collection(db, 'professional_media'),
-        where('profileId', '==', targetId),
-        limit(20)
-      );
+      const targetMediaQuery = isAdmin
+        ? query(collection(db, 'professional_media'), where('profileId', '==', targetId), limit(20))
+        : query(
+            collection(db, 'professional_media'),
+            where('profileId', '==', targetId),
+            where('ownerId', '==', uid),
+            limit(20)
+          );
       unsubs.push(
         onSnapshot(
           targetMediaQuery,

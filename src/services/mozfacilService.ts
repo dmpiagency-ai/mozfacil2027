@@ -133,10 +133,13 @@ export async function recordAuditLog(params: {
 }): Promise<void> {
   const logId = sanitizeId(`log_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
   const path = `audit_logs/${logId}`;
+  const effectiveActorId = auth.currentUser?.uid
+    ? sanitizeId(auth.currentUser.uid)
+    : sanitizeId(params.actorId);
   try {
     await setDoc(doc(db, 'audit_logs', logId), {
       id: logId,
-      actorId: sanitizeId(params.actorId),
+      actorId: effectiveActorId,
       actorName: clampStr(params.actorName, VALIDATION_LIMITS.DISPLAY_NAME_MAX, 'Utilizador'),
       operation: params.operation,
       targetCollection: clampStr(params.targetCollection, 80, 'system'),
@@ -997,6 +1000,9 @@ export async function proposeOrSelectCategory(params: {
       }
 
       createdNew = true;
+      const effectiveCreatorId = auth.currentUser?.uid
+        ? sanitizeId(auth.currentUser.uid)
+        : sanitizeId(params.actorId);
       const reviewStatus: CategoryReviewStatus = params.isAdmin ? 'approved' : 'pending';
       const newCategoryDoc = {
         id: categoryId,
@@ -1007,8 +1013,8 @@ export async function proposeOrSelectCategory(params: {
           ? sanitizeId(params.parentCategoryId)
           : '',
         reviewStatus,
-        creatorId: sanitizeId(params.actorId),
-        reviewerId: params.isAdmin ? sanitizeId(params.actorId) : '',
+        creatorId: effectiveCreatorId,
+        reviewerId: params.isAdmin ? effectiveCreatorId : '',
         canonicalCategoryId: '',
         activityField1Label: clampStr(
           params.activityField1Label,
@@ -1236,9 +1242,12 @@ export function validateProfessionalBusinessRequirements(
 export async function saveProfessionalProfileComplete(
   payload: SaveProfilePayload
 ): Promise<string> {
+  const effectiveOwnerId = auth.currentUser?.uid
+    ? sanitizeId(auth.currentUser.uid)
+    : sanitizeId(payload.ownerId);
   const profileId = payload.profileId
     ? sanitizeId(payload.profileId)
-    : sanitizeId(`prof_${payload.ownerId.slice(0, 20)}_${Date.now()}`);
+    : sanitizeId(`prof_${effectiveOwnerId.slice(0, 20)}_${Date.now()}`);
   const profilePath = `professional_profiles/${profileId}`;
 
   const businessCheck = validateProfessionalBusinessRequirements(payload);
@@ -1253,12 +1262,13 @@ export async function saveProfessionalProfileComplete(
   // across ALL explicit submission operations (including 'draft', 'pending_review', and 'published').
   const initialSubMeta = resolveProfessionalOrEmployeeSubmissionType({
     isUpdate: Boolean(payload.profileId),
+    publicationStatus: payload.publicationStatus,
     profileType: payload.profileType,
     responsibleRole: payload.responsibleRole,
     isEmployeeSubmission: payload.isEmployeeSubmission,
   });
   const preCheckConsent = validateMandatoryLegalConsent({
-    userId: sanitizeId(payload.ownerId),
+    userId: effectiveOwnerId,
     entityId: profileId,
     submissionType: initialSubMeta.submissionType,
     entityType: initialSubMeta.entityType,
@@ -1306,6 +1316,7 @@ export async function saveProfessionalProfileComplete(
 
   try {
     const profileRef = doc(db, 'professional_profiles', profileId);
+    const hasExistingId = Boolean(payload.profileId);
 
     const [
       existingSnap,
@@ -1315,39 +1326,52 @@ export async function saveProfessionalProfileComplete(
       existingMediaSnap,
       primaryCatSnap,
     ] = await Promise.all([
-      getDoc(profileRef),
-      getDocs(
-        query(
-          collection(db, 'professional_specialties'),
-          where('profileId', '==', profileId),
-          where('ownerId', '==', payload.ownerId)
-        )
-      ),
-      getDocs(
-        query(
-          collection(db, 'professional_services'),
-          where('profileId', '==', profileId),
-          where('ownerId', '==', payload.ownerId)
-        )
-      ),
-      getDocs(
-        query(
-          collection(db, 'availability_schedules'),
-          where('profileId', '==', profileId),
-          where('ownerId', '==', payload.ownerId)
-        )
-      ),
-      getDocs(
-        query(
-          collection(db, 'professional_media'),
-          where('profileId', '==', profileId),
-          where('ownerId', '==', payload.ownerId)
-        )
-      ),
+      hasExistingId ? getDoc(profileRef) : Promise.resolve(null),
+      hasExistingId
+        ? getDocs(
+            query(
+              collection(db, 'professional_specialties'),
+              where('profileId', '==', profileId),
+              where('ownerId', '==', effectiveOwnerId)
+            )
+          )
+        : Promise.resolve(null),
+      hasExistingId
+        ? getDocs(
+            query(
+              collection(db, 'professional_services'),
+              where('profileId', '==', profileId),
+              where('ownerId', '==', effectiveOwnerId)
+            )
+          )
+        : Promise.resolve(null),
+      hasExistingId
+        ? getDocs(
+            query(
+              collection(db, 'availability_schedules'),
+              where('profileId', '==', profileId),
+              where('ownerId', '==', effectiveOwnerId)
+            )
+          )
+        : Promise.resolve(null),
+      hasExistingId
+        ? getDocs(
+            query(
+              collection(db, 'professional_media'),
+              where('profileId', '==', profileId),
+              where('ownerId', '==', effectiveOwnerId)
+            )
+          )
+        : Promise.resolve(null),
       payload.primaryCategoryId
         ? getDoc(doc(db, 'professional_categories', sanitizeId(payload.primaryCategoryId)))
         : Promise.resolve(null),
     ]);
+
+    const existingSpecDocs = existingSpecSnap ? existingSpecSnap.docs : [];
+    const existingSrvDocs = existingSrvSnap ? existingSrvSnap.docs : [];
+    const existingSchedDocs = existingSchedSnap ? existingSchedSnap.docs : [];
+    const existingMediaDocs = existingMediaSnap ? existingMediaSnap.docs : [];
 
     let resolvedPrimaryCategoryId = payload.primaryCategoryId
       ? sanitizeId(payload.primaryCategoryId)
@@ -1392,8 +1416,8 @@ export async function saveProfessionalProfileComplete(
       effectivePublicationStatus = 'pending_review';
     }
 
-    const isUpdate = existingSnap.exists();
-    const existingData = isUpdate ? (existingSnap.data() as ProfessionalProfile) : null;
+    const isUpdate = Boolean(existingSnap && existingSnap.exists());
+    const existingData = isUpdate && existingSnap ? (existingSnap.data() as ProfessionalProfile) : null;
 
     // Preserve phoneVerified if already verified by Admin (and phone was not changed) OR verified via Firebase Phone Auth
     const phoneValidation = validateMozambiquePhone(payload.phone);
@@ -1423,12 +1447,13 @@ export async function saveProfessionalProfileComplete(
 
     const resolvedSubMeta = resolveProfessionalOrEmployeeSubmissionType({
       isUpdate,
+      publicationStatus: effectivePublicationStatus,
       profileType: payload.profileType,
       responsibleRole: payload.responsibleRole,
       isEmployeeSubmission: payload.isEmployeeSubmission,
     });
     const consentValidation = validateMandatoryLegalConsent({
-      userId: sanitizeId(payload.ownerId),
+      userId: effectiveOwnerId,
       entityId: profileId,
       submissionType: resolvedSubMeta.submissionType,
       entityType: resolvedSubMeta.entityType,
@@ -1451,7 +1476,7 @@ export async function saveProfessionalProfileComplete(
 
     const baseProfileData = {
       id: profileId,
-      ownerId: sanitizeId(payload.ownerId),
+      ownerId: effectiveOwnerId,
       profileType: payload.profileType,
       displayName: clampStr(payload.displayName, VALIDATION_LIMITS.DISPLAY_NAME_MAX, ''),
       responsibleName: clampStr(
@@ -1544,6 +1569,42 @@ export async function saveProfessionalProfileComplete(
 
     const batch = writeBatch(db);
 
+    // If a primary category was selected from the built-in catalog and doesn't exist in Firestore yet,
+    // persist it in the same atomic batch so isPublishableProfile getAfter(...) succeeds.
+    if (
+      resolvedPrimaryCategoryId &&
+      resolvedPrimaryCategoryName.length >= 2 &&
+      (!primaryCatSnap || !primaryCatSnap.exists())
+    ) {
+      batch.set(doc(db, 'professional_categories', resolvedPrimaryCategoryId), {
+        id: resolvedPrimaryCategoryId,
+        originalName: clampStr(
+          resolvedPrimaryCategoryName,
+          VALIDATION_LIMITS.CATEGORY_NAME_MAX,
+          'Profissão'
+        ),
+        normalizedName: clampStr(
+          normalizeCategoryName(resolvedPrimaryCategoryName),
+          VALIDATION_LIMITS.CATEGORY_NAME_MAX,
+          'profissao'
+        ),
+        categoryType: 'profession',
+        parentCategoryId: '',
+        reviewStatus: 'pending',
+        creatorId: effectiveOwnerId,
+        reviewerId: '',
+        canonicalCategoryId: '',
+        activityField1Label: '',
+        activityField1Placeholder: '',
+        activityField1Required: false,
+        activityField2Label: '',
+        activityField2Placeholder: '',
+        activityField2Required: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
     // 0. Persist immutable versioned ConsentRecord in `/consent_records/{consentId}`
     batch.set(doc(db, 'consent_records', consentDraft.id), {
       ...consentDraft,
@@ -1571,7 +1632,7 @@ export async function saveProfessionalProfileComplete(
     for (const spec of boundedSpecialties) {
       const assocId = sanitizeId(`pspec_${profileId}_${spec.id}`).slice(0, 120);
       incomingSpecAssocIds.add(assocId);
-      const existingSpecDoc = existingSpecSnap.docs.find((d) => d.id === assocId);
+      const existingSpecDoc = existingSpecDocs.find((d) => d.id === assocId);
       const specRef = doc(db, 'professional_specialties', assocId);
       if (existingSpecDoc) {
         batch.update(specRef, {
@@ -1584,7 +1645,7 @@ export async function saveProfessionalProfileComplete(
         batch.set(specRef, {
           id: assocId,
           profileId,
-          ownerId: sanitizeId(payload.ownerId),
+          ownerId: effectiveOwnerId,
           categoryId: sanitizeId(spec.id),
           specialtyName: clampStr(spec.name, VALIDATION_LIMITS.CATEGORY_NAME_MAX, ''),
           publicationStatus: effectivePublicationStatus,
@@ -1593,7 +1654,7 @@ export async function saveProfessionalProfileComplete(
         });
       }
     }
-    for (const oldSpecDoc of existingSpecSnap.docs) {
+    for (const oldSpecDoc of existingSpecDocs) {
       if (!incomingSpecAssocIds.has(oldSpecDoc.id)) {
         batch.delete(oldSpecDoc.ref);
       }
@@ -1607,12 +1668,12 @@ export async function saveProfessionalProfileComplete(
         ? sanitizeId(srv.id)
         : sanitizeId(`srv_${profileId}_${i}_${Date.now()}`);
       incomingSrvIds.add(srvId);
-      const existingSrvDoc = existingSrvSnap.docs.find((d) => d.id === srvId);
+      const existingSrvDoc = existingSrvDocs.find((d) => d.id === srvId);
       const srvRef = doc(db, 'professional_services', srvId);
       const srvData = {
         id: srvId,
         profileId,
-        ownerId: sanitizeId(payload.ownerId),
+        ownerId: effectiveOwnerId,
         serviceName: clampStr(srv.serviceName, VALIDATION_LIMITS.SERVICE_NAME_MAX, ''),
         description: clampStr(srv.description, VALIDATION_LIMITS.SERVICE_DESC_MAX, ''),
         conditions: clampStr(srv.conditions, VALIDATION_LIMITS.SERVICE_CONDITIONS_MAX, ''),
@@ -1646,7 +1707,7 @@ export async function saveProfessionalProfileComplete(
         });
       }
     }
-    for (const oldSrvDoc of existingSrvSnap.docs) {
+    for (const oldSrvDoc of existingSrvDocs) {
       if (!incomingSrvIds.has(oldSrvDoc.id)) {
         batch.delete(oldSrvDoc.ref);
       }
@@ -1655,7 +1716,7 @@ export async function saveProfessionalProfileComplete(
     // 3. Sync availability_schedules in batch
     for (const sched of boundedSchedules) {
       const schedId = sanitizeId(`sched_${profileId}_${sched.dayOfWeek}`);
-      const existingSchedDoc = existingSchedSnap.docs.find((d) => d.id === schedId);
+      const existingSchedDoc = existingSchedDocs.find((d) => d.id === schedId);
       const schedRef = doc(db, 'availability_schedules', schedId);
       if (existingSchedDoc) {
         batch.update(schedRef, {
@@ -1672,7 +1733,7 @@ export async function saveProfessionalProfileComplete(
         batch.set(schedRef, {
           id: schedId,
           profileId,
-          ownerId: sanitizeId(payload.ownerId),
+          ownerId: effectiveOwnerId,
           dayOfWeek: sched.dayOfWeek,
           dayLabel: clampStr(sched.dayLabel, 40, 'Dia'),
           isOpen: Boolean(sched.isOpen),
@@ -1694,7 +1755,7 @@ export async function saveProfessionalProfileComplete(
         ? sanitizeId(m.id)
         : sanitizeId(`med_${profileId}_${i}_${Date.now()}`);
       incomingMediaIds.add(mediaId);
-      const existingMediaDoc = existingMediaSnap.docs.find((d) => d.id === mediaId);
+      const existingMediaDoc = existingMediaDocs.find((d) => d.id === mediaId);
       const mediaRef = doc(db, 'professional_media', mediaId);
       if (existingMediaDoc) {
         batch.update(mediaRef, {
@@ -1709,7 +1770,7 @@ export async function saveProfessionalProfileComplete(
         batch.set(mediaRef, {
           id: mediaId,
           profileId,
-          ownerId: sanitizeId(payload.ownerId),
+          ownerId: effectiveOwnerId,
           fileType: m.fileType,
           caption: clampStr(m.caption, VALIDATION_LIMITS.MEDIA_CAPTION_MAX, ''),
           storageRef: clampStr(m.storageRef, VALIDATION_LIMITS.MEDIA_STORAGE_REF_MAX, ''),
@@ -1720,7 +1781,7 @@ export async function saveProfessionalProfileComplete(
         });
       }
     }
-    for (const oldMedia of existingMediaSnap.docs) {
+    for (const oldMedia of existingMediaDocs) {
       if (!incomingMediaIds.has(oldMedia.id)) {
         batch.delete(oldMedia.ref);
       }
@@ -1730,7 +1791,7 @@ export async function saveProfessionalProfileComplete(
     const logId = sanitizeId(`log_prof_${profileId}_${Date.now()}`);
     batch.set(doc(db, 'audit_logs', logId), {
       id: logId,
-      actorId: sanitizeId(payload.ownerId),
+      actorId: effectiveOwnerId,
       actorName: clampStr(payload.actorName, VALIDATION_LIMITS.DISPLAY_NAME_MAX, 'Profissional'),
       operation: isUpdate ? 'profile_updated' : 'profile_created',
       targetCollection: 'professional_profiles',
@@ -2478,6 +2539,9 @@ export async function proposeOrSelectCompanyCategory(params: {
       }
 
       createdNew = true;
+      const effectiveCreatorId = auth.currentUser?.uid
+        ? sanitizeId(auth.currentUser.uid)
+        : sanitizeId(params.actorId);
       const reviewStatus: CategoryReviewStatus = params.isAdmin ? 'approved' : 'pending';
       const newCategoryDoc: CompanyCategory = {
         id: categoryId,
@@ -2485,7 +2549,7 @@ export async function proposeOrSelectCompanyCategory(params: {
         normalizedName: clampStr(normalized, VALIDATION_LIMITS.CATEGORY_NAME_MAX, 'categoria'),
         entityType: params.entityType || 'all',
         reviewStatus,
-        creatorId: sanitizeId(params.actorId),
+        creatorId: effectiveCreatorId,
         subcategories: [],
         createdAt: Timestamp.now(),
         updatedAt: Timestamp.now(),
@@ -2666,9 +2730,12 @@ export function validateCompanyBusinessRequirements(
 export async function saveCompanyProfileComplete(
   payload: SaveCompanyPayload
 ): Promise<string> {
+  const effectiveOwnerId = auth.currentUser?.uid
+    ? sanitizeId(auth.currentUser.uid)
+    : sanitizeId(payload.ownerId);
   const companyId = payload.companyId
     ? sanitizeId(payload.companyId)
-    : sanitizeId(`comp_${payload.ownerId.slice(0, 20)}_${Date.now()}`);
+    : sanitizeId(`comp_${effectiveOwnerId.slice(0, 20)}_${Date.now()}`);
   const companyPath = `companies/${companyId}`;
 
   const companyBusinessCheck = validateCompanyBusinessRequirements(payload);
@@ -2686,7 +2753,7 @@ export async function saveCompanyProfileComplete(
     : 'company_registration';
 
   const preCheckCompanyConsent = validateMandatoryLegalConsent({
-    userId: sanitizeId(payload.ownerId),
+    userId: effectiveOwnerId,
     entityId: companyId,
     submissionType: initialSubmissionType,
     entityType: 'company',
@@ -2723,6 +2790,10 @@ export async function saveCompanyProfileComplete(
   let isUpdate = false;
   try {
     const compRef = doc(db, 'companies', companyId);
+    const hasExistingCompanyId = Boolean(payload.companyId);
+    const cleanCatId = payload.primaryCategoryId
+      ? sanitizeId(payload.primaryCategoryId)
+      : '';
 
     const [
       existingSnap,
@@ -2732,46 +2803,59 @@ export async function saveCompanyProfileComplete(
       existingDocsSnap,
       primaryCatSnap,
     ] = await Promise.all([
-      getDoc(compRef),
-      getDocs(
-        query(
-          collection(db, 'company_services'),
-          where('companyId', '==', companyId),
-          where('ownerId', '==', payload.ownerId)
-        )
-      ),
-      getDocs(
-        query(
-          collection(db, 'company_hours'),
-          where('companyId', '==', companyId),
-          where('ownerId', '==', payload.ownerId)
-        )
-      ),
-      getDocs(
-        query(
-          collection(db, 'company_media'),
-          where('companyId', '==', companyId),
-          where('ownerId', '==', payload.ownerId)
-        )
-      ),
-      getDocs(
-        query(
-          collection(db, 'company_documents'),
-          where('companyId', '==', companyId),
-          where('ownerId', '==', payload.ownerId)
-        )
-      ),
-      payload.primaryCategoryId
-        ? getDoc(doc(db, 'company_categories', sanitizeId(payload.primaryCategoryId)))
+      hasExistingCompanyId ? getDoc(compRef) : Promise.resolve(null),
+      hasExistingCompanyId
+        ? getDocs(
+            query(
+              collection(db, 'company_services'),
+              where('companyId', '==', companyId),
+              where('ownerId', '==', effectiveOwnerId)
+            )
+          )
+        : Promise.resolve(null),
+      hasExistingCompanyId
+        ? getDocs(
+            query(
+              collection(db, 'company_hours'),
+              where('companyId', '==', companyId),
+              where('ownerId', '==', effectiveOwnerId)
+            )
+          )
+        : Promise.resolve(null),
+      hasExistingCompanyId
+        ? getDocs(
+            query(
+              collection(db, 'company_media'),
+              where('companyId', '==', companyId),
+              where('ownerId', '==', effectiveOwnerId)
+            )
+          )
+        : Promise.resolve(null),
+      hasExistingCompanyId
+        ? getDocs(
+            query(
+              collection(db, 'company_documents'),
+              where('companyId', '==', companyId),
+              where('ownerId', '==', effectiveOwnerId)
+            )
+          )
+        : Promise.resolve(null),
+      cleanCatId && cleanCatId !== 'comp_cat_rascunho'
+        ? getDoc(doc(db, 'company_categories', cleanCatId))
         : Promise.resolve(null),
     ]);
 
-    let resolvedPrimaryCategoryId = payload.primaryCategoryId
-      ? sanitizeId(payload.primaryCategoryId)
+    const existingSrvDocs = existingSrvSnap ? existingSrvSnap.docs : [];
+    const existingSchedDocs = existingSchedSnap ? existingSchedSnap.docs : [];
+    const existingMediaDocs = existingMediaSnap ? existingMediaSnap.docs : [];
+    const existingDocsDocs = existingDocsSnap ? existingDocsSnap.docs : [];
+
+    const resolvedPrimaryCategoryId = cleanCatId
+      ? cleanCatId
       : payload.publicationStatus === 'draft'
       ? 'comp_cat_rascunho'
       : '';
-    let resolvedPrimaryCategoryName = clampStr(
+    const resolvedPrimaryCategoryName = clampStr(
       payload.primaryCategoryName ||
         (payload.publicationStatus === 'draft' ? 'Em definição' : ''),
       VALIDATION_LIMITS.CATEGORY_NAME_MAX,
@@ -2793,8 +2877,8 @@ export async function saveCompanyProfileComplete(
       effectivePublicationStatus = 'pending_review';
     }
 
-    isUpdate = existingSnap.exists();
-    const existingData = isUpdate ? (existingSnap.data() as CompanyProfile) : null;
+    isUpdate = Boolean(existingSnap && existingSnap.exists());
+    const existingData = isUpdate && existingSnap ? (existingSnap.data() as CompanyProfile) : null;
 
     // Check phone verification token
     const phoneValidation = validateMozambiquePhone(payload.phone);
@@ -2825,7 +2909,7 @@ export async function saveCompanyProfileComplete(
     const preservedCompanyVerified = isUpdate && Boolean(existingData?.companyVerified);
 
     const companyConsentValidation = validateMandatoryLegalConsent({
-      userId: sanitizeId(payload.ownerId),
+      userId: effectiveOwnerId,
       entityId: companyId,
       submissionType: isUpdate
         ? 'company_update'
@@ -2855,7 +2939,7 @@ export async function saveCompanyProfileComplete(
 
     const baseCompanyData = {
       id: companyId,
-      ownerId: sanitizeId(payload.ownerId),
+      ownerId: effectiveOwnerId,
       entityType: payload.entityType,
       officialName: clampStr(
         payload.officialName.trim() || fallbackCompanyName,
@@ -2965,11 +3049,11 @@ export async function saveCompanyProfileComplete(
         : sanitizeId(`csrv_${companyId}_${i}_${Date.now()}`);
       incomingSrvIds.add(srvId);
 
-      const existingDoc = existingSrvSnap.docs.find((d) => d.id === srvId);
+      const existingDoc = existingSrvDocs.find((d) => d.id === srvId);
       const srvRef = doc(db, 'company_services', srvId);
       const srvData = {
         companyId,
-        ownerId: sanitizeId(payload.ownerId),
+        ownerId: effectiveOwnerId,
         serviceName: clampStr(srv.serviceName, VALIDATION_LIMITS.SERVICE_NAME_MAX, ''),
         description: clampStr(srv.description, VALIDATION_LIMITS.SERVICE_DESC_MAX, ''),
         conditions: clampStr(srv.conditions, VALIDATION_LIMITS.SERVICE_CONDITIONS_MAX, ''),
@@ -2991,7 +3075,7 @@ export async function saveCompanyProfileComplete(
         });
       }
     }
-    for (const oldDoc of existingSrvSnap.docs) {
+    for (const oldDoc of existingSrvDocs) {
       if (!incomingSrvIds.has(oldDoc.id)) {
         batch.delete(oldDoc.ref);
       }
@@ -3002,11 +3086,11 @@ export async function saveCompanyProfileComplete(
     for (const sched of boundedSchedules) {
       const schedId = sanitizeId(`chour_${companyId}_${sched.dayOfWeek}`);
       incomingSchedIds.add(schedId);
-      const existingDoc = existingSchedSnap.docs.find((d) => d.id === schedId);
+      const existingDoc = existingSchedDocs.find((d) => d.id === schedId);
       const schedRef = doc(db, 'company_hours', schedId);
       const schedData = {
         companyId,
-        ownerId: sanitizeId(payload.ownerId),
+        ownerId: effectiveOwnerId,
         dayOfWeek: Math.max(0, Math.min(6, sched.dayOfWeek)),
         dayLabel: clampStr(sched.dayLabel, 40, 'Dia'),
         isOpen: Boolean(sched.isOpen),
@@ -3027,7 +3111,7 @@ export async function saveCompanyProfileComplete(
         });
       }
     }
-    for (const oldDoc of existingSchedSnap.docs) {
+    for (const oldDoc of existingSchedDocs) {
       if (!incomingSchedIds.has(oldDoc.id)) {
         batch.delete(oldDoc.ref);
       }
@@ -3039,11 +3123,11 @@ export async function saveCompanyProfileComplete(
       const m = boundedMedia[i];
       const mId = m.id ? sanitizeId(m.id) : sanitizeId(`cmed_${companyId}_${i}_${Date.now()}`);
       incomingMediaIds.add(mId);
-      const existingDoc = existingMediaSnap.docs.find((d) => d.id === mId);
+      const existingDoc = existingMediaDocs.find((d) => d.id === mId);
       const mRef = doc(db, 'company_media', mId);
       const mData = {
         companyId,
-        ownerId: sanitizeId(payload.ownerId),
+        ownerId: effectiveOwnerId,
         fileType: m.fileType,
         caption: clampStr(m.caption, VALIDATION_LIMITS.MEDIA_CAPTION_MAX, ''),
         storageRef: clampStr(m.storageRef, VALIDATION_LIMITS.MEDIA_STORAGE_REF_MAX, ''),
@@ -3062,7 +3146,7 @@ export async function saveCompanyProfileComplete(
         });
       }
     }
-    for (const oldDoc of existingMediaSnap.docs) {
+    for (const oldDoc of existingMediaDocs) {
       if (!incomingMediaIds.has(oldDoc.id)) {
         batch.delete(oldDoc.ref);
       }
@@ -3074,11 +3158,11 @@ export async function saveCompanyProfileComplete(
       const d = boundedDocs[i];
       const dId = d.id ? sanitizeId(d.id) : sanitizeId(`cdoc_${companyId}_${i}_${Date.now()}`);
       incomingDocIds.add(dId);
-      const existingDoc = existingDocsSnap.docs.find((item) => item.id === dId);
+      const existingDoc = existingDocsDocs.find((item) => item.id === dId);
       const dRef = doc(db, 'company_documents', dId);
       const dData = {
         companyId,
-        ownerId: sanitizeId(payload.ownerId),
+        ownerId: effectiveOwnerId,
         docType: d.docType,
         title: clampStr(d.title, 120, 'Documento de Verificação'),
         fileName: clampStr(d.fileName, 120, 'ficheiro'),
@@ -3097,7 +3181,7 @@ export async function saveCompanyProfileComplete(
         });
       }
     }
-    for (const oldDoc of existingDocsSnap.docs) {
+    for (const oldDoc of existingDocsDocs) {
       if (!incomingDocIds.has(oldDoc.id)) {
         batch.delete(oldDoc.ref);
       }
@@ -3107,7 +3191,7 @@ export async function saveCompanyProfileComplete(
     const auditId = sanitizeId(`audit_comp_${companyId}_${Date.now()}`);
     batch.set(doc(db, 'audit_logs', auditId), {
       id: auditId,
-      actorId: sanitizeId(payload.ownerId),
+      actorId: effectiveOwnerId,
       actorName: clampStr(payload.actorName, VALIDATION_LIMITS.DISPLAY_NAME_MAX, 'Titular'),
       operation: isUpdate ? 'company_updated' : 'company_created',
       targetCollection: 'companies',
@@ -3541,18 +3625,6 @@ export async function submitPublicPlace(
       ? Math.max(0, Math.min(100000, Math.round(payload.gpsAccuracyMeters * 10) / 10))
       : 0;
 
-  const deterministicId = buildPublicPlaceDeterministicId(
-    cleanName,
-    cleanProvince,
-    cleanDistrict,
-    cleanNeighborhood
-  );
-  const placeId =
-    targetStatus === 'draft' && payload.existingPlaceId
-      ? sanitizeId(payload.existingPlaceId)
-      : deterministicId;
-  const placePath = `public_places/${placeId}`;
-
   const contributorId = auth.currentUser?.uid
     ? sanitizeId(auth.currentUser.uid)
     : 'community';
@@ -3562,6 +3634,19 @@ export async function submitPublicPlace(
       'Para guardar um rascunho de instituição pública e continuar mais tarde, primeiro entre na sua conta MozFácil.'
     );
   }
+
+  const deterministicId = buildPublicPlaceDeterministicId(
+    cleanName,
+    cleanProvince,
+    cleanDistrict,
+    cleanNeighborhood
+  );
+  const placeId = payload.existingPlaceId
+    ? sanitizeId(payload.existingPlaceId)
+    : targetStatus === 'draft'
+    ? sanitizeId(`place_draft_${contributorId.slice(0, 16)}_${Date.now()}`)
+    : deterministicId;
+  const placePath = `public_places/${placeId}`;
 
   if (payload.existingPlaces && payload.existingPlaces.length > 0) {
     const duplicate = payload.existingPlaces.find(
@@ -3584,24 +3669,26 @@ export async function submitPublicPlace(
   const placeRef = doc(db, 'public_places', placeId);
   let isUpdatingExisting = false;
 
-  try {
-    const existingSnap = await getDoc(placeRef);
-    if (existingSnap.exists()) {
-      const existingData = existingSnap.data() as PublicPlace;
-      if (
-        existingData.publicationStatus === 'draft' &&
-        existingData.contributorId === contributorId
-      ) {
-        isUpdatingExisting = true;
-      } else {
-        throw new Error(
-          `A instituição "${existingData.placeName}" já se encontra registada nesta localização.`
-        );
+  if (Boolean(payload.existingPlaceId) || targetStatus !== 'draft') {
+    try {
+      const existingSnap = await getDoc(placeRef);
+      if (existingSnap.exists()) {
+        const existingData = existingSnap.data() as PublicPlace;
+        if (
+          existingData.publicationStatus === 'draft' &&
+          existingData.contributorId === contributorId
+        ) {
+          isUpdatingExisting = true;
+        } else {
+          throw new Error(
+            `A instituição "${existingData.placeName}" já se encontra registada nesta localização.`
+          );
+        }
       }
-    }
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('já se encontra registada')) {
-      throw err;
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('já se encontra registada')) {
+        throw err;
+      }
     }
   }
 

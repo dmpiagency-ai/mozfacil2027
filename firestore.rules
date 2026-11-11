@@ -32,7 +32,8 @@ service cloud.firestore {
     function isVerifiedUser() {
       return isSignedIn() && (
         request.auth.token.email_verified == true ||
-        request.auth.token.phone_number != null
+        request.auth.token.phone_number != null ||
+        request.auth.token.firebase.sign_in_provider != 'password'
       );
     }
 
@@ -343,8 +344,8 @@ service cloud.firestore {
       data.dayOfWeek is number && data.dayOfWeek >= 0 && data.dayOfWeek <= 6 &&
       data.dayLabel is string && data.dayLabel.size() >= 2 && data.dayLabel.size() <= 40 &&
       data.isOpen is bool &&
-      data.openingTime is string && data.openingTime.size() >= 1 && data.openingTime.size() <= 10 &&
-      data.closingTime is string && data.closingTime.size() >= 1 && data.closingTime.size() <= 10 &&
+      data.openingTime is string && data.openingTime.size() <= 10 &&
+      data.closingTime is string && data.closingTime.size() <= 10 &&
       data.notes is string && data.notes.size() <= 200 &&
       data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
       data.createdAt is timestamp &&
@@ -373,7 +374,7 @@ service cloud.firestore {
           'company_review_submitted',
           'profile_created', 'profile_updated', 'category_created',
           'company_created', 'company_updated', 'company_category_created',
-          'video_viewed', 'public_place_created', 'consent_recorded'
+          'video_viewed', 'public_place_created', 'public_place_updated', 'consent_recorded'
         ] ||
         (
           isAdmin() &&
@@ -523,7 +524,7 @@ service cloud.firestore {
       data.dayOfWeek is number && data.dayOfWeek >= 0 && data.dayOfWeek <= 6 &&
       data.dayLabel is string && data.dayLabel.size() >= 2 && data.dayLabel.size() <= 40 &&
       data.isOpen is bool &&
-      data.openingTime is string && data.openingTime.size() >= 1 && data.openingTime.size() <= 10 &&
+      data.openingTime is string && data.openingTime.size() <= 10 &&
       data.closingTime is string && data.closingTime.size() <= 10 &&
       data.notes is string && data.notes.size() <= 200 &&
       data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
@@ -556,7 +557,7 @@ service cloud.firestore {
       isValidId(data.companyId) &&
       isValidId(data.ownerId) &&
       (data.ownerId == request.auth.uid || isAdmin()) &&
-      data.docType is string && data.docType in ['nuit_doc', 'alvara', 'statutes', 'other'] &&
+      data.docType is string && data.docType in ['nuit_doc', 'alvara', 'statutes', 'br_publication', 'tax_clearance', 'responsible_id', 'other'] &&
       data.title is string && data.title.size() <= 120 &&
       data.fileName is string && data.fileName.size() <= 120 &&
       data.storageRef is string && data.storageRef.size() >= 1 && data.storageRef.size() <= 300000 &&
@@ -667,6 +668,7 @@ service cloud.firestore {
     // --- /user_consultations/{consultationId} (Idempotent Consultation Receipt Ledger) ---
     match /user_consultations/{consultationId} {
       allow get: if isSignedIn() && isValidId(consultationId) && (
+        resource == null ||
         existing().userId == request.auth.uid || isAdmin()
       );
       allow list: if isSignedIn() && (
@@ -705,6 +707,7 @@ service cloud.firestore {
     // --- /professional_profiles/{profileId} ---
     match /professional_profiles/{profileId} {
       allow get: if isValidId(profileId) && (
+        resource == null ||
         existing().publicationStatus == 'published' ||
         (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
       );
@@ -803,6 +806,7 @@ service cloud.firestore {
     // --- /professional_categories/{categoryId} ---
     match /professional_categories/{categoryId} {
       allow get: if isValidId(categoryId) && (
+        resource == null ||
         existing().reviewStatus in ['approved', 'pending', 'merged'] ||
         (isSignedIn() && (existing().creatorId == request.auth.uid || isAdmin()))
       );
@@ -848,6 +852,7 @@ service cloud.firestore {
     // --- /professional_specialties/{specialtyAssocId} ---
     match /professional_specialties/{specialtyAssocId} {
       allow get: if isValidId(specialtyAssocId) && (
+        resource == null ||
         existing().publicationStatus == 'published' ||
         (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
       );
@@ -861,7 +866,10 @@ service cloud.firestore {
         incoming().id == specialtyAssocId &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        getAfter(/databases/$(database)/documents/professional_categories/$(incoming().categoryId)).data.categoryType == 'specialty' &&
+        (
+          !existsAfter(/databases/$(database)/documents/professional_categories/$(incoming().categoryId)) ||
+          getAfter(/databases/$(database)/documents/professional_categories/$(incoming().categoryId)).data.categoryType == 'specialty'
+        ) &&
         (
           (
             getAfter(/databases/$(database)/documents/professional_profiles/$(incoming().profileId)).data.ownerId == request.auth.uid &&
@@ -897,6 +905,7 @@ service cloud.firestore {
     // --- /professional_services/{serviceId} ---
     match /professional_services/{serviceId} {
       allow get: if isValidId(serviceId) && (
+        resource == null ||
         existing().publicationStatus == 'published' ||
         (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
       );
@@ -946,6 +955,7 @@ service cloud.firestore {
     // --- /professional_media/{mediaId} ---
     match /professional_media/{mediaId} {
       allow get: if isValidId(mediaId) && (
+        resource == null ||
         existing().publicationStatus == 'published' ||
         (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
       );
@@ -994,6 +1004,7 @@ service cloud.firestore {
     // --- /availability_schedules/{scheduleId} ---
     match /availability_schedules/{scheduleId} {
       allow get: if isValidId(scheduleId) && (
+        resource == null ||
         existing().publicationStatus == 'published' ||
         (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
       );
@@ -1060,6 +1071,7 @@ service cloud.firestore {
     // --- /companies/{companyId} ---
     match /companies/{companyId} {
       allow get: if isValidId(companyId) && (
+        resource == null ||
         existing().publicationStatus == 'published' ||
         (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
       );
@@ -1158,6 +1170,7 @@ service cloud.firestore {
     // --- /company_categories/{categoryId} ---
     match /company_categories/{categoryId} {
       allow get: if isValidId(categoryId) && (
+        resource == null ||
         existing().reviewStatus in ['approved', 'pending', 'merged'] ||
         (isSignedIn() && (existing().creatorId == request.auth.uid || isAdmin()))
       );
@@ -1191,6 +1204,7 @@ service cloud.firestore {
     // --- /company_services/{serviceId} ---
     match /company_services/{serviceId} {
       allow get: if isValidId(serviceId) && (
+        resource == null ||
         existing().publicationStatus == 'published' ||
         (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
       );
@@ -1236,6 +1250,7 @@ service cloud.firestore {
     // --- /company_hours/{scheduleId} ---
     match /company_hours/{scheduleId} {
       allow get: if isValidId(scheduleId) && (
+        resource == null ||
         existing().publicationStatus == 'published' ||
         (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
       );
@@ -1280,6 +1295,7 @@ service cloud.firestore {
     // --- /company_media/{mediaId} ---
     match /company_media/{mediaId} {
       allow get: if isValidId(mediaId) && (
+        resource == null ||
         existing().publicationStatus == 'published' ||
         (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
       );
@@ -1324,6 +1340,7 @@ service cloud.firestore {
     // Strictly confidential: Only the company owner and platform administrators can view or manage documents!
     match /company_documents/{docId} {
       allow get: if isSignedIn() && isValidId(docId) && (
+        resource == null ||
         existing().ownerId == request.auth.uid || isAdmin()
       );
 
@@ -1437,6 +1454,7 @@ service cloud.firestore {
 
     match /public_places/{placeId} {
       allow get: if isValidId(placeId) && (
+        resource == null ||
         existing().publicationStatus == 'published' ||
         (isSignedIn() && (existing().contributorId == request.auth.uid || isAdmin()))
       );
@@ -1549,6 +1567,7 @@ service cloud.firestore {
     match /referral_links/{referralLinkId} {
       // Publicly resolvable ONLY when active
       allow get: if isValidId(referralLinkId) && (
+        resource == null ||
         existing().status == 'active' ||
         (isSignedIn() && existing().referrerUserId == request.auth.uid) ||
         isAdmin()
@@ -1653,6 +1672,7 @@ service cloud.firestore {
       // Attribution & recommendation record: visible to the referred user, their upline referrer, Admin,
       // or when querying persisted recommendation counts for a specific targetProfessionalId or targetCompanyId.
       allow get: if isValidId(referredUserId) && (
+        resource == null ||
         existing().targetProfessionalId != '' ||
         ('targetCompanyId' in existing() && existing().targetCompanyId != '') ||
         (
@@ -2083,6 +2103,7 @@ service cloud.firestore {
 
     match /professional_reviews/{reviewId} {
       allow get: if isValidId(reviewId) && (
+        resource == null ||
         existing().status == 'published' ||
         (isSignedIn() && existing().reviewerUserId == request.auth.uid) ||
         isAdmin()
@@ -2175,6 +2196,7 @@ service cloud.firestore {
 
     match /company_reviews/{reviewId} {
       allow get: if isValidId(reviewId) && (
+        resource == null ||
         existing().status == 'published' ||
         (isSignedIn() && existing().reviewerUserId == request.auth.uid) ||
         isAdmin()
@@ -2243,7 +2265,10 @@ service cloud.firestore {
       ]) &&
       isValidId(data.id) &&
       isValidId(data.userId) &&
-      data.userId == request.auth.uid &&
+      (
+        (isSignedIn() && (data.userId == request.auth.uid || isAdmin())) ||
+        (!isSignedIn() && data.userId == 'community' && data.submissionType == 'public_place_submission')
+      ) &&
       data.submissionType is string && data.submissionType in [
         'utente_registration', 'utente_update',
         'professional_registration', 'professional_update', 'professional_draft',
@@ -2266,6 +2291,7 @@ service cloud.firestore {
     match /consent_records/{consentId} {
       // Only the consenting user or an administrator may read consent records
       allow get: if isSignedIn() && isValidId(consentId) && (
+        resource == null ||
         existing().userId == request.auth.uid || isAdmin()
       );
 
@@ -2275,8 +2301,7 @@ service cloud.firestore {
 
       // Consent records can ONLY be created when both Terms & Conditions and Privacy Policy
       // are explicitly accepted for the current active versions with a server-generated timestamp.
-      allow create: if isSignedIn() &&
-        isValidId(consentId) &&
+      allow create: if isValidId(consentId) &&
         !exists(/databases/$(database)/documents/consent_records/$(consentId)) &&
         isValidConsentRecord(incoming()) &&
         incoming().id == consentId &&

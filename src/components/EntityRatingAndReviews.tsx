@@ -122,7 +122,8 @@ export const EntityRatingAndReviews: React.FC<EntityRatingAndReviewsProps> = ({
 
     const q = query(
       collection(db, collectionName),
-      where(filterField, '==', cleanId)
+      where(filterField, '==', cleanId),
+      where('status', '==', 'published')
     );
 
     const unsub = onSnapshot(
