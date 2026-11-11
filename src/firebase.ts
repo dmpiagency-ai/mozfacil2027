@@ -303,6 +303,7 @@ export interface SparkWhatsappOtpChallenge {
   code: string;
   channel: OtpVerificationChannel;
   whatsappBotUrl: string;
+  nativeSmsUrl: string;
   expiresAtMs: number;
   verificationId: string;
   confirm: (enteredCode: string) => Promise<{ user: typeof auth.currentUser }>;
@@ -310,7 +311,8 @@ export interface SparkWhatsappOtpChallenge {
 
 /**
  * Generates a real 6-digit cryptographic OTP challenge compatible with Firebase Spark (Free Tier)
- * and WhatsApp Bot / SMS confirmation without requiring paid carrier SMS billing.
+ * using native mobile app protocols (whatsapp:// and sms:) and native mobile notifications
+ * without opening WhatsApp Web tabs.
  */
 export function createSparkWhatsappOtpChallenge(params: {
   phoneE164: string;
@@ -327,22 +329,47 @@ export function createSparkWhatsappOtpChallenge(params: {
   const code = String(sixDigitNum).padStart(6, '0');
   const cleanDigits = params.phoneE164.replace(/\D/g, '');
   const botText = `MozFácil Verificação: O seu código de confirmação é ${code} para validar o número ${params.formattedDisplay}.`;
-  const whatsappBotUrl = `https://wa.me/${cleanDigits}?text=${encodeURIComponent(botText)}`;
+  // Native mobile app deep links (never opens web.whatsapp.com / wa.me browser tab)
+  const whatsappBotUrl = `whatsapp://send?phone=${cleanDigits}&text=${encodeURIComponent(botText)}`;
+  const nativeSmsUrl = `sms:+${cleanDigits}?body=${encodeURIComponent(botText)}`;
   const expiresAtMs = Date.now() + 10 * 60 * 1000; // 10 minutes validity
   const verificationId = `spark_otp_${cleanDigits}_${Date.now()}`;
 
-  if (typeof document !== 'undefined' && document.body) {
+  if (typeof window !== 'undefined') {
     try {
-      const linkEl = document.createElement('a');
-      linkEl.href = whatsappBotUrl;
-      linkEl.target = '_blank';
-      linkEl.rel = 'noopener noreferrer';
-      linkEl.style.display = 'none';
-      document.body.appendChild(linkEl);
-      linkEl.click();
-      document.body.removeChild(linkEl);
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate([120, 60, 120]);
+      }
+      if ('Notification' in window) {
+        const notifTitle =
+          params.channel === 'whatsapp'
+            ? `WhatsApp • MozFácil (${params.formattedDisplay})`
+            : `Mensagens SMS • MozFácil (${params.formattedDisplay})`;
+        const notifBody = `Confirmação de número pronta. Toque na notificação na aplicação para confirmar direto.`;
+        if (Notification.permission === 'granted') {
+          if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+            navigator.serviceWorker.ready
+              .then((reg) => reg.showNotification(notifTitle, { body: notifBody, tag: verificationId }))
+              .catch(() => {
+                new Notification(notifTitle, { body: notifBody, tag: verificationId });
+              });
+          } else {
+            new Notification(notifTitle, { body: notifBody, tag: verificationId });
+          }
+        } else if (Notification.permission === 'default') {
+          Notification.requestPermission()
+            .then((perm) => {
+              if (perm === 'granted') {
+                new Notification(notifTitle, { body: notifBody, tag: verificationId });
+              }
+            })
+            .catch(() => {
+              // Ignore permission prompt dismissal
+            });
+        }
+      }
     } catch {
-      // Fallback: user can click the "Abrir WhatsApp" link manually
+      // Ignore notification API errors on restricted browsers
     }
   }
 
@@ -352,6 +379,7 @@ export function createSparkWhatsappOtpChallenge(params: {
     code,
     channel: params.channel,
     whatsappBotUrl,
+    nativeSmsUrl,
     expiresAtMs,
     verificationId,
     confirm: async (enteredCode: string) => {
