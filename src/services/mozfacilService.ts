@@ -464,7 +464,7 @@ export async function saveUtenteRegistration(payload: SaveUtentePayload): Promis
           creditsBalance: VALIDATION_LIMITS.INITIAL_PACKAGE_CREDITS,
           consultationsCount: 0,
           role: 'visitor',
-          phoneVerified: Boolean(hasTokenVerifiedPhone || payload.phoneVerifiedByAuth),
+          phoneVerified: Boolean(hasTokenVerifiedPhone),
           emailVerified: hasTokenVerifiedEmail,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -497,9 +497,7 @@ export async function saveUtenteRegistration(payload: SaveUtentePayload): Promis
           marketingConsentAccepted: consentDraft.marketingConsentAccepted,
           latestConsentRecordId: consentDraft.id,
           consentAcceptedAt: serverTimestamp(),
-          phoneVerified: Boolean(
-            existing.phoneVerified || hasTokenVerifiedPhone || payload.phoneVerifiedByAuth
-          ),
+          phoneVerified: Boolean(existing.phoneVerified || hasTokenVerifiedPhone),
           updatedAt: serverTimestamp(),
         });
       }

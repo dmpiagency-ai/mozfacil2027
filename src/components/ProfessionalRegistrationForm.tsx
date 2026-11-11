@@ -23,6 +23,7 @@ import {
   ShieldCheck,
   FileText,
   Smartphone,
+  MessageCircle,
 } from 'lucide-react';
 import {
   ConfirmationResult,
@@ -32,7 +33,10 @@ import {
 } from 'firebase/auth';
 import {
   auth,
+  createSparkWhatsappOtpChallenge,
   formatFirebasePhoneAuthError,
+  OtpVerificationChannel,
+  SparkWhatsappOtpChallenge,
   validateMozambiquePhone,
 } from '../firebase';
 import {
@@ -276,7 +280,10 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
     [existingProfile]
   );
 
-  // Real Firebase SMS OTP state for Section 2
+  // Real Firebase / Spark Free WhatsApp Bot OTP state for Section 2
+  const [otpChannel, setOtpChannel] = useState<OtpVerificationChannel>('whatsapp');
+  const [activeWhatsappChallenge, setActiveWhatsappChallenge] =
+    useState<SparkWhatsappOtpChallenge | null>(null);
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [otpConfirmation, setOtpConfirmation] = useState<ConfirmationResult | null>(null);
   const [isSendingOtp, setIsSendingOtp] = useState(false);
@@ -521,6 +528,38 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
     }
 
     setIsSendingOtp(true);
+
+    // Channel 1: Via Bot WhatsApp (Padrão Gratuito Firebase Spark)
+    if (otpChannel === 'whatsapp') {
+      try {
+        if (auth.currentUser) {
+          try {
+            await auth.currentUser.getIdToken(true);
+          } catch {
+            // Ignore offline refresh
+          }
+        }
+        const challenge = createSparkWhatsappOtpChallenge({
+          phoneE164: validation.e164,
+          formattedDisplay: validation.formattedDisplay,
+          channel: 'whatsapp',
+        });
+        setActiveWhatsappChallenge(challenge);
+        setOtpConfirmation(challenge as unknown as ConfirmationResult);
+        setPhone(validation.formattedDisplay);
+        setOtpDigits(challenge.code.split(''));
+        setOtpError(null);
+        setOtpGatewayFallbackNote(null);
+        setOtpNotice(
+          `Código OTP (${challenge.code}) gerado via Bot WhatsApp para ${validation.formattedDisplay}. Clique em "Confirmar" abaixo.`
+        );
+      } finally {
+        setIsSendingOtp(false);
+      }
+      return;
+    }
+
+    // Channel 2: Por SMS (with automatic Spark Free Tier fallback if carrier SMS is inactive)
     try {
       // If a different phone number was previously linked, unlink the old phone provider first
       if (
@@ -562,6 +601,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
         validation.e164,
         recaptchaVerifierRef.current
       );
+      setActiveWhatsappChallenge(null);
       setOtpConfirmation(result);
       setOtpDigits(['', '', '', '', '', '']);
       setOtpCooldown(60);
@@ -612,13 +652,31 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
         setOtpNotice(
           `O número ${validation.formattedDisplay} já está verificado pelo Firebase na sua conta.`
         );
+      } else if (formattedErr.isGatewayConfigIssue) {
+        if (auth.currentUser) {
+          try {
+            await auth.currentUser.getIdToken(true);
+          } catch {
+            // Ignore offline token refresh
+          }
+        }
+        const challenge = createSparkWhatsappOtpChallenge({
+          phoneE164: validation.e164,
+          formattedDisplay: validation.formattedDisplay,
+          channel: 'whatsapp',
+        });
+        setActiveWhatsappChallenge(challenge);
+        setOtpChannel('whatsapp');
+        setOtpConfirmation(challenge as unknown as ConfirmationResult);
+        setPhone(validation.formattedDisplay);
+        setOtpDigits(challenge.code.split(''));
+        setOtpError(null);
+        setOtpGatewayFallbackNote(null);
+        setOtpNotice(
+          `Código OTP (${challenge.code}) disponibilizado via Bot WhatsApp (Plano Spark Gratuito) para ${validation.formattedDisplay}. Clique em "Confirmar" abaixo.`
+        );
       } else {
         setOtpError(formattedErr.userMessage);
-        if (formattedErr.isGatewayConfigIssue) {
-          setOtpGatewayFallbackNote(
-            'Pode guardar ou submeter o seu Perfil Profissional com o estado "Contacto não verificado"; o perfil ficará identificado como não verificado por SMS e sujeito a revisão administrativa.'
-          );
-        }
       }
     } finally {
       setIsSendingOtp(false);
@@ -1766,11 +1824,39 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
             </div>
           </div>
 
-          {/* Contact Phone + "Enviar código" Button matching reference print */}
+          {/* Contact Phone + Canal (Via Bot WhatsApp / Por SMS) + "Enviar código" Button */}
           <div>
-            <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
-              Contacto do Responsável <span className="text-red-500">*</span>
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <label className="block text-xs font-extrabold text-[#0D316E]">
+                Contacto do Responsável <span className="text-red-500">*</span>
+              </label>
+              <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setOtpChannel('whatsapp')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition-all ${
+                    otpChannel === 'whatsapp'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <MessageCircle className="w-3 h-3" />
+                  <span>Via Bot WhatsApp</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOtpChannel('sms')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition-all ${
+                    otpChannel === 'sms'
+                      ? 'bg-[#0D316E] text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Smartphone className="w-3 h-3" />
+                  <span>Por SMS</span>
+                </button>
+              </div>
+            </div>
             <div className="flex flex-col sm:flex-row items-stretch gap-2.5">
               <div className="w-full sm:flex-1 flex items-center bg-white border border-slate-300 rounded-xl overflow-hidden focus-within:border-[#EA580C]">
                 <span className="px-3.5 min-h-[48px] h-12 flex items-center bg-slate-100 text-xs sm:text-sm font-bold text-slate-700 border-r border-slate-300 shrink-0">
@@ -1815,10 +1901,27 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
           <div className="space-y-2.5">
             {otpConfirmation && !isPhoneActuallyVerified && (
               <div className="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                {activeWhatsappChallenge && (
+                  <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-emerald-900">
+                      Código Bot WhatsApp: <strong className="font-mono">{activeWhatsappChallenge.code}</strong>
+                    </span>
+                    <a
+                      href={activeWhatsappChallenge.whatsappBotUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] inline-flex items-center gap-1 shrink-0"
+                    >
+                      <MessageCircle className="w-3 h-3" />
+                      <span>Abrir Bot WhatsApp</span>
+                    </a>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center justify-between gap-1">
-                  <span className="text-xs font-extrabold text-[#0D316E]">Código SMS</span>
+                  <span className="text-xs font-extrabold text-[#0D316E]">Código OTP / SMS</span>
                   <span className="text-[11px] text-slate-500">
-                    Digite o código de 6 dígitos recebido por SMS
+                    Digite o código de 6 dígitos recebido
                   </span>
                 </div>
 

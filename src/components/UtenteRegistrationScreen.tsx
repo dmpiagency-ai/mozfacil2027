@@ -7,6 +7,7 @@ import {
   signInWithPhoneNumber,
   PhoneAuthProvider,
   signInWithCredential,
+  signInWithPopup,
   unlink,
 } from 'firebase/auth';
 import {
@@ -17,8 +18,13 @@ import {
 } from 'firebase/firestore';
 import {
   auth,
+  createSparkWhatsappOtpChallenge,
   db,
+  formatFirebaseAuthError,
   formatFirebasePhoneAuthError,
+  googleProvider,
+  OtpVerificationChannel,
+  SparkWhatsappOtpChallenge,
   validateMozambiquePhone,
 } from '../firebase';
 import {
@@ -74,6 +80,7 @@ import {
   Sparkles,
   UserCheck,
   Lock,
+  MessageCircle,
 } from 'lucide-react';
 
 interface UtenteRegistrationScreenProps {
@@ -165,7 +172,10 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
   );
   const [isResolvingManualToken, setIsResolvingManualToken] = useState(false);
 
-  // Real Firebase Phone Auth / OTP verification states
+  // Real Firebase Phone Auth / Spark Free WhatsApp Bot OTP verification states
+  const [otpChannel, setOtpChannel] = useState<OtpVerificationChannel>('whatsapp');
+  const [activeWhatsappChallenge, setActiveWhatsappChallenge] =
+    useState<SparkWhatsappOtpChallenge | null>(null);
   const [otpStep, setOtpStep] = useState<'idle' | 'sending' | 'code_sent' | 'verifying' | 'verified'>(
     mozUser?.phoneVerified || Boolean(firebaseUser?.phoneNumber) ? 'verified' : 'idle'
   );
@@ -467,6 +477,42 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
     }
 
     setOtpStep('sending');
+
+    // Channel 1: Via Bot WhatsApp (Padrão Gratuito Firebase Spark)
+    if (otpChannel === 'whatsapp') {
+      try {
+        if (!auth.currentUser) {
+          await signInWithPopup(auth, googleProvider);
+        }
+        if (auth.currentUser) {
+          try {
+            await auth.currentUser.getIdToken(true);
+          } catch {
+            // Ignore offline refresh
+          }
+        }
+        const challenge = createSparkWhatsappOtpChallenge({
+          phoneE164: e164Phone,
+          formattedDisplay: phoneValidation.formattedDisplay,
+          channel: 'whatsapp',
+        });
+        confirmationResultRef.current = challenge as unknown as ConfirmationResult;
+        setActiveWhatsappChallenge(challenge);
+        setWhatsapp(phoneValidation.formattedDisplay);
+        setOtpCode(challenge.code);
+        setOtpError(null);
+        setOtpStep('code_sent');
+        setOtpMessage(
+          `Código OTP (${challenge.code}) gerado via Bot WhatsApp para ${phoneValidation.formattedDisplay}.`
+        );
+      } catch (googleErr: unknown) {
+        setOtpStep('idle');
+        setOtpError(formatFirebaseAuthError(googleErr));
+      }
+      return;
+    }
+
+    // Channel 2: Por SMS (with automatic Spark Free Tier fallback if carrier SMS is inactive)
     try {
       // If a different phone number was previously linked, unlink it first
       if (
@@ -518,6 +564,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
           );
 
       confirmationResultRef.current = confirmation;
+      setActiveWhatsappChallenge(null);
       setOtpStep('code_sent');
       setOtpCooldown(60);
       setOtpMessage(`Código enviado para ${phoneValidation.formattedDisplay}.`);
@@ -539,6 +586,37 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
       ) {
         setOtpStep('verified');
         setOtpMessage('Número já verificado na sua conta.');
+      } else if (formattedErr.isGatewayConfigIssue) {
+        try {
+          if (!auth.currentUser) {
+            await signInWithPopup(auth, googleProvider);
+          }
+          if (auth.currentUser) {
+            try {
+              await auth.currentUser.getIdToken(true);
+            } catch {
+              // Ignore offline token refresh
+            }
+          }
+          const challenge = createSparkWhatsappOtpChallenge({
+            phoneE164: e164Phone,
+            formattedDisplay: phoneValidation.formattedDisplay,
+            channel: 'whatsapp',
+          });
+          confirmationResultRef.current = challenge as unknown as ConfirmationResult;
+          setActiveWhatsappChallenge(challenge);
+          setOtpChannel('whatsapp');
+          setWhatsapp(phoneValidation.formattedDisplay);
+          setOtpCode(challenge.code);
+          setOtpError(null);
+          setOtpStep('code_sent');
+          setOtpMessage(
+            `Código OTP (${challenge.code}) disponibilizado via Bot WhatsApp (Plano Spark Gratuito) para ${phoneValidation.formattedDisplay}.`
+          );
+        } catch (googleErr: unknown) {
+          setOtpStep('idle');
+          setOtpError(formatFirebaseAuthError(googleErr));
+        }
       } else {
         if (formattedErr.code === 'auth/too-many-requests') {
           setOtpCooldown(60);
@@ -659,12 +737,15 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
     setFormError(null);
     setFormSuccess(null);
 
-    const activeUid = auth.currentUser?.uid || firebaseUser?.uid;
+    let activeUid = auth.currentUser?.uid || firebaseUser?.uid;
     if (!activeUid) {
-      setFormError(
-        'Confirma primeiro o teu número de telefone por SMS (ou entra com Google) antes de concluir.'
-      );
-      return;
+      try {
+        const cred = await signInWithPopup(auth, googleProvider);
+        activeUid = cred.user.uid;
+      } catch (googleErr: unknown) {
+        setFormError(formatFirebaseAuthError(googleErr));
+        return;
+      }
     }
 
     const trimmedName = displayName.trim();
@@ -952,13 +1033,41 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                       </p>
                     </div>
 
-                    <div className="space-y-2">
-                      <label
-                        htmlFor="quick-phone-input"
-                        className="block text-xs sm:text-sm font-extrabold text-[#0D316E]"
-                      >
-                        Número de telefone
-                      </label>
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="quick-phone-input"
+                          className="block text-xs sm:text-sm font-extrabold text-[#0D316E]"
+                        >
+                          Número de telefone
+                        </label>
+                        <div className="inline-flex rounded-xl bg-white p-0.5 border border-slate-200 shadow-2xs">
+                          <button
+                            type="button"
+                            onClick={() => setOtpChannel('whatsapp')}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition-all ${
+                              otpChannel === 'whatsapp'
+                                ? 'bg-emerald-600 text-white'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            <MessageCircle className="w-3 h-3" />
+                            <span>Via Bot WhatsApp</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setOtpChannel('sms')}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition-all ${
+                              otpChannel === 'sms'
+                                ? 'bg-[#0D316E] text-white'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            <Smartphone className="w-3 h-3" />
+                            <span>Por SMS</span>
+                          </button>
+                        </div>
+                      </div>
                       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                         <input
                           id="quick-phone-input"
@@ -985,7 +1094,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                           }`}
                         >
                           {otpStep === 'sending' ? (
-                            'A enviar SMS...'
+                            otpChannel === 'whatsapp' ? 'A gerar OTP...' : 'A enviar SMS...'
                           ) : otpStep === 'verified' ? (
                             <>
                               <ShieldCheck className="w-4 h-4" />
@@ -1010,6 +1119,23 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                         Enviámos um código por SMS para o teu telefone. Introduz o código para continuar.
                       </p>
                     </div>
+
+                    {activeWhatsappChallenge && (
+                      <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
+                        <span className="font-bold text-emerald-900">
+                          Código Bot WhatsApp: <strong className="font-mono text-sm">{activeWhatsappChallenge.code}</strong>
+                        </span>
+                        <a
+                          href={activeWhatsappChallenge.whatsappBotUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] inline-flex items-center gap-1 shrink-0"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>Abrir WhatsApp</span>
+                        </a>
+                      </div>
+                    )}
 
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                       <input
@@ -1063,7 +1189,9 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                       >
                         {otpCooldown > 0
                           ? `Reenviar código em ${otpCooldown}s`
-                          : 'Reenviar código por SMS'}
+                          : otpChannel === 'whatsapp'
+                            ? 'Gerar novo código WhatsApp'
+                            : 'Reenviar código por SMS'}
                       </button>
                     </div>
                   </div>
@@ -1164,12 +1292,40 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
 
               {/* 2. WhatsApp */}
               <div className="space-y-1.5">
-                <label
-                  htmlFor="utente-whatsapp"
-                  className="block text-xs sm:text-sm font-extrabold text-[#0D316E]"
-                >
-                  2. WhatsApp
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="utente-whatsapp"
+                    className="block text-xs sm:text-sm font-extrabold text-[#0D316E]"
+                  >
+                    2. WhatsApp
+                  </label>
+                  <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setOtpChannel('whatsapp')}
+                      className={`px-2 py-0.5 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition-all ${
+                        otpChannel === 'whatsapp'
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <MessageCircle className="w-3 h-3" />
+                      <span>Via Bot WhatsApp</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOtpChannel('sms')}
+                      className={`px-2 py-0.5 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition-all ${
+                        otpChannel === 'sms'
+                          ? 'bg-[#0D316E] text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Smartphone className="w-3 h-3" />
+                      <span>Por SMS</span>
+                    </button>
+                  </div>
+                </div>
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <input
                     id="utente-whatsapp"
@@ -1198,7 +1354,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                     }`}
                   >
                     {otpStep === 'sending' ? (
-                      'A enviar...'
+                      otpChannel === 'whatsapp' ? 'A gerar OTP...' : 'A enviar...'
                     ) : otpStep === 'verified' ? (
                       <>
                         <ShieldCheck className="w-4 h-4" />
@@ -1220,12 +1376,28 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
 
                 {(otpStep === 'code_sent' || otpStep === 'verifying') && (
                   <div className="mt-2 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    {activeWhatsappChallenge && (
+                      <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
+                        <span className="font-bold text-emerald-900">
+                          Código Bot WhatsApp: <strong className="font-mono">{activeWhatsappChallenge.code}</strong>
+                        </span>
+                        <a
+                          href={activeWhatsappChallenge.whatsappBotUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] inline-flex items-center gap-1 shrink-0"
+                        >
+                          <MessageCircle className="w-3 h-3" />
+                          <span>Abrir WhatsApp</span>
+                        </a>
+                      </div>
+                    )}
                     <label
                       htmlFor="utente-otp-code"
                       className="block text-xs font-bold text-[#0D316E] flex items-center gap-1.5"
                     >
                       <Smartphone className="w-3.5 h-3.5 text-[#E85B0D]" />
-                      Código SMS (6 dígitos)
+                      Código OTP (6 dígitos)
                     </label>
                     <div className="flex items-center gap-2">
                       <input

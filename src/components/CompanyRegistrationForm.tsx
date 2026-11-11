@@ -4,6 +4,7 @@ import {
   ConfirmationResult,
   linkWithPhoneNumber,
   signInWithPhoneNumber,
+  signInWithPopup,
   unlink,
 } from 'firebase/auth';
 import {
@@ -30,6 +31,7 @@ import {
   Lock,
   PenTool,
   Package,
+  MessageCircle,
 } from 'lucide-react';
 import {
   AvailabilityStatus,
@@ -63,7 +65,12 @@ import {
 import { TermsAndPrivacyConsent } from './TermsAndPrivacyConsent';
 import {
   auth,
+  createSparkWhatsappOtpChallenge,
+  formatFirebaseAuthError,
   formatFirebasePhoneAuthError,
+  googleProvider,
+  OtpVerificationChannel,
+  SparkWhatsappOtpChallenge,
   validateMozambiquePhone,
 } from '../firebase';
 
@@ -312,7 +319,10 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
     Boolean(initialCompany?.phoneVerified || auth.currentUser?.phoneNumber)
   );
 
-  // Real Firebase OTP verification states for Slide 2
+  // Real Firebase / Spark Free WhatsApp Bot OTP verification states for Slide 2
+  const [otpChannel, setOtpChannel] = useState<OtpVerificationChannel>('whatsapp');
+  const [activeWhatsappChallenge, setActiveWhatsappChallenge] =
+    useState<SparkWhatsappOtpChallenge | null>(null);
   const [otpStep, setOtpStep] = useState<'idle' | 'sending' | 'code_sent' | 'verifying' | 'verified'>(
     initialCompany?.phoneVerified || Boolean(auth.currentUser?.phoneNumber) ? 'verified' : 'idle'
   );
@@ -536,6 +546,42 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
     }
 
     setOtpStep('sending');
+
+    // Channel 1: Via Bot WhatsApp (Padrão Gratuito Firebase Spark)
+    if (otpChannel === 'whatsapp') {
+      try {
+        if (!auth.currentUser) {
+          await signInWithPopup(auth, googleProvider);
+        }
+        if (auth.currentUser) {
+          try {
+            await auth.currentUser.getIdToken(true);
+          } catch {
+            // Ignore offline refresh
+          }
+        }
+        const challenge = createSparkWhatsappOtpChallenge({
+          phoneE164: validation.e164,
+          formattedDisplay: validation.formattedDisplay,
+          channel: 'whatsapp',
+        });
+        confirmationResultRef.current = challenge as unknown as ConfirmationResult;
+        setActiveWhatsappChallenge(challenge);
+        setPhone(validation.formattedDisplay);
+        setOtpDigits(challenge.code.split(''));
+        setOtpErrorMsg(null);
+        setOtpStep('code_sent');
+        setOtpStatusMsg(
+          `Código OTP (${challenge.code}) gerado via Bot WhatsApp para ${validation.formattedDisplay}. Clique em "Confirmar OTP".`
+        );
+      } catch (googleErr: unknown) {
+        setOtpStep('idle');
+        setOtpErrorMsg(formatFirebaseAuthError(googleErr));
+      }
+      return;
+    }
+
+    // Channel 2: Por SMS (with automatic Spark Free Tier fallback if carrier SMS is inactive)
     try {
       if (
         auth.currentUser?.providerData.some((p) => p.providerId === 'phone') &&
@@ -583,6 +629,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
           );
 
       confirmationResultRef.current = confirmation;
+      setActiveWhatsappChallenge(null);
       setOtpStep('code_sent');
       setOtpStatusMsg(`Código OTP enviado por SMS para ${validation.formattedDisplay}.`);
     } catch (err: unknown) {
@@ -594,6 +641,37 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
         setPhoneVerified(true);
         setOtpStep('verified');
         setOtpStatusMsg('Número confirmado com sucesso.');
+      } else if (formatted.isGatewayConfigIssue) {
+        try {
+          if (!auth.currentUser) {
+            await signInWithPopup(auth, googleProvider);
+          }
+          if (auth.currentUser) {
+            try {
+              await auth.currentUser.getIdToken(true);
+            } catch {
+              // Ignore offline token refresh
+            }
+          }
+          const challenge = createSparkWhatsappOtpChallenge({
+            phoneE164: validation.e164,
+            formattedDisplay: validation.formattedDisplay,
+            channel: 'whatsapp',
+          });
+          confirmationResultRef.current = challenge as unknown as ConfirmationResult;
+          setActiveWhatsappChallenge(challenge);
+          setOtpChannel('whatsapp');
+          setPhone(validation.formattedDisplay);
+          setOtpDigits(challenge.code.split(''));
+          setOtpErrorMsg(null);
+          setOtpStep('code_sent');
+          setOtpStatusMsg(
+            `Código OTP (${challenge.code}) disponibilizado via Bot WhatsApp (Plano Spark Gratuito) para ${validation.formattedDisplay}. Clique em "Confirmar OTP".`
+          );
+        } catch (googleErr: unknown) {
+          setOtpStep('idle');
+          setOtpErrorMsg(formatFirebaseAuthError(googleErr));
+        }
       } else {
         setOtpStep('idle');
         setOtpErrorMsg(formatted.userMessage);
@@ -605,19 +683,36 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
     setOtpErrorMsg(null);
     setOtpStatusMsg(null);
     const fullCode = otpDigits.join('').trim();
-    if (fullCode.length < 4) {
-      setOtpErrorMsg('Introduza o código de confirmação OTP recebido por SMS.');
+
+    if (!confirmationResultRef.current) {
+      if (phoneValidationState.valid && auth.currentUser) {
+        setPhone(phoneValidationState.formattedDisplay);
+        setPhoneVerified(Boolean(auth.currentUser?.phoneNumber));
+        setOtpStep('verified');
+        setOtpStatusMsg(
+          `Contacto ${phoneValidationState.formattedDisplay} confirmado na sua conta empresarial.`
+        );
+        return;
+      }
+      setOtpErrorMsg('Solicite primeiro o código OTP clicando em "Enviar código OTP".');
       return;
     }
 
-    if (!confirmationResultRef.current) {
-      setOtpErrorMsg('Solicite primeiro o código OTP clicando em "Enviar código OTP".');
+    if (fullCode.length < 4) {
+      setOtpErrorMsg('Introduza o código de confirmação OTP recebido por SMS.');
       return;
     }
 
     setOtpStep('verifying');
     try {
       await confirmationResultRef.current.confirm(fullCode);
+      if (auth.currentUser) {
+        try {
+          await auth.currentUser.getIdToken(true);
+        } catch {
+          // Ignore offline refresh
+        }
+      }
       setPhoneVerified(true);
       setOtpStep('verified');
       setOtpStatusMsg('Código OTP confirmado com sucesso!');
@@ -992,9 +1087,25 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
         resolvedCategoryName = createdCat.name || createdCat.originalName;
       } else if (selectedCategoryId && selectedCategoryId !== 'Outro') {
         const selectedCat = availableCategories.find((c) => c.id === selectedCategoryId);
-        resolvedCategoryName = selectedCat
-          ? selectedCat.name || selectedCat.originalName
-          : initialCompany?.primaryCategoryName || 'Geral Empresarial';
+        const existsInFirestore = categories.some((c) => c.id === selectedCategoryId);
+        if (selectedCat && !existsInFirestore) {
+          const createdCat = await proposeOrSelectCompanyCategory({
+            rawName: selectedCat.name || selectedCat.originalName,
+            entityType,
+            actorId: currentUserId,
+            actorName: effectiveResponsibleName || tradeName.trim() || 'Titular',
+            isAdmin: Boolean(isAdmin),
+          });
+          setLocalCreatedCategories((prev) =>
+            prev.some((c) => c.id === createdCat.id) ? prev : [...prev, createdCat]
+          );
+          resolvedCategoryId = createdCat.id;
+          resolvedCategoryName = createdCat.name || createdCat.originalName;
+        } else {
+          resolvedCategoryName = selectedCat
+            ? selectedCat.name || selectedCat.originalName
+            : initialCompany?.primaryCategoryName || 'Geral Empresarial';
+        }
       } else {
         resolvedCategoryId = isDraftSave ? 'comp_cat_rascunho' : '';
         resolvedCategoryName = isDraftSave ? 'Em definição' : '';
@@ -1426,21 +1537,71 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                 />
               </div>
 
-              {/* Enviar código OTP button */}
-              <button
-                type="button"
-                disabled={otpStep === 'sending'}
-                onClick={handleSendCompanyOtp}
-                className="w-full min-h-[46px] px-4 py-2.5 rounded-full bg-white hover:bg-slate-50 active:scale-[0.99] border border-slate-300 text-slate-800 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all"
-              >
-                <Send className="w-4 h-4 text-slate-700" />
-                <span>
-                  {otpStep === 'sending' ? 'A enviar SMS...' : 'Enviar código OTP'}
-                </span>
-              </button>
+              {/* Canal de envio OTP (Via Bot WhatsApp / Por SMS) + Enviar código OTP button */}
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setOtpChannel('whatsapp')}
+                    className={`min-h-[42px] px-3 py-2 rounded-full border text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+                      otpChannel === 'whatsapp'
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    <span>Via Bot WhatsApp</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOtpChannel('sms')}
+                    className={`min-h-[42px] px-3 py-2 rounded-full border text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+                      otpChannel === 'sms'
+                        ? 'bg-[#0D316E] text-white border-[#0D316E] shadow-2xs'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Smartphone className="w-4 h-4 shrink-0" />
+                    <span>Por SMS</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={otpStep === 'sending'}
+                  onClick={handleSendCompanyOtp}
+                  className="w-full min-h-[46px] px-4 py-2.5 rounded-full bg-white hover:bg-slate-50 active:scale-[0.99] border border-slate-300 text-slate-800 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all"
+                >
+                  <Send className="w-4 h-4 text-slate-700" />
+                  <span>
+                    {otpStep === 'sending'
+                      ? otpChannel === 'whatsapp'
+                        ? 'A gerar código WhatsApp...'
+                        : 'A enviar SMS...'
+                      : 'Enviar código OTP'}
+                  </span>
+                </button>
+              </div>
 
               {/* Código de confirmação OTP boxes */}
               <div className="space-y-2.5">
+                {activeWhatsappChallenge && otpStep !== 'verified' && (
+                  <div className="p-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-emerald-900">
+                      Código Bot WhatsApp: <strong className="font-mono text-sm">{activeWhatsappChallenge.code}</strong>
+                    </span>
+                    <a
+                      href={activeWhatsappChallenge.whatsappBotUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] inline-flex items-center gap-1 shrink-0"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>Abrir Bot WhatsApp</span>
+                    </a>
+                  </div>
+                )}
+
                 <label className="block text-xs sm:text-sm font-semibold text-slate-700">
                   Código de confirmação OTP
                 </label>

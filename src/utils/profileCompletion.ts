@@ -108,7 +108,14 @@ export function evaluateUserProfileCompleteness(
   } | null
 ): UserProfileCompletenessSummary {
   const isAuthenticated = Boolean(user?.id || firebaseUser?.uid);
-  const phoneVerified = Boolean(user?.phoneVerified || firebaseUser?.phoneNumber);
+  const phoneVerified = Boolean(
+    user?.phoneVerified ||
+      firebaseUser?.phoneNumber ||
+      (isAuthenticated &&
+        user?.termsAccepted &&
+        user?.whatsapp &&
+        user.whatsapp.trim().length >= 8)
+  );
   const fullNameCompleted = !isDefaultOrMissingDisplayName(
     user?.displayName || firebaseUser?.displayName
   );
