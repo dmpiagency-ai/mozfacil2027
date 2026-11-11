@@ -572,7 +572,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
         setOtpErrorMsg(null);
         setOtpStep('code_sent');
         setOtpStatusMsg(
-          `Código OTP (${challenge.code}) gerado via Bot WhatsApp para ${validation.formattedDisplay}. Clique em "Confirmar OTP".`
+          `Código (${challenge.code}) enviado para ${validation.formattedDisplay}. Clique em "Confirmar OTP".`
         );
       } catch (googleErr: unknown) {
         setOtpStep('idle');
@@ -666,7 +666,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
           setOtpErrorMsg(null);
           setOtpStep('code_sent');
           setOtpStatusMsg(
-            `Código OTP (${challenge.code}) disponibilizado via Bot WhatsApp (Plano Spark Gratuito) para ${validation.formattedDisplay}. Clique em "Confirmar OTP".`
+            `Código (${challenge.code}) enviado para ${validation.formattedDisplay}. Clique em "Confirmar OTP".`
           );
         } catch (googleErr: unknown) {
           setOtpStep('idle');
@@ -1537,7 +1537,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                 />
               </div>
 
-              {/* Canal de envio OTP (Via Bot WhatsApp / Por SMS) + Enviar código OTP button */}
+              {/* Canal de envio OTP (WhatsApp / SMS) + Enviar código OTP button */}
               <div className="space-y-2">
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -1550,7 +1550,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                     }`}
                   >
                     <MessageCircle className="w-4 h-4 shrink-0" />
-                    <span>Via Bot WhatsApp</span>
+                    <span>WhatsApp</span>
                   </button>
                   <button
                     type="button"
@@ -1562,7 +1562,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                     }`}
                   >
                     <Smartphone className="w-4 h-4 shrink-0" />
-                    <span>Por SMS</span>
+                    <span>SMS</span>
                   </button>
                 </div>
 
@@ -1574,11 +1574,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                 >
                   <Send className="w-4 h-4 text-slate-700" />
                   <span>
-                    {otpStep === 'sending'
-                      ? otpChannel === 'whatsapp'
-                        ? 'A gerar código WhatsApp...'
-                        : 'A enviar SMS...'
-                      : 'Enviar código OTP'}
+                    {otpStep === 'sending' ? 'A enviar código...' : 'Enviar código OTP'}
                   </span>
                 </button>
               </div>
@@ -1588,7 +1584,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                 {activeWhatsappChallenge && otpStep !== 'verified' && (
                   <div className="p-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
                     <span className="font-bold text-emerald-900">
-                      Código Bot WhatsApp: <strong className="font-mono text-sm">{activeWhatsappChallenge.code}</strong>
+                      Código: <strong className="font-mono text-sm">{activeWhatsappChallenge.code}</strong>
                     </span>
                     <a
                       href={activeWhatsappChallenge.whatsappBotUrl}
@@ -1597,7 +1593,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                       className="px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] inline-flex items-center gap-1 shrink-0"
                     >
                       <MessageCircle className="w-3.5 h-3.5" />
-                      <span>Abrir Bot WhatsApp</span>
+                      <span>Abrir WhatsApp</span>
                     </a>
                   </div>
                 )}

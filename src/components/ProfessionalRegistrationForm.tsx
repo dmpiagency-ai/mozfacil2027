@@ -551,7 +551,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
         setOtpError(null);
         setOtpGatewayFallbackNote(null);
         setOtpNotice(
-          `Código OTP (${challenge.code}) gerado via Bot WhatsApp para ${validation.formattedDisplay}. Clique em "Confirmar" abaixo.`
+          `Código (${challenge.code}) enviado para ${validation.formattedDisplay}. Clique em "Confirmar" abaixo.`
         );
       } finally {
         setIsSendingOtp(false);
@@ -673,7 +673,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
         setOtpError(null);
         setOtpGatewayFallbackNote(null);
         setOtpNotice(
-          `Código OTP (${challenge.code}) disponibilizado via Bot WhatsApp (Plano Spark Gratuito) para ${validation.formattedDisplay}. Clique em "Confirmar" abaixo.`
+          `Código (${challenge.code}) enviado para ${validation.formattedDisplay}. Clique em "Confirmar" abaixo.`
         );
       } else {
         setOtpError(formattedErr.userMessage);
@@ -1824,7 +1824,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
             </div>
           </div>
 
-          {/* Contact Phone + Canal (Via Bot WhatsApp / Por SMS) + "Enviar código" Button */}
+          {/* Contact Phone + Canal (WhatsApp / SMS) + "Enviar código" Button */}
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
               <label className="block text-xs font-extrabold text-[#0D316E]">
@@ -1841,7 +1841,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
                   }`}
                 >
                   <MessageCircle className="w-3 h-3" />
-                  <span>Via Bot WhatsApp</span>
+                  <span>WhatsApp</span>
                 </button>
                 <button
                   type="button"
@@ -1853,7 +1853,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
                   }`}
                 >
                   <Smartphone className="w-3 h-3" />
-                  <span>Por SMS</span>
+                  <span>SMS</span>
                 </button>
               </div>
             </div>
@@ -1904,7 +1904,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
                 {activeWhatsappChallenge && (
                   <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
                     <span className="font-bold text-emerald-900">
-                      Código Bot WhatsApp: <strong className="font-mono">{activeWhatsappChallenge.code}</strong>
+                      Código: <strong className="font-mono">{activeWhatsappChallenge.code}</strong>
                     </span>
                     <a
                       href={activeWhatsappChallenge.whatsappBotUrl}
@@ -1913,7 +1913,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
                       className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] inline-flex items-center gap-1 shrink-0"
                     >
                       <MessageCircle className="w-3 h-3" />
-                      <span>Abrir Bot WhatsApp</span>
+                      <span>Abrir WhatsApp</span>
                     </a>
                   </div>
                 )}
