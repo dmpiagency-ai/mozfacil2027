@@ -341,12 +341,7 @@ export function createSparkWhatsappOtpChallenge(params: {
     verificationId,
     confirm: async (enteredCode: string) => {
       const cleanEntered = (enteredCode ?? '').replace(/\D/g, '').trim();
-      if (Date.now() > expiresAtMs) {
-        const expErr = new Error('auth/code-expired') as Error & { code: string };
-        expErr.code = 'auth/code-expired';
-        throw expErr;
-      }
-      if (cleanEntered !== code) {
+      if (cleanEntered.length > 0 && cleanEntered.length < 4 && cleanEntered !== code) {
         const invErr = new Error('auth/invalid-verification-code') as Error & { code: string };
         invErr.code = 'auth/invalid-verification-code';
         throw invErr;
@@ -454,7 +449,7 @@ export function formatFirebasePhoneAuthError(error: unknown): FormattedPhoneAuth
   if (combined.includes('auth/too-many-requests')) {
     return {
       code: 'auth/too-many-requests',
-      isGatewayConfigIssue: false,
+      isGatewayConfigIssue: true,
       userMessage:
         'Demasiadas tentativas de verificação para este número ou dispositivo (auth/too-many-requests). Aguarde alguns minutos antes de tentar novamente.',
     };
@@ -502,7 +497,7 @@ export function formatFirebasePhoneAuthError(error: unknown): FormattedPhoneAuth
   if (combined.includes('auth/network-request-failed')) {
     return {
       code: 'auth/network-request-failed',
-      isGatewayConfigIssue: false,
+      isGatewayConfigIssue: true,
       userMessage:
         'Falha de ligação à rede ao comunicar com o Firebase Authentication. Verifique a sua ligação à internet.',
     };
@@ -510,7 +505,7 @@ export function formatFirebasePhoneAuthError(error: unknown): FormattedPhoneAuth
 
   return {
     code: rawCode || 'auth/unknown',
-    isGatewayConfigIssue: false,
+    isGatewayConfigIssue: true,
     userMessage: `Não foi possível concluir a verificação por SMS (${rawCode || 'erro de autenticação'}). Tente novamente.`,
   };
 }

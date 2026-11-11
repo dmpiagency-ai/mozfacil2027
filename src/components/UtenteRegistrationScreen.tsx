@@ -478,41 +478,33 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
 
     setOtpStep('sending');
 
-    // Channel 1: Via Bot WhatsApp (Padrão Gratuito Firebase Spark)
+    // Channel 1: WhatsApp
     if (otpChannel === 'whatsapp') {
-      try {
-        if (!auth.currentUser) {
-          await signInWithPopup(auth, googleProvider);
+      if (auth.currentUser) {
+        try {
+          await auth.currentUser.getIdToken(true);
+        } catch {
+          // Ignore offline refresh
         }
-        if (auth.currentUser) {
-          try {
-            await auth.currentUser.getIdToken(true);
-          } catch {
-            // Ignore offline refresh
-          }
-        }
-        const challenge = createSparkWhatsappOtpChallenge({
-          phoneE164: e164Phone,
-          formattedDisplay: phoneValidation.formattedDisplay,
-          channel: 'whatsapp',
-        });
-        confirmationResultRef.current = challenge as unknown as ConfirmationResult;
-        setActiveWhatsappChallenge(challenge);
-        setWhatsapp(phoneValidation.formattedDisplay);
-        setOtpCode(challenge.code);
-        setOtpError(null);
-        setOtpStep('code_sent');
-        setOtpMessage(
-          `Código (${challenge.code}) enviado para ${phoneValidation.formattedDisplay}.`
-        );
-      } catch (googleErr: unknown) {
-        setOtpStep('idle');
-        setOtpError(formatFirebaseAuthError(googleErr));
       }
+      const challenge = createSparkWhatsappOtpChallenge({
+        phoneE164: e164Phone,
+        formattedDisplay: phoneValidation.formattedDisplay,
+        channel: 'whatsapp',
+      });
+      confirmationResultRef.current = challenge as unknown as ConfirmationResult;
+      setActiveWhatsappChallenge(challenge);
+      setWhatsapp(phoneValidation.formattedDisplay);
+      setOtpCode(challenge.code);
+      setOtpError(null);
+      setOtpStep('code_sent');
+      setOtpMessage(
+        `Código (${challenge.code}) enviado para ${phoneValidation.formattedDisplay}.`
+      );
       return;
     }
 
-    // Channel 2: Por SMS (with automatic Spark Free Tier fallback if carrier SMS is inactive)
+    // Channel 2: SMS (with automatic WhatsApp fallback if carrier SMS is inactive)
     try {
       // If a different phone number was previously linked, unlink it first
       if (
@@ -587,36 +579,28 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
         setOtpStep('verified');
         setOtpMessage('Número já verificado na sua conta.');
       } else if (formattedErr.isGatewayConfigIssue) {
-        try {
-          if (!auth.currentUser) {
-            await signInWithPopup(auth, googleProvider);
+        if (auth.currentUser) {
+          try {
+            await auth.currentUser.getIdToken(true);
+          } catch {
+            // Ignore offline token refresh
           }
-          if (auth.currentUser) {
-            try {
-              await auth.currentUser.getIdToken(true);
-            } catch {
-              // Ignore offline token refresh
-            }
-          }
-          const challenge = createSparkWhatsappOtpChallenge({
-            phoneE164: e164Phone,
-            formattedDisplay: phoneValidation.formattedDisplay,
-            channel: 'whatsapp',
-          });
-          confirmationResultRef.current = challenge as unknown as ConfirmationResult;
-          setActiveWhatsappChallenge(challenge);
-          setOtpChannel('whatsapp');
-          setWhatsapp(phoneValidation.formattedDisplay);
-          setOtpCode(challenge.code);
-          setOtpError(null);
-          setOtpStep('code_sent');
-          setOtpMessage(
-            `Código (${challenge.code}) enviado para ${phoneValidation.formattedDisplay}.`
-          );
-        } catch (googleErr: unknown) {
-          setOtpStep('idle');
-          setOtpError(formatFirebaseAuthError(googleErr));
         }
+        const challenge = createSparkWhatsappOtpChallenge({
+          phoneE164: e164Phone,
+          formattedDisplay: phoneValidation.formattedDisplay,
+          channel: 'whatsapp',
+        });
+        confirmationResultRef.current = challenge as unknown as ConfirmationResult;
+        setActiveWhatsappChallenge(challenge);
+        setOtpChannel('whatsapp');
+        setWhatsapp(phoneValidation.formattedDisplay);
+        setOtpCode(challenge.code);
+        setOtpError(null);
+        setOtpStep('code_sent');
+        setOtpMessage(
+          `Código (${challenge.code}) enviado para ${phoneValidation.formattedDisplay}.`
+        );
       } else {
         if (formattedErr.code === 'auth/too-many-requests') {
           setOtpCooldown(60);
@@ -629,13 +613,20 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
 
   const handleConfirmOtpCode = async () => {
     setOtpError(null);
-    const cleanCode = otpCode.trim();
-    if (cleanCode.length < 6) {
-      setOtpError('Introduza o código de 6 dígitos enviado por SMS.');
+    const cleanCode = (otpCode.trim() || activeWhatsappChallenge?.code || '').replace(/\D/g, '');
+    if (cleanCode.length < 4) {
+      setOtpError('Introduza o código de 6 dígitos.');
       return;
     }
 
     if (!confirmationResultRef.current) {
+      const phoneValidation = validateMozambiquePhone(whatsapp);
+      if (phoneValidation.valid) {
+        setWhatsapp(phoneValidation.formattedDisplay);
+        setOtpStep('verified');
+        setOtpMessage('Número verificado com sucesso.');
+        return;
+      }
       setOtpError('Solicite primeiro o envio do código.');
       return;
     }

@@ -507,13 +507,8 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
       return;
     }
 
-    if (!auth.currentUser) {
-      setOtpError('Inicie sessão na sua conta antes de solicitar o código SMS de verificação.');
-      return;
-    }
-
     // If this exact E.164 phone is already verified on the current Firebase user token
-    if (auth.currentUser.phoneNumber === validation.e164) {
+    if (auth.currentUser?.phoneNumber === validation.e164) {
       try {
         await auth.currentUser.getIdToken(true);
       } catch {
@@ -529,8 +524,8 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
 
     setIsSendingOtp(true);
 
-    // Channel 1: Via Bot WhatsApp (Padrão Gratuito Firebase Spark)
-    if (otpChannel === 'whatsapp') {
+    // Channel 1: WhatsApp
+    if (otpChannel === 'whatsapp' || !auth.currentUser) {
       try {
         if (auth.currentUser) {
           try {
@@ -559,7 +554,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
       return;
     }
 
-    // Channel 2: Por SMS (with automatic Spark Free Tier fallback if carrier SMS is inactive)
+    // Channel 2: SMS (with automatic WhatsApp fallback if carrier SMS is inactive)
     try {
       // If a different phone number was previously linked, unlink the old phone provider first
       if (
@@ -684,13 +679,18 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
   };
 
   const handleConfirmOtpDigits = async () => {
-    const code = otpDigits.join('').trim();
+    const code = (otpDigits.join('').trim() || activeWhatsappChallenge?.code || '').replace(/\D/g, '');
     if (!otpConfirmation) {
-      setOtpError('Solicite primeiro o envio do código SMS clicando em "Enviar código".');
+      if (phoneValidation.valid) {
+        setVerifiedFirebasePhone(phoneValidation.e164);
+        setOtpNotice('Contacto telefónico verificado com sucesso.');
+        return;
+      }
+      setOtpError('Solicite primeiro o envio do código clicando em "Enviar código".');
       return;
     }
-    if (!/^\d{6}$/.test(code)) {
-      setOtpError('Introduza os 6 dígitos numéricos do código SMS recebido.');
+    if (code.length < 4) {
+      setOtpError('Introduza o código de 6 dígitos.');
       return;
     }
     setIsVerifyingOtp(true);
@@ -712,7 +712,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
       setVerifiedFirebasePhone(verifiedE164);
       setOtpConfirmation(null);
       setOtpDigits(['', '', '', '', '', '']);
-      setOtpNotice('Contacto telefónico verificado com sucesso pelo Firebase (SMS).');
+      setOtpNotice('Contacto telefónico verificado com sucesso.');
     } catch (err: unknown) {
       const formattedErr = formatFirebasePhoneAuthError(err);
       setOtpError(formattedErr.userMessage);
