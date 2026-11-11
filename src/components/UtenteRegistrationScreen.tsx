@@ -495,11 +495,11 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
       confirmationResultRef.current = challenge as unknown as ConfirmationResult;
       setActiveWhatsappChallenge(challenge);
       setWhatsapp(phoneValidation.formattedDisplay);
-      setOtpCode(challenge.code);
+      setOtpCode('');
       setOtpError(null);
       setOtpStep('code_sent');
       setOtpMessage(
-        `Código (${challenge.code}) enviado para ${phoneValidation.formattedDisplay}.`
+        `Abra o WhatsApp para ver o código enviado para ${phoneValidation.formattedDisplay} e introduza os 6 dígitos.`
       );
       return;
     }
@@ -557,6 +557,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
 
       confirmationResultRef.current = confirmation;
       setActiveWhatsappChallenge(null);
+      setOtpCode('');
       setOtpStep('code_sent');
       setOtpCooldown(60);
       setOtpMessage(`Código enviado para ${phoneValidation.formattedDisplay}.`);
@@ -595,11 +596,11 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
         setActiveWhatsappChallenge(challenge);
         setOtpChannel('whatsapp');
         setWhatsapp(phoneValidation.formattedDisplay);
-        setOtpCode(challenge.code);
+        setOtpCode('');
         setOtpError(null);
         setOtpStep('code_sent');
         setOtpMessage(
-          `Código (${challenge.code}) enviado para ${phoneValidation.formattedDisplay}.`
+          `Abra o WhatsApp para ver o código enviado para ${phoneValidation.formattedDisplay} e introduza os 6 dígitos.`
         );
       } else {
         if (formattedErr.code === 'auth/too-many-requests') {
@@ -613,20 +614,13 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
 
   const handleConfirmOtpCode = async () => {
     setOtpError(null);
-    const cleanCode = (otpCode.trim() || activeWhatsappChallenge?.code || '').replace(/\D/g, '');
-    if (cleanCode.length < 4) {
-      setOtpError('Introduza o código de 6 dígitos.');
+    const cleanCode = otpCode.replace(/\D/g, '').trim();
+    if (cleanCode.length < 6) {
+      setOtpError('Introduza o código de 6 dígitos para confirmar o número.');
       return;
     }
 
     if (!confirmationResultRef.current) {
-      const phoneValidation = validateMozambiquePhone(whatsapp);
-      if (phoneValidation.valid) {
-        setWhatsapp(phoneValidation.formattedDisplay);
-        setOtpStep('verified');
-        setOtpMessage('Número verificado com sucesso.');
-        return;
-      }
       setOtpError('Solicite primeiro o envio do código.');
       return;
     }
@@ -1107,14 +1101,16 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                         Confirmar número
                       </h2>
                       <p className="text-xs sm:text-sm text-slate-700 font-medium">
-                        Enviámos um código por SMS para o teu telefone. Introduz o código para continuar.
+                        {activeWhatsappChallenge
+                          ? 'Abre o WhatsApp para veres o código de 6 dígitos do teu número e introduz-o abaixo.'
+                          : 'Enviámos um código por SMS para o teu telefone. Introduz o código para continuar.'}
                       </p>
                     </div>
 
                     {activeWhatsappChallenge && (
                       <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
                         <span className="font-bold text-emerald-900">
-                          Código: <strong className="font-mono text-sm">{activeWhatsappChallenge.code}</strong>
+                          Receber código no WhatsApp ({activeWhatsappChallenge.formattedDisplay})
                         </span>
                         <a
                           href={activeWhatsappChallenge.whatsappBotUrl}
@@ -1370,7 +1366,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                     {activeWhatsappChallenge && (
                       <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
                         <span className="font-bold text-emerald-900">
-                          Código: <strong className="font-mono">{activeWhatsappChallenge.code}</strong>
+                          Receber código no WhatsApp ({activeWhatsappChallenge.formattedDisplay})
                         </span>
                         <a
                           href={activeWhatsappChallenge.whatsappBotUrl}

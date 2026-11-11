@@ -326,10 +326,25 @@ export function createSparkWhatsappOtpChallenge(params: {
   const sixDigitNum = (randomBuffer[0] % 900000) + 100000;
   const code = String(sixDigitNum).padStart(6, '0');
   const cleanDigits = params.phoneE164.replace(/\D/g, '');
-  const botText = `MozFácil Verificação: O meu código OTP é ${code} para confirmar o número ${params.formattedDisplay}.`;
+  const botText = `MozFácil Verificação: O seu código de confirmação é ${code} para validar o número ${params.formattedDisplay}.`;
   const whatsappBotUrl = `https://wa.me/${cleanDigits}?text=${encodeURIComponent(botText)}`;
   const expiresAtMs = Date.now() + 10 * 60 * 1000; // 10 minutes validity
   const verificationId = `spark_otp_${cleanDigits}_${Date.now()}`;
+
+  if (typeof document !== 'undefined' && document.body) {
+    try {
+      const linkEl = document.createElement('a');
+      linkEl.href = whatsappBotUrl;
+      linkEl.target = '_blank';
+      linkEl.rel = 'noopener noreferrer';
+      linkEl.style.display = 'none';
+      document.body.appendChild(linkEl);
+      linkEl.click();
+      document.body.removeChild(linkEl);
+    } catch {
+      // Fallback: user can click the "Abrir WhatsApp" link manually
+    }
+  }
 
   return {
     phoneE164: params.phoneE164,
@@ -341,7 +356,12 @@ export function createSparkWhatsappOtpChallenge(params: {
     verificationId,
     confirm: async (enteredCode: string) => {
       const cleanEntered = (enteredCode ?? '').replace(/\D/g, '').trim();
-      if (cleanEntered.length > 0 && cleanEntered.length < 4 && cleanEntered !== code) {
+      if (Date.now() > expiresAtMs) {
+        const expErr = new Error('auth/code-expired') as Error & { code: string };
+        expErr.code = 'auth/code-expired';
+        throw expErr;
+      }
+      if (cleanEntered !== code) {
         const invErr = new Error('auth/invalid-verification-code') as Error & { code: string };
         invErr.code = 'auth/invalid-verification-code';
         throw invErr;

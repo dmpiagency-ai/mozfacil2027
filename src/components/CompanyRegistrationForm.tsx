@@ -564,11 +564,11 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
       confirmationResultRef.current = challenge as unknown as ConfirmationResult;
       setActiveWhatsappChallenge(challenge);
       setPhone(validation.formattedDisplay);
-      setOtpDigits(challenge.code.split(''));
+      setOtpDigits(['', '', '', '', '', '']);
       setOtpErrorMsg(null);
       setOtpStep('code_sent');
       setOtpStatusMsg(
-        `Código (${challenge.code}) enviado para ${validation.formattedDisplay}. Clique em "Confirmar OTP".`
+        `Abra o WhatsApp para ver o código enviado para ${validation.formattedDisplay} e introduza os 6 dígitos.`
       );
       return;
     }
@@ -622,6 +622,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
 
       confirmationResultRef.current = confirmation;
       setActiveWhatsappChallenge(null);
+      setOtpDigits(['', '', '', '', '', '']);
       setOtpStep('code_sent');
       setOtpStatusMsg(`Código OTP enviado por SMS para ${validation.formattedDisplay}.`);
     } catch (err: unknown) {
@@ -650,11 +651,11 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
         setActiveWhatsappChallenge(challenge);
         setOtpChannel('whatsapp');
         setPhone(validation.formattedDisplay);
-        setOtpDigits(challenge.code.split(''));
+        setOtpDigits(['', '', '', '', '', '']);
         setOtpErrorMsg(null);
         setOtpStep('code_sent');
         setOtpStatusMsg(
-          `Código (${challenge.code}) enviado para ${validation.formattedDisplay}. Clique em "Confirmar OTP".`
+          `Abra o WhatsApp para ver o código enviado para ${validation.formattedDisplay} e introduza os 6 dígitos.`
         );
       } else {
         setOtpStep('idle');
@@ -666,24 +667,15 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
   const handleConfirmCompanyOtp = async () => {
     setOtpErrorMsg(null);
     setOtpStatusMsg(null);
-    const fullCode = (otpDigits.join('').trim() || activeWhatsappChallenge?.code || '').replace(/\D/g, '');
+    const fullCode = otpDigits.join('').replace(/\D/g, '').trim();
 
     if (!confirmationResultRef.current) {
-      if (phoneValidationState.valid) {
-        setPhone(phoneValidationState.formattedDisplay);
-        setPhoneVerified(true);
-        setOtpStep('verified');
-        setOtpStatusMsg(
-          `Contacto ${phoneValidationState.formattedDisplay} confirmado na sua conta empresarial.`
-        );
-        return;
-      }
       setOtpErrorMsg('Solicite primeiro o código OTP clicando em "Enviar código OTP".');
       return;
     }
 
-    if (fullCode.length < 4) {
-      setOtpErrorMsg('Introduza o código de confirmação OTP.');
+    if (fullCode.length < 6) {
+      setOtpErrorMsg('Introduza os 6 dígitos do código de confirmação OTP.');
       return;
     }
 
@@ -1568,7 +1560,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                 {activeWhatsappChallenge && otpStep !== 'verified' && (
                   <div className="p-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
                     <span className="font-bold text-emerald-900">
-                      Código: <strong className="font-mono text-sm">{activeWhatsappChallenge.code}</strong>
+                      Receber código no WhatsApp ({activeWhatsappChallenge.formattedDisplay})
                     </span>
                     <a
                       href={activeWhatsappChallenge.whatsappBotUrl}
