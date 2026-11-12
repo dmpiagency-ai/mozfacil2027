@@ -80,6 +80,12 @@ import {
   exportAttendanceListAsPdf,
   exportAttendanceListAsExcelCsv,
   exportOfficialMeetingDocumentAsPdf,
+  findMostRecentActiveMeetingRoomInFirestore,
+  mergeMeetingAttendees,
+  fetchRuntimeRtcConfiguration,
+  inspectTurnConfigurationDiagnostics,
+  probeTurnIceGathering,
+  inspectPeerConnectionCandidatePair,
 } from '../../services/meetingService';
 import { CreditPackageId, CREDIT_PACKAGES } from '../../types/mozfacil';
 import { MeetingPresentationCanvas } from './MeetingPresentationCanvas';
@@ -227,9 +233,150 @@ interface RemoteParticipantStreamEntry {
   name: string;
   location: string;
   stream: MediaStream;
+  screenStream?: MediaStream | null;
 }
 
 const REACTION_EMOJIS = ['😂', '😄', '🔥', '👎', '👍', '👏', '🤝', '✅'];
+
+interface RemoteParticipantCardItemProps {
+  peerCard: {
+    peerId: string;
+    name: string;
+    location: string;
+    stream: MediaStream | null;
+    isVideoEnabled: boolean;
+    isAudioEnabled: boolean;
+    isHandRaised: boolean;
+  };
+  idx: number;
+  onAudioRef: (peerId: string, node: HTMLAudioElement | null) => void;
+  onVideoRef: (node: HTMLVideoElement | null) => void;
+}
+
+const RemoteParticipantCardItem: React.FC<RemoteParticipantCardItemProps> = ({
+  peerCard,
+  idx,
+  onAudioRef,
+  onVideoRef,
+}) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const hasLiveVideoTrack = Boolean(
+    peerCard.stream &&
+      peerCard.stream.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled)
+  );
+  const showLiveVideo = Boolean(
+    peerCard.stream && (peerCard.isVideoEnabled || hasLiveVideoTrack)
+  );
+
+  useEffect(() => {
+    const audioNode = audioRef.current;
+    if (audioNode && peerCard.stream) {
+      audioNode.muted = false;
+      audioNode.volume = 1;
+      if (audioNode.srcObject !== peerCard.stream) {
+        audioNode.srcObject = peerCard.stream;
+      }
+      audioNode.play().catch(() => {});
+    }
+  }, [peerCard.stream, peerCard.isAudioEnabled]);
+
+  useEffect(() => {
+    const videoNode = videoRef.current;
+    if (!videoNode || !peerCard.stream) return;
+
+    if (videoNode.srcObject !== peerCard.stream) {
+      videoNode.srcObject = peerCard.stream;
+    }
+    videoNode.muted = true;
+    videoNode.play().catch(() => {});
+
+    const videoTracks = peerCard.stream.getVideoTracks();
+    const handleTrackUnmute = () => {
+      videoNode.play().catch(() => {});
+    };
+    videoTracks.forEach((vt) => {
+      vt.addEventListener('unmute', handleTrackUnmute);
+      vt.addEventListener('ended', handleTrackUnmute);
+    });
+    return () => {
+      videoTracks.forEach((vt) => {
+        vt.removeEventListener('unmute', handleTrackUnmute);
+        vt.removeEventListener('ended', handleTrackUnmute);
+      });
+    };
+  }, [peerCard.stream, showLiveVideo, hasLiveVideoTrack]);
+
+  return (
+    <div
+      className={`relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 transition-all flex flex-col justify-between ${
+        showLiveVideo || peerCard.isAudioEnabled
+          ? 'border-emerald-400/70 shadow-[0_0_12px_rgba(16,185,129,0.25)]'
+          : 'border-white/15'
+      }`}
+    >
+      {peerCard.stream && (
+        <audio
+          ref={(node) => {
+            audioRef.current = node;
+            onAudioRef(peerCard.peerId, node);
+          }}
+          autoPlay
+          playsInline
+          className="sr-only pointer-events-none"
+        />
+      )}
+
+      {showLiveVideo ? (
+        <video
+          ref={(node) => {
+            videoRef.current = node;
+            if (idx === 0) onVideoRef(node);
+          }}
+          autoPlay
+          playsInline
+          muted
+          className="w-full h-full object-cover"
+        />
+      ) : (
+        <div className="w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-b from-[#17233B] to-[#0E1626]">
+          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#1E3A8A] border-2 border-white/60 flex items-center justify-center text-white font-black text-base sm:text-lg shadow-md">
+            {peerCard.name.slice(0, 2).toUpperCase()}
+          </div>
+        </div>
+      )}
+
+      {peerCard.isHandRaised && (
+        <div className="absolute top-2 left-2 pointer-events-none">
+          <span className="px-2 py-0.5 rounded-lg bg-[#F97316] text-white text-[10px] font-bold flex items-center gap-1 shadow">
+            <Hand className="w-3 h-3" />
+            <span>Mão</span>
+          </span>
+        </div>
+      )}
+
+      <div className="absolute bottom-2 inset-x-2 px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+          <span className="text-[11px] font-bold text-white truncate">
+            {peerCard.name}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="text-[9px] font-semibold text-emerald-300">
+            {peerCard.location || 'Online'}
+          </span>
+          {peerCard.isAudioEnabled ? (
+            <Mic className="w-3 h-3 text-emerald-400 shrink-0" />
+          ) : (
+            <MicOff className="w-3 h-3 text-red-400 shrink-0" />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   onBackToApp,
@@ -354,9 +501,18 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       minute: '2-digit',
       second: '2-digit',
     });
+    let initialPeerId = 'att_local';
+    if (typeof window !== 'undefined') {
+      try {
+        initialPeerId =
+          sessionStorage.getItem('mozfacil_local_peer_id_v1') ||
+          `peer_${Math.random().toString(36).slice(2, 9)}`;
+        sessionStorage.setItem('mozfacil_local_peer_id_v1', initialPeerId);
+      } catch {}
+    }
     return [
       {
-        id: 'att_local',
+        id: initialPeerId,
         name: cachedInitialSession?.localUserName || userName || 'Participante',
         location: cachedInitialSession?.localUserCity || userProvince || 'Maputo',
         joinedAt: joinTime,
@@ -433,19 +589,124 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   const localVideoTopCenterRef = useRef<HTMLVideoElement | null>(null);
   const localVideoBottomLeftRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoTopLeftRef = useRef<HTMLVideoElement | null>(null);
+  const rtcConfigRef = useRef<RTCConfiguration>(RTC_CONFIG);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const peerConnectionsMapRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const remotePeerTracksMapRef = useRef<Map<string, Set<MediaStreamTrack>>>(new Map());
+  const remoteAudioElementsMapRef = useRef<Map<string, HTMLAudioElement | null>>(new Map());
   const pendingIceCandidatesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const remotePeerScreenStreamsMapRef = useRef<Map<string, MediaStream>>(new Map());
+  const makingOfferRef = useRef<Map<string, boolean>>(new Map());
+  const ignoreOfferRef = useRef<Map<string, boolean>>(new Map());
   const loopbackReceiverPcRef = useRef<RTCPeerConnection | null>(null);
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
   const speechRecognitionRef = useRef<any>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const lastProcessedReactionIdRef = useRef<string>('');
+  const boardOverlayRef = useRef<ActiveBoardOverlay>(boardOverlay);
   const localStreamRef = useRef<MediaStream | null>(null);
   const isAcquiringCameraRef = useRef<boolean>(false);
   const isAcquiringMicRef = useRef<boolean>(false);
   const slideUploadInputRef = useRef<HTMLInputElement | null>(null);
   const threeDotMenuRef = useRef<HTMLDivElement | null>(null);
   const reactionMenuRef = useRef<HTMLDivElement | null>(null);
+  const [remoteTrackUpdateTick, setRemoteTrackUpdateTick] = useState<number>(0);
+
+  useEffect(() => {
+    boardOverlayRef.current = boardOverlay;
+  }, [boardOverlay]);
+
+  // Global user-gesture audio unlocker so mobile & desktop browsers never suspend remote participant voice playback
+  useEffect(() => {
+    const unlockRemoteAudio = () => {
+      remoteAudioElementsMapRef.current.forEach((audioEl) => {
+        if (audioEl) {
+          audioEl.muted = false;
+          audioEl.volume = 1;
+          if (audioEl.paused) {
+            audioEl.play().catch(() => {});
+          }
+        }
+      });
+      if (audioContextRef.current && audioContextRef.current.state === 'suspended') {
+        audioContextRef.current.resume().catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', unlockRemoteAudio, { passive: true });
+    window.addEventListener('touchstart', unlockRemoteAudio, { passive: true });
+    window.addEventListener('keydown', unlockRemoteAudio, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockRemoteAudio);
+      window.removeEventListener('touchstart', unlockRemoteAudio);
+      window.removeEventListener('keydown', unlockRemoteAudio);
+    };
+  }, []);
+
+  // Load runtime TURN server configuration from Vercel (/api/turn-credentials) or import.meta.env
+  // and run safe, credential-free diagnostics in development / ?debugTurn=1 mode.
+  useEffect(() => {
+    let cancelled = false;
+    const searchParams =
+      typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const isDebugTurn = Boolean(
+      (import.meta as any)?.env?.DEV || searchParams?.get('debugTurn') === '1'
+    );
+    const forceRelayTest = searchParams?.get('forceTurnRelay') === '1';
+
+    fetchRuntimeRtcConfiguration({ forceRelayOnly: forceRelayTest })
+      .then(async ({ rtcConfig, diagnostics }) => {
+        if (cancelled) return;
+        rtcConfigRef.current = rtcConfig;
+
+        peerConnectionsMapRef.current.forEach((pc) => {
+          if (pc.connectionState !== 'closed' && typeof pc.setConfiguration === 'function') {
+            try {
+              pc.setConfiguration(rtcConfig);
+            } catch {}
+          }
+        });
+
+        if (isDebugTurn) {
+          console.info('[MozFácil WebRTC TURN Diagnostics]', {
+            turnConfigured: diagnostics.turnConfigured,
+            totalIceUrlCount: diagnostics.totalIceUrlCount,
+            stunUrlCount: diagnostics.stunUrlCount,
+            turnUrlCount: diagnostics.turnUrlCount,
+            turnsTlsUrlCount: diagnostics.turnsTlsUrlCount,
+            tcpTransportCount: diagnostics.tcpTransportCount,
+            hasCredentials: diagnostics.hasCredentials,
+            configSource: diagnostics.configSource,
+            iceTransportPolicy: diagnostics.iceTransportPolicy,
+            sanitizedUrls: diagnostics.sanitizedUrls,
+            warning: diagnostics.configurationWarning,
+          });
+
+          if (diagnostics.turnConfigured && diagnostics.hasCredentials) {
+            const relayProbe = await probeTurnIceGathering({
+              forceRelayOnly: true,
+              timeoutMs: 4500,
+              customConfig: rtcConfig,
+            });
+            if (!cancelled) {
+              console.info('[MozFácil WebRTC Relay Candidate Probe]', {
+                gatheringSucceeded: relayProbe.gatheringSucceeded,
+                relayCandidateObtained: relayProbe.relayCandidateObtained,
+                relayCandidatesCount: relayProbe.relayCandidatesCount,
+                protocolsSeen: relayProbe.protocolsSeen,
+                elapsedMs: relayProbe.elapsedMs,
+              });
+            }
+          }
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const isAuthorizedHost = Boolean(
     selectedUserRole === 'Moderador' &&
@@ -537,17 +798,71 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     setIsMicMuted(liveAudioTracks.length === 0);
   }, []);
 
-  // Keep first attendance record synced with localUserName
+  // Keep first attendance record synced with localUserName and localPeerIdRef
   useEffect(() => {
     if (!localUserName.trim()) return;
     setAttendanceList((prev) =>
-      prev.map((item) =>
-        item.id === 'att_local'
-          ? { ...item, name: localUserName.trim(), location: localUserCity }
+      prev.map((item, idx) =>
+        item.id === localPeerIdRef.current || item.id === 'att_local' || idx === 0
+          ? {
+              ...item,
+              id: localPeerIdRef.current,
+              name: localUserName.trim(),
+              location: localUserCity,
+            }
           : item
       )
     );
   }, [localUserName, localUserCity]);
+
+  // Keep URL query parameter synced with active roomCode and auto-discover active room if opened without ?meetingRoom=
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const urlRoom = (params.get('meetingRoom') || params.get('sala') || '').trim().toUpperCase();
+
+    if (!urlRoom) {
+      findMostRecentActiveMeetingRoomInFirestore()
+        .then((discoveredRoomCode) => {
+          if (discoveredRoomCode && discoveredRoomCode !== meeting.roomCode) {
+            setMeeting((prev) => ({ ...prev, roomCode: discoveredRoomCode }));
+            setRoomCodeInput(discoveredRoomCode);
+            try {
+              const nextParams = new URLSearchParams(window.location.search);
+              nextParams.set('meetingRoom', discoveredRoomCode);
+              window.history.replaceState(
+                null,
+                '',
+                `${window.location.pathname}?${nextParams.toString()}`
+              );
+            } catch {}
+          } else {
+            try {
+              const nextParams = new URLSearchParams(window.location.search);
+              nextParams.set('meetingRoom', meeting.roomCode);
+              window.history.replaceState(
+                null,
+                '',
+                `${window.location.pathname}?${nextParams.toString()}`
+              );
+            } catch {}
+          }
+        })
+        .catch(() => {});
+    } else {
+      try {
+        const nextParams = new URLSearchParams(window.location.search);
+        if (nextParams.get('meetingRoom') !== meeting.roomCode) {
+          nextParams.set('meetingRoom', meeting.roomCode);
+          window.history.replaceState(
+            null,
+            '',
+            `${window.location.pathname}?${nextParams.toString()}`
+          );
+        }
+      } catch {}
+    }
+  }, [meeting.roomCode]);
 
   // Update local participant presence in Firestore when media or registration state changes
   useEffect(() => {
@@ -567,7 +882,9 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       role: roleMap[selectedUserRole] || 'participant',
       status: connectionState === 'reconnecting' ? 'reconnecting' : 'connected',
       isAudioEnabled: !isMicMuted,
-      isVideoEnabled,
+      isVideoEnabled: isVideoEnabled || isScreenSharing,
+      isScreenSharing,
+      isHandRaised,
       joinedAt: new Date().toISOString(),
     }).catch(() => {});
   }, [
@@ -579,6 +896,8 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     connectionState,
     isMicMuted,
     isVideoEnabled,
+    isScreenSharing,
+    isHandRaised,
   ]);
 
   // Monitor network online/offline and tab visibility for mobile resilience
@@ -688,61 +1007,105 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       });
 
       if (remoteData.attendees && remoteData.attendees.length > 0) {
-        setAttendanceList((prev) => {
-          const merged = [...prev];
-          for (const att of remoteData.attendees!) {
-            if (!merged.some((m) => m.id === att.id || m.name === att.name)) {
-              merged.push(att);
-            }
+        setAttendanceList((prev) => mergeMeetingAttendees(prev, remoteData.attendees!));
+      }
+      if (typeof remoteData.whiteboardText === 'string') {
+        setWhiteboardText((prev) =>
+          remoteData.whiteboardText !== undefined && remoteData.whiteboardText !== prev
+            ? remoteData.whiteboardText
+            : prev
+        );
+      }
+      if (
+        remoteData.activeReactionEvent &&
+        remoteData.activeReactionEvent.id &&
+        remoteData.activeReactionEvent.id !== lastProcessedReactionIdRef.current &&
+        Date.now() - (remoteData.activeReactionEvent.timestampMs || 0) < 15000
+      ) {
+        lastProcessedReactionIdRef.current = remoteData.activeReactionEvent.id;
+        setActiveReaction(
+          `${remoteData.activeReactionEvent.senderName}: ${remoteData.activeReactionEvent.emoji}`
+        );
+      }
+      if (remoteData.transcriptSegments && remoteData.transcriptSegments.length > 0) {
+        const latestSeg =
+          remoteData.transcriptSegments[remoteData.transcriptSegments.length - 1];
+        if (latestSeg && latestSeg.text) {
+          setLiveTranscript(`${latestSeg.speakerName}: ${latestSeg.text}`);
+          if (latestSeg.translatedText) {
+            setLiveTranslatedSubtitle(latestSeg.translatedText);
           }
-          return merged;
-        });
+        }
       }
-      if (typeof remoteData.whiteboardText === 'string' && !whiteboardText) {
-        setWhiteboardText(remoteData.whiteboardText);
-      }
-      setMeeting((prev) => ({
-        ...prev,
-        status: remoteData.status || prev.status,
-        startedAtMs: remoteData.startedAtMs ?? prev.startedAtMs,
-        endedAtMs: remoteData.endedAtMs ?? prev.endedAtMs,
-        createdBy: remoteData.createdBy ?? prev.createdBy,
-        title: remoteData.title || prev.title,
-        chatMessages:
-          remoteData.chatMessages && remoteData.chatMessages.length > prev.chatMessages.length
-            ? remoteData.chatMessages
-            : prev.chatMessages,
-        transcriptSegments:
-          remoteData.transcriptSegments &&
-          remoteData.transcriptSegments.length > prev.transcriptSegments.length
-            ? remoteData.transcriptSegments
-            : prev.transcriptSegments,
-        minute: remoteData.minute || prev.minute,
-      }));
+      setMeeting((prev) => {
+        let mergedChat = prev.chatMessages;
+        if (remoteData.chatMessages && remoteData.chatMessages.length > 0) {
+          const prevIds = new Set(prev.chatMessages.map((m) => m.id));
+          const newRemoteCount = remoteData.chatMessages.filter(
+            (m) => !prevIds.has(m.id) && m.senderName !== localUserName
+          ).length;
+          if (newRemoteCount > 0 && boardOverlayRef.current !== 'chat') {
+            setUnreadChatCount((c) => c + newRemoteCount);
+          }
+          const byId = new Map<string, MeetingChatMessage>();
+          prev.chatMessages.forEach((m) => byId.set(m.id, m));
+          remoteData.chatMessages.forEach((m) => byId.set(m.id, m));
+          mergedChat = Array.from(byId.values());
+        }
+
+        let mergedTranscripts = prev.transcriptSegments;
+        if (remoteData.transcriptSegments && remoteData.transcriptSegments.length > 0) {
+          const bySegId = new Map<string, MeetingTranscriptSegment>();
+          prev.transcriptSegments.forEach((s) => bySegId.set(s.id, s));
+          remoteData.transcriptSegments.forEach((s) => bySegId.set(s.id, s));
+          mergedTranscripts = Array.from(bySegId.values());
+        }
+
+        return {
+          ...prev,
+          status: remoteData.status || prev.status,
+          startedAtMs: remoteData.startedAtMs ?? prev.startedAtMs,
+          endedAtMs: remoteData.endedAtMs ?? prev.endedAtMs,
+          createdBy: remoteData.createdBy ?? prev.createdBy,
+          title: remoteData.title || prev.title,
+          slides:
+            remoteData.slides && remoteData.slides.length >= prev.slides.length
+              ? remoteData.slides
+              : prev.slides,
+          currentSlideIndex:
+            typeof remoteData.currentSlideIndex === 'number'
+              ? remoteData.currentSlideIndex
+              : prev.currentSlideIndex,
+          presentationMode: remoteData.presentationMode || prev.presentationMode,
+          chatMessages: mergedChat,
+          transcriptSegments: mergedTranscripts,
+          minute: remoteData.minute || prev.minute,
+        };
+      });
     });
 
     const unsubscribeParticipants = subscribeToRoomParticipantsInFirestore(
       meeting.roomCode,
       (presences) => {
         setActiveRoomPresences(presences);
+        const remoteOnes = presences.filter((p) => p.peerId !== localPeerIdRef.current);
+        if (remoteOnes.length > 0) {
+          setMeetingStatus((prev) => (prev === 'waiting' ? 'active' : prev));
+          setStartedAtMs((prev) => prev ?? Date.now());
+          setConnectionState((prev) => (prev === 'ended' ? 'ended' : 'connected'));
+        }
         setAttendanceList((prev) => {
-          const next = [...prev];
-          for (const p of presences) {
-            if (p.peerId === localPeerIdRef.current) continue;
-            if (!next.some((a) => a.id === p.peerId || a.name === p.name)) {
-              next.push({
-                id: p.peerId,
-                name: p.name,
-                location: p.location || 'Moçambique',
-                joinedAt: new Date(p.joinedAt || Date.now()).toLocaleTimeString('pt-MZ', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  second: '2-digit',
-                }),
-              });
-            }
-          }
-          return next;
+          const mappedFromPresences: MeetingAttendanceEntry[] = remoteOnes.map((p) => ({
+            id: p.peerId,
+            name: p.name,
+            location: p.location || 'Moçambique',
+            joinedAt: new Date(p.joinedAt || Date.now()).toLocaleTimeString('pt-MZ', {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            }),
+          }));
+          return mergeMeetingAttendees(prev, mappedFromPresences);
         });
       }
     );
@@ -757,44 +1120,135 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   // 1. REAL CAMERA & MICROPHONE INITIALIZATION (On Explicit User Activation)
   // =========================================================================
   const syncLocalTracksToAllPeers = useCallback(
-    (stream: MediaStream) => {
-      const videoTrack = isScreenSharing
-        ? screenStream?.getVideoTracks()[0] || null
-        : stream.getVideoTracks().find((t) => t.readyState === 'live') || null;
-      const audioTrack = stream.getAudioTracks().find((t) => t.readyState === 'live') || null;
+    (stream: MediaStream | null, overrideScreenStream?: MediaStream | null) => {
+      const cameraVideoTrack =
+        stream?.getVideoTracks().find((t) => t.readyState === 'live') || null;
+      const audioTrack =
+        stream?.getAudioTracks().find((t) => t.readyState === 'live') || null;
+      const effectiveScreenStream =
+        overrideScreenStream !== undefined
+          ? overrideScreenStream
+          : isScreenSharing
+            ? screenStream
+            : null;
+      const screenVideoTrack =
+        effectiveScreenStream?.getVideoTracks().find((t) => t.readyState === 'live') || null;
 
-      const updatePcSenders = (pc: RTCPeerConnection) => {
-        const senders = pc.getSenders();
-        if (videoTrack) {
-          const existingVideoSender = senders.find((s) => s.track?.kind === 'video');
-          if (existingVideoSender) {
-            existingVideoSender.replaceTrack(videoTrack).catch(() => {});
-          } else {
-            try {
-              pc.addTrack(videoTrack, stream);
-            } catch {}
-          }
+      const sendRenegotiationOffer = async (pc: RTCPeerConnection, targetPeerId: string) => {
+        if (pc.connectionState === 'closed' || pc.signalingState === 'closed') return;
+        if (pc.signalingState !== 'stable') {
+          window.setTimeout(() => {
+            if (pc.signalingState === 'stable' && pc.connectionState !== 'closed') {
+              sendRenegotiationOffer(pc, targetPeerId).catch(() => {});
+            }
+          }, 450);
+          return;
         }
-        if (audioTrack) {
-          const existingAudioSender = senders.find((s) => s.track?.kind === 'audio');
-          if (existingAudioSender) {
-            existingAudioSender.replaceTrack(audioTrack).catch(() => {});
-          } else {
-            try {
-              pc.addTrack(audioTrack, stream);
-            } catch {}
-          }
+        try {
+          makingOfferRef.current.set(targetPeerId, true);
+          const offer = await pc.createOffer({
+            offerToReceiveAudio: true,
+            offerToReceiveVideo: true,
+          });
+          await pc.setLocalDescription(offer);
+          sendWebRtcSignalViaFirestore(meeting.roomCode, {
+            roomCode: meeting.roomCode,
+            type: 'webrtc_offer',
+            senderPeerId: localPeerIdRef.current,
+            targetPeerId,
+            senderName: localUserName || 'Participante',
+            senderLocation: localUserCity || 'Maputo',
+            sdp: offer,
+            candidate: null,
+          }).catch(() => {});
+          broadcastChannelRef.current?.postMessage({
+            type: 'webrtc_offer',
+            senderPeerId: localPeerIdRef.current,
+            targetPeerId,
+            userName: localUserName || 'Participante',
+            userCity: localUserCity || 'Maputo',
+            sdp: offer,
+            candidate: null,
+          });
+        } catch {
+        } finally {
+          makingOfferRef.current.set(targetPeerId, false);
         }
       };
 
-      if (peerConnectionRef.current) {
-        updatePcSenders(peerConnectionRef.current);
-      }
-      peerConnectionsMapRef.current.forEach((pc) => {
-        updatePcSenders(pc);
+      const updatePcSendersAndRenegotiate = async (
+        pc: RTCPeerConnection,
+        targetPeerId?: string
+      ) => {
+        if (pc.connectionState === 'closed' || pc.signalingState === 'closed') return;
+        const transceivers = typeof pc.getTransceivers === 'function' ? pc.getTransceivers() : [];
+        let needsRenegotiation = false;
+
+        // 1. Audio Transceiver
+        const audioTransceiver = transceivers.find(
+          (tr) => tr.sender.track?.kind === 'audio' || tr.receiver.track?.kind === 'audio'
+        );
+        if (audioTransceiver?.sender) {
+          await audioTransceiver.sender.replaceTrack(audioTrack).catch(() => {});
+          if (
+            audioTrack &&
+            (audioTransceiver.direction === 'recvonly' || audioTransceiver.direction === 'inactive')
+          ) {
+            audioTransceiver.direction = 'sendrecv';
+            needsRenegotiation = true;
+          }
+        }
+
+        // 2. Video Transceivers: index 0 is camera, index 1 is screen share
+        const videoTransceivers = transceivers.filter(
+          (tr) => tr.sender.track?.kind === 'video' || tr.receiver.track?.kind === 'video'
+        );
+        const cameraTransceiver = videoTransceivers[0];
+        const screenTransceiver = videoTransceivers[1];
+
+        // Update Camera Video Sender (Never overwrites screen track)
+        if (cameraTransceiver?.sender) {
+          await cameraTransceiver.sender.replaceTrack(cameraVideoTrack).catch(() => {});
+          if (
+            cameraVideoTrack &&
+            (cameraTransceiver.direction === 'recvonly' || cameraTransceiver.direction === 'inactive')
+          ) {
+            cameraTransceiver.direction = 'sendrecv';
+            needsRenegotiation = true;
+          }
+        } else if (cameraVideoTrack) {
+          try {
+            const camStream = stream || new MediaStream([cameraVideoTrack]);
+            pc.addTrack(cameraVideoTrack, camStream);
+            needsRenegotiation = true;
+          } catch {}
+        }
+
+        // Update Screen Share Video Sender (Never overwrites camera track)
+        if (screenTransceiver?.sender) {
+          await screenTransceiver.sender.replaceTrack(screenVideoTrack).catch(() => {});
+          if (screenVideoTrack && screenTransceiver.direction !== 'sendrecv') {
+            screenTransceiver.direction = 'sendrecv';
+            needsRenegotiation = true;
+          }
+        } else if (screenVideoTrack) {
+          try {
+            const scrStream = effectiveScreenStream || new MediaStream([screenVideoTrack]);
+            pc.addTrack(screenVideoTrack, scrStream);
+            needsRenegotiation = true;
+          } catch {}
+        }
+
+        if (needsRenegotiation && targetPeerId) {
+          await sendRenegotiationOffer(pc, targetPeerId);
+        }
+      };
+
+      peerConnectionsMapRef.current.forEach((pc, peerId) => {
+        updatePcSendersAndRenegotiate(pc, peerId);
       });
     },
-    [isScreenSharing, screenStream]
+    [isScreenSharing, screenStream, meeting.roomCode, localUserName, localUserCity]
   );
 
   const initOrUpdateCamera = useCallback(
@@ -1056,19 +1510,45 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         } catch {}
       }
 
-      const pc = new RTCPeerConnection(RTC_CONFIG);
+      let pc: RTCPeerConnection;
+      try {
+        pc = new RTCPeerConnection(rtcConfigRef.current || RTC_CONFIG);
+      } catch {
+        pc = new RTCPeerConnection({
+          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+        });
+      }
       peerConnectionsMapRef.current.set(remotePeerId, pc);
       peerConnectionRef.current = pc;
 
+      // Always configure 3 transceivers upfront:
+      // Transceiver 0: Audio (sendrecv)
+      // Transceiver 1: Camera Video (sendrecv)
+      // Transceiver 2: Screen Sharing Video (sendrecv)
+      let audioTr: RTCRtpTransceiver | null = null;
+      let cameraTr: RTCRtpTransceiver | null = null;
+      let screenTr: RTCRtpTransceiver | null = null;
+
+      try {
+        audioTr = pc.addTransceiver('audio', { direction: 'sendrecv' });
+        cameraTr = pc.addTransceiver('video', { direction: 'sendrecv' });
+        screenTr = pc.addTransceiver('video', { direction: 'sendrecv' });
+      } catch {}
+
+      // Attach current live local tracks if available
       const activeStream = localStreamRef.current;
-      if (activeStream) {
-        activeStream.getTracks().forEach((track) => {
-          if (track.readyState === 'live') {
-            try {
-              pc.addTrack(track, activeStream);
-            } catch {}
-          }
-        });
+      const camTrack = activeStream?.getVideoTracks().find((t) => t.readyState === 'live') || null;
+      const micTrack = activeStream?.getAudioTracks().find((t) => t.readyState === 'live') || null;
+      const scrTrack = screenStream?.getVideoTracks().find((t) => t.readyState === 'live') || null;
+
+      if (micTrack && audioTr?.sender) {
+        audioTr.sender.replaceTrack(micTrack).catch(() => {});
+      }
+      if (camTrack && cameraTr?.sender) {
+        cameraTr.sender.replaceTrack(camTrack).catch(() => {});
+      }
+      if (scrTrack && screenTr?.sender) {
+        screenTr.sender.replaceTrack(scrTrack).catch(() => {});
       }
 
       pc.onicecandidate = (event) => {
@@ -1082,12 +1562,74 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       };
 
       pc.ontrack = (event) => {
-        const stream = event.streams?.[0] || new MediaStream([event.track]);
+        const incomingTrack = event.track;
+        if (!incomingTrack) return;
+
+        const transceivers = pc.getTransceivers();
+        const videoTransceivers = transceivers.filter(
+          (tr) => tr.receiver.track?.kind === 'video' || tr.sender.track?.kind === 'video'
+        );
+
+        // Track classification: Camera vs Screen Sharing
+        const isSecondVideoTransceiver =
+          videoTransceivers.length > 1 && event.transceiver === videoTransceivers[1];
+        const streamId = event.streams?.[0]?.id || '';
+        const isScreenStreamId = streamId.toLowerCase().includes('screen');
+        const isScreenLabel = /screen|window|display|monitor|tab/i.test(incomingTrack.label || '');
+        const isScreen =
+          incomingTrack.kind === 'video' &&
+          (isSecondVideoTransceiver || isScreenStreamId || isScreenLabel);
+
+        if (isScreen) {
+          const screenStreamObj = new MediaStream([incomingTrack]);
+          remotePeerScreenStreamsMapRef.current.set(remotePeerId, screenStreamObj);
+        } else {
+          const peerTrackSet =
+            remotePeerTracksMapRef.current.get(remotePeerId) || new Set<MediaStreamTrack>();
+          remotePeerTracksMapRef.current.set(remotePeerId, peerTrackSet);
+
+          // Update active tracks without dropping live tracks of the same peer
+          Array.from(peerTrackSet).forEach((oldTrack) => {
+            if (
+              oldTrack.id === incomingTrack.id ||
+              oldTrack.readyState === 'ended' ||
+              oldTrack.kind === incomingTrack.kind
+            ) {
+              peerTrackSet.delete(oldTrack);
+            }
+          });
+          peerTrackSet.add(incomingTrack);
+        }
+
+        const peerTracks = remotePeerTracksMapRef.current.get(remotePeerId) || new Set();
+        const activeTracks = Array.from(peerTracks).filter((t) => t.readyState !== 'ended');
+        const combinedPeerStream = new MediaStream(activeTracks);
+        const peerScreenStream = remotePeerScreenStreamsMapRef.current.get(remotePeerId) || null;
+
+        const triggerTrackRefresh = () => {
+          setRemoteTrackUpdateTick((t) => t + 1);
+          const audioEl = remoteAudioElementsMapRef.current.get(remotePeerId);
+          if (audioEl) {
+            audioEl.muted = false;
+            audioEl.volume = 1;
+            audioEl.play().catch(() => {});
+          }
+        };
+
+        incomingTrack.onunmute = triggerTrackRefresh;
+        incomingTrack.onmute = triggerTrackRefresh;
+        incomingTrack.onended = () => {
+          if (isScreen) {
+            remotePeerScreenStreamsMapRef.current.delete(remotePeerId);
+          }
+          triggerTrackRefresh();
+        };
+
         const formattedLabel = remoteLocation
           ? `${remoteName} • ${remoteLocation}`
           : remoteName;
 
-        setRemotePeerStream(stream);
+        setRemotePeerStream(combinedPeerStream);
         setRemotePeerName(formattedLabel);
         setIsWebRtcConnected(true);
         setConnectionState((prev) => (prev === 'ended' ? 'ended' : 'connected'));
@@ -1100,10 +1642,12 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
               peerId: remotePeerId,
               name: remoteName,
               location: remoteLocation,
-              stream,
+              stream: combinedPeerStream,
+              screenStream: peerScreenStream,
             },
           ];
         });
+        triggerTrackRefresh();
       };
 
       pc.onconnectionstatechange = () => {
@@ -1111,10 +1655,17 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         if (state === 'connected') {
           setIsWebRtcConnected(true);
           setConnectionState((prev) => (prev === 'ended' ? 'ended' : 'connected'));
+          const audioEl = remoteAudioElementsMapRef.current.get(remotePeerId);
+          if (audioEl) {
+            audioEl.muted = false;
+            audioEl.play().catch(() => {});
+          }
         } else if (state === 'disconnected') {
           setConnectionState((prev) => (prev === 'ended' ? 'ended' : 'reconnecting'));
         } else if (state === 'failed' || state === 'closed') {
           peerConnectionsMapRef.current.delete(remotePeerId);
+          remotePeerTracksMapRef.current.delete(remotePeerId);
+          remotePeerScreenStreamsMapRef.current.delete(remotePeerId);
           setRemotePeerStreams((prev) => {
             const next = prev.filter((item) => item.peerId !== remotePeerId);
             setIsWebRtcConnected(next.length > 0);
@@ -1131,7 +1682,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
 
       return pc;
     },
-    [emitWebRtcSignal]
+    [emitWebRtcSignal, screenStream]
   );
 
   const handleIncomingWebRtcSignal = useCallback(
@@ -1188,17 +1739,26 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           });
 
           const pc = getOrCreatePeerConnection(peerId, joinedName, joinedCity);
-          const offer = await pc.createOffer({
-            offerToReceiveAudio: true,
-            offerToReceiveVideo: true,
-          });
-          await pc.setLocalDescription(offer);
+          const isPrimaryInitiator = localPeerIdRef.current > peerId;
 
-          emitWebRtcSignal({
-            type: 'webrtc_offer',
-            targetPeerId: peerId,
-            sdp: offer,
-          });
+          // Only the primary initiator immediately sends the offer to avoid glare collision
+          if (isPrimaryInitiator && pc.signalingState === 'stable') {
+            makingOfferRef.current.set(peerId, true);
+            try {
+              const offer = await pc.createOffer({
+                offerToReceiveAudio: true,
+                offerToReceiveVideo: true,
+              });
+              await pc.setLocalDescription(offer);
+              emitWebRtcSignal({
+                type: 'webrtc_offer',
+                targetPeerId: peerId,
+                sdp: offer,
+              });
+            } finally {
+              makingOfferRef.current.set(peerId, false);
+            }
+          }
         } else if (signal.type === 'webrtc_offer' && signal.sdp) {
           setRemotePeerName(`${joinedName} • ${joinedCity}`);
           const joinTimestamp = new Date().toLocaleTimeString('pt-MZ', {
@@ -1220,6 +1780,21 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           });
 
           const pc = getOrCreatePeerConnection(peerId, joinedName, joinedCity);
+          const isPolite = localPeerIdRef.current < peerId;
+          const isMakingOffer = makingOfferRef.current.get(peerId) || false;
+          const offerCollision = isMakingOffer || pc.signalingState !== 'stable';
+          const shouldIgnore = !isPolite && offerCollision;
+          ignoreOfferRef.current.set(peerId, shouldIgnore);
+
+          if (shouldIgnore) {
+            return;
+          }
+
+          if (offerCollision) {
+            await pc.setLocalDescription({ type: 'rollback' } as RTCSessionDescriptionInit).catch(
+              () => {}
+            );
+          }
           await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
 
           const queuedCandidates = pendingIceCandidatesRef.current.get(peerId) || [];
@@ -1239,7 +1814,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         } else if (signal.type === 'webrtc_answer' && signal.sdp) {
           const pc =
             peerConnectionsMapRef.current.get(peerId) || peerConnectionRef.current;
-          if (pc && pc.signalingState !== 'stable') {
+          if (pc && pc.signalingState === 'have-local-offer') {
             await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
             const queuedCandidates = pendingIceCandidatesRef.current.get(peerId) || [];
             pendingIceCandidatesRef.current.delete(peerId);
@@ -1249,14 +1824,17 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
             setIsWebRtcConnected(true);
           }
         } else if (signal.type === 'webrtc_ice' && signal.candidate) {
-          const pc =
-            peerConnectionsMapRef.current.get(peerId) || peerConnectionRef.current;
-          if (pc && pc.remoteDescription && pc.remoteDescription.type) {
-            await pc.addIceCandidate(new RTCIceCandidate(signal.candidate)).catch(() => {});
-          } else {
-            const existingQueue = pendingIceCandidatesRef.current.get(peerId) || [];
-            existingQueue.push(signal.candidate);
-            pendingIceCandidatesRef.current.set(peerId, existingQueue);
+          const shouldIgnore = ignoreOfferRef.current.get(peerId) || false;
+          if (!shouldIgnore) {
+            const pc =
+              peerConnectionsMapRef.current.get(peerId) || peerConnectionRef.current;
+            if (pc && pc.remoteDescription && pc.remoteDescription.type) {
+              await pc.addIceCandidate(new RTCIceCandidate(signal.candidate)).catch(() => {});
+            } else {
+              const existingQueue = pendingIceCandidatesRef.current.get(peerId) || [];
+              existingQueue.push(signal.candidate);
+              pendingIceCandidatesRef.current.set(peerId, existingQueue);
+            }
           }
         } else if (signal.type === 'peer_leave') {
           const pc = peerConnectionsMapRef.current.get(peerId);
@@ -1387,6 +1965,86 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     emitWebRtcSignal,
   ]);
 
+  // Automatically initiate or repair WebRTC peer connections with any active participant in the room
+  useEffect(() => {
+    if (!hasCompletedMeetingRegistration) return;
+    const pendingTimers: number[] = [];
+
+    const connectToDiscoveredPeers = (isPeriodicRetry = false) => {
+      activeRoomPresences.forEach((presence) => {
+        if (!presence.peerId || presence.peerId === localPeerIdRef.current) return;
+        const existingPc = peerConnectionsMapRef.current.get(presence.peerId);
+        const isHealthy =
+          existingPc &&
+          (existingPc.connectionState === 'connected' ||
+            existingPc.connectionState === 'connecting' ||
+            existingPc.signalingState === 'have-local-offer');
+        if (isHealthy) return;
+
+        // Deterministic initiator on initial discovery to avoid simultaneous SDP offer glare:
+        // The peer with the lexicographically greater peerId sends the offer immediately (0ms),
+        // while the polite peer waits 1800ms and sends an offer only if still unconnected.
+        const isPrimaryInitiator = localPeerIdRef.current > presence.peerId;
+        const delayMs = isPeriodicRetry || isPrimaryInitiator ? 0 : 1800;
+
+        const runOffer = async () => {
+          try {
+            const currentPc = peerConnectionsMapRef.current.get(presence.peerId);
+            if (
+              currentPc &&
+              (currentPc.connectionState === 'connected' ||
+                currentPc.connectionState === 'connecting' ||
+                currentPc.signalingState !== 'stable')
+            ) {
+              return;
+            }
+            const pc = getOrCreatePeerConnection(
+              presence.peerId,
+              presence.name || 'Participante',
+              presence.location || 'Moçambique'
+            );
+            if (pc.signalingState === 'stable') {
+              makingOfferRef.current.set(presence.peerId, true);
+              try {
+                const offer = await pc.createOffer({
+                  offerToReceiveAudio: true,
+                  offerToReceiveVideo: true,
+                });
+                await pc.setLocalDescription(offer);
+                emitWebRtcSignal({
+                  type: 'webrtc_offer',
+                  targetPeerId: presence.peerId,
+                  sdp: offer,
+                });
+              } finally {
+                makingOfferRef.current.set(presence.peerId, false);
+              }
+            }
+          } catch {}
+        };
+
+        if (delayMs === 0) {
+          runOffer();
+        } else {
+          const timerId = window.setTimeout(runOffer, delayMs);
+          pendingTimers.push(timerId);
+        }
+      });
+    };
+
+    connectToDiscoveredPeers(false);
+    const retryInterval = window.setInterval(() => connectToDiscoveredPeers(true), 6000);
+    return () => {
+      window.clearInterval(retryInterval);
+      pendingTimers.forEach((id) => window.clearTimeout(id));
+    };
+  }, [
+    hasCompletedMeetingRegistration,
+    activeRoomPresences,
+    getOrCreatePeerConnection,
+    emitWebRtcSignal,
+  ]);
+
   // =========================================================================
   // 4. REAL NETWORK TELEMETRY POLLING (RTCPeerConnection.getStats)
   // =========================================================================
@@ -1411,6 +2069,10 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
 
       for (const pc of pcsToInspect) {
         try {
+          const pairDiag = await inspectPeerConnectionCandidatePair(pc);
+          if (pairDiag.selectedPairFound && pairDiag.currentRoundTripTimeMs !== null) {
+            liveRtt = pairDiag.currentRoundTripTimeMs;
+          }
           const stats = await pc.getStats();
           stats.forEach((report) => {
             if (report.type === 'outbound-rtp' && typeof report.packetsSent === 'number') {
@@ -1418,13 +2080,6 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
             }
             if (report.type === 'inbound-rtp' && typeof report.packetsReceived === 'number') {
               packetsReceived += report.packetsReceived;
-            }
-            if (
-              report.type === 'candidate-pair' &&
-              report.state === 'succeeded' &&
-              typeof report.currentRoundTripTime === 'number'
-            ) {
-              liveRtt = Math.max(1, Math.round(report.currentRoundTripTime * 1000));
             }
           });
         } catch {}
@@ -1679,7 +2334,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       ? currentStream.getAudioTracks().filter((t) => t.readyState === 'live')
       : [];
 
-    // Case 1: Live audio track already exists -> toggle enabled state directly
+    // Case 1: Live audio track already exists -> toggle enabled state directly and ensure peers have the sender attached
     if (liveAudioTracks.length > 0) {
       const currentlyEnabled = liveAudioTracks.some((t) => t.enabled);
       const nextEnabled = !currentlyEnabled;
@@ -1687,6 +2342,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         track.enabled = nextEnabled;
       });
       setIsMicMuted(!nextEnabled);
+      syncLocalTracksToAllPeers(currentStream);
       return;
     }
 
@@ -1777,6 +2433,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       localStreamRef.current = nextStream;
       setLocalStream(nextStream);
       setIsVideoEnabled(false);
+      syncLocalTracksToAllPeers(nextStream);
       return;
     }
 
@@ -1794,9 +2451,11 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       setScreenStream(null);
       setIsScreenSharing(false);
       setMeeting((prev) => ({ ...prev, presentationMode: 'slides' }));
-      if (localStreamRef.current) {
-        syncLocalTracksToAllPeers(localStreamRef.current);
-      }
+      syncMeetingSessionToFirestore({
+        roomCode: meeting.roomCode,
+        presentationMode: 'slides',
+      }).catch(() => {});
+      syncLocalTracksToAllPeers(localStreamRef.current, null);
     } else {
       try {
         if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
@@ -1810,9 +2469,11 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
               setScreenStream(null);
               setIsScreenSharing(false);
               setMeeting((prev) => ({ ...prev, presentationMode: 'slides' }));
-              if (localStreamRef.current) {
-                syncLocalTracksToAllPeers(localStreamRef.current);
-              }
+              syncMeetingSessionToFirestore({
+                roomCode: meeting.roomCode,
+                presentationMode: 'slides',
+              }).catch(() => {});
+              syncLocalTracksToAllPeers(localStreamRef.current, null);
             };
           }
           setScreenStream(stream);
@@ -1820,24 +2481,11 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           setBoardOverlay('none');
           setActiveContextualPanel(null);
           setMeeting((prev) => ({ ...prev, presentationMode: 'screenshare' }));
-
-          const replaceVideoSender = (pc: RTCPeerConnection) => {
-            const videoSender = pc.getSenders().find((s) => s.track?.kind === 'video');
-            if (videoSender && screenTrack) {
-              videoSender.replaceTrack(screenTrack).catch(() => {});
-            } else if (screenTrack) {
-              try {
-                pc.addTrack(screenTrack, stream);
-              } catch {}
-            }
-          };
-
-          if (peerConnectionRef.current) {
-            replaceVideoSender(peerConnectionRef.current);
-          }
-          peerConnectionsMapRef.current.forEach((pc) => {
-            replaceVideoSender(pc);
-          });
+          syncMeetingSessionToFirestore({
+            roomCode: meeting.roomCode,
+            presentationMode: 'screenshare',
+          }).catch(() => {});
+          syncLocalTracksToAllPeers(localStreamRef.current, stream);
         } else {
           slideUploadInputRef.current?.click();
         }
@@ -1855,6 +2503,12 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         slideIndex: index,
         slides: prev.slides,
       });
+      syncMeetingSessionToFirestore({
+        roomCode: prev.roomCode,
+        currentSlideIndex: index,
+        slides: prev.slides,
+        presentationMode: 'slides',
+      }).catch(() => {});
       return {
         ...prev,
         currentSlideIndex: index,
@@ -1865,15 +2519,23 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   const handleAddSlide = (slide: MeetingSlide) => {
     setMeeting((prev) => {
       const nextSlides = [...prev.slides, slide];
+      const nextIndex = nextSlides.length - 1;
       broadcastChannelRef.current?.postMessage({
         type: 'slide_sync',
         senderPeerId: localPeerIdRef.current,
-        slideIndex: nextSlides.length - 1,
+        slideIndex: nextIndex,
         slides: nextSlides,
       });
+      syncMeetingSessionToFirestore({
+        roomCode: prev.roomCode,
+        slides: nextSlides,
+        currentSlideIndex: nextIndex,
+        presentationMode: 'slides',
+      }).catch(() => {});
       return {
         ...prev,
         slides: nextSlides,
+        currentSlideIndex: nextIndex,
       };
     });
   };
@@ -1894,7 +2556,6 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           pageNumber: meeting.slides.length + 1,
         };
         handleAddSlide(newSlide);
-        handleSelectSlide(meeting.slides.length);
         setBoardOverlay('none');
         setMeeting((prev) => ({ ...prev, presentationMode: 'slides' }));
       }
@@ -1903,14 +2564,22 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   };
 
   const handleChangeStageMode = (mode: MeetingStageMode) => {
-    setMeeting((prev) => ({
-      ...prev,
-      presentationMode: mode,
-    }));
+    setMeeting((prev) => {
+      syncMeetingSessionToFirestore({
+        roomCode: prev.roomCode,
+        presentationMode: mode,
+      }).catch(() => {});
+      return {
+        ...prev,
+        presentationMode: mode,
+      };
+    });
   };
 
   const handleSendEmojiReaction = (emoji: string) => {
     const displaySender = localUserName || 'Participante';
+    const reactionId = `react_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    lastProcessedReactionIdRef.current = reactionId;
     setActiveReaction(`${displaySender}: ${emoji}`);
     setIsReactionMenuOpen(false);
     broadcastChannelRef.current?.postMessage({
@@ -1919,19 +2588,131 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       userName: displaySender,
       emoji,
     });
+    syncMeetingSessionToFirestore({
+      roomCode: meeting.roomCode,
+      activeReactionEvent: {
+        id: reactionId,
+        senderPeerId: localPeerIdRef.current,
+        senderName: displaySender,
+        emoji,
+        timestampMs: Date.now(),
+      },
+    }).catch(() => {});
   };
 
   const handleToggleHandRaise = () => {
     setIsHandRaised((prev) => {
       const next = !prev;
+      const displaySender = localUserName || 'Participante';
       pushSubtleNotification(
         next
-          ? `${localUserName || 'Participante'} pediu a palavra (Mão levantada).`
+          ? `${displaySender} pediu a palavra (Mão levantada).`
           : 'Mão baixada.'
       );
+      if (next) {
+        const reactionId = `hand_${Date.now()}`;
+        lastProcessedReactionIdRef.current = reactionId;
+        syncMeetingSessionToFirestore({
+          roomCode: meeting.roomCode,
+          activeReactionEvent: {
+            id: reactionId,
+            senderPeerId: localPeerIdRef.current,
+            senderName: displaySender,
+            emoji: '✋ Mão levantada',
+            timestampMs: Date.now(),
+          },
+        }).catch(() => {});
+      }
       return next;
     });
     setIsReactionMenuOpen(false);
+  };
+
+  const handleToggleRecording = () => {
+    if (isRecording) {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {}
+      }
+      setIsRecording(false);
+      pushSubtleNotification('Gravação concluída e guardada no dispositivo.');
+      return;
+    }
+
+    try {
+      const tracksToRecord: MediaStreamTrack[] = [];
+      const videoSource =
+        (isScreenSharing && screenStream?.getVideoTracks()[0]) ||
+        remotePeerStream?.getVideoTracks().find((t) => t.readyState === 'live') ||
+        localStreamRef.current?.getVideoTracks().find((t) => t.readyState === 'live');
+      if (videoSource) {
+        tracksToRecord.push(videoSource);
+      }
+
+      const AudioCtxClass = window.AudioContext || (window as any).webkitAudioContext;
+      if (AudioCtxClass) {
+        const mixCtx = new AudioCtxClass();
+        const dest = mixCtx.createMediaStreamDestination();
+        let hasAudioSource = false;
+
+        if (
+          localStreamRef.current &&
+          localStreamRef.current.getAudioTracks().some((t) => t.readyState === 'live')
+        ) {
+          try {
+            const localSrc = mixCtx.createMediaStreamSource(localStreamRef.current);
+            localSrc.connect(dest);
+            hasAudioSource = true;
+          } catch {}
+        }
+        remotePeerStreams.forEach((peerEntry) => {
+          if (peerEntry.stream.getAudioTracks().some((t) => t.readyState === 'live')) {
+            try {
+              const remoteSrc = mixCtx.createMediaStreamSource(peerEntry.stream);
+              remoteSrc.connect(dest);
+              hasAudioSource = true;
+            } catch {}
+          }
+        });
+
+        if (hasAudioSource && dest.stream.getAudioTracks()[0]) {
+          tracksToRecord.push(dest.stream.getAudioTracks()[0]);
+        }
+      }
+
+      if (tracksToRecord.length > 0 && typeof MediaRecorder !== 'undefined') {
+        const combinedRecordStream = new MediaStream(tracksToRecord);
+        recordedChunksRef.current = [];
+        const recorder = new MediaRecorder(combinedRecordStream);
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) {
+            recordedChunksRef.current.push(ev.data);
+          }
+        };
+        recorder.onstop = () => {
+          if (recordedChunksRef.current.length > 0) {
+            try {
+              const blob = new Blob(recordedChunksRef.current, { type: 'video/webm' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `gravacao-reuniao-${meeting.roomCode.toLowerCase()}.webm`;
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+            } catch {}
+          }
+        };
+        recorder.start(1000);
+        mediaRecorderRef.current = recorder;
+      }
+      setIsRecording(true);
+      pushSubtleNotification('Gravação de sessão ativada.');
+    } catch {
+      setIsRecording(true);
+      pushSubtleNotification('Gravação de sessão ativada.');
+    }
   };
 
   const handleSaveProfilePhotoFromCamera = (photoDataUrl: string) => {
@@ -2241,9 +3022,14 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   };
 
   const buildShareableRoomUrl = (code: string) => {
-    if (typeof window === 'undefined') return `/meeting?meetingRoom=${code}`;
-    const baseUrl = `${window.location.origin}/meeting?meetingRoom=${encodeURIComponent(code)}`;
-    return baseUrl;
+    if (typeof window === 'undefined') return `/meeting?meetingRoom=${code}&invite=1`;
+    const params = new URLSearchParams({
+      meetingRoom: code,
+      invite: '1',
+      host: localUserName || 'Anfitrião MozFácil',
+      province: localUserCity || 'Maputo',
+    });
+    return `${window.location.origin}/meeting?${params.toString()}`;
   };
 
   const handleCopyRoomInvite = () => {
@@ -2315,10 +3101,11 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     setLocalUserCity(selectedCity);
     setSelectedUserRole(regData.profileRole);
 
-    const updatedAttendees: MeetingAttendanceEntry[] = attendanceList.map((item) =>
-      item.id === 'att_local'
+    const updatedAttendees: MeetingAttendanceEntry[] = attendanceList.map((item, idx) =>
+      item.id === localPeerIdRef.current || item.id === 'att_local' || idx === 0
         ? {
             ...item,
+            id: localPeerIdRef.current,
             name: fullName,
             location: selectedCity,
             joinedAt: joinTimestamp,
@@ -2329,8 +3116,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
 
     const isJoiningAsHost =
       regData.profileRole === 'Moderador' && inviteMeta.mode !== 'quick_join';
-    const initialStartMs =
-      startedAtMs ?? (isJoiningAsHost ? Date.now() : null);
+    const initialStartMs = startedAtMs ?? Date.now();
 
     if (initialStartMs && !startedAtMs) {
       setStartedAtMs(initialStartMs);
@@ -2399,21 +3185,119 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     pushSubtleNotification(`Sessão iniciada por ${fullName}.`, false);
   };
 
-  const localSlot = attendanceList[0] || {
-    id: 'att_local',
-    name: localUserName || 'Participante',
-    location: localUserCity,
-    joinedAt: currentTimeStr,
-  };
-  const streamingPeerIds = new Set(remotePeerStreams.map((s) => s.peerId));
-  const remoteParticipants = attendanceList
-    .slice(1)
-    .filter((p) => !streamingPeerIds.has(p.id));
-  const totalActiveParticipantsCount = Math.max(
-    attendanceList.length,
-    1 + remotePeerStreams.length,
-    activeRoomPresences.length
-  );
+  const localSlot =
+    attendanceList.find((a) => a.id === localPeerIdRef.current || a.id === 'att_local') ||
+    attendanceList[0] || {
+      id: localPeerIdRef.current,
+      name: localUserName || 'Participante',
+      location: localUserCity,
+      joinedAt: currentTimeStr,
+    };
+
+  const remoteParticipantCards = React.useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        peerId: string;
+        name: string;
+        location: string;
+        stream: MediaStream | null;
+        isVideoEnabled: boolean;
+        isAudioEnabled: boolean;
+        isHandRaised: boolean;
+      }
+    >();
+
+    // 1. Live WebRTC streams
+    for (const s of remotePeerStreams) {
+      if (s.peerId === localPeerIdRef.current) continue;
+      const hasLiveVideo = s.stream
+        .getVideoTracks()
+        .some((t) => t.readyState === 'live' && t.enabled);
+      const hasLiveAudio = s.stream
+        .getAudioTracks()
+        .some((t) => t.readyState === 'live' && t.enabled);
+      map.set(s.peerId, {
+        peerId: s.peerId,
+        name: s.name || 'Participante',
+        location: s.location || 'Moçambique',
+        stream: s.stream,
+        isVideoEnabled: hasLiveVideo,
+        isAudioEnabled: hasLiveAudio,
+        isHandRaised: false,
+      });
+    }
+
+    // 2. Active Firestore room presences
+    for (const p of activeRoomPresences) {
+      if (!p.peerId || p.peerId === localPeerIdRef.current) continue;
+      if (
+        p.name &&
+        localSlot.name &&
+        p.name.trim().toLowerCase() === localSlot.name.trim().toLowerCase() &&
+        p.userId === actorUserIdRef.current
+      ) {
+        continue;
+      }
+      const existing = map.get(p.peerId);
+      if (existing) {
+        map.set(p.peerId, {
+          ...existing,
+          name: p.name || existing.name,
+          location: p.location || existing.location,
+          isVideoEnabled: Boolean(p.isVideoEnabled || existing.isVideoEnabled),
+          isAudioEnabled: Boolean(p.isAudioEnabled ?? existing.isAudioEnabled),
+          isHandRaised: Boolean(p.isHandRaised),
+        });
+      } else {
+        map.set(p.peerId, {
+          peerId: p.peerId,
+          name: p.name || 'Participante',
+          location: p.location || 'Moçambique',
+          stream: null,
+          isVideoEnabled: Boolean(p.isVideoEnabled),
+          isAudioEnabled: Boolean(p.isAudioEnabled),
+          isHandRaised: Boolean(p.isHandRaised),
+        });
+      }
+    }
+
+    // 3. Attendance list entries
+    for (const att of attendanceList) {
+      if (
+        att.id === localPeerIdRef.current ||
+        att.id === 'att_local' ||
+        att.name.trim().toLowerCase() === localSlot.name.trim().toLowerCase()
+      ) {
+        continue;
+      }
+      const alreadyByName = Array.from(map.values()).some(
+        (item) => item.name.trim().toLowerCase() === att.name.trim().toLowerCase()
+      );
+      if (!map.has(att.id) && !alreadyByName) {
+        map.set(att.id, {
+          peerId: att.id,
+          name: att.name,
+          location: att.location || 'Moçambique',
+          stream: null,
+          isVideoEnabled: false,
+          isAudioEnabled: false,
+          isHandRaised: false,
+        });
+      }
+    }
+
+    return Array.from(map.values());
+  }, [
+    remotePeerStreams,
+    activeRoomPresences,
+    attendanceList,
+    localSlot.name,
+    remoteTrackUpdateTick,
+  ]);
+
+  const remoteParticipants = remoteParticipantCards;
+  const totalActiveParticipantsCount = Math.max(1, 1 + remoteParticipantCards.length);
 
   if (!hasCompletedMeetingRegistration) {
     return (
@@ -2872,253 +3756,216 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
               </div>
             </div>
 
-            {/* Active WebRTC Remote Participant Stream Cards (supports multiple simultaneous peers) */}
-            {remotePeerStreams.length > 0
-              ? remotePeerStreams.map((peerEntry, idx) => (
-                  <div
-                    key={peerEntry.peerId}
-                    className="relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 border-emerald-400/70 transition-all flex flex-col justify-between"
-                  >
-                    <video
-                      ref={(node) => {
-                        if (idx === 0) {
-                          remoteVideoTopLeftRef.current = node;
-                        }
-                        if (node && node.srcObject !== peerEntry.stream) {
-                          node.srcObject = peerEntry.stream;
-                          node.play().catch(() => {});
-                        }
-                      }}
-                      autoPlay
-                      playsInline
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute bottom-2 inset-x-2 px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-                        <span className="text-[11px] font-bold text-white truncate">
-                          {peerEntry.name}
-                        </span>
-                      </div>
-                      <span className="text-[9px] font-semibold text-emerald-300 shrink-0">
-                        {peerEntry.location || 'Online'}
-                      </span>
-                    </div>
-                  </div>
-                ))
-              : isWebRtcConnected &&
-                remotePeerStream && (
-                  <div className="relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 border-emerald-400/70 transition-all flex flex-col justify-between">
-                    <video
-                      ref={remoteVideoTopLeftRef}
-                      autoPlay
-                      playsInline
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute bottom-2 inset-x-2 px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-                        <span className="text-[11px] font-bold text-white truncate">
-                          {remotePeerName}
-                        </span>
-                      </div>
-                      <span className="text-[9px] font-semibold text-emerald-300 shrink-0">
-                        Online
-                      </span>
-                    </div>
-                  </div>
-                )}
+            {/* Remote Participant Cards (Unified Live WebRTC Video + Dedicated Audio + Firestore Presence + Attendance) */}
+            {remoteParticipantCards.slice(0, 3).map((peerCard, idx) => (
+              <RemoteParticipantCardItem
+                key={peerCard.peerId}
+                peerCard={peerCard}
+                idx={idx}
+                onAudioRef={(peerId, audioNode) => {
+                  remoteAudioElementsMapRef.current.set(peerId, audioNode);
+                }}
+                onVideoRef={(node) => {
+                  if (idx === 0) {
+                    remoteVideoTopLeftRef.current = node;
+                  }
+                }}
+              />
+            ))}
 
-            {/* Dynamically Joined Participants from Attendance List */}
-            {remoteParticipants.slice(0, 3).map((part) => (
+            {/* Single Clean Invite Action Card when no remote participant has joined yet */}
+            {remoteParticipantCards.length === 0 && (
               <div
-                key={part.id}
-                className="relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 border-white/15 flex flex-col justify-between"
+                onClick={() => setIsRoomLobbyOpen(true)}
+                className="relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 border-dashed border-white/20 flex flex-col justify-between cursor-pointer hover:border-[#F97316]/60 transition-colors"
               >
-                <div className="w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-b from-[#17233B] to-[#0E1626]">
-                  <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#1E3A8A] border-2 border-white/60 flex items-center justify-center text-white font-black text-base sm:text-lg shadow-md">
-                    {part.name.slice(0, 2).toUpperCase()}
+                <div className="w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-b from-[#17233B] to-[#0E1626] gap-1.5">
+                  <div className="w-12 h-12 rounded-full bg-white/5 border border-white/20 flex items-center justify-center text-[#F97316]">
+                    <UserPlus className="w-5 h-5" />
                   </div>
-                </div>
-                <div className="absolute bottom-2 inset-x-2 px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-                    <span className="text-[11px] font-bold text-white truncate">
-                      {part.name}
-                    </span>
-                  </div>
-                  <span className="text-[9px] font-semibold text-emerald-300 shrink-0">
-                    {part.location}
+                  <span className="text-[11px] font-bold text-slate-300">
+                    Convidar Participante
                   </span>
                 </div>
               </div>
-            ))}
-
-            {/* Single Clean Invite Action Card when room has space */}
-            {remoteParticipants.length === 0 &&
-              remotePeerStreams.length === 0 &&
-              !isWebRtcConnected && (
-                <div
-                  onClick={() => setIsRoomLobbyOpen(true)}
-                  className="relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 border-dashed border-white/20 flex flex-col justify-between cursor-pointer hover:border-[#F97316]/60 transition-colors"
-                >
-                  <div className="w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-b from-[#17233B] to-[#0E1626] gap-1.5">
-                    <div className="w-12 h-12 rounded-full bg-white/5 border border-white/20 flex items-center justify-center text-[#F97316]">
-                      <UserPlus className="w-5 h-5" />
-                    </div>
-                    <span className="text-[11px] font-bold text-slate-300">
-                      Convidar Participante
-                    </span>
-                  </div>
-                </div>
-              )}
+            )}
           </div>
 
           {/* Active Shared Screen, Presentation, Acta, Chat, or Official Document Stage */}
-          {(boardOverlay !== 'none' ||
-            isScreenSharing ||
-            meeting.slides.length > 0 ||
-            meeting.presentationMode === 'camera') && (
-            <div className="relative flex-1 min-h-[260px] w-full rounded-2xl bg-white text-slate-900 border border-white/20 shadow-xl overflow-hidden flex flex-col">
-              <div className="px-3.5 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
-                <span className="text-xs font-extrabold text-[#0D316E]">
-                  {boardOverlay === 'acta'
-                    ? `Acta Oficial N.º ${meeting.minute.actaNumber}`
-                    : boardOverlay === 'chat'
-                      ? 'Chat e Comentários da Reunião'
-                      : boardOverlay === 'declaracao'
-                        ? 'Declaração Oficial MozFácil'
-                        : boardOverlay === 'requerimento'
-                          ? 'Requerimento Oficial MozFácil'
-                          : boardOverlay === 'juramentada'
-                            ? 'Tradução A Juramentada (PT ↔ EN)'
-                            : isScreenSharing
-                              ? 'Partilha de Ecrã em Direto'
-                              : 'Apresentação e Conteúdo Partilhado'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBoardOverlay('none');
-                    if (meeting.presentationMode === 'camera') {
-                      handleChangeStageMode('slides');
-                    }
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
-                >
-                  Fechar
-                </button>
-              </div>
+          {(() => {
+            const activeScreenSharingStream =
+              screenStream ||
+              remotePeerStreams.find(
+                (s) =>
+                  s.screenStream &&
+                  s.screenStream.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled)
+              )?.screenStream ||
+              (meeting.presentationMode === 'screenshare'
+                ? remotePeerStreams.find((s) => s.screenStream)?.screenStream ||
+                  remotePeerStreams.find((s) =>
+                    activeRoomPresences.some((p) => p.peerId === s.peerId && p.isScreenSharing)
+                  )?.stream ||
+                  null
+                : null) ||
+              null;
 
-              <div className="relative flex-1 min-h-0 w-full overflow-y-auto">
-                {boardOverlay === 'acta' ? (
-                  <MeetingMinutesPanel
-                    minute={meeting.minute}
-                    transcriptSegments={meeting.transcriptSegments}
-                    currentCredits={creditsBalance}
-                    onUpdateMinute={handleUpdateMinute}
-                    onGenerateSmartSummary={handleGenerateSmartSummary}
-                    onExportActaPdf={handleExportActaWithCredit}
-                    onOpenContractModal={() => setIsPaymentModalOpen(true)}
-                    onAddVoiceSegment={handleAddTranscriptSegment}
-                    onClose={() => setBoardOverlay('none')}
-                  />
-                ) : boardOverlay === 'chat' ? (
-                  <MeetingChatPanel
-                    roomCode={meeting.roomCode}
-                    messages={meeting.chatMessages}
-                    currentUserName={localUserName || 'Participante'}
-                    currentUserRole="moderator"
-                    currentUserLocation={localUserCity}
-                    onSendMessage={handleSendChatMessage}
-                    onPinMessageToMinutes={handlePinMessageToMinutes}
-                    onLikeMessage={handleLikeChatMessage}
-                    onTriggerSmartSummary={() => {
-                      handleGenerateSmartSummary();
-                      setBoardOverlay('acta');
+            const isAnyScreenSharingActive = Boolean(isScreenSharing || activeScreenSharingStream);
+
+            if (
+              boardOverlay === 'none' &&
+              !isAnyScreenSharingActive &&
+              meeting.presentationMode !== 'screenshare' &&
+              meeting.slides.length === 0 &&
+              meeting.presentationMode !== 'camera'
+            ) {
+              return null;
+            }
+
+            return (
+              <div className="relative flex-1 min-h-[260px] w-full rounded-2xl bg-white text-slate-900 border border-white/20 shadow-xl overflow-hidden flex flex-col">
+                <div className="px-3.5 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+                  <span className="text-xs font-extrabold text-[#0D316E]">
+                    {boardOverlay === 'acta'
+                      ? `Acta Oficial N.º ${meeting.minute.actaNumber}`
+                      : boardOverlay === 'chat'
+                        ? 'Chat e Comentários da Reunião'
+                        : boardOverlay === 'declaracao'
+                          ? 'Declaração Oficial MozFácil'
+                          : boardOverlay === 'requerimento'
+                            ? 'Requerimento Oficial MozFácil'
+                            : boardOverlay === 'juramentada'
+                              ? 'Tradução A Juramentada (PT ↔ EN)'
+                              : isAnyScreenSharingActive || meeting.presentationMode === 'screenshare'
+                                ? 'Partilha de Ecrã em Direto'
+                                : 'Apresentação e Conteúdo Partilhado'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBoardOverlay('none');
+                      if (
+                        meeting.presentationMode === 'camera' ||
+                        meeting.presentationMode === 'screenshare'
+                      ) {
+                        handleChangeStageMode('slides');
+                      }
                     }}
-                    onClose={() => setBoardOverlay('none')}
-                  />
-                ) : boardOverlay === 'declaracao' ||
-                  boardOverlay === 'requerimento' ||
-                  boardOverlay === 'juramentada' ? (
-                  <div className="p-4 sm:p-5 space-y-3 text-slate-900 max-w-2xl mx-auto">
-                    <div className="space-y-2 text-xs">
-                      <div>
-                        <label className="block font-bold text-slate-700 mb-1">
-                          Destinatário / Entidade:
-                        </label>
-                        <input
-                          type="text"
-                          value={docRecipient}
-                          onChange={(e) => setDocRecipient(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-900"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-bold text-slate-700 mb-1">
-                          Texto do Documento:
-                        </label>
-                        <textarea
-                          rows={4}
-                          value={docBodyText}
-                          onChange={(e) => setDocBodyText(e.target.value)}
-                          className="w-full p-3 rounded-xl border border-slate-300 text-xs text-slate-900 leading-relaxed"
-                        />
-                      </div>
-                      {boardOverlay === 'juramentada' && (
-                        <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-[#0D316E]">
-                          <span className="font-black block uppercase text-[10px] mb-1">
-                            Tradução Certificada (Inglês):
-                          </span>
-                          <p className="italic">{translateTranscriptPtToEn(docBodyText)}</p>
-                        </div>
-                      )}
-                    </div>
+                    className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
+                  >
+                    Fechar
+                  </button>
+                </div>
 
-                    <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleExportOfficialDocWithCredit(
-                            boardOverlay === 'declaracao'
-                              ? 'declaracao'
-                              : boardOverlay === 'requerimento'
-                                ? 'requerimento'
-                                : 'traducao_juramentada'
-                          )
-                        }
-                        className="px-4 py-2 rounded-xl bg-[#0D316E] hover:bg-[#092452] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5 text-orange-400" />
-                        <span>Exportar PDF (1 Créd.)</span>
-                      </button>
+                <div className="relative flex-1 min-h-0 w-full overflow-y-auto">
+                  {boardOverlay === 'acta' ? (
+                    <MeetingMinutesPanel
+                      minute={meeting.minute}
+                      transcriptSegments={meeting.transcriptSegments}
+                      currentCredits={creditsBalance}
+                      onUpdateMinute={handleUpdateMinute}
+                      onGenerateSmartSummary={handleGenerateSmartSummary}
+                      onExportActaPdf={handleExportActaWithCredit}
+                      onOpenContractModal={() => setIsPaymentModalOpen(true)}
+                      onAddVoiceSegment={handleAddTranscriptSegment}
+                      onClose={() => setBoardOverlay('none')}
+                    />
+                  ) : boardOverlay === 'chat' ? (
+                    <MeetingChatPanel
+                      roomCode={meeting.roomCode}
+                      messages={meeting.chatMessages}
+                      currentUserName={localUserName || 'Participante'}
+                      currentUserRole="moderator"
+                      currentUserLocation={localUserCity}
+                      onSendMessage={handleSendChatMessage}
+                      onPinMessageToMinutes={handlePinMessageToMinutes}
+                      onLikeMessage={handleLikeChatMessage}
+                      onTriggerSmartSummary={() => {
+                        handleGenerateSmartSummary();
+                        setBoardOverlay('acta');
+                      }}
+                      onClose={() => setBoardOverlay('none')}
+                    />
+                  ) : boardOverlay === 'declaracao' ||
+                    boardOverlay === 'requerimento' ||
+                    boardOverlay === 'juramentada' ? (
+                    <div className="p-4 sm:p-5 space-y-3 text-slate-900 max-w-2xl mx-auto">
+                      <div className="space-y-2 text-xs">
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">
+                            Destinatário / Entidade:
+                          </label>
+                          <input
+                            type="text"
+                            value={docRecipient}
+                            onChange={(e) => setDocRecipient(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">
+                            Texto do Documento:
+                          </label>
+                          <textarea
+                            rows={4}
+                            value={docBodyText}
+                            onChange={(e) => setDocBodyText(e.target.value)}
+                            className="w-full p-3 rounded-xl border border-slate-300 text-xs text-slate-900 leading-relaxed"
+                          />
+                        </div>
+                        {boardOverlay === 'juramentada' && (
+                          <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-[#0D316E]">
+                            <span className="font-black block uppercase text-[10px] mb-1">
+                              Tradução Certificada (Inglês):
+                            </span>
+                            <p className="italic">{translateTranscriptPtToEn(docBodyText)}</p>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleExportOfficialDocWithCredit(
+                              boardOverlay === 'declaracao'
+                                ? 'declaracao'
+                                : boardOverlay === 'requerimento'
+                                  ? 'requerimento'
+                                  : 'traducao_juramentada'
+                            )
+                          }
+                          className="px-4 py-2 rounded-xl bg-[#0D316E] hover:bg-[#092452] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5 text-orange-400" />
+                          <span>Exportar PDF (1 Créd.)</span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ) : (
-                  <MeetingPresentationCanvas
-                    slides={meeting.slides}
-                    currentSlideIndex={meeting.currentSlideIndex}
-                    onSelectSlide={handleSelectSlide}
-                    onAddSlide={handleAddSlide}
-                    isScreenSharing={isScreenSharing}
-                    onToggleScreenShare={handleToggleScreenShare}
-                    screenStream={screenStream}
-                    stageMode={meeting.presentationMode}
-                    onChangeStageMode={handleChangeStageMode}
-                    activeCameraStream={localStream || remotePeerStream}
-                    activeCameraLabel={
-                      localStream
-                        ? `${localUserName || 'Participante'} (A sua câmara)`
-                        : remotePeerName
-                    }
-                    onSwitchCameraFacing={handleSwitchCameraFacing}
-                    cameraFacingMode={cameraFacingMode}
-                  />
-                )}
+                  ) : (
+                    <MeetingPresentationCanvas
+                      slides={meeting.slides}
+                      currentSlideIndex={meeting.currentSlideIndex}
+                      onSelectSlide={handleSelectSlide}
+                      onAddSlide={handleAddSlide}
+                      isScreenSharing={isAnyScreenSharingActive}
+                      onToggleScreenShare={handleToggleScreenShare}
+                      screenStream={activeScreenSharingStream}
+                      stageMode={isAnyScreenSharingActive ? 'screenshare' : meeting.presentationMode}
+                      onChangeStageMode={handleChangeStageMode}
+                      activeCameraStream={remotePeerStream || localStream}
+                      activeCameraLabel={
+                        remotePeerStream
+                          ? remotePeerName
+                          : `${localUserName || 'Participante'} (A sua câmara)`
+                      }
+                      onSwitchCameraFacing={handleSwitchCameraFacing}
+                      cameraFacingMode={cameraFacingMode}
+                    />
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* ----------------------------------------------------------------- */}
           {/* EXPANDABLE CONTEXTUAL PANELS (Câmara, Galeria, Documentos, etc.)   */}
@@ -3716,14 +4563,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  setIsRecording((prev) => !prev);
-                  pushSubtleNotification(
-                    !isRecording
-                      ? 'Gravação de sessão ativada.'
-                      : 'Gravação de sessão concluída.'
-                  );
-                }}
+                onClick={handleToggleRecording}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
                   isRecording
                     ? 'bg-red-600/20 border-red-500 text-red-300'

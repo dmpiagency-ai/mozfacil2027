@@ -1892,6 +1892,49 @@
         "createdAtMs": { "type": "number" }
       },
       "required": ["id", "roomId", "fromPeerId", "toPeerId", "type", "createdAtMs"]
+    },
+    "UtenteProfile": {
+      "title": "UtenteProfile",
+      "description": "Dedicated Utente registration profile record with independent lifecycle states (registrationStatus, phoneVerificationStatus, documentsStatus, publicationStatus).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "registrationType": { "type": "string", "enum": ["utente"] },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "whatsapp": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "province": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "district": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "neighborhood": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "phoneVerified": { "type": "boolean" },
+        "registrationStatus": { "type": "string", "enum": ["draft", "submitted", "approved", "rejected"] },
+        "phoneVerificationStatus": { "type": "string", "enum": ["pending", "verified", "expired", "failed"] },
+        "documentsStatus": { "type": "string", "enum": ["not_required", "pending", "verified", "rejected"] },
+        "publicationStatus": { "type": "string", "enum": ["draft", "pending", "pending_review", "published", "suspended", "rejected"] },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "registrationType", "displayName", "phone", "whatsapp", "phoneVerified", "registrationStatus", "phoneVerificationStatus", "documentsStatus", "publicationStatus"]
+    },
+    "PhoneVerificationChallenge": {
+      "title": "PhoneVerificationChallenge",
+      "description": "Server-managed phone verification challenge state (never stores raw OTP codes).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "phoneE164": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "channel": { "type": "string", "enum": ["sms", "whatsapp"] },
+        "provider": { "type": "string", "enum": ["firebase_sms", "twilio_verify"] },
+        "status": { "type": "string", "enum": ["pending", "verified", "expired", "failed"] },
+        "attemptsCount": { "type": "number" },
+        "maxAttempts": { "type": "number" },
+        "lastRequestedAtMs": { "type": "number" },
+        "expiresAtMs": { "type": "number" }
+      },
+      "required": ["id", "uid", "phoneE164", "channel", "provider", "status", "attemptsCount", "maxAttempts", "lastRequestedAtMs", "expiresAtMs"]
     }
   },
   "firestore": {
@@ -1986,6 +2029,14 @@
     "/meetingRooms/{roomId}/signals/{signalId}": {
       "schema": "MeetingWebRtcSignal",
       "description": "WebRTC SDP offer/answer and ICE candidate signaling messages."
+    },
+    "/utente_profiles/{uid}": {
+      "schema": "UtenteProfile",
+      "description": "Dedicated Utente registration profile documents keyed by authenticated Firebase UID."
+    },
+    "/phone_verification_challenges/{challengeId}": {
+      "schema": "PhoneVerificationChallenge",
+      "description": "Server-managed phone verification challenge state (admin/server-only)."
     }
   }
 }

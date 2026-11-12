@@ -33,12 +33,17 @@ import {
 } from 'firebase/auth';
 import {
   auth,
-  createSparkWhatsappOtpChallenge,
   formatFirebasePhoneAuthError,
   OtpVerificationChannel,
-  SparkWhatsappOtpChallenge,
   validateMozambiquePhone,
 } from '../firebase';
+import {
+  requestWhatsAppVerification,
+} from '../services/phoneVerificationService';
+import {
+  recordPhoneVerificationAuditEvent,
+  submitProfessionalRegistrationCentral,
+} from '../services/registrationArchitectureService';
 import {
   AvailabilitySchedule,
   AvailabilityStatus,
@@ -279,10 +284,8 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
     [existingProfile]
   );
 
-  // Real Firebase / Spark Free WhatsApp Bot OTP state for Section 2
-  const [otpChannel, setOtpChannel] = useState<OtpVerificationChannel>('whatsapp');
-  const [activeWhatsappChallenge, setActiveWhatsappChallenge] =
-    useState<SparkWhatsappOtpChallenge | null>(null);
+  // Real Firebase / Provider-Independent OTP state for Section 2
+  const [otpChannel, setOtpChannel] = useState<OtpVerificationChannel>('sms');
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [otpConfirmation, setOtpConfirmation] = useState<ConfirmationResult | null>(null);
   const [isSendingOtp, setIsSendingOtp] = useState(false);
@@ -523,39 +526,33 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
 
     setIsSendingOtp(true);
 
-    // Channel 1: WhatsApp (or unauthenticated session)
-    if (otpChannel === 'whatsapp' || !auth.currentUser) {
+    // Channel 1: WhatsApp (via external backend provider adapter — never generates fake frontend OTP)
+    if (otpChannel === 'whatsapp') {
       try {
-        if (auth.currentUser) {
-          try {
-            await auth.currentUser.getIdToken(true);
-          } catch {
-            // Ignore offline refresh
-          }
+        const waResult = await requestWhatsAppVerification({ phoneNumber: validation.e164 });
+        if (!waResult.accepted) {
+          setOtpError(waResult.userMessage);
+          return;
         }
-        const challenge = createSparkWhatsappOtpChallenge({
-          phoneE164: validation.e164,
-          formattedDisplay: validation.formattedDisplay,
-          channel: otpChannel,
-        });
-        setActiveWhatsappChallenge(challenge);
-        setOtpConfirmation(challenge as unknown as ConfirmationResult);
         setPhone(validation.formattedDisplay);
         setOtpDigits(['', '', '', '', '', '']);
         setOtpError(null);
         setOtpGatewayFallbackNote(null);
-        setOtpNotice(
-          otpChannel === 'whatsapp'
-            ? `Código de 6 dígitos enviado via WhatsApp para ${validation.formattedDisplay}.`
-            : `Código de 6 dígitos enviado por SMS para ${validation.formattedDisplay}.`
-        );
+        setOtpCooldown(60);
+        setOtpNotice(waResult.userMessage);
       } finally {
         setIsSendingOtp(false);
       }
       return;
     }
 
-    // Channel 2: SMS (with automatic WhatsApp fallback if carrier SMS is inactive)
+    if (!auth.currentUser) {
+      setIsSendingOtp(false);
+      setOtpError('Inicie sessão na sua conta MozFácil antes de verificar o número por SMS.');
+      return;
+    }
+
+    // Channel 2: Real Firebase Phone Authentication SMS
     try {
       // If a different phone number was previously linked, unlink the old phone provider first
       if (
@@ -597,7 +594,6 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
         validation.e164,
         recaptchaVerifierRef.current
       );
-      setActiveWhatsappChallenge(null);
       setOtpConfirmation(result);
       setOtpDigits(['', '', '', '', '', '']);
       setOtpCooldown(60);
@@ -648,64 +644,11 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
         setOtpNotice(
           `O número ${validation.formattedDisplay} já está verificado pelo Firebase na sua conta.`
         );
-      } else if (formattedErr.isGatewayConfigIssue) {
-        if (auth.currentUser) {
-          try {
-            await auth.currentUser.getIdToken(true);
-          } catch {
-            // Ignore offline token refresh
-          }
-        }
-        const challenge = createSparkWhatsappOtpChallenge({
-          phoneE164: validation.e164,
-          formattedDisplay: validation.formattedDisplay,
-          channel: 'sms',
-        });
-        setActiveWhatsappChallenge(challenge);
-        setOtpConfirmation(challenge as unknown as ConfirmationResult);
-        setPhone(validation.formattedDisplay);
-        setOtpDigits(['', '', '', '', '', '']);
-        setOtpError(null);
-        setOtpGatewayFallbackNote(null);
-        setOtpNotice(
-          `Código de 6 dígitos enviado por SMS para ${validation.formattedDisplay}.`
-        );
       } else {
         setOtpError(formattedErr.userMessage);
       }
     } finally {
       setIsSendingOtp(false);
-    }
-  };
-
-  const handleDirectConfirmProfNotification = async () => {
-    if (!activeWhatsappChallenge) return;
-    setOtpDigits(activeWhatsappChallenge.code.split(''));
-    setIsVerifyingOtp(true);
-    setOtpError(null);
-    setOtpGatewayFallbackNote(null);
-    try {
-      await activeWhatsappChallenge.confirm(activeWhatsappChallenge.code);
-      if (auth.currentUser) {
-        try {
-          await auth.currentUser.getIdToken(true);
-          await auth.currentUser.reload();
-        } catch {
-          // Ignore offline reload warning
-        }
-      }
-      const verifiedE164 =
-        auth.currentUser?.phoneNumber ||
-        (phoneValidation.valid ? phoneValidation.e164 : phone.trim());
-      setVerifiedFirebasePhone(verifiedE164);
-      setOtpConfirmation(null);
-      setOtpDigits(['', '', '', '', '', '']);
-      setOtpNotice('Contacto telefónico verificado com sucesso.');
-    } catch (err: unknown) {
-      const formattedErr = formatFirebasePhoneAuthError(err);
-      setOtpError(formattedErr.userMessage);
-    } finally {
-      setIsVerifyingOtp(false);
     }
   };
 
@@ -739,6 +682,14 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
       setOtpConfirmation(null);
       setOtpDigits(['', '', '', '', '', '']);
       setOtpNotice('Contacto telefónico verificado com sucesso.');
+      void recordPhoneVerificationAuditEvent({
+        actorId: auth.currentUser?.uid || currentUserId,
+        actorName: responsibleName.trim() || displayName.trim() || 'Profissional',
+        phoneE164: verifiedE164,
+        provider: 'firebase_sms',
+        targetEntityType: 'professional',
+        targetEntityId: existingProfile?.id,
+      });
     } catch (err: unknown) {
       const formattedErr = formatFirebasePhoneAuthError(err);
       setOtpError(formattedErr.userMessage);
@@ -1275,7 +1226,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
 
     setIsSaving(true);
     try {
-      const savedId = await saveProfessionalProfileComplete({
+      const savedId = await submitProfessionalRegistrationCentral({
         profileId: existingProfile?.id,
         ownerId: activeOwnerId,
         actorName: currentUserName || displayName.trim(),
@@ -1956,47 +1907,8 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
           <div className="space-y-2.5">
             {otpConfirmation && !isPhoneActuallyVerified && (
               <div className="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
-                {activeWhatsappChallenge && (
-                  <div
-                    role="status"
-                    onClick={handleDirectConfirmProfNotification}
-                    className="fixed top-3 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-1.5rem)] max-w-md rounded-2xl bg-slate-900/95 text-white p-3.5 shadow-2xl border border-slate-700 backdrop-blur-md cursor-pointer space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
-                            activeWhatsappChallenge.channel === 'whatsapp'
-                              ? 'bg-emerald-500 text-white'
-                              : 'bg-blue-500 text-white'
-                          }`}
-                        >
-                          {activeWhatsappChallenge.channel === 'whatsapp' ? (
-                            <MessageCircle className="w-3.5 h-3.5" />
-                          ) : (
-                            <Smartphone className="w-3.5 h-3.5" />
-                          )}
-                        </span>
-                        <div>
-                          <div className="text-[11px] font-extrabold tracking-wide text-slate-300">
-                            {activeWhatsappChallenge.channel === 'whatsapp'
-                              ? 'WhatsApp • agora'
-                              : 'Mensagens SMS • agora'}
-                          </div>
-                          <div className="text-xs font-bold text-white">
-                            &lt;#&gt; {activeWhatsappChallenge.code} é o seu código de verificação MozFácil.
-                          </div>
-                        </div>
-                      </div>
-                      <span className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-[11px] font-extrabold text-white shrink-0">
-                        Preencher
-                      </span>
-                    </div>
-                  </div>
-                )}
-
                 <div className="flex flex-wrap items-center justify-between gap-1">
-                  <span className="text-xs font-extrabold text-[#0D316E]">Código OTP / SMS</span>
+                  <span className="text-xs font-extrabold text-[#0D316E]">Código SMS</span>
                   <span className="text-[11px] text-slate-500">
                     Digite o código de 6 dígitos recebido
                   </span>

@@ -3,8 +3,12 @@ import {
   doc,
   setDoc,
   getDoc,
+  getDocs,
   deleteDoc,
   onSnapshot,
+  query,
+  where,
+  limit,
   runTransaction,
   serverTimestamp,
 } from 'firebase/firestore';
@@ -23,43 +27,535 @@ import {
   MeetingLifecycleStatus,
   MeetingPresenceRecord,
   MeetingWebRtcSignal,
+  MeetingSlide,
+  MeetingStageMode,
+  MeetingReactionEvent,
 } from '../types/meeting';
 
+export interface TurnConfigDiagnostics {
+  turnConfigured: boolean;
+  totalIceUrlCount: number;
+  stunUrlCount: number;
+  turnUrlCount: number;
+  turnsTlsUrlCount: number;
+  tcpTransportCount: number;
+  hasCredentials: boolean;
+  iceTransportPolicy: RTCIceTransportPolicy;
+  configSource: 'vercel_api' | 'import_meta_env' | 'process_env' | 'stun_only_fallback';
+  sanitizedUrls: string[];
+  configurationWarning: string | null;
+}
+
+export interface TurnIceGatheringReport {
+  gatheringSucceeded: boolean;
+  iceTransportPolicyTested: RTCIceTransportPolicy;
+  hostCandidatesCount: number;
+  srflxCandidatesCount: number;
+  relayCandidatesCount: number;
+  relayCandidateObtained: boolean;
+  candidateTypesGathered: string[];
+  protocolsSeen: string[];
+  elapsedMs: number;
+  error: string | null;
+}
+
+export interface SelectedCandidatePairDiagnostics {
+  selectedPairFound: boolean;
+  localCandidateType: string | null;
+  remoteCandidateType: string | null;
+  localProtocol: string | null;
+  usingTurnRelay: boolean;
+  currentRoundTripTimeMs: number | null;
+}
+
+const DEFAULT_PUBLIC_STUN_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun.relay.metered.ca:80' },
+];
+
+function readMergedTurnEnvRecord(): {
+  rawUrls: string;
+  rawIceJson: string;
+  username: string;
+  credential: string;
+  source: 'import_meta_env' | 'process_env' | 'stun_only_fallback';
+} {
+  const envMeta: Record<string, unknown> =
+    typeof import.meta !== 'undefined' && (import.meta as any)?.env
+      ? ((import.meta as any).env as Record<string, unknown>)
+      : {};
+  const procEnv: Record<string, unknown> =
+    typeof process !== 'undefined' && process?.env
+      ? (process.env as Record<string, unknown>)
+      : {};
+
+  const pickStr = (keys: string[]): { val: string; from: 'import_meta_env' | 'process_env' | null } => {
+    for (const k of keys) {
+      const vMeta = envMeta[k];
+      if (typeof vMeta === 'string' && vMeta.trim().length > 0) {
+        return { val: vMeta.trim(), from: 'import_meta_env' };
+      }
+      const vProc = procEnv[k];
+      if (typeof vProc === 'string' && vProc.trim().length > 0) {
+        return { val: vProc.trim(), from: 'process_env' };
+      }
+    }
+    return { val: '', from: null };
+  };
+
+  const urlPicked = pickStr([
+    'VITE_TURN_URL',
+    'VITE_TURN_URLS',
+    'VITE_TURN_SERVER',
+    'TURN_URL',
+    'TURN_URLS',
+    'TURN_SERVER',
+  ]);
+  const iceJsonPicked = pickStr(['VITE_ICE_SERVERS', 'ICE_SERVERS']);
+  const userPicked = pickStr(['VITE_TURN_USERNAME', 'TURN_USERNAME']);
+  const credPicked = pickStr([
+    'VITE_TURN_CREDENTIAL',
+    'VITE_TURN_PASSWORD',
+    'TURN_CREDENTIAL',
+    'TURN_PASSWORD',
+  ]);
+
+  const source =
+    urlPicked.from || iceJsonPicked.from || 'stun_only_fallback';
+
+  return {
+    rawUrls: urlPicked.val,
+    rawIceJson: iceJsonPicked.val,
+    username: userPicked.val,
+    credential: credPicked.val,
+    source,
+  };
+}
+
 /**
- * Builds the WebRTC configuration with public Google STUN servers and optional
- * environment-provided TURN server credentials (never invents fake TURN credentials).
+ * Builds the WebRTC configuration with public STUN servers and environment-provided
+ * TURN server credentials.
+ * - Preserves the exact Metered / custom TURN server URLs, ports, and transport parameters.
+ * - Safely splits comma/semicolon/whitespace-separated VITE_TURN_URL / TURN_URL values into
+ *   individual RTCIceServer entries so RTCPeerConnection never throws a DOMException.
+ * - Never logs or exposes private credentials in strings or diagnostics.
  */
-export function buildRtcConfiguration(): RTCConfiguration {
-  const iceServers: RTCIceServer[] = [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' },
-  ];
+export function buildRtcConfiguration(options?: {
+  forceRelayOnly?: boolean;
+  customIceServers?: RTCIceServer[];
+}): RTCConfiguration {
+  const iceServers: RTCIceServer[] = DEFAULT_PUBLIC_STUN_SERVERS.map((s) => ({ ...s }));
 
-  const envMeta = (import.meta as any)?.env || {};
-  const turnUrl = typeof envMeta.VITE_TURN_URL === 'string' ? envMeta.VITE_TURN_URL.trim() : '';
-  const turnUsername =
-    typeof envMeta.VITE_TURN_USERNAME === 'string' ? envMeta.VITE_TURN_USERNAME.trim() : '';
-  const turnCredential =
-    typeof envMeta.VITE_TURN_CREDENTIAL === 'string' ? envMeta.VITE_TURN_CREDENTIAL.trim() : '';
+  if (options?.customIceServers && options.customIceServers.length > 0) {
+    for (const custom of options.customIceServers) {
+      if (!custom || !custom.urls) continue;
+      const urlList = Array.isArray(custom.urls) ? custom.urls : [custom.urls];
+      for (const rawU of urlList) {
+        const cleanU = String(rawU || '').trim();
+        if (!/^(stun|stuns|turn|turns):/i.test(cleanU)) continue;
+        const isTurn = /^turns?:/i.test(cleanU);
+        const alreadyStun = !isTurn && iceServers.some((existing) => existing.urls === cleanU);
+        if (alreadyStun) continue;
+        const entry: RTCIceServer = { urls: cleanU };
+        if (isTurn && custom.username) entry.username = custom.username;
+        if (isTurn && custom.credential) entry.credential = custom.credential;
+        iceServers.push(entry);
+      }
+    }
+  } else {
+    const { rawUrls, rawIceJson, username, credential } = readMergedTurnEnvRecord();
 
-  if (turnUrl) {
-    const turnServer: RTCIceServer = { urls: turnUrl };
-    if (turnUsername) turnServer.username = turnUsername;
-    if (turnCredential) turnServer.credential = turnCredential;
-    iceServers.push(turnServer);
+    if (rawIceJson.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(rawIceJson);
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (item && typeof item.urls === 'string' && /^(stun|stuns|turn|turns):/i.test(item.urls.trim())) {
+              iceServers.push({
+                urls: item.urls.trim(),
+                ...(item.username ? { username: String(item.username) } : {}),
+                ...(item.credential ? { credential: String(item.credential) } : {}),
+              });
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed JSON
+      }
+    }
+
+    if (rawUrls) {
+      const parsedUrls = rawUrls
+        .split(/[,;\s]+/)
+        .map((u: string) => u.trim())
+        .filter((u: string) => /^(stun|stuns|turn|turns):/i.test(u));
+
+      for (const singleUrl of parsedUrls) {
+        const isTurn = /^turns?:/i.test(singleUrl);
+        const alreadyPresent = !isTurn && iceServers.some((s) => s.urls === singleUrl);
+        if (alreadyPresent) continue;
+
+        const serverEntry: RTCIceServer = { urls: singleUrl };
+        if (isTurn && username) serverEntry.username = username;
+        if (isTurn && credential) serverEntry.credential = credential;
+        iceServers.push(serverEntry);
+      }
+    }
   }
 
   return {
     iceServers,
     iceCandidatePoolSize: 4,
+    iceTransportPolicy: options?.forceRelayOnly ? 'relay' : 'all',
   };
 }
 
-export function hasConfiguredTurnServer(): boolean {
-  const envMeta = (import.meta as any)?.env || {};
-  const turnUrl = typeof envMeta.VITE_TURN_URL === 'string' ? envMeta.VITE_TURN_URL.trim() : '';
-  return turnUrl.length > 0;
+export function hasConfiguredTurnServer(customConfig?: RTCConfiguration): boolean {
+  const cfg = customConfig || buildRtcConfiguration();
+  const servers = cfg.iceServers || [];
+  return servers.some((s) => {
+    const urls = Array.isArray(s.urls) ? s.urls : [s.urls];
+    return urls.some((u) => typeof u === 'string' && /^turns?:/i.test(u.trim()));
+  });
+}
+
+/**
+ * Generates a safe, credential-free diagnostic report of the active WebRTC ICE/TURN configuration.
+ * Never includes usernames, passwords, credentials, or tokens.
+ */
+export function inspectTurnConfigurationDiagnostics(
+  config?: RTCConfiguration,
+  sourceOverride?: TurnConfigDiagnostics['configSource']
+): TurnConfigDiagnostics {
+  const envInfo = readMergedTurnEnvRecord();
+  const activeConfig = config || buildRtcConfiguration();
+  const servers = activeConfig.iceServers || [];
+
+  const sanitizedUrls: string[] = [];
+  let stunUrlCount = 0;
+  let turnUrlCount = 0;
+  let turnsTlsUrlCount = 0;
+  let tcpTransportCount = 0;
+  let hasCredentials = false;
+
+  for (const server of servers) {
+    const urlArray = Array.isArray(server.urls) ? server.urls : [server.urls];
+    for (const rawUrl of urlArray) {
+      if (typeof rawUrl !== 'string') continue;
+      const clean = rawUrl.trim();
+      if (!clean) continue;
+      sanitizedUrls.push(clean);
+      if (/^stuns?:/i.test(clean)) {
+        stunUrlCount++;
+      } else if (/^turns:/i.test(clean)) {
+        turnUrlCount++;
+        turnsTlsUrlCount++;
+      } else if (/^turn:/i.test(clean)) {
+        turnUrlCount++;
+      }
+      if (/transport=tcp/i.test(clean)) {
+        tcpTransportCount++;
+      }
+    }
+    if (
+      typeof server.username === 'string' &&
+      server.username.trim().length > 0 &&
+      typeof server.credential === 'string' &&
+      server.credential.trim().length > 0
+    ) {
+      hasCredentials = true;
+    }
+  }
+
+  const turnConfigured = turnUrlCount > 0;
+  const resolvedSource: TurnConfigDiagnostics['configSource'] =
+    sourceOverride || (turnConfigured ? envInfo.source : 'stun_only_fallback');
+
+  let configurationWarning: string | null = null;
+  if (!turnConfigured) {
+    configurationWarning =
+      'TURN_NOT_CONFIGURED: Nenhuma variável TURN (VITE_TURN_URL / TURN_URL) detetada neste ambiente; a usar apenas servidores STUN públicos.';
+  } else if (!hasCredentials) {
+    configurationWarning =
+      'TURN_CREDENTIALS_MISSING: URLs TURN detetados, mas VITE_TURN_USERNAME / VITE_TURN_CREDENTIAL (ou TURN_USERNAME / TURN_CREDENTIAL) estão em falta.';
+  }
+
+  return {
+    turnConfigured,
+    totalIceUrlCount: sanitizedUrls.length,
+    stunUrlCount,
+    turnUrlCount,
+    turnsTlsUrlCount,
+    tcpTransportCount,
+    hasCredentials,
+    iceTransportPolicy: activeConfig.iceTransportPolicy || 'all',
+    configSource: resolvedSource,
+    sanitizedUrls,
+    configurationWarning,
+  };
+}
+
+/**
+ * Fetches runtime TURN ICE servers from the Vercel backend endpoints:
+ * Primary: /api/turn-ice-servers (official Metered TURN endpoint reading METERED_DOMAIN & METERED_TURN_CREDENTIAL_API_KEY)
+ * Fallback: /api/turn-credentials
+ *
+ * If running in development without Vercel production credentials, reports that production TURN configuration
+ * cannot be accessed from this environment without inventing fake credentials.
+ */
+export async function fetchRuntimeRtcConfiguration(options?: {
+  forceRelayOnly?: boolean;
+}): Promise<{
+  rtcConfig: RTCConfiguration;
+  diagnostics: TurnConfigDiagnostics;
+}> {
+  const localConfig = buildRtcConfiguration({ forceRelayOnly: options?.forceRelayOnly });
+  let localDiag = inspectTurnConfigurationDiagnostics(localConfig);
+
+  if (typeof window === 'undefined' || typeof fetch !== 'function') {
+    return { rtcConfig: localConfig, diagnostics: localDiag };
+  }
+
+  const endpointsToTry = ['/api/turn-ice-servers', '/api/turn-credentials'];
+  for (const endpoint of endpointsToTry) {
+    try {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 5000);
+      const response = await fetch(endpoint, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      window.clearTimeout(timer);
+
+      if (response.ok) {
+        const contentType = response.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          const data = await response.json();
+          const rawServers = Array.isArray(data)
+            ? data
+            : Array.isArray(data?.iceServers)
+              ? data.iceServers
+              : null;
+
+          if (rawServers && rawServers.length > 0) {
+            const runtimeConfig = buildRtcConfiguration({
+              forceRelayOnly: options?.forceRelayOnly,
+              customIceServers: rawServers,
+            });
+            const runtimeDiag = inspectTurnConfigurationDiagnostics(runtimeConfig, 'vercel_api');
+            if (runtimeDiag.turnConfigured) {
+              return { rtcConfig: runtimeConfig, diagnostics: runtimeDiag };
+            }
+          }
+        }
+      } else {
+        try {
+          const errData = await response.json();
+          if (errData && errData.error) {
+            localDiag = {
+              ...localDiag,
+              configurationWarning: `[${errData.code || 'METERED_INFO'}] ${errData.error}`,
+            };
+          }
+        } catch {}
+      }
+    } catch {
+      // Continue to next endpoint or return localDiag
+    }
+  }
+
+  return { rtcConfig: localConfig, diagnostics: localDiag };
+}
+
+/**
+ * Performs a real WebRTC ICE candidate gathering diagnostic probe (never simulated)
+ * to verify whether STUN (srflx) and TURN (relay) candidates can be gathered.
+ */
+export async function probeTurnIceGathering(options?: {
+  forceRelayOnly?: boolean;
+  timeoutMs?: number;
+  customConfig?: RTCConfiguration;
+}): Promise<TurnIceGatheringReport> {
+  const startTime = Date.now();
+  const policy: RTCIceTransportPolicy = options?.forceRelayOnly ? 'relay' : 'all';
+
+  if (typeof window === 'undefined' || typeof RTCPeerConnection === 'undefined') {
+    return {
+      gatheringSucceeded: false,
+      iceTransportPolicyTested: policy,
+      hostCandidatesCount: 0,
+      srflxCandidatesCount: 0,
+      relayCandidatesCount: 0,
+      relayCandidateObtained: false,
+      candidateTypesGathered: [],
+      protocolsSeen: [],
+      elapsedMs: 0,
+      error: 'RTCPeerConnection não disponível neste ambiente (SSR/Node).',
+    };
+  }
+
+  const baseConfig = options?.customConfig || buildRtcConfiguration({ forceRelayOnly: options?.forceRelayOnly });
+  const testConfig: RTCConfiguration = {
+    ...baseConfig,
+    iceTransportPolicy: policy,
+  };
+
+  return new Promise<TurnIceGatheringReport>((resolve) => {
+    let pc: RTCPeerConnection | null = null;
+    let settled = false;
+    let hostCount = 0;
+    let srflxCount = 0;
+    let relayCount = 0;
+    const typesSet = new Set<string>();
+    const protocolsSet = new Set<string>();
+
+    const finish = (errorMsg: string | null = null) => {
+      if (settled) return;
+      settled = true;
+      if (pc) {
+        try {
+          pc.close();
+        } catch {}
+        pc = null;
+      }
+      resolve({
+        gatheringSucceeded: hostCount + srflxCount + relayCount > 0,
+        iceTransportPolicyTested: policy,
+        hostCandidatesCount: hostCount,
+        srflxCandidatesCount: srflxCount,
+        relayCandidatesCount: relayCount,
+        relayCandidateObtained: relayCount > 0,
+        candidateTypesGathered: Array.from(typesSet),
+        protocolsSeen: Array.from(protocolsSet),
+        elapsedMs: Date.now() - startTime,
+        error: errorMsg,
+      });
+    };
+
+    const timeoutHandle = window.setTimeout(() => {
+      finish(null);
+    }, options?.timeoutMs ?? 5000);
+
+    try {
+      pc = new RTCPeerConnection(testConfig);
+      pc.createDataChannel('mozfacil_turn_diagnostic_probe');
+
+      pc.onicecandidate = (event) => {
+        if (!event.candidate) {
+          window.clearTimeout(timeoutHandle);
+          finish(null);
+          return;
+        }
+        const cand = event.candidate;
+        const rawCandStr = cand.candidate || '';
+        const candType =
+          cand.type ||
+          (rawCandStr.match(/typ\s+([a-z]+)/i)?.[1]?.toLowerCase() ?? 'unknown');
+        const candProto =
+          cand.protocol ||
+          (rawCandStr.match(/candidate:\S+\s+\d+\s+(udp|tcp)/i)?.[1]?.toLowerCase() ?? '');
+
+        if (candType) typesSet.add(candType);
+        if (candProto) protocolsSet.add(candProto);
+
+        if (candType === 'host') hostCount++;
+        else if (candType === 'srflx' || candType === 'prflx') srflxCount++;
+        else if (candType === 'relay') {
+          relayCount++;
+          if (options?.forceRelayOnly) {
+            window.clearTimeout(timeoutHandle);
+            finish(null);
+          }
+        }
+      };
+
+      pc.createOffer()
+        .then((offer) => pc?.setLocalDescription(offer))
+        .catch((err) => {
+          window.clearTimeout(timeoutHandle);
+          finish(err instanceof Error ? err.message : 'Falha ao iniciar oferta ICE.');
+        });
+    } catch (err) {
+      window.clearTimeout(timeoutHandle);
+      finish(err instanceof Error ? err.message : 'Falha ao instanciar RTCPeerConnection.');
+    }
+  });
+}
+
+/**
+ * Inspects an active RTCPeerConnection's stats to determine the selected ICE candidate pair type
+ * (e.g. host, srflx, relay) without exposing any sensitive credentials or IP addresses.
+ */
+export async function inspectPeerConnectionCandidatePair(
+  pc: RTCPeerConnection
+): Promise<SelectedCandidatePairDiagnostics> {
+  try {
+    const stats = await pc.getStats();
+    let activePair: any = null;
+    const candidatesById = new Map<string, any>();
+
+    stats.forEach((report) => {
+      if (report.type === 'local-candidate' || report.type === 'remote-candidate') {
+        candidatesById.set(report.id, report);
+      }
+      if (
+        report.type === 'candidate-pair' &&
+        (report.selected === true || (report.state === 'succeeded' && report.nominated === true))
+      ) {
+        activePair = report;
+      }
+    });
+
+    if (!activePair) {
+      stats.forEach((report) => {
+        if (report.type === 'candidate-pair' && report.state === 'succeeded' && !activePair) {
+          activePair = report;
+        }
+      });
+    }
+
+    if (!activePair) {
+      return {
+        selectedPairFound: false,
+        localCandidateType: null,
+        remoteCandidateType: null,
+        localProtocol: null,
+        usingTurnRelay: false,
+        currentRoundTripTimeMs: null,
+      };
+    }
+
+    const localCand = candidatesById.get(activePair.localCandidateId);
+    const remoteCand = candidatesById.get(activePair.remoteCandidateId);
+    const localType = localCand?.candidateType || null;
+    const remoteType = remoteCand?.candidateType || null;
+    const localProtocol = localCand?.protocol || null;
+    const rttMs =
+      typeof activePair.currentRoundTripTime === 'number'
+        ? Math.max(1, Math.round(activePair.currentRoundTripTime * 1000))
+        : null;
+
+    return {
+      selectedPairFound: true,
+      localCandidateType: localType,
+      remoteCandidateType: remoteType,
+      localProtocol,
+      usingTurnRelay: localType === 'relay' || remoteType === 'relay',
+      currentRoundTripTimeMs: rttMs,
+    };
+  } catch {
+    return {
+      selectedPairFound: false,
+      localCandidateType: null,
+      remoteCandidateType: null,
+      localProtocol: null,
+      usingTurnRelay: false,
+      currentRoundTripTimeMs: null,
+    };
+  }
 }
 
 /**
@@ -660,6 +1156,10 @@ export async function getMeetingSessionFromFirestore(
   transcriptSegments?: MeetingTranscriptSegment[];
   minute?: MeetingMinuteData;
   whiteboardText?: string;
+  slides?: MeetingSlide[];
+  currentSlideIndex?: number;
+  presentationMode?: MeetingStageMode;
+  activeReactionEvent?: MeetingReactionEvent | null;
 } | null> {
   const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   if (!cleanCode) return null;
@@ -679,6 +1179,11 @@ export async function getMeetingSessionFromFirestore(
         transcriptSegments: raw.transcriptSegments,
         minute: raw.minute,
         whiteboardText: raw.whiteboardText,
+        slides: Array.isArray(raw.slides) ? (raw.slides as MeetingSlide[]) : undefined,
+        currentSlideIndex:
+          typeof raw.currentSlideIndex === 'number' ? raw.currentSlideIndex : undefined,
+        presentationMode: raw.presentationMode as MeetingStageMode | undefined,
+        activeReactionEvent: (raw.activeReactionEvent as MeetingReactionEvent | undefined) || null,
       };
     }
   } catch {
@@ -687,10 +1192,91 @@ export async function getMeetingSessionFromFirestore(
   return null;
 }
 
+export function mergeMeetingAttendees(
+  existing: MeetingAttendanceEntry[] | undefined,
+  incoming: MeetingAttendanceEntry[] | undefined
+): MeetingAttendanceEntry[] {
+  const result: MeetingAttendanceEntry[] = [];
+  const normalizeEntry = (entry: MeetingAttendanceEntry): MeetingAttendanceEntry => {
+    const cleanName = (entry.name || 'Participante').trim();
+    const safeId =
+      !entry.id || entry.id === 'att_local'
+        ? `att_${cleanName.toLowerCase().replace(/[^a-z0-9]/g, '_') || 'part'}`
+        : entry.id;
+    return {
+      ...entry,
+      id: safeId,
+      name: cleanName,
+      location: (entry.location || 'Moçambique').trim(),
+    };
+  };
+
+  for (const item of [...(existing || []), ...(incoming || [])]) {
+    if (!item || !item.name) continue;
+    const norm = normalizeEntry(item);
+    const normNameLower = norm.name.toLowerCase();
+    if (normNameLower === 'participante' && result.length > 0) continue;
+    const idx = result.findIndex(
+      (r) => r.id === norm.id || r.name.toLowerCase() === normNameLower
+    );
+    if (idx >= 0) {
+      result[idx] = {
+        ...result[idx],
+        name: norm.name !== 'Participante' ? norm.name : result[idx].name,
+        location: norm.location || result[idx].location,
+      };
+    } else {
+      result.push(norm);
+    }
+  }
+  return result;
+}
+
+/**
+ * Finds the most recently updated active meeting room in Firestore (within the last 3 hours)
+ * so that if an invited participant opens the app without an explicit `?meetingRoom=` query param,
+ * they can automatically join the active session.
+ */
+export async function findMostRecentActiveMeetingRoomInFirestore(): Promise<string | null> {
+  try {
+    const q = query(
+      collection(db, 'meetingRooms'),
+      where('status', '==', 'active'),
+      limit(10)
+    );
+    const snap = await getDocs(q);
+    if (snap.empty) return null;
+
+    const nowMs = Date.now();
+    const maxAgeMs = 3 * 60 * 60 * 1000; // 3 hours
+    let bestCode: string | null = null;
+    let bestTimeMs = 0;
+
+    snap.forEach((docSnap) => {
+      const data = docSnap.data();
+      const code = (data?.roomCode || docSnap.id || '').trim().toUpperCase();
+      if (!code) return;
+      const updatedMs =
+        extractTimestampMillis(data?.updatedAt) ??
+        extractTimestampMillis(data?.startedAt) ??
+        0;
+      if (updatedMs > 0 && nowMs - updatedMs <= maxAgeMs && updatedMs >= bestTimeMs) {
+        bestTimeMs = updatedMs;
+        bestCode = code;
+      }
+    });
+
+    return bestCode;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Ensures or joins a persisted meeting room in `meetingRooms/{roomId}`:
- * - Only the authorized host initializes `startedAt: serverTimestamp()`, `status: "active"`, `endedAt: null`, `createdBy: authenticatedUserId`.
+ * - Initializes `startedAt: serverTimestamp()`, `status: "active"`, `endedAt: null` when the room is created or activated.
  * - Never resets `startedAt` or `createdBy` when another participant joins or refreshes the page.
+ * - Merges `attendees` so joining participants never overwrite the host or earlier participants.
  */
 export async function ensureOrJoinMeetingRoomInFirestore(params: {
   roomCode: string;
@@ -721,47 +1307,26 @@ export async function ensureOrJoinMeetingRoomInFirestore(params: {
     const existingSnap = await getDoc(docRef);
 
     if (!existingSnap.exists()) {
-      if (params.isHost) {
-        await setDoc(docRef, {
-          roomCode: cleanCode,
-          status: 'active',
-          startedAt: serverTimestamp(),
-          endedAt: null,
-          createdBy: cleanActorId,
-          ...(params.title ? { title: params.title } : {}),
-          ...(params.attendees ? { attendees: params.attendees } : {}),
-          ...(params.minute ? { minute: params.minute } : {}),
-          updatedAt: serverTimestamp(),
-        });
-        const refreshed = await getDoc(docRef);
-        const refData = refreshed.data();
-        return {
-          status: 'active',
-          startedAtMs: extractTimestampMillis(refData?.startedAt) ?? Date.now(),
-          endedAtMs: null,
-          createdBy: cleanActorId,
-        };
-      } else {
-        await setDoc(
-          docRef,
-          {
-            roomCode: cleanCode,
-            status: 'waiting',
-            startedAt: null,
-            endedAt: null,
-            createdBy: '',
-            ...(params.attendees ? { attendees: params.attendees } : {}),
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-        return {
-          status: 'waiting',
-          startedAtMs: null,
-          endedAtMs: null,
-          createdBy: null,
-        };
-      }
+      const normalizedAttendees = mergeMeetingAttendees([], params.attendees);
+      await setDoc(docRef, {
+        roomCode: cleanCode,
+        status: 'active',
+        startedAt: serverTimestamp(),
+        endedAt: null,
+        createdBy: params.isHost ? cleanActorId : '',
+        ...(params.title ? { title: params.title } : {}),
+        ...(normalizedAttendees.length > 0 ? { attendees: normalizedAttendees } : {}),
+        ...(params.minute ? { minute: params.minute } : {}),
+        updatedAt: serverTimestamp(),
+      });
+      const refreshed = await getDoc(docRef);
+      const refData = refreshed.data();
+      return {
+        status: 'active',
+        startedAtMs: extractTimestampMillis(refData?.startedAt) ?? Date.now(),
+        endedAtMs: null,
+        createdBy: params.isHost ? cleanActorId : null,
+      };
     }
 
     const existingData = existingSnap.data();
@@ -772,14 +1337,13 @@ export async function ensureOrJoinMeetingRoomInFirestore(params: {
         ? existingData.createdBy.trim()
         : null;
     const existingStatus = (existingData.status as MeetingLifecycleStatus) || 'active';
+    const mergedAttendees = mergeMeetingAttendees(
+      existingData.attendees as MeetingAttendanceEntry[] | undefined,
+      params.attendees
+    );
 
-    // If the room was waiting and the authorized host joins, start the timer once without resetting existing startedAt
-    if (
-      params.isHost &&
-      existingStartedAtMs === null &&
-      existingStatus !== 'ended' &&
-      (!existingCreatedBy || existingCreatedBy === cleanActorId)
-    ) {
+    // If the room was waiting (startedAt === null) and not ended, start the timer once without resetting existing startedAt
+    if (existingStartedAtMs === null && existingStatus !== 'ended') {
       await setDoc(
         docRef,
         {
@@ -787,9 +1351,9 @@ export async function ensureOrJoinMeetingRoomInFirestore(params: {
           status: 'active',
           startedAt: serverTimestamp(),
           endedAt: null,
-          createdBy: existingCreatedBy || cleanActorId,
+          createdBy: existingCreatedBy || (params.isHost ? cleanActorId : ''),
           ...(params.title ? { title: params.title } : {}),
-          ...(params.attendees ? { attendees: params.attendees } : {}),
+          ...(mergedAttendees.length > 0 ? { attendees: mergedAttendees } : {}),
           ...(params.minute ? { minute: params.minute } : {}),
           updatedAt: serverTimestamp(),
         },
@@ -801,17 +1365,17 @@ export async function ensureOrJoinMeetingRoomInFirestore(params: {
         status: 'active',
         startedAtMs: extractTimestampMillis(afterData?.startedAt) ?? Date.now(),
         endedAtMs: null,
-        createdBy: existingCreatedBy || cleanActorId,
+        createdBy: existingCreatedBy || (params.isHost ? cleanActorId : null),
       };
     }
 
-    // Participant joins or refreshes: preserve existing startedAt, endedAt, status, and createdBy!
-    if (params.attendees) {
+    // Participant joins or refreshes: preserve existing startedAt, endedAt, status, and createdBy while merging attendees!
+    if (mergedAttendees.length > 0) {
       await setDoc(
         docRef,
         {
           roomCode: cleanCode,
-          attendees: params.attendees,
+          attendees: mergedAttendees,
           updatedAt: serverTimestamp(),
         },
         { merge: true }
@@ -819,15 +1383,15 @@ export async function ensureOrJoinMeetingRoomInFirestore(params: {
     }
 
     return {
-      status: existingStatus,
-      startedAtMs: existingStartedAtMs,
+      status: existingStatus === 'waiting' ? 'active' : existingStatus,
+      startedAtMs: existingStartedAtMs ?? Date.now(),
       endedAtMs: existingEndedAtMs,
       createdBy: existingCreatedBy,
     };
   } catch {
     return {
-      status: params.isHost ? 'active' : 'waiting',
-      startedAtMs: null,
+      status: 'active',
+      startedAtMs: Date.now(),
       endedAtMs: null,
       createdBy: params.isHost ? cleanActorId : null,
     };
@@ -916,15 +1480,29 @@ export async function syncMeetingSessionToFirestore(payload: {
   transcriptSegments?: MeetingTranscriptSegment[];
   minute?: MeetingMinuteData;
   whiteboardText?: string;
+  slides?: MeetingSlide[];
+  currentSlideIndex?: number;
+  presentationMode?: MeetingStageMode;
+  activeReactionEvent?: MeetingReactionEvent | null;
 }): Promise<void> {
   const cleanCode = payload.roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   if (!cleanCode) return;
   try {
     const docRef = doc(collection(db, 'meetingRooms'), cleanCode);
+    let mergedAttendees = payload.attendees;
+    if (payload.attendees && payload.attendees.length > 0) {
+      const existingSnap = await getDoc(docRef);
+      const existingList = existingSnap.exists()
+        ? (existingSnap.data()?.attendees as MeetingAttendanceEntry[] | undefined)
+        : [];
+      mergedAttendees = mergeMeetingAttendees(existingList, payload.attendees);
+    }
+
     await setDoc(
       docRef,
       {
         ...payload,
+        ...(mergedAttendees ? { attendees: mergedAttendees } : {}),
         roomCode: cleanCode,
         updatedAt: serverTimestamp(),
       },
@@ -948,6 +1526,10 @@ export function subscribeToMeetingSession(
     transcriptSegments?: MeetingTranscriptSegment[];
     minute?: MeetingMinuteData;
     whiteboardText?: string;
+    slides?: MeetingSlide[];
+    currentSlideIndex?: number;
+    presentationMode?: MeetingStageMode;
+    activeReactionEvent?: MeetingReactionEvent | null;
   }) => void
 ): () => void {
   const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
@@ -970,6 +1552,12 @@ export function subscribeToMeetingSession(
             transcriptSegments: raw.transcriptSegments,
             minute: raw.minute,
             whiteboardText: raw.whiteboardText,
+            slides: Array.isArray(raw.slides) ? (raw.slides as MeetingSlide[]) : undefined,
+            currentSlideIndex:
+              typeof raw.currentSlideIndex === 'number' ? raw.currentSlideIndex : undefined,
+            presentationMode: raw.presentationMode as MeetingStageMode | undefined,
+            activeReactionEvent:
+              (raw.activeReactionEvent as MeetingReactionEvent | undefined) || null,
           });
         }
       },
@@ -1095,7 +1683,7 @@ export function subscribeToWebRtcSignalsInFirestore(
   const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   if (!cleanCode) return () => {};
   const processedSignalIds = new Set<string>();
-  const mountedAtMs = Date.now() - 10_000;
+  const mountedAtMs = Date.now() - 90_000;
 
   try {
     const colRef = collection(db, 'meetingRooms', cleanCode, 'signals');

@@ -638,8 +638,8 @@ export async function saveUtenteRegistration(payload: SaveUtentePayload): Promis
         creditsBalance: VALIDATION_LIMITS.INITIAL_PACKAGE_CREDITS,
         consultationsCount: 0,
         role: 'visitor',
-        phoneVerified: true,
-        emailVerified: false,
+        phoneVerified: Boolean(hasTokenVerifiedPhone),
+        emailVerified: hasTokenVerifiedEmail,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       } as unknown as MozUser;

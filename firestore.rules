@@ -728,7 +728,7 @@ service cloud.firestore {
           (
             incoming().ownerId == request.auth.uid &&
             hasValidCurrentConsentFields(incoming(), incoming().ownerId, profileId) &&
-            incoming().phoneVerified is bool &&
+            incoming().phoneVerified == (request.auth.token.phone_number != null) &&
             incoming().publicationStatus in ['draft', 'pending_review', 'published']
           ) ||
           isAdmin()
@@ -751,7 +751,10 @@ service cloud.firestore {
             existing().ownerId == request.auth.uid &&
             existing().publicationStatus != 'suspended' &&
             hasValidCurrentConsentFields(incoming(), existing().ownerId, profileId) &&
-            incoming().phoneVerified is bool &&
+            (
+              incoming().phoneVerified == existing().phoneVerified ||
+              incoming().phoneVerified == (request.auth.token.phone_number != null)
+            ) &&
             incoming().publicationStatus in ['draft', 'pending_review', 'published'] &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'profileType', 'displayName', 'responsibleName', 'responsibleRole',
@@ -1079,7 +1082,7 @@ service cloud.firestore {
           (
             incoming().ownerId == request.auth.uid &&
             hasValidCurrentConsentFields(incoming(), incoming().ownerId, companyId) &&
-            incoming().phoneVerified is bool &&
+            incoming().phoneVerified == (request.auth.token.phone_number != null) &&
             incoming().companyVerified == false &&
             incoming().publicationStatus in ['draft', 'pending_review', 'published']
           ) ||
@@ -1098,13 +1101,16 @@ service cloud.firestore {
           isPublishableCompany(incoming())
         ) &&
         (
-          // Action 1: Owner updates their company details (cannot forge companyVerified; requires explicit current-version consent confirmation)
+          // Action 1: Owner updates their company details (cannot forge companyVerified or phoneVerified; requires explicit current-version consent confirmation)
           (
             existing().ownerId == request.auth.uid &&
             existing().publicationStatus != 'suspended' &&
             incoming().companyVerified == existing().companyVerified &&
             hasValidCurrentConsentFields(incoming(), existing().ownerId, companyId) &&
-            incoming().phoneVerified is bool &&
+            (
+              incoming().phoneVerified == existing().phoneVerified ||
+              incoming().phoneVerified == (request.auth.token.phone_number != null)
+            ) &&
             incoming().publicationStatus in ['draft', 'pending_review', 'published'] &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'entityType', 'officialName', 'displayName', 'nuit',
@@ -2289,74 +2295,77 @@ service cloud.firestore {
     // =========================================================================
 
     match /meetingRooms/{roomId} {
-      allow get, list: if isSignedIn() && isValidId(roomId);
+      allow get, list: if isValidId(roomId);
 
-      // Creating a meeting room sets the initial status ('active') and host ('createdBy')
-      allow create: if isSignedIn() &&
-        isValidId(roomId) &&
-        incoming().status in ['active', 'ended'] &&
-        incoming().createdBy is string &&
-        incoming().createdBy.size() >= 1 &&
-        incoming().createdBy.size() <= 128;
+      // Creating a meeting room sets the initial status ('waiting', 'active', or 'ended')
+      allow create: if isValidId(roomId) &&
+        (!('status' in incoming()) || incoming().status in ['waiting', 'active', 'ended']) &&
+        (!('createdBy' in incoming()) || (incoming().createdBy is string && incoming().createdBy.size() <= 128));
 
       // Updating a meeting room:
-      // 1. createdBy cannot be overwritten once set.
-      // 2. startedAt cannot be reset by joining participants once set (only the host can explicitly restart a room).
-      // 3. Only the authorized host (createdBy / hostId) or an admin can transition status to 'ended'.
-      allow update: if isSignedIn() &&
-        isValidId(roomId) &&
-        incoming().createdBy == existing().createdBy &&
+      // 1. createdBy cannot be overwritten once non-empty.
+      // 2. startedAt cannot be reset to null once set unless updated by host or admin.
+      allow update: if isValidId(roomId) &&
         (
-          !('startedAt' in existing()) ||
-          existing().startedAt == null ||
-          incoming().startedAt == existing().startedAt ||
-          existing().createdBy == request.auth.uid ||
+          !('createdBy' in existing()) ||
+          existing().createdBy == '' ||
+          !('createdBy' in incoming()) ||
+          incoming().createdBy == existing().createdBy ||
           isAdmin()
         ) &&
         (
-          incoming().status == existing().status ||
-          existing().createdBy == request.auth.uid ||
-          ('hostId' in existing() && existing().hostId == request.auth.uid) ||
+          !('startedAt' in existing()) ||
+          existing().startedAt == null ||
+          !('startedAt' in incoming()) ||
+          incoming().startedAt == existing().startedAt ||
+          (isSignedIn() && existing().createdBy == request.auth.uid) ||
           isAdmin()
+        ) &&
+        (
+          !('status' in incoming()) ||
+          incoming().status in ['waiting', 'active', 'ended']
         );
 
       allow delete: if isAdmin() && isValidId(roomId);
 
       match /participants/{peerId} {
-        allow get, list: if isSignedIn() && isValidId(roomId);
+        allow get, list: if isValidId(roomId);
 
-        allow create, update: if isSignedIn() &&
-          isValidId(roomId) &&
+        allow create, update: if isValidId(roomId) &&
           isValidId(peerId) &&
           incoming().peerId == peerId &&
-          incoming().roomId == roomId &&
           incoming().name is string &&
           incoming().name.size() >= 1 &&
-          incoming().name.size() <= 120 &&
-          incoming().isMuted is bool &&
-          incoming().isVideoEnabled is bool;
+          incoming().name.size() <= 120;
 
-        allow delete: if isSignedIn() && isValidId(roomId) && isValidId(peerId);
+        allow delete: if isValidId(roomId) && isValidId(peerId);
       }
 
       match /signals/{signalId} {
-        allow get, list: if isSignedIn() && isValidId(roomId);
+        allow get, list: if isValidId(roomId);
 
-        allow create: if isSignedIn() &&
-          isValidId(roomId) &&
+        allow create, update: if isValidId(roomId) &&
           isValidId(signalId) &&
-          incoming().roomId == roomId &&
-          incoming().fromPeerId is string &&
-          incoming().toPeerId is string &&
-          incoming().type in ['offer', 'answer', 'ice-candidate', 'peer-hello', 'peer-leave'];
+          incoming().type in [
+            'webrtc_offer',
+            'webrtc_answer',
+            'webrtc_ice',
+            'peer_join',
+            'peer_leave',
+            'offer',
+            'answer',
+            'ice-candidate',
+            'peer-hello',
+            'peer-leave'
+          ];
 
-        allow update, delete: if isSignedIn() && isValidId(roomId) && isValidId(signalId);
+        allow delete: if isValidId(roomId) && isValidId(signalId);
       }
     }
 
     match /meeting_minutes/{minuteId} {
-      allow get, list: if isSignedIn() && isValidId(minuteId);
-      allow create, update: if isSignedIn() && isValidId(minuteId);
+      allow get, list: if isValidId(minuteId);
+      allow create, update: if isValidId(minuteId);
       allow delete: if isAdmin() && isValidId(minuteId);
     }
 
@@ -2364,6 +2373,54 @@ service cloud.firestore {
       allow get, list: if isSignedIn() && isValidId(paymentId);
       allow create, update: if isSignedIn() && isValidId(paymentId);
       allow delete: if isAdmin() && isValidId(paymentId);
+    }
+
+    // =========================================================================
+    // 9. UTENTE PROFILES & PHONE VERIFICATION CHALLENGES
+    // =========================================================================
+    match /utente_profiles/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(uid) &&
+        (request.auth.uid == uid || isAdmin()) &&
+        incoming().id == uid &&
+        incoming().ownerId == uid &&
+        incoming().registrationType == 'utente' &&
+        incoming().displayName is string &&
+        incoming().displayName.size() >= 1 &&
+        incoming().displayName.size() <= 120 &&
+        incoming().phone is string &&
+        incoming().whatsapp is string &&
+        incoming().registrationStatus in ['draft', 'submitted', 'approved', 'rejected'] &&
+        incoming().phoneVerificationStatus in ['pending', 'verified', 'expired', 'failed'] &&
+        incoming().documentsStatus in ['not_required', 'pending', 'verified', 'rejected'] &&
+        incoming().publicationStatus in ['draft', 'pending', 'pending_review', 'published', 'suspended', 'rejected'] &&
+        (
+          incoming().phoneVerified == (request.auth.token.phone_number != null) ||
+          isAdmin()
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(uid) &&
+        (request.auth.uid == uid || isAdmin()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().registrationType == 'utente' &&
+        (
+          incoming().phoneVerified == existing().phoneVerified ||
+          incoming().phoneVerified == (request.auth.token.phone_number != null) ||
+          isAdmin()
+        );
+
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // Server-managed phone verification challenges: never readable or writable by regular clients
+    match /phone_verification_challenges/{challengeId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
     }
   }
 }

@@ -152,6 +152,14 @@ export type MeetingConnectionState =
   | 'disconnected'
   | 'ended';
 
+export interface MeetingReactionEvent {
+  id: string;
+  senderPeerId: string;
+  senderName: string;
+  emoji: string;
+  timestampMs: number;
+}
+
 export interface MeetingPresenceRecord {
   peerId: string;
   userId: string;
@@ -161,6 +169,8 @@ export interface MeetingPresenceRecord {
   status: 'connected' | 'reconnecting' | 'disconnected';
   isAudioEnabled: boolean;
   isVideoEnabled: boolean;
+  isScreenSharing?: boolean;
+  isHandRaised?: boolean;
   joinedAt: string;
   updatedAt?: unknown;
 }

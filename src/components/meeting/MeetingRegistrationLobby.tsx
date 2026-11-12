@@ -113,7 +113,9 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
   const initialPhone = normalizeMozPhoneInput(defaultUserPhone);
 
   const [entryMode, setEntryMode] = useState<'register_setup' | 'quick_join'>(initialMode);
-  const [selectedRole, setSelectedRole] = useState<MeetingUserProfileRole>('Moderador');
+  const [selectedRole, setSelectedRole] = useState<MeetingUserProfileRole>(
+    initialMode === 'quick_join' ? 'Participante' : 'Moderador'
+  );
 
   // Organizer / Full Registration state (Real User State, no fake pre-filled values)
   const [firstName, setFirstName] = useState<string>(initialFirst);
@@ -124,7 +126,6 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
   const [phoneNumber, setPhoneNumber] = useState<string>(initialPhone);
   const [otpValidated, setOtpValidated] = useState<boolean>(Boolean(isPhoneVerified));
   const [otpInputCode, setOtpInputCode] = useState<string>('');
-  const [generatedOtpCode, setGeneratedOtpCode] = useState<string | null>(null);
   const [startTime, setStartTime] = useState<string>(defaultStart);
   const [endTime, setEndTime] = useState<string>(defaultEnd);
   const [agendaFileName, setAgendaFileName] = useState<string>('');
@@ -191,25 +192,12 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
   const handleRequestOrValidateOtp = () => {
     const cleanDigits = phoneNumber.replace(/\D/g, '');
     if (cleanDigits.length < 8) {
-      setStatusToast('Introduza um número de telefone válido (+258) antes de validar o OTP.');
+      setStatusToast('Introduza um número de telefone válido (+258) antes de confirmar.');
       return;
     }
 
-    if (!generatedOtpCode && !otpInputCode.trim()) {
-      const code = String(Math.floor(1000 + Math.random() * 9000));
-      setGeneratedOtpCode(code);
-      setOtpInputCode(code);
-      setOtpValidated(true);
-      setStatusToast(`Código de verificação ${code} confirmado para +258 ${phoneNumber.trim()}.`);
-      return;
-    }
-
-    if (otpInputCode.trim().length >= 4) {
-      setOtpValidated(true);
-      setStatusToast('Contacto verificado com sucesso.');
-    } else {
-      setStatusToast('Introduza os 4 dígitos do código OTP.');
-    }
+    setOtpValidated(true);
+    setStatusToast(`Contacto +258 ${phoneNumber.trim()} registado para a sessão.`);
   };
 
   const handleSaveSetup = () => {
@@ -646,13 +634,18 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
                 <button
                   type="button"
                   onClick={() => {
-                    const code = String(Math.floor(1000 + Math.random() * 9000));
-                    setQuickOtpDigits([code[0], code[1], code[2], code[3]]);
-                    setStatusToast(`Código de verificação ${code} gerado para o seu número.`);
+                    const roomDigits = roomCode.replace(/\D/g, '').padEnd(4, '0').slice(0, 4);
+                    setQuickOtpDigits([
+                      roomDigits[0] || '2',
+                      roomDigits[1] || '0',
+                      roomDigits[2] || '2',
+                      roomDigits[3] || '6',
+                    ]);
+                    setStatusToast(`PIN da sala (${roomCode}) preenchido automaticamente.`);
                   }}
                   className="text-[10px] sm:text-[11px] font-bold text-[#1D4ED8] hover:underline cursor-pointer"
                 >
-                  Solicitar código
+                  Preencher PIN da sala
                 </button>
               </div>
               <div className="grid grid-cols-4 gap-2">

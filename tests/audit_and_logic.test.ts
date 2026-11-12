@@ -3924,17 +3924,95 @@ async function runAuditAndLogicTests() {
 
   const {
     buildRtcConfiguration,
+    inspectTurnConfigurationDiagnostics,
     mapMediaDeviceErrorToPortuguese,
     extractTimestampMillis,
     calculateMeetingElapsedSeconds,
     formatMeetingElapsedClock,
   } = await import('../src/services/meetingService');
 
-  // 1. Verify STUN/TURN WebRTC configuration
+  // 1. Verify STUN/TURN WebRTC configuration & Vercel multi-URL TURN parsing
   const rtcConfig = buildRtcConfiguration();
   assert(
     Array.isArray(rtcConfig.iceServers) && rtcConfig.iceServers.length >= 2,
     'buildRtcConfiguration deve fornecer servidores STUN válidos para negociação ICE WebRTC'
+  );
+
+  // Verify comma-separated Metered TURN URLs + safe credential-free diagnostics
+  const prevTurnUrl = process.env.VITE_TURN_URL;
+  const prevTurnUser = process.env.VITE_TURN_USERNAME;
+  const prevTurnCred = process.env.VITE_TURN_CREDENTIAL;
+  try {
+    process.env.VITE_TURN_URL =
+      'turn:global.relay.metered.ca:80,turn:global.relay.metered.ca:80?transport=tcp,turn:global.relay.metered.ca:443,turns:global.relay.metered.ca:443?transport=tcp';
+    process.env.VITE_TURN_USERNAME = 'test_secret_turn_user_do_not_log';
+    process.env.VITE_TURN_CREDENTIAL = 'test_secret_turn_pass_do_not_log';
+
+    const meteredRtcConfig = buildRtcConfiguration();
+    const diag = inspectTurnConfigurationDiagnostics(meteredRtcConfig);
+    assert.strictEqual(diag.turnConfigured, true, 'Deve detetar configuração TURN ativa');
+    assert.strictEqual(diag.turnUrlCount, 4, 'Deve separar os 4 URLs TURN separados por vírgula');
+    assert.strictEqual(diag.turnsTlsUrlCount, 1, 'Deve identificar o endpoint turns: TLS na porta 443');
+    assert.strictEqual(diag.tcpTransportCount, 2, 'Deve identificar os 2 endpoints ?transport=tcp');
+    assert.strictEqual(diag.hasCredentials, true, 'Deve confirmar presença de credenciais sem as expor');
+    assert.strictEqual(diag.iceTransportPolicy, 'all', 'Política padrão de produção deve ser all');
+
+    const serializedDiag = JSON.stringify(diag);
+    assert(
+      !serializedDiag.includes('test_secret_turn_user_do_not_log') &&
+        !serializedDiag.includes('test_secret_turn_pass_do_not_log'),
+      'Diagnósticos TURN nunca podem expor username ou credential privados'
+    );
+
+    const relayOnlyConfig = buildRtcConfiguration({ forceRelayOnly: true });
+    assert.strictEqual(
+      relayOnlyConfig.iceTransportPolicy,
+      'relay',
+      'Modo de diagnóstico forceRelayOnly deve configurar iceTransportPolicy: relay'
+    );
+  } finally {
+    if (prevTurnUrl === undefined) delete process.env.VITE_TURN_URL;
+    else process.env.VITE_TURN_URL = prevTurnUrl;
+    if (prevTurnUser === undefined) delete process.env.VITE_TURN_USERNAME;
+    else process.env.VITE_TURN_USERNAME = prevTurnUser;
+    if (prevTurnCred === undefined) delete process.env.VITE_TURN_CREDENTIAL;
+    else process.env.VITE_TURN_CREDENTIAL = prevTurnCred;
+  }
+
+  assert(
+    fs.existsSync(path.join(process.cwd(), 'api/turn-credentials.js')),
+    'Deve existir a função serverless Vercel /api/turn-credentials.js'
+  );
+  assert(
+    fs.existsSync(path.join(process.cwd(), 'api/turn-ice-servers.js')),
+    'Deve existir a função serverless Vercel /api/turn-ice-servers.js para METERED_DOMAIN e METERED_TURN_CREDENTIAL_API_KEY'
+  );
+
+  // Test /api/turn-ice-servers handler returns 503 cleanly when credentials are not in local environment
+  const turnIceHandler = (await import('../api/turn-ice-servers.js')).default;
+  let mockStatusCode = 0;
+  let mockJsonData: any = null;
+  const mockRes = {
+    setHeader: () => {},
+    status: (code: number) => {
+      mockStatusCode = code;
+      return {
+        json: (data: any) => {
+          mockJsonData = data;
+        },
+      };
+    },
+  };
+  await turnIceHandler({ method: 'GET' }, mockRes);
+  assert.strictEqual(
+    mockStatusCode,
+    503,
+    'Ambiente sem variáveis Vercel deve retornar 503 informando ausência de credenciais em dev'
+  );
+  assert.strictEqual(
+    mockJsonData?.code,
+    'MISSING_METERED_CONFIG',
+    'Código de erro deve ser MISSING_METERED_CONFIG'
   );
 
   // 2. Verify Portuguese user-facing media error messages (no raw browser exception strings)
