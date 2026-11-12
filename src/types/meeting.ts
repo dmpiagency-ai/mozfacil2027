@@ -173,6 +173,7 @@ export interface MeetingPresenceRecord {
   isHandRaised?: boolean;
   joinedAt: string;
   updatedAt?: unknown;
+  lastHeartbeat?: number;
 }
 
 export interface MeetingWebRtcSignal {

@@ -1588,6 +1588,7 @@ export async function upsertParticipantPresenceInFirestore(
       {
         ...presence,
         peerId: cleanPeerId,
+        lastHeartbeat: typeof presence.lastHeartbeat === 'number' ? presence.lastHeartbeat : Date.now(),
         updatedAt: serverTimestamp(),
       },
       { merge: true }
@@ -1623,14 +1624,81 @@ export function subscribeToRoomParticipantsInFirestore(
     return onSnapshot(
       colRef,
       (snap) => {
-        const list: MeetingPresenceRecord[] = [];
+        const rawList: MeetingPresenceRecord[] = [];
+        const now = Date.now();
+        const STALE_TIMEOUT_MS = 90_000; // 90 seconds timeout for stale unmounted sessions
+
         snap.forEach((docSnap) => {
           const data = docSnap.data() as MeetingPresenceRecord;
           if (data && data.peerId && data.status !== 'disconnected') {
-            list.push(data);
+            const updatedMs = extractTimestampMillis(data.updatedAt) ?? data.lastHeartbeat ?? null;
+            if (updatedMs !== null && now - updatedMs > STALE_TIMEOUT_MS) {
+              // Asynchronously clean up stale presence record
+              deleteDoc(docSnap.ref).catch(() => {});
+              return;
+            }
+            rawList.push(data);
           }
         });
-        onParticipantsChange(list);
+
+        // Group & deduplicate presences strictly by stable human identity (userId or normalized name)
+        const groupedByPerson = new Map<string, MeetingPresenceRecord[]>();
+        for (const presence of rawList) {
+          const personKey =
+            presence.userId && presence.userId.trim() && !presence.userId.startsWith('peer_')
+              ? `uid_${presence.userId.trim()}`
+              : presence.name && presence.name.trim()
+                ? `name_${presence.name.trim().toLowerCase()}`
+                : `peer_${presence.peerId}`;
+
+          const existingGroup = groupedByPerson.get(personKey) || [];
+          existingGroup.push(presence);
+          groupedByPerson.set(personKey, existingGroup);
+        }
+
+        const deduplicatedList: MeetingPresenceRecord[] = [];
+        groupedByPerson.forEach((records) => {
+          if (records.length === 1) {
+            deduplicatedList.push(records[0]);
+            return;
+          }
+
+          // Multiple presence records for the same person (e.g. from page reload, reconnect, or tab switch)
+          // Sort by newest timestamp / joinedAt
+          records.sort((a, b) => {
+            const timeA =
+              extractTimestampMillis(a.updatedAt) ??
+              a.lastHeartbeat ??
+              new Date(a.joinedAt || 0).getTime();
+            const timeB =
+              extractTimestampMillis(b.updatedAt) ??
+              b.lastHeartbeat ??
+              new Date(b.joinedAt || 0).getTime();
+            return timeB - timeA;
+          });
+
+          // Most recent active record
+          const newest = records[0];
+          const merged: MeetingPresenceRecord = {
+            ...newest,
+            isVideoEnabled: records.some((r) => r.isVideoEnabled),
+            isAudioEnabled: records.some((r) => r.isAudioEnabled),
+            isHandRaised: records.some((r) => r.isHandRaised),
+            isScreenSharing: records.some((r) => r.isScreenSharing),
+          };
+          deduplicatedList.push(merged);
+
+          // Asynchronously purge the stale duplicate documents from Firestore
+          for (let i = 1; i < records.length; i++) {
+            const stalePeerId = records[i].peerId.replace(/[^a-zA-Z0-9_-]/g, '');
+            if (stalePeerId) {
+              const staleRef = doc(db, 'meetingRooms', cleanCode, 'participants', stalePeerId);
+              deleteDoc(staleRef).catch(() => {});
+            }
+          }
+        });
+
+        onParticipantsChange(deduplicatedList);
       },
       () => {}
     );

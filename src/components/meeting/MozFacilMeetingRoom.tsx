@@ -267,7 +267,7 @@ const RemoteParticipantCardItem: React.FC<RemoteParticipantCardItemProps> = ({
       peerCard.stream.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled)
   );
   const showLiveVideo = Boolean(
-    peerCard.stream && (peerCard.isVideoEnabled || hasLiveVideoTrack)
+    peerCard.stream && (hasLiveVideoTrack || peerCard.isVideoEnabled)
   );
 
   useEffect(() => {
@@ -290,20 +290,32 @@ const RemoteParticipantCardItem: React.FC<RemoteParticipantCardItemProps> = ({
       videoNode.srcObject = peerCard.stream;
     }
     videoNode.muted = true;
-    videoNode.play().catch(() => {});
+    videoNode.defaultMuted = true;
+    videoNode.playsInline = true;
+    videoNode.setAttribute('playsinline', 'true');
+    videoNode.setAttribute('webkit-playsinline', 'true');
+
+    const tryPlayVideo = () => {
+      if (videoNode) {
+        videoNode.muted = true;
+        videoNode.play().catch(() => {});
+      }
+    };
+
+    tryPlayVideo();
+    videoNode.addEventListener('loadedmetadata', tryPlayVideo);
 
     const videoTracks = peerCard.stream.getVideoTracks();
-    const handleTrackUnmute = () => {
-      videoNode.play().catch(() => {});
-    };
     videoTracks.forEach((vt) => {
-      vt.addEventListener('unmute', handleTrackUnmute);
-      vt.addEventListener('ended', handleTrackUnmute);
+      vt.addEventListener('unmute', tryPlayVideo);
+      vt.addEventListener('ended', tryPlayVideo);
     });
+
     return () => {
+      videoNode.removeEventListener('loadedmetadata', tryPlayVideo);
       videoTracks.forEach((vt) => {
-        vt.removeEventListener('unmute', handleTrackUnmute);
-        vt.removeEventListener('ended', handleTrackUnmute);
+        vt.removeEventListener('unmute', tryPlayVideo);
+        vt.removeEventListener('ended', tryPlayVideo);
       });
     };
   }, [peerCard.stream, showLiveVideo, hasLiveVideoTrack]);
@@ -864,7 +876,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     }
   }, [meeting.roomCode]);
 
-  // Update local participant presence in Firestore when media or registration state changes
+  // Update local participant presence in Firestore when media or registration state changes, with a 25s heartbeat
   useEffect(() => {
     if (!hasCompletedMeetingRegistration) return;
     const roleMap: Record<MeetingUserProfileRole, 'moderator' | 'secretary' | 'participant'> = {
@@ -874,19 +886,33 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       Secretário: 'secretary',
       Participante: 'participant',
     };
-    upsertParticipantPresenceInFirestore(meeting.roomCode, {
-      peerId: localPeerIdRef.current,
-      userId: actorUserIdRef.current,
-      name: localUserName || 'Participante',
-      location: localUserCity || 'Maputo',
-      role: roleMap[selectedUserRole] || 'participant',
-      status: connectionState === 'reconnecting' ? 'reconnecting' : 'connected',
-      isAudioEnabled: !isMicMuted,
-      isVideoEnabled: isVideoEnabled || isScreenSharing,
-      isScreenSharing,
-      isHandRaised,
-      joinedAt: new Date().toISOString(),
-    }).catch(() => {});
+
+    const sendPresenceUpdate = () => {
+      upsertParticipantPresenceInFirestore(meeting.roomCode, {
+        peerId: localPeerIdRef.current,
+        userId: actorUserIdRef.current,
+        name: localUserName || 'Participante',
+        location: localUserCity || 'Maputo',
+        role: roleMap[selectedUserRole] || 'participant',
+        status: connectionState === 'reconnecting' ? 'reconnecting' : 'connected',
+        isAudioEnabled: !isMicMuted,
+        isVideoEnabled: isVideoEnabled || isScreenSharing,
+        isScreenSharing,
+        isHandRaised,
+        joinedAt: new Date().toISOString(),
+        lastHeartbeat: Date.now(),
+      }).catch(() => {});
+    };
+
+    // Immediate initial / state update
+    sendPresenceUpdate();
+
+    // Active heartbeat every 25 seconds to keep participant presence alive
+    const heartbeatTimer = window.setInterval(sendPresenceUpdate, 25_000);
+
+    return () => {
+      window.clearInterval(heartbeatTimer);
+    };
   }, [
     hasCompletedMeetingRegistration,
     meeting.roomCode,
@@ -1088,7 +1114,15 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       meeting.roomCode,
       (presences) => {
         setActiveRoomPresences(presences);
-        const remoteOnes = presences.filter((p) => p.peerId !== localPeerIdRef.current);
+        const isLocalParticipant = (p: MeetingPresenceRecord) =>
+          p.peerId === localPeerIdRef.current ||
+          Boolean(p.userId && actorUserIdRef.current && p.userId === actorUserIdRef.current) ||
+          Boolean(
+            p.name &&
+              localUserName &&
+              p.name.trim().toLowerCase() === localUserName.trim().toLowerCase()
+          );
+        const remoteOnes = presences.filter((p) => !isLocalParticipant(p));
         if (remoteOnes.length > 0) {
           setMeetingStatus((prev) => (prev === 'waiting' ? 'active' : prev));
           setStartedAtMs((prev) => prev ?? Date.now());
@@ -1189,10 +1223,14 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           (tr) => tr.sender.track?.kind === 'audio' || tr.receiver.track?.kind === 'audio'
         );
         if (audioTransceiver?.sender) {
+          const hadAudioBefore = Boolean(audioTransceiver.sender.track);
           await audioTransceiver.sender.replaceTrack(audioTrack).catch(() => {});
           if (
             audioTrack &&
-            (audioTransceiver.direction === 'recvonly' || audioTransceiver.direction === 'inactive')
+            (!hadAudioBefore ||
+              audioTransceiver.currentDirection !== 'sendrecv' ||
+              audioTransceiver.direction === 'recvonly' ||
+              audioTransceiver.direction === 'inactive')
           ) {
             audioTransceiver.direction = 'sendrecv';
             needsRenegotiation = true;
@@ -1208,10 +1246,14 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
 
         // Update Camera Video Sender (Never overwrites screen track)
         if (cameraTransceiver?.sender) {
+          const hadCameraBefore = Boolean(cameraTransceiver.sender.track);
           await cameraTransceiver.sender.replaceTrack(cameraVideoTrack).catch(() => {});
           if (
             cameraVideoTrack &&
-            (cameraTransceiver.direction === 'recvonly' || cameraTransceiver.direction === 'inactive')
+            (!hadCameraBefore ||
+              cameraTransceiver.currentDirection !== 'sendrecv' ||
+              cameraTransceiver.direction === 'recvonly' ||
+              cameraTransceiver.direction === 'inactive')
           ) {
             cameraTransceiver.direction = 'sendrecv';
             needsRenegotiation = true;
@@ -1801,6 +1843,24 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           pendingIceCandidatesRef.current.delete(peerId);
           for (const cand of queuedCandidates) {
             await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+          }
+
+          // Ensure active local camera and microphone tracks are attached before creating answer
+          const activeStream = localStreamRef.current;
+          const camTrack = activeStream?.getVideoTracks().find((t) => t.readyState === 'live') || null;
+          const micTrack = activeStream?.getAudioTracks().find((t) => t.readyState === 'live') || null;
+          const trs = typeof pc.getTransceivers === 'function' ? pc.getTransceivers() : [];
+          const audTr = trs.find((tr) => tr.sender.track?.kind === 'audio' || tr.receiver.track?.kind === 'audio');
+          const vidTrs = trs.filter((tr) => tr.sender.track?.kind === 'video' || tr.receiver.track?.kind === 'video');
+          const camTr = vidTrs[0];
+
+          if (micTrack && audTr?.sender) {
+            await audTr.sender.replaceTrack(micTrack).catch(() => {});
+            audTr.direction = 'sendrecv';
+          }
+          if (camTrack && camTr?.sender) {
+            await camTr.sender.replaceTrack(camTrack).catch(() => {});
+            camTr.direction = 'sendrecv';
           }
 
           const answer = await pc.createAnswer();
@@ -3195,7 +3255,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     };
 
   const remoteParticipantCards = React.useMemo(() => {
-    const map = new Map<
+    const personMap = new Map<
       string,
       {
         peerId: string;
@@ -3208,16 +3268,32 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       }
     >();
 
-    // 1. Live WebRTC streams
+    const localNormName = (localUserName || localSlot.name || '').trim().toLowerCase();
+    const localUid = actorUserIdRef.current;
+    const localPeerId = localPeerIdRef.current;
+
+    const isLocal = (peerId?: string, userId?: string, name?: string): boolean => {
+      if (peerId && peerId === localPeerId) return true;
+      if (userId && localUid && userId === localUid) return true;
+      if (name && localNormName && name.trim().toLowerCase() === localNormName) return true;
+      return false;
+    };
+
+    // 1. Process active live WebRTC streams
     for (const s of remotePeerStreams) {
-      if (s.peerId === localPeerIdRef.current) continue;
-      const hasLiveVideo = s.stream
-        .getVideoTracks()
-        .some((t) => t.readyState === 'live' && t.enabled);
-      const hasLiveAudio = s.stream
-        .getAudioTracks()
-        .some((t) => t.readyState === 'live' && t.enabled);
-      map.set(s.peerId, {
+      if (isLocal(s.peerId, undefined, s.name)) continue;
+      const sNameNorm = (s.name || '').trim().toLowerCase();
+      const personKey = sNameNorm || `peer_${s.peerId}`;
+      const hasLiveVideo = Boolean(
+        s.stream &&
+          s.stream.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled)
+      );
+      const hasLiveAudio = Boolean(
+        s.stream &&
+          s.stream.getAudioTracks().some((t) => t.readyState === 'live' && t.enabled)
+      );
+
+      personMap.set(personKey, {
         peerId: s.peerId,
         name: s.name || 'Participante',
         location: s.location || 'Moçambique',
@@ -3228,54 +3304,67 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       });
     }
 
-    // 2. Active Firestore room presences
+    // 2. Process active Firestore room presences (deduplicating by userId or name)
     for (const p of activeRoomPresences) {
-      if (!p.peerId || p.peerId === localPeerIdRef.current) continue;
-      if (
-        p.name &&
-        localSlot.name &&
-        p.name.trim().toLowerCase() === localSlot.name.trim().toLowerCase() &&
-        p.userId === actorUserIdRef.current
-      ) {
-        continue;
-      }
-      const existing = map.get(p.peerId);
-      if (existing) {
-        map.set(p.peerId, {
-          ...existing,
-          name: p.name || existing.name,
-          location: p.location || existing.location,
-          isVideoEnabled: Boolean(p.isVideoEnabled || existing.isVideoEnabled),
-          isAudioEnabled: Boolean(p.isAudioEnabled ?? existing.isAudioEnabled),
-          isHandRaised: Boolean(p.isHandRaised),
-        });
-      } else {
-        map.set(p.peerId, {
-          peerId: p.peerId,
-          name: p.name || 'Participante',
-          location: p.location || 'Moçambique',
-          stream: null,
-          isVideoEnabled: Boolean(p.isVideoEnabled),
-          isAudioEnabled: Boolean(p.isAudioEnabled),
-          isHandRaised: Boolean(p.isHandRaised),
-        });
+      if (isLocal(p.peerId, p.userId, p.name)) continue;
+      const pNameNorm = (p.name || '').trim().toLowerCase();
+      const personKey =
+        p.userId && p.userId.trim() && !p.userId.startsWith('peer_')
+          ? `uid_${p.userId.trim()}`
+          : pNameNorm || `peer_${p.peerId}`;
+
+      const existingByUid = personMap.get(personKey);
+      const existingByName = pNameNorm ? personMap.get(pNameNorm) : undefined;
+      const existing = existingByUid || existingByName;
+
+      // Find any live stream matching this participant by peerId OR by name
+      const matchingStreamEntry =
+        remotePeerStreams.find(
+          (s) =>
+            s.peerId === p.peerId ||
+            (s.name && p.name && s.name.trim().toLowerCase() === pNameNorm)
+        ) || null;
+
+      const activeStream = existing?.stream || matchingStreamEntry?.stream || null;
+      const streamHasLiveVideo = Boolean(
+        activeStream &&
+          activeStream.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled)
+      );
+      const streamHasLiveAudio = Boolean(
+        activeStream &&
+          activeStream.getAudioTracks().some((t) => t.readyState === 'live' && t.enabled)
+      );
+
+      const resolvedCard = {
+        peerId: existing?.peerId || matchingStreamEntry?.peerId || p.peerId,
+        name: p.name || existing?.name || 'Participante',
+        location: p.location || existing?.location || 'Moçambique',
+        stream: activeStream,
+        isVideoEnabled: Boolean(p.isVideoEnabled || streamHasLiveVideo || existing?.isVideoEnabled),
+        isAudioEnabled: Boolean(p.isAudioEnabled || streamHasLiveAudio || existing?.isAudioEnabled),
+        isHandRaised: Boolean(p.isHandRaised || existing?.isHandRaised),
+      };
+
+      personMap.set(personKey, resolvedCard);
+      if (pNameNorm) {
+        personMap.set(pNameNorm, resolvedCard);
       }
     }
 
-    // 3. Attendance list entries
+    // 3. Process Attendance list entries (only if not already registered)
     for (const att of attendanceList) {
-      if (
-        att.id === localPeerIdRef.current ||
-        att.id === 'att_local' ||
-        att.name.trim().toLowerCase() === localSlot.name.trim().toLowerCase()
-      ) {
-        continue;
-      }
-      const alreadyByName = Array.from(map.values()).some(
-        (item) => item.name.trim().toLowerCase() === att.name.trim().toLowerCase()
-      );
-      if (!map.has(att.id) && !alreadyByName) {
-        map.set(att.id, {
+      if (isLocal(att.id, undefined, att.name)) continue;
+      const attNameLower = (att.name || '').trim().toLowerCase();
+      if (!attNameLower) continue;
+
+      const alreadyExists =
+        personMap.has(attNameLower) ||
+        Array.from(personMap.values()).some(
+          (item) => item.name.trim().toLowerCase() === attNameLower
+        );
+
+      if (!alreadyExists) {
+        personMap.set(attNameLower, {
           peerId: att.id,
           name: att.name,
           location: att.location || 'Moçambique',
@@ -3287,11 +3376,31 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       }
     }
 
-    return Array.from(map.values());
+    // Strictly deduplicate by normalized name so no participant appears twice
+    const uniqueCards: Array<{
+      peerId: string;
+      name: string;
+      location: string;
+      stream: MediaStream | null;
+      isVideoEnabled: boolean;
+      isAudioEnabled: boolean;
+      isHandRaised: boolean;
+    }> = [];
+    const seenNames = new Set<string>();
+
+    for (const card of personMap.values()) {
+      const nameKey = card.name.trim().toLowerCase();
+      if (seenNames.has(nameKey)) continue;
+      seenNames.add(nameKey);
+      uniqueCards.push(card);
+    }
+
+    return uniqueCards;
   }, [
     remotePeerStreams,
     activeRoomPresences,
     attendanceList,
+    localUserName,
     localSlot.name,
     remoteTrackUpdateTick,
   ]);
