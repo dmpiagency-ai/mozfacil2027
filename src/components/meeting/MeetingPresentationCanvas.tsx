@@ -29,6 +29,7 @@ interface MeetingPresentationCanvasProps {
   activeCameraStream?: MediaStream | null;
   activeCameraLabel?: string;
   onSwitchCameraFacing?: () => void;
+  cameraFacingMode?: 'user' | 'environment';
 }
 
 export const MeetingPresentationCanvas: React.FC<MeetingPresentationCanvasProps> = ({
@@ -44,6 +45,7 @@ export const MeetingPresentationCanvas: React.FC<MeetingPresentationCanvasProps>
   activeCameraStream,
   activeCameraLabel = 'Câmara Principal em Direto',
   onSwitchCameraFacing,
+  cameraFacingMode = 'user',
 }) => {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -56,14 +58,16 @@ export const MeetingPresentationCanvas: React.FC<MeetingPresentationCanvasProps>
   useEffect(() => {
     if (screenVideoRef.current && screenStream) {
       screenVideoRef.current.srcObject = screenStream;
+      screenVideoRef.current.play().catch(() => {});
     }
   }, [screenStream, isScreenSharing, stageMode]);
 
   useEffect(() => {
     if (cameraStageVideoRef.current && activeCameraStream) {
       cameraStageVideoRef.current.srcObject = activeCameraStream;
+      cameraStageVideoRef.current.play().catch(() => {});
     }
-  }, [activeCameraStream, stageMode]);
+  }, [activeCameraStream, stageMode, cameraFacingMode]);
 
   const handlePrev = () => {
     if (slides.length <= 1) return;
@@ -150,8 +154,21 @@ export const MeetingPresentationCanvas: React.FC<MeetingPresentationCanvasProps>
           </button>
         </div>
 
-        {/* Right Action Buttons: Upload File + Fullscreen */}
+        {/* Right Action Buttons: Flip camera + Upload File + Fullscreen */}
         <div className="flex items-center gap-1.5 shrink-0">
+          {effectiveMode === 'camera' && onSwitchCameraFacing && (
+            <button
+              type="button"
+              onClick={onSwitchCameraFacing}
+              title="Alternar câmara frontal / traseira"
+              aria-label="Alternar câmara"
+              className="h-7 sm:h-8 px-2 sm:px-2.5 rounded-lg bg-black/70 hover:bg-black/90 border border-orange-500/50 text-orange-300 hover:text-white text-[10px] sm:text-xs font-bold transition-all flex items-center gap-1 shadow-xs cursor-pointer"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Inverter Câmara</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
@@ -208,7 +225,9 @@ export const MeetingPresentationCanvas: React.FC<MeetingPresentationCanvasProps>
                 autoPlay
                 playsInline
                 muted
-                className="w-full h-full object-cover rounded-xl"
+                className={`w-full h-full object-cover rounded-xl ${
+                  cameraFacingMode === 'user' ? 'scale-x-[-1]' : ''
+                }`}
               />
             ) : (
               <div className="text-center p-6 space-y-2">
@@ -225,6 +244,17 @@ export const MeetingPresentationCanvas: React.FC<MeetingPresentationCanvasProps>
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
               <span>{activeCameraLabel}</span>
             </div>
+            {onSwitchCameraFacing && (
+              <button
+                type="button"
+                onClick={onSwitchCameraFacing}
+                className="absolute top-3 right-3 px-3 py-1.5 rounded-xl bg-black/80 hover:bg-black/95 backdrop-blur-md border border-white/20 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg active:scale-95 transition-all"
+                title="Inverter câmara frontal ou traseira"
+              >
+                <Camera className="w-3.5 h-3.5 text-amber-400" />
+                <span>Inverter ({cameraFacingMode === 'user' ? 'Frontal' : 'Traseira'})</span>
+              </button>
+            )}
           </div>
         ) : activeSlide?.imageUrl ? (
           <div className="relative w-full h-full flex flex-col items-center justify-center">

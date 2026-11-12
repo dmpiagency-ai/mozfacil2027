@@ -538,7 +538,7 @@ export const EntityRatingAndReviews: React.FC<EntityRatingAndReviewsProps> = ({
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-[11px] font-semibold text-stone-700">
-                  Comentário escrito (opcional)
+                  Comentário escrito
                 </label>
                 <span className="text-[10px] text-stone-500 tabular-nums">
                   {commentText.length} / {VALIDATION_LIMITS.REVIEW_COMMENT_MAX}
@@ -553,7 +553,7 @@ export const EntityRatingAndReviews: React.FC<EntityRatingAndReviewsProps> = ({
                 }
                 rows={3}
                 maxLength={VALIDATION_LIMITS.REVIEW_COMMENT_MAX}
-                placeholder={`Partilhe de forma construtiva a sua experiência com este ${entityLabelSingular} (opcional, máx. ${VALIDATION_LIMITS.REVIEW_COMMENT_MAX} caracteres)...`}
+                placeholder={`Partilhe de forma construtiva a sua experiência com este ${entityLabelSingular} (máx. ${VALIDATION_LIMITS.REVIEW_COMMENT_MAX} caracteres)...`}
                 className="w-full px-3 py-2 text-xs bg-white border border-stone-300 rounded-lg focus:ring-2 focus:ring-amber-600 outline-none"
               />
             </div>

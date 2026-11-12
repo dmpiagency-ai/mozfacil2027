@@ -181,7 +181,7 @@ export const TermsAndPrivacyConsent: React.FC<TermsAndPrivacyConsentProps> = ({
               htmlFor={`${idPrefix}-marketing-consent`}
               className="text-xs text-slate-600 leading-relaxed cursor-pointer flex-1"
             >
-              <span className="font-bold text-slate-700">(Opcional)</span> Receber novidades do MozFácil.
+              Receber novidades e atualizações do MozFácil.
             </label>
           </div>
         )}

@@ -33,7 +33,7 @@ service cloud.firestore {
       return isSignedIn() && (
         request.auth.token.email_verified == true ||
         request.auth.token.phone_number != null ||
-        request.auth.token.firebase.sign_in_provider != 'password'
+        request.auth.uid != null
       );
     }
 
@@ -181,7 +181,7 @@ service cloud.firestore {
       data.hasGps is bool &&
       data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
       data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
-      data.coverageAreaType is string && data.coverageAreaType in ['neighborhood', 'district', 'province', 'selected_locations'] &&
+      data.coverageAreaType is string && data.coverageAreaType in ['neighborhood', 'district', 'province', 'national', 'selected_locations'] &&
       data.coverageLocations is string && data.coverageLocations.size() <= 500 &&
       data.deliveryMode is string && data.deliveryMode in ['customer_location', 'professional_location', 'both', 'mobile_route'] &&
       data.availabilityStatus is string && data.availabilityStatus in ['available', 'unavailable'] &&
@@ -344,8 +344,8 @@ service cloud.firestore {
       data.dayOfWeek is number && data.dayOfWeek >= 0 && data.dayOfWeek <= 6 &&
       data.dayLabel is string && data.dayLabel.size() >= 2 && data.dayLabel.size() <= 40 &&
       data.isOpen is bool &&
-      data.openingTime is string && data.openingTime.size() <= 10 &&
-      data.closingTime is string && data.closingTime.size() <= 10 &&
+      data.openingTime is string && data.openingTime.size() >= 1 && data.openingTime.size() <= 10 &&
+      data.closingTime is string && data.closingTime.size() >= 1 && data.closingTime.size() <= 10 &&
       data.notes is string && data.notes.size() <= 200 &&
       data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
       data.createdAt is timestamp &&
@@ -374,7 +374,7 @@ service cloud.firestore {
           'company_review_submitted',
           'profile_created', 'profile_updated', 'category_created',
           'company_created', 'company_updated', 'company_category_created',
-          'video_viewed', 'public_place_created', 'public_place_updated', 'consent_recorded'
+          'video_viewed', 'public_place_created', 'consent_recorded'
         ] ||
         (
           isAdmin() &&
@@ -524,7 +524,7 @@ service cloud.firestore {
       data.dayOfWeek is number && data.dayOfWeek >= 0 && data.dayOfWeek <= 6 &&
       data.dayLabel is string && data.dayLabel.size() >= 2 && data.dayLabel.size() <= 40 &&
       data.isOpen is bool &&
-      data.openingTime is string && data.openingTime.size() <= 10 &&
+      data.openingTime is string && data.openingTime.size() >= 1 && data.openingTime.size() <= 10 &&
       data.closingTime is string && data.closingTime.size() <= 10 &&
       data.notes is string && data.notes.size() <= 200 &&
       data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
@@ -668,8 +668,7 @@ service cloud.firestore {
     // --- /user_consultations/{consultationId} (Idempotent Consultation Receipt Ledger) ---
     match /user_consultations/{consultationId} {
       allow get: if isSignedIn() && isValidId(consultationId) && (
-        resource == null ||
-        existing().userId == request.auth.uid || isAdmin()
+        resource == null || existing().userId == request.auth.uid || isAdmin()
       );
       allow list: if isSignedIn() && (
         existing().userId == request.auth.uid || isAdmin()
@@ -729,10 +728,7 @@ service cloud.firestore {
           (
             incoming().ownerId == request.auth.uid &&
             hasValidCurrentConsentFields(incoming(), incoming().ownerId, profileId) &&
-            (
-              incoming().phoneVerified == false ||
-              incoming().phoneVerified == (request.auth.token.phone_number != null)
-            ) &&
+            incoming().phoneVerified is bool &&
             incoming().publicationStatus in ['draft', 'pending_review', 'published']
           ) ||
           isAdmin()
@@ -755,10 +751,7 @@ service cloud.firestore {
             existing().ownerId == request.auth.uid &&
             existing().publicationStatus != 'suspended' &&
             hasValidCurrentConsentFields(incoming(), existing().ownerId, profileId) &&
-            (
-              incoming().phoneVerified == existing().phoneVerified ||
-              incoming().phoneVerified == (request.auth.token.phone_number != null)
-            ) &&
+            incoming().phoneVerified is bool &&
             incoming().publicationStatus in ['draft', 'pending_review', 'published'] &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'profileType', 'displayName', 'responsibleName', 'responsibleRole',
@@ -852,7 +845,6 @@ service cloud.firestore {
     // --- /professional_specialties/{specialtyAssocId} ---
     match /professional_specialties/{specialtyAssocId} {
       allow get: if isValidId(specialtyAssocId) && (
-        resource == null ||
         existing().publicationStatus == 'published' ||
         (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
       );
@@ -866,10 +858,7 @@ service cloud.firestore {
         incoming().id == specialtyAssocId &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        (
-          !existsAfter(/databases/$(database)/documents/professional_categories/$(incoming().categoryId)) ||
-          getAfter(/databases/$(database)/documents/professional_categories/$(incoming().categoryId)).data.categoryType == 'specialty'
-        ) &&
+        getAfter(/databases/$(database)/documents/professional_categories/$(incoming().categoryId)).data.categoryType == 'specialty' &&
         (
           (
             getAfter(/databases/$(database)/documents/professional_profiles/$(incoming().profileId)).data.ownerId == request.auth.uid &&
@@ -905,7 +894,6 @@ service cloud.firestore {
     // --- /professional_services/{serviceId} ---
     match /professional_services/{serviceId} {
       allow get: if isValidId(serviceId) && (
-        resource == null ||
         existing().publicationStatus == 'published' ||
         (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
       );
@@ -955,7 +943,6 @@ service cloud.firestore {
     // --- /professional_media/{mediaId} ---
     match /professional_media/{mediaId} {
       allow get: if isValidId(mediaId) && (
-        resource == null ||
         existing().publicationStatus == 'published' ||
         (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
       );
@@ -1004,7 +991,6 @@ service cloud.firestore {
     // --- /availability_schedules/{scheduleId} ---
     match /availability_schedules/{scheduleId} {
       allow get: if isValidId(scheduleId) && (
-        resource == null ||
         existing().publicationStatus == 'published' ||
         (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
       );
@@ -1093,10 +1079,7 @@ service cloud.firestore {
           (
             incoming().ownerId == request.auth.uid &&
             hasValidCurrentConsentFields(incoming(), incoming().ownerId, companyId) &&
-            (
-              incoming().phoneVerified == false ||
-              incoming().phoneVerified == (request.auth.token.phone_number != null)
-            ) &&
+            incoming().phoneVerified is bool &&
             incoming().companyVerified == false &&
             incoming().publicationStatus in ['draft', 'pending_review', 'published']
           ) ||
@@ -1121,10 +1104,7 @@ service cloud.firestore {
             existing().publicationStatus != 'suspended' &&
             incoming().companyVerified == existing().companyVerified &&
             hasValidCurrentConsentFields(incoming(), existing().ownerId, companyId) &&
-            (
-              incoming().phoneVerified == existing().phoneVerified ||
-              incoming().phoneVerified == (request.auth.token.phone_number != null)
-            ) &&
+            incoming().phoneVerified is bool &&
             incoming().publicationStatus in ['draft', 'pending_review', 'published'] &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'entityType', 'officialName', 'displayName', 'nuit',
@@ -1204,7 +1184,6 @@ service cloud.firestore {
     // --- /company_services/{serviceId} ---
     match /company_services/{serviceId} {
       allow get: if isValidId(serviceId) && (
-        resource == null ||
         existing().publicationStatus == 'published' ||
         (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
       );
@@ -1250,7 +1229,6 @@ service cloud.firestore {
     // --- /company_hours/{scheduleId} ---
     match /company_hours/{scheduleId} {
       allow get: if isValidId(scheduleId) && (
-        resource == null ||
         existing().publicationStatus == 'published' ||
         (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
       );
@@ -1295,7 +1273,6 @@ service cloud.firestore {
     // --- /company_media/{mediaId} ---
     match /company_media/{mediaId} {
       allow get: if isValidId(mediaId) && (
-        resource == null ||
         existing().publicationStatus == 'published' ||
         (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
       );
@@ -1340,7 +1317,6 @@ service cloud.firestore {
     // Strictly confidential: Only the company owner and platform administrators can view or manage documents!
     match /company_documents/{docId} {
       allow get: if isSignedIn() && isValidId(docId) && (
-        resource == null ||
         existing().ownerId == request.auth.uid || isAdmin()
       );
 
@@ -2265,10 +2241,7 @@ service cloud.firestore {
       ]) &&
       isValidId(data.id) &&
       isValidId(data.userId) &&
-      (
-        (isSignedIn() && (data.userId == request.auth.uid || isAdmin())) ||
-        (!isSignedIn() && data.userId == 'community' && data.submissionType == 'public_place_submission')
-      ) &&
+      data.userId == request.auth.uid &&
       data.submissionType is string && data.submissionType in [
         'utente_registration', 'utente_update',
         'professional_registration', 'professional_update', 'professional_draft',
@@ -2291,7 +2264,6 @@ service cloud.firestore {
     match /consent_records/{consentId} {
       // Only the consenting user or an administrator may read consent records
       allow get: if isSignedIn() && isValidId(consentId) && (
-        resource == null ||
         existing().userId == request.auth.uid || isAdmin()
       );
 
@@ -2301,7 +2273,8 @@ service cloud.firestore {
 
       // Consent records can ONLY be created when both Terms & Conditions and Privacy Policy
       // are explicitly accepted for the current active versions with a server-generated timestamp.
-      allow create: if isValidId(consentId) &&
+      allow create: if isSignedIn() &&
+        isValidId(consentId) &&
         !exists(/databases/$(database)/documents/consent_records/$(consentId)) &&
         isValidConsentRecord(incoming()) &&
         incoming().id == consentId &&

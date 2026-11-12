@@ -8,6 +8,7 @@ export type CoverageAreaType =
   | 'neighborhood'
   | 'district'
   | 'province'
+  | 'national'
   | 'selected_locations';
 
 export type DeliveryMode =

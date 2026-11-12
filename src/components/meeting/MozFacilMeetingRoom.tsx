@@ -290,19 +290,41 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           const heightIdeal = txovaLowData ? 180 : 360;
           const frameRateIdeal = txovaLowData ? 15 : 24;
 
-          const newStream = await navigator.mediaDevices.getUserMedia({
-            video: {
-              facingMode: facing,
-              width: { ideal: widthIdeal },
-              height: { ideal: heightIdeal },
-              frameRate: { ideal: frameRateIdeal },
-            },
-            audio: {
-              echoCancellation: true,
-              noiseSuppression: true,
-              autoGainControl: true,
-            },
-          });
+          let newStream: MediaStream;
+          try {
+            newStream = await navigator.mediaDevices.getUserMedia({
+              video: {
+                facingMode: facing,
+                width: { ideal: widthIdeal },
+                height: { ideal: heightIdeal },
+                frameRate: { ideal: frameRateIdeal },
+              },
+              audio: {
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true,
+              },
+            });
+          } catch {
+            try {
+              newStream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: facing },
+                audio: true,
+              });
+            } catch {
+              try {
+                newStream = await navigator.mediaDevices.getUserMedia({
+                  video: true,
+                  audio: true,
+                });
+              } catch {
+                newStream = await navigator.mediaDevices.getUserMedia({
+                  video: true,
+                  audio: false,
+                });
+              }
+            }
+          }
 
           newStream.getAudioTracks().forEach((t) => {
             t.enabled = !isMicMuted;
@@ -352,23 +374,27 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     };
   }, [cameraFacingMode]);
 
-  // Bind localStream to video elements
+  // Bind localStream to video elements with guaranteed play()
   useEffect(() => {
     if (localVideoBottomRightRef.current && localStream) {
       localVideoBottomRightRef.current.srcObject = localStream;
+      localVideoBottomRightRef.current.play().catch(() => {});
     }
     if (localVideoTopCenterRef.current && localStream) {
       localVideoTopCenterRef.current.srcObject = localStream;
+      localVideoTopCenterRef.current.play().catch(() => {});
     }
     if (localVideoBottomLeftRef.current && (remotePeerStream || localStream)) {
       localVideoBottomLeftRef.current.srcObject = remotePeerStream || localStream;
+      localVideoBottomLeftRef.current.play().catch(() => {});
     }
   }, [localStream, remotePeerStream, isVideoEnabled, hasCompletedMeetingRegistration]);
 
-  // Bind remotePeerStream to remoteVideoTopLeftRef
+  // Bind remotePeerStream to remoteVideoTopLeftRef with guaranteed play()
   useEffect(() => {
     if (remoteVideoTopLeftRef.current && remotePeerStream) {
       remoteVideoTopLeftRef.current.srcObject = remotePeerStream;
+      remoteVideoTopLeftRef.current.play().catch(() => {});
     }
   }, [remotePeerStream, isWebRtcConnected, hasCompletedMeetingRegistration]);
 
@@ -823,10 +849,13 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   const handleToggleVideo = () => {
     setIsVideoEnabled((prev) => {
       const next = !prev;
-      if (localStream) {
+      if (localStream && localStream.getVideoTracks().length > 0) {
         localStream.getVideoTracks().forEach((track) => {
           track.enabled = next;
         });
+      }
+      if (next && (!localStream || localStream.getVideoTracks().every((t) => t.readyState === 'ended'))) {
+        initOrUpdateCamera(cameraFacingMode, meeting.isTxovaMode);
       }
       return next;
     });
@@ -1700,6 +1729,28 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5">
+                {boardOverlay === 'none' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (meeting.presentationMode === 'camera') {
+                        handleChangeStageMode('slides');
+                      } else {
+                        if (!isVideoEnabled) setIsVideoEnabled(true);
+                        handleChangeStageMode('camera');
+                      }
+                    }}
+                    className={`px-2.5 py-1 rounded-xl text-[10px] sm:text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                      meeting.presentationMode === 'camera'
+                        ? 'bg-[#EA580C] text-white shadow-sm'
+                        : 'bg-slate-800 hover:bg-slate-700 text-white'
+                    }`}
+                    title="Alternar entre Quadro e Câmara Principal (Google Meet / Zoom)"
+                  >
+                    <Video className="w-3 h-3 text-orange-300" />
+                    <span>{meeting.presentationMode === 'camera' ? 'Ver Quadro' : 'Modo Câmara'}</span>
+                  </button>
+                )}
                 {boardOverlay !== 'none' && (
                   <button
                     type="button"
@@ -1842,7 +1893,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                     </button>
                   </div>
                 </div>
-              ) : isScreenSharing || meeting.slides.length > 0 ? (
+              ) : isScreenSharing || meeting.slides.length > 0 || meeting.presentationMode === 'camera' ? (
                 <MeetingPresentationCanvas
                   slides={meeting.slides}
                   currentSlideIndex={meeting.currentSlideIndex}
@@ -1853,19 +1904,40 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                   screenStream={screenStream}
                   stageMode={meeting.presentationMode}
                   onChangeStageMode={handleChangeStageMode}
-                  activeCameraStream={remotePeerStream || localStream}
-                  activeCameraLabel={remotePeerStream ? remotePeerName : localUserName}
+                  activeCameraStream={localStream || remotePeerStream}
+                  activeCameraLabel={localStream ? `${localUserName} (A sua câmara)` : remotePeerName}
                   onSwitchCameraFacing={handleSwitchCameraFacing}
+                  cameraFacingMode={cameraFacingMode}
                 />
               ) : (
                 /* Clean White Canvas exactly like the screenshots, allowing live notes or slide upload */
-                <div className="w-full h-full flex flex-col justify-between p-3 sm:p-5 bg-white">
-                  <textarea
-                    value={whiteboardText}
-                    onChange={(e) => setWhiteboardText(e.target.value)}
-                    placeholder="Quadro de Apresentação e Notas da Reunião (escreva aqui ou utilize a barra lateral direita para Presença, Documentos, Partilha de Ecrã e Tradução)..."
-                    className="w-full flex-1 resize-none bg-transparent text-slate-800 placeholder:text-slate-300 text-xs sm:text-sm font-medium focus:outline-none"
-                  />
+                <div className="w-full h-full flex flex-col justify-between bg-white overflow-hidden">
+                  <div className="flex items-center justify-between px-3 py-1.5 bg-slate-100 border-b border-slate-200 text-xs shrink-0">
+                    <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-[#0D316E]" />
+                      Quadro de Notas da Reunião
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!isVideoEnabled) setIsVideoEnabled(true);
+                        handleChangeStageMode('camera');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-[#EA580C] hover:bg-[#F97316] text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+                      title="Ver a sua câmara filmando em direto no ecrã principal (estilo Google Meet / Zoom / WhatsApp)"
+                    >
+                      <Video className="w-3.5 h-3.5" />
+                      <span>Ver Minha Câmara (Modo Chamada)</span>
+                    </button>
+                  </div>
+                  <div className="flex-1 p-3 sm:p-5 flex flex-col">
+                    <textarea
+                      value={whiteboardText}
+                      onChange={(e) => setWhiteboardText(e.target.value)}
+                      placeholder="Quadro de Apresentação e Notas da Reunião (escreva aqui ou utilize a barra lateral direita para Presença, Documentos, Partilha de Ecrã e Tradução)..."
+                      className="w-full flex-1 resize-none bg-transparent text-slate-800 placeholder:text-slate-300 text-xs sm:text-sm font-medium focus:outline-none"
+                    />
+                  </div>
                 </div>
               )}
             </div>
