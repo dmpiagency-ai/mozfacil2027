@@ -1839,6 +1839,59 @@
         "marketingConsentAccepted",
         "acceptedAt"
       ]
+    },
+    "MeetingRoom": {
+      "title": "MeetingRoom",
+      "description": "Persisted MozFácil meeting room record with real server-backed startedAt/endedAt timestamps and host ownership.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roomCode": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "status": { "type": "string", "enum": ["active", "ended"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "startedAt": { "type": ["string", "null"], "format": "date-time" },
+        "endedAt": { "type": ["string", "null"], "format": "date-time" },
+        "hostId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "hostName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAtIso": { "type": "string" },
+        "updatedAtIso": { "type": "string" }
+      },
+      "required": ["id", "roomCode", "status", "createdBy"]
+    },
+    "MeetingParticipantPresence": {
+      "title": "MeetingParticipantPresence",
+      "description": "Live participant presence and media track state inside a meeting room.",
+      "type": "object",
+      "properties": {
+        "peerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["host", "cohost", "participant", "observer"] },
+        "isMuted": { "type": "boolean" },
+        "isVideoEnabled": { "type": "boolean" },
+        "isScreenSharing": { "type": "boolean" },
+        "isHandRaised": { "type": "boolean" },
+        "joinedAtIso": { "type": "string" }
+      },
+      "required": ["peerId", "roomId", "userId", "name", "role", "isMuted", "isVideoEnabled"]
+    },
+    "MeetingWebRtcSignal": {
+      "title": "MeetingWebRtcSignal",
+      "description": "WebRTC SDP offer/answer and ICE candidate signaling envelope between peers in a meeting room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromPeerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromUserName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "toPeerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["offer", "answer", "ice-candidate", "peer-hello", "peer-leave"] },
+        "createdAtMs": { "type": "number" }
+      },
+      "required": ["id", "roomId", "fromPeerId", "toPeerId", "type", "createdAtMs"]
     }
   },
   "firestore": {
@@ -1921,6 +1974,18 @@
     "/consent_records/{consentId}": {
       "schema": "ConsentRecord",
       "description": "Immutable versioned legal consent records for Terms & Conditions and Privacy Policy acceptance."
+    },
+    "/meetingRooms/{roomId}": {
+      "schema": "MeetingRoom",
+      "description": "Persisted MozFácil meeting rooms with server-backed startedAt and endedAt timestamps."
+    },
+    "/meetingRooms/{roomId}/participants/{peerId}": {
+      "schema": "MeetingParticipantPresence",
+      "description": "Live WebRTC participant presence and audio/video track states in a meeting room."
+    },
+    "/meetingRooms/{roomId}/signals/{signalId}": {
+      "schema": "MeetingWebRtcSignal",
+      "description": "WebRTC SDP offer/answer and ICE candidate signaling messages."
     }
   }
 }

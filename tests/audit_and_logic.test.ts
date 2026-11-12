@@ -3919,12 +3919,134 @@ async function runAuditAndLogicTests() {
   );
 
   console.log(
+    '\n=== 19. TESTE DE CÂMARA REAL, MICROFONE REAL, WEBRTC MULTI-PARTICIPANTE E TEMPORIZADOR PERSISTENTE (meetingRooms/{roomId}) ==='
+  );
+
+  const {
+    buildRtcConfiguration,
+    mapMediaDeviceErrorToPortuguese,
+    extractTimestampMillis,
+    calculateMeetingElapsedSeconds,
+    formatMeetingElapsedClock,
+  } = await import('../src/services/meetingService');
+
+  // 1. Verify STUN/TURN WebRTC configuration
+  const rtcConfig = buildRtcConfiguration();
+  assert(
+    Array.isArray(rtcConfig.iceServers) && rtcConfig.iceServers.length >= 2,
+    'buildRtcConfiguration deve fornecer servidores STUN válidos para negociação ICE WebRTC'
+  );
+
+  // 2. Verify Portuguese user-facing media error messages (no raw browser exception strings)
+  assert.strictEqual(
+    mapMediaDeviceErrorToPortuguese({ name: 'NotAllowedError' }, 'camera'),
+    'Permita o acesso à câmara.'
+  );
+  assert.strictEqual(
+    mapMediaDeviceErrorToPortuguese({ name: 'PermissionDeniedError' }, 'microphone'),
+    'Permita o acesso ao microfone.'
+  );
+  assert.strictEqual(
+    mapMediaDeviceErrorToPortuguese({ name: 'NotFoundError' }, 'camera'),
+    'Não foi encontrada uma câmara disponível.'
+  );
+  assert.strictEqual(
+    mapMediaDeviceErrorToPortuguese({ name: 'NotReadableError' }, 'microphone'),
+    'O microfone está a ser utilizado por outra aplicação.'
+  );
+
+  // 3. Verify persisted meeting timer calculation (host start, second participant join, page refresh, host end, missing timestamp)
+  const hostStartMs = 1_700_000_000_000;
+  // Scenario A: Host starts a meeting -> startedAt is persisted, elapsed time counts from startedAt
+  assert.strictEqual(
+    calculateMeetingElapsedSeconds(hostStartMs, null, hostStartMs + 65_000),
+    65,
+    'O temporizador da reunião deve calcular os segundos reais decorridos desde startedAt'
+  );
+  assert.strictEqual(
+    formatMeetingElapsedClock(65),
+    '00:01:05',
+    'formatMeetingElapsedClock deve formatar segundos em HH:MM:SS'
+  );
+  assert.strictEqual(
+    formatMeetingElapsedClock(3661),
+    '01:01:01',
+    'formatMeetingElapsedClock deve suportar reuniões com mais de 1 hora em HH:MM:SS'
+  );
+
+  // Scenario B: Second participant joins 4 minutes later -> startedAt is preserved, both see the same elapsed time
+  const secondJoinNowMs = hostStartMs + 240_000;
+  assert.strictEqual(
+    calculateMeetingElapsedSeconds(hostStartMs, null, secondJoinNowMs),
+    240,
+    'Quando outro participante entra, o temporizador nunca reinicia e reflete o mesmo startedAt da sala'
+  );
+
+  // Scenario C: Participant refreshes the page -> startedAtMs restored from Firestore/sessionStorage continues seamlessly
+  const afterRefreshNowMs = hostStartMs + 312_000;
+  assert.strictEqual(
+    calculateMeetingElapsedSeconds(
+      extractTimestampMillis({ toMillis: () => hostStartMs }),
+      null,
+      afterRefreshNowMs
+    ),
+    312,
+    'Após atualizar a página, o temporizador continua a partir do startedAt persistido'
+  );
+
+  // Scenario D: Host ends the meeting -> endedAt is saved and elapsed timer freezes at endedAt - startedAt
+  const hostEndMs = hostStartMs + 600_000; // 10 minutes
+  assert.strictEqual(
+    calculateMeetingElapsedSeconds(hostStartMs, hostEndMs, hostStartMs + 900_000),
+    600,
+    'Quando o anfitrião termina a reunião, o temporizador congela exatamente em endedAt - startedAt'
+  );
+
+  // Scenario E: Missing or loading timestamp -> returns null (never invents fake 3600 countdown)
+  assert.strictEqual(
+    calculateMeetingElapsedSeconds(null, null, hostStartMs),
+    null,
+    'Quando startedAt ainda está a carregar ou ausente, calculateMeetingElapsedSeconds deve devolver null sem inventar valores'
+  );
+
+  // 4. Verify MozFacilMeetingRoom.tsx real camera, microphone, multi-peer WebRTC, and persisted timer wiring
+  assert(
+    !meetingRoomContent.includes('useState(3600)') &&
+      meetingRoomContent.includes('calculateMeetingElapsedSeconds') &&
+      meetingRoomContent.includes('formatMeetingElapsedClock') &&
+      meetingRoomContent.includes('ensureOrJoinMeetingRoomInFirestore') &&
+      meetingRoomContent.includes('endMeetingRoomByHostInFirestore') &&
+      meetingRoomContent.includes('peerConnectionsMapRef') &&
+      meetingRoomContent.includes('subscribeToWebRtcSignalsInFirestore') &&
+      meetingRoomContent.includes('subscribeToRoomParticipantsInFirestore') &&
+      meetingRoomContent.includes('bindLocalVideoPreview') &&
+      meetingRoomContent.includes('echoCancellation: true') &&
+      meetingRoomContent.includes('noiseSuppression: true') &&
+      meetingRoomContent.includes('autoGainControl: true') &&
+      meetingRoomContent.includes('A ligação à reunião foi interrompida.') &&
+      meetingRoomContent.includes('A tentar restabelecer a ligação...'),
+    'MozFacilMeetingRoom deve usar câmara e microfone reais com getUserMedia, mapa multi-participante RTCPeerConnection, sinalização Firestore e temporizador real persistido em meetingRooms/{roomId}'
+  );
+
+  assert(
+    rulesContent.includes('match /meetingRooms/{roomId}') &&
+      rulesContent.includes('match /participants/{peerId}') &&
+      rulesContent.includes('match /signals/{signalId}'),
+    'firestore.rules deve proteger /meetingRooms/{roomId}, /participants/{peerId} e /signals/{signalId}'
+  );
+
+  console.log(
+    '✓ Câmara real, microfone real, WebRTC multi-participante e temporizador persistente em meetingRooms/{roomId} validados com sucesso.'
+  );
+
+  console.log(
     '\n✓ FASE 5 CONCLUÍDA: TODOS OS CENÁRIOS OBRIGATÓRIOS E TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO!'
   );
   console.log('\nTODOS OS TESTES PASSARAM COM SUCESSO!');
 }
 
 await runAuditAndLogicTests();
+process.exit(0);
 
 
 

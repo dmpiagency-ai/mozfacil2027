@@ -172,19 +172,15 @@ export const MeetingCameraMediaPanel: React.FC<MeetingCameraMediaPanelProps> = (
         const errName = err?.name || '';
         if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
           setPermissionState('denied');
-          setCameraError(
-            'Permissão de câmara recusada. Autorize o acesso à câmara nas definições do navegador para continuar.'
-          );
+          setCameraError('Permita o acesso à câmara.');
         } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
           setPermissionState('missing_hardware');
-          setCameraError('Nenhuma câmara foi encontrada neste dispositivo.');
+          setCameraError('Não foi encontrada uma câmara disponível.');
         } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
           setPermissionState('in_use');
-          setCameraError(
-            'A câmara já está a ser utilizada por outra aplicação. Feche a outra aplicação e tente novamente.'
-          );
+          setCameraError('A câmara está a ser utilizada por outra aplicação.');
         } else {
-          setCameraError('Não foi possível iniciar a câmara. Verifique as permissões do dispositivo.');
+          setCameraError('Não foi encontrada uma câmara disponível.');
         }
       }
     },
@@ -567,6 +563,7 @@ export const MeetingCameraMediaPanel: React.FC<MeetingCameraMediaPanelProps> = (
                     <>
                       <video
                         ref={videoPreviewRef}
+                        autoPlay
                         playsInline
                         muted
                         className={`w-full h-full object-cover ${
@@ -686,6 +683,7 @@ export const MeetingCameraMediaPanel: React.FC<MeetingCameraMediaPanelProps> = (
                     <>
                       <video
                         ref={videoPreviewRef}
+                        autoPlay
                         playsInline
                         muted
                         className={`w-full h-full object-cover ${

@@ -2283,5 +2283,87 @@ service cloud.firestore {
       // Strict immutability: historical consent records can NEVER be altered or deleted
       allow update, delete: if false;
     }
+
+    // =========================================================================
+    // 8. MOZFÁCIL MEETING ROOMS, PRESENCE, AND WEBRTC SIGNALING (/meetingRooms/{roomId})
+    // =========================================================================
+
+    match /meetingRooms/{roomId} {
+      allow get, list: if isSignedIn() && isValidId(roomId);
+
+      // Creating a meeting room sets the initial status ('active') and host ('createdBy')
+      allow create: if isSignedIn() &&
+        isValidId(roomId) &&
+        incoming().status in ['active', 'ended'] &&
+        incoming().createdBy is string &&
+        incoming().createdBy.size() >= 1 &&
+        incoming().createdBy.size() <= 128;
+
+      // Updating a meeting room:
+      // 1. createdBy cannot be overwritten once set.
+      // 2. startedAt cannot be reset by joining participants once set (only the host can explicitly restart a room).
+      // 3. Only the authorized host (createdBy / hostId) or an admin can transition status to 'ended'.
+      allow update: if isSignedIn() &&
+        isValidId(roomId) &&
+        incoming().createdBy == existing().createdBy &&
+        (
+          !('startedAt' in existing()) ||
+          existing().startedAt == null ||
+          incoming().startedAt == existing().startedAt ||
+          existing().createdBy == request.auth.uid ||
+          isAdmin()
+        ) &&
+        (
+          incoming().status == existing().status ||
+          existing().createdBy == request.auth.uid ||
+          ('hostId' in existing() && existing().hostId == request.auth.uid) ||
+          isAdmin()
+        );
+
+      allow delete: if isAdmin() && isValidId(roomId);
+
+      match /participants/{peerId} {
+        allow get, list: if isSignedIn() && isValidId(roomId);
+
+        allow create, update: if isSignedIn() &&
+          isValidId(roomId) &&
+          isValidId(peerId) &&
+          incoming().peerId == peerId &&
+          incoming().roomId == roomId &&
+          incoming().name is string &&
+          incoming().name.size() >= 1 &&
+          incoming().name.size() <= 120 &&
+          incoming().isMuted is bool &&
+          incoming().isVideoEnabled is bool;
+
+        allow delete: if isSignedIn() && isValidId(roomId) && isValidId(peerId);
+      }
+
+      match /signals/{signalId} {
+        allow get, list: if isSignedIn() && isValidId(roomId);
+
+        allow create: if isSignedIn() &&
+          isValidId(roomId) &&
+          isValidId(signalId) &&
+          incoming().roomId == roomId &&
+          incoming().fromPeerId is string &&
+          incoming().toPeerId is string &&
+          incoming().type in ['offer', 'answer', 'ice-candidate', 'peer-hello', 'peer-leave'];
+
+        allow update, delete: if isSignedIn() && isValidId(roomId) && isValidId(signalId);
+      }
+    }
+
+    match /meeting_minutes/{minuteId} {
+      allow get, list: if isSignedIn() && isValidId(minuteId);
+      allow create, update: if isSignedIn() && isValidId(minuteId);
+      allow delete: if isAdmin() && isValidId(minuteId);
+    }
+
+    match /meeting_payments/{paymentId} {
+      allow get, list: if isSignedIn() && isValidId(paymentId);
+      allow create, update: if isSignedIn() && isValidId(paymentId);
+      allow delete: if isAdmin() && isValidId(paymentId);
+    }
   }
 }

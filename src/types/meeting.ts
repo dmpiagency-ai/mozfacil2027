@@ -142,12 +142,52 @@ export interface MeetingPaymentRecord {
 
 export type MeetingStageMode = 'slides' | 'screenshare' | 'camera';
 
+export type MeetingLifecycleStatus = 'waiting' | 'active' | 'ended';
+
+export type MeetingConnectionState =
+  | 'joining'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'disconnected'
+  | 'ended';
+
+export interface MeetingPresenceRecord {
+  peerId: string;
+  userId: string;
+  name: string;
+  location: string;
+  role: 'moderator' | 'secretary' | 'participant';
+  status: 'connected' | 'reconnecting' | 'disconnected';
+  isAudioEnabled: boolean;
+  isVideoEnabled: boolean;
+  joinedAt: string;
+  updatedAt?: unknown;
+}
+
+export interface MeetingWebRtcSignal {
+  id: string;
+  roomCode: string;
+  type: 'webrtc_offer' | 'webrtc_answer' | 'webrtc_ice' | 'peer_join' | 'peer_leave';
+  senderPeerId: string;
+  targetPeerId: string;
+  senderName: string;
+  senderLocation: string;
+  sdp?: RTCSessionDescriptionInit | null;
+  candidate?: RTCIceCandidateInit | null;
+  createdAt?: unknown;
+}
+
 export interface MozFacilMeetingSession {
   id: string;
   roomCode: string;
   title: string;
   scheduledTime: string;
   remainingSeconds: number;
+  status?: MeetingLifecycleStatus;
+  startedAtMs?: number | null;
+  endedAtMs?: number | null;
+  createdBy?: string | null;
   isTxovaMode: boolean;
   txovaDataUsageMb: number;
   participants: MeetingParticipant[];
@@ -163,3 +203,4 @@ export interface MozFacilMeetingSession {
   contractRecord?: MeetingContractRecord;
   creditHistory?: MeetingCreditTransaction[];
 }
+

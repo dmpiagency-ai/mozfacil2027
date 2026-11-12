@@ -3,6 +3,7 @@ import {
   doc,
   setDoc,
   getDoc,
+  deleteDoc,
   onSnapshot,
   runTransaction,
   serverTimestamp,
@@ -19,7 +20,177 @@ import {
   MeetingSmartSummaryData,
   MeetingContractRecord,
   MeetingCreditTaskType,
+  MeetingLifecycleStatus,
+  MeetingPresenceRecord,
+  MeetingWebRtcSignal,
 } from '../types/meeting';
+
+/**
+ * Builds the WebRTC configuration with public Google STUN servers and optional
+ * environment-provided TURN server credentials (never invents fake TURN credentials).
+ */
+export function buildRtcConfiguration(): RTCConfiguration {
+  const iceServers: RTCIceServer[] = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+  ];
+
+  const envMeta = (import.meta as any)?.env || {};
+  const turnUrl = typeof envMeta.VITE_TURN_URL === 'string' ? envMeta.VITE_TURN_URL.trim() : '';
+  const turnUsername =
+    typeof envMeta.VITE_TURN_USERNAME === 'string' ? envMeta.VITE_TURN_USERNAME.trim() : '';
+  const turnCredential =
+    typeof envMeta.VITE_TURN_CREDENTIAL === 'string' ? envMeta.VITE_TURN_CREDENTIAL.trim() : '';
+
+  if (turnUrl) {
+    const turnServer: RTCIceServer = { urls: turnUrl };
+    if (turnUsername) turnServer.username = turnUsername;
+    if (turnCredential) turnServer.credential = turnCredential;
+    iceServers.push(turnServer);
+  }
+
+  return {
+    iceServers,
+    iceCandidatePoolSize: 4,
+  };
+}
+
+export function hasConfiguredTurnServer(): boolean {
+  const envMeta = (import.meta as any)?.env || {};
+  const turnUrl = typeof envMeta.VITE_TURN_URL === 'string' ? envMeta.VITE_TURN_URL.trim() : '';
+  return turnUrl.length > 0;
+}
+
+/**
+ * Maps browser MediaDevices / getUserMedia errors into clear Portuguese user-facing messages
+ * without exposing raw stack traces, API errors, or developer instructions.
+ */
+export function mapMediaDeviceErrorToPortuguese(
+  error: unknown,
+  mediaKind: 'camera' | 'microphone'
+): string {
+  const errName =
+    error && typeof error === 'object' && 'name' in error
+      ? String((error as { name?: unknown }).name || '')
+      : '';
+  const errMsg =
+    error && typeof error === 'object' && 'message' in error
+      ? String((error as { message?: unknown }).message || '').toLowerCase()
+      : '';
+
+  if (
+    typeof window !== 'undefined' &&
+    window.isSecureContext === false
+  ) {
+    return mediaKind === 'camera'
+      ? 'A câmara requer uma ligação segura (HTTPS).'
+      : 'O microfone requer uma ligação segura (HTTPS).';
+  }
+
+  if (
+    errName === 'NotAllowedError' ||
+    errName === 'PermissionDeniedError' ||
+    errName === 'SecurityError' ||
+    errMsg.includes('permission') ||
+    errMsg.includes('denied')
+  ) {
+    return mediaKind === 'camera'
+      ? 'Permita o acesso à câmara.'
+      : 'Permita o acesso ao microfone.';
+  }
+
+  if (
+    errName === 'NotFoundError' ||
+    errName === 'DevicesNotFoundError' ||
+    errMsg.includes('not found') ||
+    errMsg.includes('requested device not found')
+  ) {
+    return mediaKind === 'camera'
+      ? 'Não foi encontrada uma câmara disponível.'
+      : 'Não foi encontrado um microfone disponível.';
+  }
+
+  if (
+    errName === 'NotReadableError' ||
+    errName === 'TrackStartError' ||
+    errName === 'AbortError' ||
+    errMsg.includes('in use') ||
+    errMsg.includes('could not start')
+  ) {
+    return mediaKind === 'camera'
+      ? 'A câmara está a ser utilizada por outra aplicação.'
+      : 'O microfone está a ser utilizado por outra aplicação.';
+  }
+
+  return mediaKind === 'camera'
+    ? 'Não foi encontrada uma câmara disponível.'
+    : 'Não foi encontrado um microfone disponível.';
+}
+
+/**
+ * Extracts epoch milliseconds from a Firestore Timestamp, serialized { seconds, nanoseconds },
+ * Date instance, or numeric timestamp. Returns null when missing or not yet resolved.
+ */
+export function extractTimestampMillis(ts: unknown): number | null {
+  if (ts === null || ts === undefined) return null;
+  if (typeof ts === 'number' && Number.isFinite(ts) && ts > 0) {
+    return ts;
+  }
+  if (ts instanceof Date && Number.isFinite(ts.getTime())) {
+    return ts.getTime();
+  }
+  if (typeof ts === 'object') {
+    const candidate = ts as {
+      toMillis?: () => number;
+      seconds?: number;
+      nanoseconds?: number;
+    };
+    if (typeof candidate.toMillis === 'function') {
+      const ms = candidate.toMillis();
+      return Number.isFinite(ms) && ms > 0 ? ms : null;
+    }
+    if (typeof candidate.seconds === 'number' && Number.isFinite(candidate.seconds)) {
+      const nanos = typeof candidate.nanoseconds === 'number' ? candidate.nanoseconds : 0;
+      return candidate.seconds * 1000 + Math.floor(nanos / 1_000_000);
+    }
+  }
+  return null;
+}
+
+/**
+ * Pure calculation of meeting elapsed seconds from persisted Firestore startedAt / endedAt timestamps.
+ * - Never invents a timer value when startedAtMs is missing (returns null).
+ * - Freezes elapsed time at endedAtMs when endedAtMs exists.
+ */
+export function calculateMeetingElapsedSeconds(
+  startedAtMs: number | null | undefined,
+  endedAtMs: number | null | undefined,
+  nowMs: number = Date.now()
+): number | null {
+  if (startedAtMs === null || startedAtMs === undefined || !Number.isFinite(startedAtMs) || startedAtMs <= 0) {
+    return null;
+  }
+  const effectiveEndMs =
+    endedAtMs !== null && endedAtMs !== undefined && Number.isFinite(endedAtMs) && endedAtMs >= startedAtMs
+      ? endedAtMs
+      : nowMs;
+  return Math.max(0, Math.floor((effectiveEndMs - startedAtMs) / 1000));
+}
+
+export function formatMeetingElapsedClock(
+  elapsedSeconds: number | null,
+  status?: MeetingLifecycleStatus
+): string {
+  if (elapsedSeconds === null || !Number.isFinite(elapsedSeconds)) {
+    return status === 'waiting' ? 'A aguardar início' : '--:--:--';
+  }
+  const safeSecs = Math.max(0, Math.floor(elapsedSeconds));
+  const hrs = String(Math.floor(safeSecs / 3600)).padStart(2, '0');
+  const mins = String(Math.floor((safeSecs % 3600) / 60)).padStart(2, '0');
+  const secs = String(safeSecs % 60).padStart(2, '0');
+  return `${hrs}:${mins}:${secs}`;
+}
 
 export const MEETING_CREDIT_COSTS: Record<
   MeetingCreditTaskType,
@@ -71,7 +242,11 @@ export const INITIAL_MEETING_DATA: MozFacilMeetingSession = {
   roomCode: `MF-${defaultNow.getTime().toString(36).slice(-5).toUpperCase()}`,
   title: 'Reunião de Coordenação e Serviços',
   scheduledTime: defaultStartTimeStr,
-  remainingSeconds: 3600,
+  remainingSeconds: 0,
+  status: 'waiting',
+  startedAtMs: null,
+  endedAtMs: null,
+  createdBy: null,
   isTxovaMode: false,
   txovaDataUsageMb: 0,
   participants: [
@@ -81,7 +256,7 @@ export const INITIAL_MEETING_DATA: MozFacilMeetingSession = {
       role: 'moderator',
       location: 'Moçambique',
       avatarUrl: createAvatarSvg('MF', '#EA580C', '#F97316'),
-      isMuted: false,
+      isMuted: true,
       isVideoEnabled: false,
       connectionQuality: 'excellent',
     },
@@ -99,7 +274,7 @@ export const INITIAL_MEETING_DATA: MozFacilMeetingSession = {
     date: defaultDateStr,
     startTime: defaultStartTimeStr,
     endTime: defaultStartTimeStr,
-    duration: '01:00:00',
+    duration: '00:00:00',
     location: 'Sala Virtual MozFácil',
     agendaObjective:
       'Definição do âmbito de trabalho, alinhamento de condições de prestação de serviços e registo das decisões acordadas entre as partes.',
@@ -457,7 +632,7 @@ export async function recordMeetingPaymentInFirestore(
       createdAt: serverTimestamp(),
     });
 
-    const sessionRef = doc(collection(db, 'meeting_rooms'), record.meetingId);
+    const sessionRef = doc(collection(db, 'meetingRooms'), record.meetingId);
     await setDoc(
       sessionRef,
       {
@@ -473,18 +648,264 @@ export async function recordMeetingPaymentInFirestore(
 }
 
 export async function getMeetingSessionFromFirestore(
-  meetingId: string
-): Promise<Partial<MozFacilMeetingSession> | null> {
+  roomCode: string
+): Promise<{
+  status?: MeetingLifecycleStatus;
+  startedAtMs?: number | null;
+  endedAtMs?: number | null;
+  createdBy?: string | null;
+  title?: string;
+  attendees?: MeetingAttendanceEntry[];
+  chatMessages?: MeetingChatMessage[];
+  transcriptSegments?: MeetingTranscriptSegment[];
+  minute?: MeetingMinuteData;
+  whiteboardText?: string;
+} | null> {
+  const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!cleanCode) return null;
   try {
-    const docRef = doc(collection(db, 'meeting_rooms'), meetingId);
+    const docRef = doc(collection(db, 'meetingRooms'), cleanCode);
     const snap = await getDoc(docRef);
     if (snap.exists()) {
-      return snap.data() as Partial<MozFacilMeetingSession>;
+      const raw = snap.data();
+      return {
+        status: (raw.status as MeetingLifecycleStatus) || 'active',
+        startedAtMs: extractTimestampMillis(raw.startedAt),
+        endedAtMs: extractTimestampMillis(raw.endedAt),
+        createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : null,
+        title: raw.title,
+        attendees: raw.attendees,
+        chatMessages: raw.chatMessages,
+        transcriptSegments: raw.transcriptSegments,
+        minute: raw.minute,
+        whiteboardText: raw.whiteboardText,
+      };
     }
   } catch {
     // Graceful fallback
   }
   return null;
+}
+
+/**
+ * Ensures or joins a persisted meeting room in `meetingRooms/{roomId}`:
+ * - Only the authorized host initializes `startedAt: serverTimestamp()`, `status: "active"`, `endedAt: null`, `createdBy: authenticatedUserId`.
+ * - Never resets `startedAt` or `createdBy` when another participant joins or refreshes the page.
+ */
+export async function ensureOrJoinMeetingRoomInFirestore(params: {
+  roomCode: string;
+  actorUserId: string;
+  isHost: boolean;
+  title?: string;
+  attendees?: MeetingAttendanceEntry[];
+  minute?: MeetingMinuteData;
+}): Promise<{
+  status: MeetingLifecycleStatus;
+  startedAtMs: number | null;
+  endedAtMs: number | null;
+  createdBy: string | null;
+}> {
+  const cleanCode = params.roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  const cleanActorId = (params.actorUserId || '').trim() || 'host_local';
+  if (!cleanCode) {
+    return {
+      status: 'waiting',
+      startedAtMs: null,
+      endedAtMs: null,
+      createdBy: null,
+    };
+  }
+
+  try {
+    const docRef = doc(collection(db, 'meetingRooms'), cleanCode);
+    const existingSnap = await getDoc(docRef);
+
+    if (!existingSnap.exists()) {
+      if (params.isHost) {
+        await setDoc(docRef, {
+          roomCode: cleanCode,
+          status: 'active',
+          startedAt: serverTimestamp(),
+          endedAt: null,
+          createdBy: cleanActorId,
+          ...(params.title ? { title: params.title } : {}),
+          ...(params.attendees ? { attendees: params.attendees } : {}),
+          ...(params.minute ? { minute: params.minute } : {}),
+          updatedAt: serverTimestamp(),
+        });
+        const refreshed = await getDoc(docRef);
+        const refData = refreshed.data();
+        return {
+          status: 'active',
+          startedAtMs: extractTimestampMillis(refData?.startedAt) ?? Date.now(),
+          endedAtMs: null,
+          createdBy: cleanActorId,
+        };
+      } else {
+        await setDoc(
+          docRef,
+          {
+            roomCode: cleanCode,
+            status: 'waiting',
+            startedAt: null,
+            endedAt: null,
+            createdBy: '',
+            ...(params.attendees ? { attendees: params.attendees } : {}),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+        return {
+          status: 'waiting',
+          startedAtMs: null,
+          endedAtMs: null,
+          createdBy: null,
+        };
+      }
+    }
+
+    const existingData = existingSnap.data();
+    const existingStartedAtMs = extractTimestampMillis(existingData.startedAt);
+    const existingEndedAtMs = extractTimestampMillis(existingData.endedAt);
+    const existingCreatedBy =
+      typeof existingData.createdBy === 'string' && existingData.createdBy.trim()
+        ? existingData.createdBy.trim()
+        : null;
+    const existingStatus = (existingData.status as MeetingLifecycleStatus) || 'active';
+
+    // If the room was waiting and the authorized host joins, start the timer once without resetting existing startedAt
+    if (
+      params.isHost &&
+      existingStartedAtMs === null &&
+      existingStatus !== 'ended' &&
+      (!existingCreatedBy || existingCreatedBy === cleanActorId)
+    ) {
+      await setDoc(
+        docRef,
+        {
+          roomCode: cleanCode,
+          status: 'active',
+          startedAt: serverTimestamp(),
+          endedAt: null,
+          createdBy: existingCreatedBy || cleanActorId,
+          ...(params.title ? { title: params.title } : {}),
+          ...(params.attendees ? { attendees: params.attendees } : {}),
+          ...(params.minute ? { minute: params.minute } : {}),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      const afterStart = await getDoc(docRef);
+      const afterData = afterStart.data();
+      return {
+        status: 'active',
+        startedAtMs: extractTimestampMillis(afterData?.startedAt) ?? Date.now(),
+        endedAtMs: null,
+        createdBy: existingCreatedBy || cleanActorId,
+      };
+    }
+
+    // Participant joins or refreshes: preserve existing startedAt, endedAt, status, and createdBy!
+    if (params.attendees) {
+      await setDoc(
+        docRef,
+        {
+          roomCode: cleanCode,
+          attendees: params.attendees,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+
+    return {
+      status: existingStatus,
+      startedAtMs: existingStartedAtMs,
+      endedAtMs: existingEndedAtMs,
+      createdBy: existingCreatedBy,
+    };
+  } catch {
+    return {
+      status: params.isHost ? 'active' : 'waiting',
+      startedAtMs: null,
+      endedAtMs: null,
+      createdBy: params.isHost ? cleanActorId : null,
+    };
+  }
+}
+
+/**
+ * Allows ONLY the authorized meeting host (`createdBy === actorUserId`) to start a waiting meeting
+ * or end an active meeting, persisting `endedAt: serverTimestamp()` and freezing the timer for all participants.
+ */
+export async function startMeetingRoomByHostInFirestore(params: {
+  roomCode: string;
+  actorUserId: string;
+}): Promise<boolean> {
+  const cleanCode = params.roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  const cleanActor = (params.actorUserId || '').trim();
+  if (!cleanCode || !cleanActor) return false;
+
+  try {
+    const docRef = doc(collection(db, 'meetingRooms'), cleanCode);
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      const data = snap.data();
+      if (data.createdBy && data.createdBy !== cleanActor) {
+        return false; // Unauthorized non-host
+      }
+      if (extractTimestampMillis(data.startedAt) !== null && data.status === 'active') {
+        return true; // Already started — do not reset startedAt
+      }
+    }
+    await setDoc(
+      docRef,
+      {
+        roomCode: cleanCode,
+        status: 'active',
+        startedAt: serverTimestamp(),
+        endedAt: null,
+        createdBy: cleanActor,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function endMeetingRoomByHostInFirestore(params: {
+  roomCode: string;
+  actorUserId: string;
+}): Promise<boolean> {
+  const cleanCode = params.roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  const cleanActor = (params.actorUserId || '').trim();
+  if (!cleanCode || !cleanActor) return false;
+
+  try {
+    const docRef = doc(collection(db, 'meetingRooms'), cleanCode);
+    const snap = await getDoc(docRef);
+    if (!snap.exists()) return false;
+    const data = snap.data();
+    if (data.createdBy && data.createdBy !== cleanActor) {
+      return false; // Only the authorized host can end the meeting
+    }
+    await setDoc(
+      docRef,
+      {
+        roomCode: cleanCode,
+        status: 'ended',
+        endedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function syncMeetingSessionToFirestore(payload: {
@@ -499,7 +920,7 @@ export async function syncMeetingSessionToFirestore(payload: {
   const cleanCode = payload.roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   if (!cleanCode) return;
   try {
-    const docRef = doc(collection(db, 'meeting_rooms'), cleanCode);
+    const docRef = doc(collection(db, 'meetingRooms'), cleanCode);
     await setDoc(
       docRef,
       {
@@ -517,6 +938,10 @@ export async function syncMeetingSessionToFirestore(payload: {
 export function subscribeToMeetingSession(
   roomCode: string,
   onUpdate: (data: {
+    status?: MeetingLifecycleStatus;
+    startedAtMs?: number | null;
+    endedAtMs?: number | null;
+    createdBy?: string | null;
     title?: string;
     attendees?: MeetingAttendanceEntry[];
     chatMessages?: MeetingChatMessage[];
@@ -528,12 +953,24 @@ export function subscribeToMeetingSession(
   const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   if (!cleanCode) return () => {};
   try {
-    const docRef = doc(collection(db, 'meeting_rooms'), cleanCode);
+    const docRef = doc(collection(db, 'meetingRooms'), cleanCode);
     return onSnapshot(
       docRef,
       (snap) => {
         if (snap.exists()) {
-          onUpdate(snap.data() as any);
+          const raw = snap.data();
+          onUpdate({
+            status: (raw.status as MeetingLifecycleStatus) || 'active',
+            startedAtMs: extractTimestampMillis(raw.startedAt),
+            endedAtMs: extractTimestampMillis(raw.endedAt),
+            createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : null,
+            title: raw.title,
+            attendees: raw.attendees,
+            chatMessages: raw.chatMessages,
+            transcriptSegments: raw.transcriptSegments,
+            minute: raw.minute,
+            whiteboardText: raw.whiteboardText,
+          });
         }
       },
       () => {
@@ -544,6 +981,150 @@ export function subscribeToMeetingSession(
     return () => {};
   }
 }
+
+/**
+ * Real-time participant presence and WebRTC signaling via Firestore (`meetingRooms/{roomId}/participants` & `signals`)
+ * Never stores video frames or audio buffers in Firestore — only SDP offers/answers, ICE candidates, and presence metadata.
+ */
+export async function upsertParticipantPresenceInFirestore(
+  roomCode: string,
+  presence: MeetingPresenceRecord
+): Promise<void> {
+  const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  const cleanPeerId = presence.peerId.replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanCode || !cleanPeerId) return;
+  try {
+    const ref = doc(db, 'meetingRooms', cleanCode, 'participants', cleanPeerId);
+    await setDoc(
+      ref,
+      {
+        ...presence,
+        peerId: cleanPeerId,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch {
+    // Graceful fallback
+  }
+}
+
+export async function removeParticipantPresenceFromFirestore(
+  roomCode: string,
+  peerId: string
+): Promise<void> {
+  const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  const cleanPeerId = peerId.replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanCode || !cleanPeerId) return;
+  try {
+    const ref = doc(db, 'meetingRooms', cleanCode, 'participants', cleanPeerId);
+    await deleteDoc(ref);
+  } catch {
+    // Graceful fallback
+  }
+}
+
+export function subscribeToRoomParticipantsInFirestore(
+  roomCode: string,
+  onParticipantsChange: (participants: MeetingPresenceRecord[]) => void
+): () => void {
+  const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!cleanCode) return () => {};
+  try {
+    const colRef = collection(db, 'meetingRooms', cleanCode, 'participants');
+    return onSnapshot(
+      colRef,
+      (snap) => {
+        const list: MeetingPresenceRecord[] = [];
+        snap.forEach((docSnap) => {
+          const data = docSnap.data() as MeetingPresenceRecord;
+          if (data && data.peerId && data.status !== 'disconnected') {
+            list.push(data);
+          }
+        });
+        onParticipantsChange(list);
+      },
+      () => {}
+    );
+  } catch {
+    return () => {};
+  }
+}
+
+export async function sendWebRtcSignalViaFirestore(
+  roomCode: string,
+  signal: Omit<MeetingWebRtcSignal, 'id' | 'createdAt'>
+): Promise<void> {
+  const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!cleanCode) return;
+  const sigId = `sig_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`.replace(
+    /[^a-zA-Z0-9_-]/g,
+    ''
+  );
+  try {
+    const ref = doc(db, 'meetingRooms', cleanCode, 'signals', sigId);
+    await setDoc(ref, {
+      id: sigId,
+      roomCode: cleanCode,
+      type: signal.type,
+      senderPeerId: signal.senderPeerId,
+      targetPeerId: signal.targetPeerId || '*',
+      senderName: (signal.senderName || 'Participante').slice(0, 100),
+      senderLocation: (signal.senderLocation || 'Moçambique').slice(0, 80),
+      sdp: signal.sdp ? { type: signal.sdp.type, sdp: signal.sdp.sdp || '' } : null,
+      candidate: signal.candidate
+        ? {
+            candidate: signal.candidate.candidate || '',
+            sdpMid: signal.candidate.sdpMid ?? null,
+            sdpMLineIndex: signal.candidate.sdpMLineIndex ?? null,
+            usernameFragment: signal.candidate.usernameFragment ?? null,
+          }
+        : null,
+      createdAt: serverTimestamp(),
+    });
+  } catch {
+    // Graceful fallback
+  }
+}
+
+export function subscribeToWebRtcSignalsInFirestore(
+  roomCode: string,
+  localPeerId: string,
+  onSignal: (signal: MeetingWebRtcSignal) => void
+): () => void {
+  const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!cleanCode) return () => {};
+  const processedSignalIds = new Set<string>();
+  const mountedAtMs = Date.now() - 10_000;
+
+  try {
+    const colRef = collection(db, 'meetingRooms', cleanCode, 'signals');
+    return onSnapshot(
+      colRef,
+      (snap) => {
+        snap.docChanges().forEach((change) => {
+          if (change.type !== 'added') return;
+          const data = change.doc.data() as MeetingWebRtcSignal;
+          if (!data || !data.id || processedSignalIds.has(data.id)) return;
+          if (data.senderPeerId === localPeerId) return;
+          if (data.targetPeerId && data.targetPeerId !== '*' && data.targetPeerId !== localPeerId) {
+            return;
+          }
+          const createdMs = extractTimestampMillis(data.createdAt);
+          if (createdMs !== null && createdMs < mountedAtMs) {
+            return;
+          }
+          processedSignalIds.add(data.id);
+          onSignal(data);
+        });
+      },
+      () => {}
+    );
+  } catch {
+    return () => {};
+  }
+}
+
 
 function triggerHtmlDownloadAndPrint(docHtml: string, filename: string): void {
   try {
