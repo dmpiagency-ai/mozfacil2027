@@ -183,43 +183,8 @@ interface NavigationStateSnapshot {
 const AnimatedFloatingMeetingButton: React.FC<{ onOpenMeeting: () => void }> = ({
   onOpenMeeting,
 }) => {
-  const [userDismissed, setUserDismissed] = useState(false);
-
   return (
     <div className="fixed bottom-20 right-3 sm:bottom-24 sm:right-6 z-40 flex items-center gap-2">
-      {/* Animated Call-To-Action Banner: pops up for a few seconds then collapses */}
-      {!userDismissed && (
-        <div
-          onClick={onOpenMeeting}
-          className="bg-gradient-to-r from-[#031438] via-[#092252] to-[#031438] text-white p-2.5 sm:p-3 rounded-2xl border-2 border-[#EA580C] shadow-2xl flex items-center gap-2.5 max-w-[250px] sm:max-w-[310px] animate-meeting-cta cursor-pointer hover:border-orange-400 transition-all group/tooltip"
-        >
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[#FB923C]">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping shrink-0" />
-              <span>MozFácil Meeting</span>
-            </div>
-            <p className="text-[11px] sm:text-xs font-bold text-white leading-tight mt-0.5">
-              Reuniões, Entrevistas &amp; Actas Automáticas!
-            </p>
-            <span className="text-[10px] text-orange-200 block mt-0.5 font-semibold group-hover/tooltip:translate-x-0.5 transition-transform">
-              Toque para Iniciar ➔
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setUserDismissed(true);
-            }}
-            title="Fechar mensagem"
-            aria-label="Fechar mensagem"
-            className="w-5 h-5 rounded-full bg-white/10 hover:bg-white/30 text-white flex items-center justify-center text-[10px] font-bold shrink-0 transition-colors cursor-pointer"
-          >
-            ✕
-          </button>
-        </div>
-      )}
 
       {/* Main Floating Icon Button */}
       <button

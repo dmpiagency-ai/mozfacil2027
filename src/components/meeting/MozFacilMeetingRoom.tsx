@@ -1,20 +1,20 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Mic,
+  MicOff,
   Video,
   VideoOff,
   Clock,
   Users,
-  Leaf,
   Monitor,
   Share2,
   FileCheck,
-  ClipboardList,
   MessageSquare,
   Copy,
   Check,
   RefreshCw,
   Camera,
+  Image as ImageIcon,
   X,
   Handshake,
   Coins,
@@ -24,11 +24,17 @@ import {
   Hand,
   Smile,
   LogOut,
-  Plus,
   CalendarCheck,
-  Upload,
-  Sparkles,
   UserPlus,
+  MoreVertical,
+  Settings,
+  NotebookPen,
+  LayoutGrid,
+  ChevronDown,
+  ChevronUp,
+  Bell,
+  SwitchCamera,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   MozFacilMeetingSession,
@@ -67,6 +73,7 @@ import {
   MeetingRegistrationData,
   MeetingUserProfileRole,
 } from './MeetingRegistrationLobby';
+import { MeetingCameraMediaPanel } from './MeetingCameraMediaPanel';
 
 interface MozFacilMeetingRoomProps {
   onBackToApp: () => void;
@@ -119,7 +126,16 @@ function resolveInviteMetadataFromUrl(): {
   };
 }
 
-type RightPopoverType = 'presenca' | 'documentos' | 'traducao' | null;
+type ContextualPanelType =
+  | 'camara'
+  | 'galeria'
+  | 'documentos'
+  | 'calendario'
+  | 'traducao'
+  | 'notas'
+  | 'notificacoes'
+  | null;
+
 type ActiveBoardOverlay =
   | 'none'
   | 'acta'
@@ -127,6 +143,14 @@ type ActiveBoardOverlay =
   | 'declaracao'
   | 'requerimento'
   | 'juramentada';
+
+interface NotificationLogItem {
+  id: string;
+  text: string;
+  time: string;
+}
+
+const REACTION_EMOJIS = ['😂', '😄', '🔥', '👎', '👍', '👏', '🤝', '✅'];
 
 export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   onBackToApp,
@@ -159,8 +183,9 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     new Date().toLocaleTimeString('pt-MZ', { hour: '2-digit', minute: '2-digit' })
   );
 
+  // Do NOT automatically activate the camera when opening the meeting
   const [isMicMuted, setIsMicMuted] = useState(false);
-  const [isVideoEnabled, setIsVideoEnabled] = useState(true);
+  const [isVideoEnabled, setIsVideoEnabled] = useState(false);
   const [cameraFacingMode, setCameraFacingMode] = useState<'user' | 'environment'>('user');
   const [isTranslating, setIsTranslating] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -168,22 +193,43 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   const [activeReaction, setActiveReaction] = useState<string | null>(null);
   const [micVolumeLevel, setMicVolumeLevel] = useState(0);
 
-  // Floating Menus & Popovers matching the exact UX design
-  const [isRightToolbarOpen, setIsRightToolbarOpen] = useState(true);
-  const [activeRightPopover, setActiveRightPopover] = useState<RightPopoverType>(null);
-  const [isBottomQuickBarOpen, setIsBottomQuickBarOpen] = useState(true);
+  // Organized Menus, Contextual Panels & Overlays
+  const [isSecondaryToolbarOpen, setIsSecondaryToolbarOpen] = useState(true);
+  const [activeContextualPanel, setActiveContextualPanel] = useState<ContextualPanelType>(null);
+  const [isThreeDotMenuOpen, setIsThreeDotMenuOpen] = useState(false);
+  const [isReactionMenuOpen, setIsReactionMenuOpen] = useState(false);
   const [boardOverlay, setBoardOverlay] = useState<ActiveBoardOverlay>('none');
   const [isEditingTopic, setIsEditingTopic] = useState(false);
 
   const [unreadChatCount, setUnreadChatCount] = useState(0);
 
-  // Modals
+  // Document validation statuses inside Documentos e Contratos
+  const [documentStatuses, setDocumentStatuses] = useState<
+    Record<'acta' | 'declaracao' | 'requerimento' | 'juramentada', 'Em revisão' | 'Validado'>
+  >({
+    acta: 'Validado',
+    declaracao: 'Em revisão',
+    requerimento: 'Em revisão',
+    juramentada: 'Validado',
+  });
+
+  // Modals & Lightweight Notifications
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isRoomLobbyOpen, setIsRoomLobbyOpen] = useState(false);
   const [notificationMessage, setNotificationMessage] = useState<string | null>(null);
+  const [notificationHistory, setNotificationHistory] = useState<NotificationLogItem[]>([]);
   const [linkCopied, setLinkCopied] = useState(false);
 
-  // Pre-Meeting Registration Gate: Users accessing Meeting from Profissionais must first complete Registration / Setup
+  // Profile photo saved via Dedicated Camera / Gallery
+  const [localProfilePhotoUrl, setLocalProfilePhotoUrl] = useState<string>(() => {
+    try {
+      return localStorage.getItem('mozfacil_meeting_profile_photo_v1') || '';
+    } catch {
+      return '';
+    }
+  });
+
+  // Pre-Meeting Registration Gate
   const [hasCompletedMeetingRegistration, setHasCompletedMeetingRegistration] =
     useState<boolean>(false);
   const [inviteMeta] = useState(() => resolveInviteMetadataFromUrl());
@@ -194,7 +240,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   const [localUserName, setLocalUserName] = useState(userName || 'Pedro Ngale');
   const [localUserCity, setLocalUserCity] = useState('Maputo');
 
-  // Attendance List (Lista de Presença) initialized with current user and updated dynamically as peers join or are added
+  // Attendance List (Lista de Presença)
   const [attendanceList, setAttendanceList] = useState<MeetingAttendanceEntry[]>(() => {
     const joinTime = new Date().toLocaleTimeString('pt-MZ', {
       hour: '2-digit',
@@ -222,7 +268,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     'Declaro, para os devidos efeitos legais e contratuais na plataforma MozFácil, que participei na sessão de trabalho supra identificada, tendo tomado conhecimento e subscrito as deliberações constantes da respectiva Acta.'
   );
 
-  // Whiteboard interactive notes
+  // Expandable Meeting Notes (preserved across toggles, hidden by default)
   const [whiteboardText, setWhiteboardText] = useState('');
 
   // Media Streams & Call State
@@ -232,7 +278,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   const [remotePeerStream, setRemotePeerStream] = useState<MediaStream | null>(null);
   const [remotePeerName, setRemotePeerName] = useState<string>('Convidado Remoto');
   const [isWebRtcConnected, setIsWebRtcConnected] = useState(false);
-  const [isLoopbackCallActive, setIsLoopbackCallActive] = useState(false);
+  const [isLoopbackCallActive] = useState(false);
 
   // Speech Recognition Live Subtitles
   const [liveTranscript, setLiveTranscript] = useState<string>('');
@@ -263,6 +309,72 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   const audioContextRef = useRef<AudioContext | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const slideUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const threeDotMenuRef = useRef<HTMLDivElement | null>(null);
+  const reactionMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const pushSubtleNotification = useCallback((message: string, showToast = true) => {
+    const time = new Date().toLocaleTimeString('pt-MZ', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    setNotificationHistory((prev) => [
+      { id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, text: message, time },
+      ...prev.slice(0, 19),
+    ]);
+    if (showToast) {
+      setNotificationMessage(message);
+    }
+  }, []);
+
+  // Automatically dismiss temporary informational notifications after 3.2 seconds
+  useEffect(() => {
+    if (!notificationMessage) return;
+    const t = window.setTimeout(() => {
+      setNotificationMessage(null);
+    }, 3200);
+    return () => window.clearTimeout(t);
+  }, [notificationMessage]);
+
+  // Auto-dismiss floating emoji reaction after 3.5 seconds
+  useEffect(() => {
+    if (!activeReaction) return;
+    const t = window.setTimeout(() => {
+      setActiveReaction(null);
+    }, 3500);
+    return () => window.clearTimeout(t);
+  }, [activeReaction]);
+
+  // Close Three-Dot dropdown and Reaction menu on outside click or Escape key
+  useEffect(() => {
+    const handlePointerDown = (e: MouseEvent) => {
+      if (
+        isThreeDotMenuOpen &&
+        threeDotMenuRef.current &&
+        !threeDotMenuRef.current.contains(e.target as Node)
+      ) {
+        setIsThreeDotMenuOpen(false);
+      }
+      if (
+        isReactionMenuOpen &&
+        reactionMenuRef.current &&
+        !reactionMenuRef.current.contains(e.target as Node)
+      ) {
+        setIsReactionMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsThreeDotMenuOpen(false);
+        setIsReactionMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isThreeDotMenuOpen, isReactionMenuOpen]);
 
   useEffect(() => {
     localStreamRef.current = localStream;
@@ -280,7 +392,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   }, [localUserName, localUserCity]);
 
   // =========================================================================
-  // 1. REAL CAMERA & MICROPHONE INITIALIZATION
+  // 1. REAL CAMERA & MICROPHONE INITIALIZATION (On Explicit User Activation)
   // =========================================================================
   const initOrUpdateCamera = useCallback(
     async (facing: 'user' | 'environment', txovaLowData: boolean) => {
@@ -330,7 +442,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
             t.enabled = !isMicMuted;
           });
           newStream.getVideoTracks().forEach((t) => {
-            t.enabled = isVideoEnabled;
+            t.enabled = true;
           });
 
           if (localStreamRef.current) {
@@ -359,20 +471,26 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           }));
         }
       } catch {
-        // User denied camera permission or headless browser
+        pushSubtleNotification('Não foi possível ativar a câmara da reunião. Verifique as permissões.');
       }
     },
-    [isMicMuted, isVideoEnabled, isScreenSharing]
+    [isMicMuted, isScreenSharing, pushSubtleNotification]
   );
 
+  // Only re-initialize camera when switching facing mode IF the meeting camera is currently enabled
   useEffect(() => {
-    initOrUpdateCamera(cameraFacingMode, meeting.isTxovaMode);
+    if (isVideoEnabled) {
+      initOrUpdateCamera(cameraFacingMode, meeting.isTxovaMode);
+    }
+  }, [cameraFacingMode]);
+
+  useEffect(() => {
     return () => {
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((track) => track.stop());
       }
     };
-  }, [cameraFacingMode]);
+  }, []);
 
   // Bind localStream to video elements with guaranteed play()
   useEffect(() => {
@@ -519,7 +637,9 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           const joinedName = data.userName || 'Participante';
           const joinedCity = data.userCity || 'Moçambique';
           setRemotePeerName(`${joinedName} • ${joinedCity}`);
-          setNotificationMessage(`${joinedName} entrou na sala ${meeting.roomCode}!`);
+
+          // Silent update to participant counter & notification center without intrusive welcome banner
+          pushSubtleNotification(`${joinedName} entrou na sala ${meeting.roomCode}.`, false);
 
           const joinTimestamp = new Date().toLocaleTimeString('pt-MZ', {
             hour: '2-digit',
@@ -644,7 +764,13 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       channel.close();
       broadcastChannelRef.current = null;
     };
-  }, [meeting.roomCode, localUserName, localUserCity, setupPeerConnectionForRoom]);
+  }, [
+    meeting.roomCode,
+    localUserName,
+    localUserCity,
+    setupPeerConnectionForRoom,
+    pushSubtleNotification,
+  ]);
 
   // =========================================================================
   // 4. REAL NETWORK TELEMETRY POLLING (RTCPeerConnection.getStats)
@@ -834,28 +960,42 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   // =========================================================================
   // 6. INTERACTIVE HANDLERS
   // =========================================================================
-  const handleToggleMic = () => {
-    setIsMicMuted((prev) => {
-      const next = !prev;
-      if (localStream) {
-        localStream.getAudioTracks().forEach((track) => {
-          track.enabled = !next;
+  const handleToggleMic = async () => {
+    const nextMuted = !isMicMuted;
+    setIsMicMuted(nextMuted);
+
+    if (localStream && localStream.getAudioTracks().length > 0) {
+      localStream.getAudioTracks().forEach((track) => {
+        track.enabled = !nextMuted;
+      });
+    } else if (!nextMuted && navigator.mediaDevices?.getUserMedia) {
+      try {
+        const audioOnlyStream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: false,
         });
+        setLocalStream(audioOnlyStream);
+      } catch {
+        // microphone permission denied
       }
-      return next;
-    });
+    }
   };
 
   const handleToggleVideo = () => {
     setIsVideoEnabled((prev) => {
       const next = !prev;
-      if (localStream && localStream.getVideoTracks().length > 0) {
+      if (next) {
+        if (localStream && localStream.getVideoTracks().length > 0 && localStream.getVideoTracks().some((t) => t.readyState === 'live')) {
+          localStream.getVideoTracks().forEach((track) => {
+            track.enabled = true;
+          });
+        } else {
+          initOrUpdateCamera(cameraFacingMode, meeting.isTxovaMode);
+        }
+      } else if (localStream) {
         localStream.getVideoTracks().forEach((track) => {
-          track.enabled = next;
+          track.enabled = false;
         });
-      }
-      if (next && (!localStream || localStream.getVideoTracks().every((t) => t.readyState === 'ended'))) {
-        initOrUpdateCamera(cameraFacingMode, meeting.isTxovaMode);
       }
       return next;
     });
@@ -886,6 +1026,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           setScreenStream(stream);
           setIsScreenSharing(true);
           setBoardOverlay('none');
+          setActiveContextualPanel(null);
           setMeeting((prev) => ({ ...prev, presentationMode: 'screenshare' }));
 
           if (peerConnectionRef.current) {
@@ -968,31 +1109,41 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     }));
   };
 
-  // Trigger Live Reaction
-  const handleTriggerReaction = () => {
-    const emojis = ['👍', '👏', '🤝', '✅', '💡'];
-    const chosen = emojis[Math.floor(Math.random() * emojis.length)];
-    setActiveReaction(`${localUserName}: ${chosen}`);
+  const handleSendEmojiReaction = (emoji: string) => {
+    setActiveReaction(`${localUserName}: ${emoji}`);
+    setIsReactionMenuOpen(false);
     broadcastChannelRef.current?.postMessage({
       type: 'reaction_sync',
       senderPeerId: localPeerIdRef.current,
       userName: localUserName,
-      emoji: chosen,
+      emoji,
     });
-    setNotificationMessage(`Reação enviada na sala: ${chosen}`);
   };
 
-  // Toggle Raise Hand
   const handleToggleHandRaise = () => {
     setIsHandRaised((prev) => {
       const next = !prev;
-      setNotificationMessage(
-        next
-          ? `${localUserName} pediu a palavra (Mão Levantada ✋)`
-          : 'Mão baixada.'
+      pushSubtleNotification(
+        next ? `${localUserName} pediu a palavra (Mão levantada).` : 'Mão baixada.'
       );
       return next;
     });
+    setIsReactionMenuOpen(false);
+  };
+
+  const handleSaveProfilePhotoFromCamera = (photoDataUrl: string) => {
+    setLocalProfilePhotoUrl(photoDataUrl);
+    try {
+      localStorage.setItem('mozfacil_meeting_profile_photo_v1', photoDataUrl);
+    } catch {
+      // ignore quota
+    }
+    setMeeting((prev) => ({
+      ...prev,
+      participants: prev.participants.map((p) =>
+        p.id === 'part_pedro' ? { ...p, avatarUrl: photoDataUrl } : p
+      ),
+    }));
   };
 
   // Add Participant to Attendance List manually
@@ -1015,7 +1166,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     ]);
     setNewAttendeeName('');
     setIsAddingAttendee(false);
-    setNotificationMessage('Participante registado na Lista de Presença.');
+    pushSubtleNotification('Participante registado na Lista de Presença.');
   };
 
   // Chat & Comments Handlers
@@ -1090,7 +1241,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       };
     });
 
-    setNotificationMessage('Comentário fixado e convertido em decisão na Acta Oficial!');
+    pushSubtleNotification('Comentário fixado na Acta Oficial.');
   };
 
   const handleLikeChatMessage = (messageId: string) => {
@@ -1118,12 +1269,12 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
 
       if (result.success) {
         setCreditsBalance(result.remainingCredits);
-        setNotificationMessage(
-          `${result.taskLabel}: -${result.creditsUsed} crédito consumido • Saldo: ${result.remainingCredits} crédito(s)`
+        pushSubtleNotification(
+          `${result.taskLabel}: -${result.creditsUsed} crédito • Saldo: ${result.remainingCredits} créd.`
         );
       } else {
-        setNotificationMessage(
-          result.error || 'Saldo de créditos insuficiente para esta tarefa.'
+        pushSubtleNotification(
+          result.error || 'Saldo de créditos insuficiente para esta operação.'
         );
       }
 
@@ -1133,7 +1284,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         error: result.error,
       };
     },
-    [firebaseUserUid, localUserName, creditsBalance]
+    [firebaseUserUid, localUserName, creditsBalance, pushSubtleNotification]
   );
 
   const handleTopUpPackage = async (pkgId: CreditPackageId) => {
@@ -1144,17 +1295,15 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       await onActivateCreditPackage(pkgId);
     }
     setCreditsBalance((prev) => prev + pkg.credits);
-    setNotificationMessage(
-      `Pacote ${pkg.creditsLabel} ativado (+${pkg.credits} créditos)! Saldo atual: ${creditsBalance + pkg.credits} créditos.`
+    pushSubtleNotification(
+      `Pacote ${pkg.creditsLabel} ativado (+${pkg.credits} créditos).`
     );
   };
 
   const handleExportActaWithCredit = async () => {
     if (creditsBalance < MEETING_CREDIT_COSTS.export_acta_pdf.credits) {
       setIsPaymentModalOpen(true);
-      setNotificationMessage(
-        'Saldo insuficiente para exportar o PDF da Acta. Recarregue créditos na janela Fechar Contrato.'
-      );
+      pushSubtleNotification('Saldo insuficiente para exportar a Acta. Recarregue créditos.');
       return;
     }
 
@@ -1169,9 +1318,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   ) => {
     if (creditsBalance < 1) {
       setIsPaymentModalOpen(true);
-      setNotificationMessage(
-        'Saldo insuficiente (1 crédito necessário). Recarregue créditos na janela Fechar Contrato.'
-      );
+      pushSubtleNotification('Saldo insuficiente (1 crédito necessário).');
       return;
     }
     const res = await handleConsumeCreditForTask('export_acta_pdf');
@@ -1193,9 +1340,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   const handleGenerateSmartSummary = async () => {
     if (creditsBalance < MEETING_CREDIT_COSTS.smart_summary_acta.credits) {
       setIsPaymentModalOpen(true);
-      setNotificationMessage(
-        'Saldo insuficiente para gerar o Resumo Inteligente (-1 crédito). Recarregue créditos para continuar.'
-      );
+      pushSubtleNotification('Saldo insuficiente para gerar o Resumo Inteligente (-1 crédito).');
       return;
     }
 
@@ -1214,10 +1359,10 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         senderPeerId: localPeerIdRef.current,
         minute: updatedMinute,
       });
-      setNotificationMessage(
+      pushSubtleNotification(
         newDecisionsAdded > 0
-          ? `Resumo Inteligente gerado (-1 crédito)! ${newDecisionsAdded} nova(s) deliberação(ões) na Acta. Saldo: ${res.remainingCredits} créd.`
-          : `Resumo Inteligente atualizado (-1 crédito)! Saldo: ${res.remainingCredits} créd.`
+          ? `Resumo Inteligente gerado (${newDecisionsAdded} nova(s) deliberação(ões)).`
+          : `Resumo Inteligente atualizado.`
       );
       return {
         ...prev,
@@ -1249,10 +1394,10 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       paymentRecord: record,
       contractRecord: contract || prev.contractRecord,
     }));
-    setNotificationMessage(
+    pushSubtleNotification(
       contract
-        ? `Contrato N.º ${contract.contractNumber} fechado com sucesso! Pode exportar o PDF quando desejar.`
-        : `Contrato e Acta N.º ${meeting.minute.actaNumber} homologados com sucesso!`
+        ? `Contrato N.º ${contract.contractNumber} homologado com sucesso.`
+        : `Contrato e Acta N.º ${meeting.minute.actaNumber} homologados.`
     );
   };
 
@@ -1267,7 +1412,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     if (navigator.clipboard) {
       navigator.clipboard.writeText(inviteUrl).then(() => {
         setLinkCopied(true);
-        setNotificationMessage('Link de convite copiado! Envie ao participante para entrar na reunião.');
+        pushSubtleNotification('Link de convite copiado.');
       });
     }
   };
@@ -1286,11 +1431,13 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
               ...p,
               name: localUserName.trim() || 'Titular',
               location: localUserCity.trim() || 'Maputo',
-              avatarUrl: createAvatarSvg(
-                (localUserName.trim() || 'TM').slice(0, 2),
-                '#EA580C',
-                '#F97316'
-              ),
+              avatarUrl:
+                localProfilePhotoUrl ||
+                createAvatarSvg(
+                  (localUserName.trim() || 'TM').slice(0, 2),
+                  '#EA580C',
+                  '#F97316'
+                ),
             }
           : p
       ),
@@ -1307,7 +1454,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     }
 
     setIsRoomLobbyOpen(false);
-    setNotificationMessage('Dados da reunião atualizados.');
+    pushSubtleNotification('Definições da reunião guardadas.');
   };
 
   const handleGenerateRandomRoom = () => {
@@ -1329,8 +1476,8 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     setLocalUserCity(selectedCity);
     setSelectedUserRole(regData.profileRole);
 
-    setAttendanceList((prev) => {
-      const updated = prev.map((item) =>
+    setAttendanceList((prev) =>
+      prev.map((item) =>
         item.id === 'att_local'
           ? {
               ...item,
@@ -1339,9 +1486,8 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
               joinedAt: joinTimestamp,
             }
           : item
-      );
-      return updated;
-    });
+      )
+    );
 
     setMeeting((prev) => {
       const nextSlides: MeetingSlide[] = regData.agendaDataUrl
@@ -1381,21 +1527,19 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     });
 
     setHasCompletedMeetingRegistration(true);
-    initOrUpdateCamera(cameraFacingMode, meeting.isTxovaMode);
-    setNotificationMessage(
-      `Bem-vindo(a), ${fullName} (${regData.profileRole})! Sessão iniciada.`
-    );
+    // Do NOT show the intrusive green welcome banner or automatically turn on camera on join
+    pushSubtleNotification(`Sessão iniciada na sala ${meeting.roomCode}.`, false);
   };
 
-  const topSlot1 = attendanceList[1] || null;
-  const topSlot2 = attendanceList[0] || {
+  const localSlot = attendanceList[0] || {
     id: 'att_local',
     name: localUserName,
     location: localUserCity,
     joinedAt: currentTimeStr,
   };
-  const topSlot3 = attendanceList[2] || null;
-  const bottomLeftSlot = attendanceList[3] || topSlot1 || topSlot2;
+  const remoteSlot1 = attendanceList[1] || null;
+  const remoteSlot2 = attendanceList[2] || null;
+  const remoteSlot3 = attendanceList[3] || null;
 
   if (!hasCompletedMeetingRegistration) {
     return (
@@ -1414,7 +1558,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   }
 
   return (
-    <div className="relative h-full max-h-dvh flex-1 min-h-0 w-full bg-[#010510] text-white flex flex-col justify-between select-none overflow-hidden font-sans">
+    <div className="relative h-full max-h-dvh flex-1 min-h-0 w-full bg-[#070B14] text-white flex flex-col justify-between select-none overflow-hidden font-sans">
       <input
         ref={slideUploadInputRef}
         type="file"
@@ -1424,622 +1568,936 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       />
 
       {/* ===================================================================== */}
-      {/* 1. TOP HEADER BAR (MF Conexões Rápidas | Fim da Reunião | Hora | 👥 | +) */}
+      {/* 1. COMPACT MAIN MEETING HEADER                                        */}
       {/* ===================================================================== */}
-      <header className="relative z-30 px-2.5 sm:px-4 pt-2 pb-1.5 bg-black border-b border-white/15 shrink-0">
-        <div className="flex items-center justify-between gap-1.5 sm:gap-2.5 max-w-5xl mx-auto">
-          {/* Left: MF Conexões Rápidas Logo Button (Click to go back) */}
+      <header className="relative z-40 px-3 sm:px-5 py-2 bg-[#0B1220] border-b border-white/10 shrink-0">
+        <div className="flex items-center justify-between gap-2 max-w-5xl mx-auto">
+          {/* Left: MF Branding */}
           <button
             type="button"
             onClick={onBackToApp}
-            className="flex flex-col items-start pr-2 sm:pr-3 border-r border-white/40 hover:opacity-90 transition-opacity cursor-pointer shrink-0"
+            className="flex items-center gap-2 pr-2.5 border-r border-white/15 hover:opacity-90 transition-opacity cursor-pointer shrink-0"
             title="Voltar ao MozFácil"
           >
-            <div className="flex items-center leading-none">
-              <span className="text-2xl sm:text-3xl font-black tracking-tighter bg-gradient-to-b from-[#FBBF24] via-[#F97316] to-[#EA580C] bg-clip-text text-transparent">
-                MF
-              </span>
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#F97316] to-[#EA580C] flex items-center justify-center shadow-md">
+              <span className="text-sm font-black tracking-tighter text-white">MF</span>
             </div>
-            <span className="text-[9px] sm:text-[10px] font-bold text-white tracking-tight leading-none mt-0.5">
-              Conexões Rápidas
-            </span>
+            <div className="hidden xs:flex flex-col items-start leading-none">
+              <span className="text-xs font-extrabold text-white tracking-tight">MozFácil</span>
+              <span className="text-[10px] font-medium text-slate-400">Reunião</span>
+            </div>
           </button>
 
-          {/* Pill 1: Fim da Reunião Countdown */}
-          <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-2xl border border-white/75 bg-black/90 shadow-inner shrink-0">
-            <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full border-2 border-[#F97316] flex items-center justify-center text-[#F97316] shrink-0">
-              <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            </div>
-            <div className="flex flex-col items-center leading-none">
-              <span className="text-[8px] sm:text-[9px] text-white font-semibold tracking-tight">
-                Fim da Reunião
-              </span>
-              <span className="text-sm sm:text-lg font-black text-[#F97316] font-mono tracking-tight leading-tight">
-                {formatHoursMinutesSeconds(remainingSeconds)}
-              </span>
-              <span className="text-[6.5px] sm:text-[7.5px] text-white/90 font-bold uppercase tracking-tighter">
-                HORAS MINUTOS SEGUNDOS
-              </span>
-            </div>
-          </div>
-
-          {/* Pill 2: Current Local Clock (14:32) */}
-          <div className="hidden xs:flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-2xl border border-white/75 bg-black/90 shrink-0">
-            <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-full border-2 border-[#F97316] flex items-center justify-center text-[#F97316] shrink-0">
-              <Clock className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-            </div>
-            <span className="text-sm sm:text-lg font-black text-white font-mono leading-none">
+          {/* Center: Meeting Duration & Room Code */}
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10">
+            <span
+              className={`w-2 h-2 rounded-full ${
+                isRecording ? 'bg-red-500 animate-ping' : 'bg-emerald-400'
+              }`}
+            />
+            <Clock className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+            <span className="text-xs sm:text-sm font-bold font-mono text-white tracking-tight">
+              {formatHoursMinutesSeconds(remainingSeconds)}
+            </span>
+            <span className="hidden sm:inline text-[11px] text-slate-400 border-l border-white/15 pl-2">
               {currentTimeStr}
             </span>
           </div>
 
-          {/* Pill 3: Participant Counter (👥 N) */}
-          <button
-            type="button"
-            onClick={() => {
-              setIsRightToolbarOpen(true);
-              setActiveRightPopover((prev) => (prev === 'presenca' ? null : 'presenca'));
-            }}
-            className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-2xl border border-white/75 hover:border-[#F97316] bg-black/90 cursor-pointer transition-colors shrink-0"
-            title="Lista de Presença"
-          >
-            <Users className="w-4 h-4 sm:w-5 sm:h-5 text-white shrink-0" />
-            <span className="text-sm sm:text-lg font-black text-white leading-none">
-              {attendanceList.length}
-            </span>
-          </button>
-
-          {/* Top-Right Orange '+' Button (Toggles the Right Vertical Floating Toolbar) */}
-          <button
-            type="button"
-            onClick={() => {
-              setIsRightToolbarOpen((prev) => {
-                if (prev) setActiveRightPopover(null);
-                return !prev;
-              });
-            }}
-            aria-label="Menu de ferramentas da reunião"
-            className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-br from-[#FBBF24] via-[#F97316] to-[#EA580C] border-2 border-amber-200 shadow-[0_0_18px_rgba(249,115,22,0.85)] flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-transform cursor-pointer shrink-0"
-          >
-            <Plus className="w-6 h-6 stroke-[3]" />
-          </button>
-        </div>
-      </header>
-
-      {/* Toast Notification */}
-      {notificationMessage && (
-        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-2xl flex items-center gap-2 border border-emerald-300 max-w-[92vw]">
-          <FileCheck className="w-4 h-4 shrink-0" />
-          <span className="truncate">{notificationMessage}</span>
-          <button
-            type="button"
-            onClick={() => setNotificationMessage(null)}
-            className="ml-1 hover:opacity-80 font-mono text-sm cursor-pointer"
-          >
-            ×
-          </button>
-        </div>
-      )}
-
-      {/* Floating Reaction Banner */}
-      {activeReaction && (
-        <div className="absolute top-24 left-1/2 -translate-x-1/2 z-50 px-4 py-1.5 rounded-full bg-black/90 border-2 border-[#F97316] text-white text-xs font-black shadow-[0_0_20px_rgba(249,115,22,0.7)] flex items-center gap-2 animate-bounce">
-          <span>{activeReaction}</span>
-          <button
-            type="button"
-            onClick={() => setActiveReaction(null)}
-            className="text-slate-400 hover:text-white"
-          >
-            ×
-          </button>
-        </div>
-      )}
-
-      {/* ===================================================================== */}
-      {/* 2. MAIN WORKSPACE (Top 3 Video Cards + Topic Pill + White Board + Bottom) */}
-      {/* ===================================================================== */}
-      <main className="relative flex-1 min-h-0 px-2.5 sm:px-4 py-1.5 flex flex-col justify-between gap-1.5 max-w-5xl mx-auto w-full overflow-hidden">
-        {/* ----------------------------------------------------------------- */}
-        {/* A. TOP 3 VIDEO CARDS STRIP (Rounded White-Bordered Cards)         */}
-        {/* ----------------------------------------------------------------- */}
-        <div className="grid grid-cols-3 gap-2 sm:gap-3 shrink-0 h-[108px] sm:h-[138px]">
-          {/* Card 1: Remote Peer or Slot 1 */}
-          <div
-            onClick={() => setIsRoomLobbyOpen(true)}
-            className="relative h-full rounded-2xl border-2 border-white overflow-hidden bg-gradient-to-b from-[#D8EEF8] via-[#B8DDF0] to-[#0A192F] shadow-lg cursor-pointer group"
-          >
-            {isWebRtcConnected && remotePeerStream ? (
-              <video
-                ref={remoteVideoTopLeftRef}
-                autoPlay
-                playsInline
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-[#CBE7F5] to-[#8BBAD6]">
-                <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-full bg-[#0D316E] border-2 border-white flex items-center justify-center text-white font-black text-sm sm:text-base shadow-md">
-                  {topSlot1
-                    ? topSlot1.name.slice(0, 2).toUpperCase()
-                    : 'C1'}
-                </div>
-                {!topSlot1 && (
-                  <span className="mt-1 text-[9px] font-extrabold text-[#071F4A] bg-white/80 px-2 py-0.5 rounded-full">
-                    + Convidar
-                  </span>
-                )}
-              </div>
-            )}
-            <div className="absolute bottom-0 inset-x-0 bg-black/95 py-1 px-2 flex items-center justify-center gap-1.5 border-t border-white/20">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0 shadow-[0_0_6px_#10b981]" />
-              <span className="text-[10px] sm:text-xs font-bold text-white truncate">
-                {isWebRtcConnected
-                  ? remotePeerName
-                  : topSlot1
-                    ? `${topSlot1.name} • ${topSlot1.location}`
-                    : 'Convidar • Sala'}
-              </span>
-            </div>
-          </div>
-
-          {/* Card 2: Center Main Participant (Local User Camera) */}
-          <div
-            onClick={() => handleSwitchCameraFacing()}
-            className={`relative h-full rounded-2xl border-2 overflow-hidden bg-gradient-to-b from-[#D8EEF8] to-[#8BBAD6] shadow-lg cursor-pointer ${
-              micVolumeLevel > 15 ? 'border-emerald-400' : 'border-white'
-            }`}
-          >
-            {isVideoEnabled && localStream ? (
-              <video
-                ref={localVideoTopCenterRef}
-                autoPlay
-                playsInline
-                muted
-                className={`w-full h-full object-cover ${
-                  cameraFacingMode === 'user' ? 'scale-x-[-1]' : ''
-                }`}
-              />
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center p-2 bg-gradient-to-b from-[#CBE7F5] to-[#8BBAD6]">
-                <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-full bg-[#EA580C] border-2 border-white flex items-center justify-center text-white font-black text-sm sm:text-base shadow-md">
-                  {topSlot2.name.slice(0, 2).toUpperCase()}
-                </div>
-              </div>
-            )}
-            {isHandRaised && (
-              <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-lg bg-[#F97316] text-white text-[10px] font-black flex items-center gap-1 shadow-md">
-                <Hand className="w-3 h-3" />
-                <span>Mão</span>
-              </div>
-            )}
-            <div className="absolute bottom-0 inset-x-0 bg-black/95 py-1 px-2 flex items-center justify-center gap-1.5 border-t border-white/20">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0 shadow-[0_0_6px_#10b981]" />
-              <span className="text-[10px] sm:text-xs font-bold text-white truncate">
-                {topSlot2.name}
-              </span>
-            </div>
-          </div>
-
-          {/* Card 3: Slot 3 or Add Participant */}
-          <div
-            onClick={() => {
-              setIsRightToolbarOpen(true);
-              setActiveRightPopover('presenca');
-            }}
-            className="relative h-full rounded-2xl border-2 border-white overflow-hidden bg-gradient-to-b from-[#CBE7F5] to-[#8BBAD6] shadow-lg cursor-pointer"
-          >
-            <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center">
-              <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-full bg-[#092B6B] border-2 border-white flex items-center justify-center text-white font-black text-sm sm:text-base shadow-md">
-                {topSlot3 ? topSlot3.name.slice(0, 2).toUpperCase() : <UserPlus className="w-5 h-5" />}
-              </div>
-            </div>
-            <div className="absolute bottom-0 inset-x-0 bg-black/95 py-1 px-2 flex items-center justify-center gap-1.5 border-t border-white/20">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0 shadow-[0_0_6px_#10b981]" />
-              <span className="text-[10px] sm:text-xs font-bold text-white truncate">
-                {topSlot3
-                  ? `${topSlot3.name} • ${topSlot3.location}`
-                  : 'Presença • Sala'}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* ----------------------------------------------------------------- */}
-        {/* B. MEETING TOPIC PILL BAR (Planeamento das Actividades... >>>)    */}
-        {/* ----------------------------------------------------------------- */}
-        <div className="shrink-0 w-full rounded-full border-2 border-white/85 bg-black px-3.5 sm:px-5 py-1 sm:py-1.5 flex items-center justify-between gap-2 shadow-md">
-          {isEditingTopic ? (
-            <input
-              type="text"
-              autoFocus
-              value={meeting.title}
-              onChange={(e) => {
-                const nextTitle = e.target.value;
-                setMeeting((prev) => ({
-                  ...prev,
-                  title: nextTitle,
-                  minute: { ...prev.minute, title: nextTitle },
-                }));
-              }}
-              onBlur={() => setIsEditingTopic(false)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') setIsEditingTopic(false);
-              }}
-              className="flex-1 bg-transparent text-xs sm:text-sm font-extrabold text-white focus:outline-none border-b border-orange-400"
-            />
-          ) : (
+          {/* Right: Participant Counter, Invite Action, Notification Bell, and Three-Dot Dropdown */}
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {/* Participant Counter */}
             <button
               type="button"
-              onClick={() => setIsEditingTopic(true)}
-              className="flex-1 text-center text-xs sm:text-sm font-extrabold text-white truncate hover:text-amber-200 cursor-pointer"
-              title="Clique para editar o tema da reunião"
+              onClick={() =>
+                setActiveContextualPanel((prev) =>
+                  prev === 'calendario' ? null : 'calendario'
+                )
+              }
+              className="px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 flex items-center gap-1.5 text-xs font-bold text-white transition-colors cursor-pointer"
+              title="Participantes e Lista de Presença"
             >
-              {meeting.title}
+              <Users className="w-3.5 h-3.5 text-[#F97316]" />
+              <span>{attendanceList.length}</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() =>
-              setBoardOverlay((prev) => (prev === 'acta' ? 'none' : 'acta'))
-            }
-            className="text-[#F97316] font-black text-sm sm:text-base tracking-tighter leading-none hover:scale-105 transition-transform cursor-pointer shrink-0"
-            title="Abrir Acta da Reunião"
-          >
-            &gt;&gt;&gt;
-          </button>
-        </div>
 
-        {/* ----------------------------------------------------------------- */}
-        {/* C. CENTRAL WHITE INTERACTIVE STAGE + FLOATING POPOVERS            */}
-        {/* ----------------------------------------------------------------- */}
-        <div className="relative flex-1 min-h-0 w-full rounded-3xl p-[3px] bg-gradient-to-br from-[#FBBF24] via-[#F97316] to-[#00A8FF] shadow-[0_0_24px_rgba(0,168,255,0.3)] flex flex-col overflow-visible">
-          <div className="relative flex-1 min-h-0 w-full h-full bg-white text-slate-900 rounded-[21px] overflow-hidden flex flex-col">
-            {/* Top subtle control strip inside the White Board */}
-            <div className="px-3 py-1.5 bg-slate-100/90 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {/* Fechar Contrato (Handshake Icon + 1 Crédito logic) */}
-                <button
-                  type="button"
-                  onClick={() => setIsPaymentModalOpen(true)}
-                  className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-[#EA580C] to-emerald-600 hover:from-[#F97316] hover:to-emerald-500 text-white text-[10px] sm:text-xs font-black flex items-center gap-1.5 shadow-xs cursor-pointer"
-                >
-                  <Handshake className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    {meeting.contractRecord || meeting.isPaid
-                      ? 'Contrato Homologado'
-                      : 'Fechar Contrato'}
-                  </span>
-                </button>
+            {/* Invite Participant Button */}
+            <button
+              type="button"
+              onClick={() => setIsRoomLobbyOpen(true)}
+              className="px-2.5 sm:px-3 py-1.5 rounded-full bg-[#1E3A8A] hover:bg-[#1D4ED8] border border-blue-400/30 flex items-center gap-1.5 text-xs font-bold text-white transition-colors cursor-pointer"
+              title="Convidar participante"
+            >
+              <UserPlus className="w-3.5 h-3.5 text-orange-300" />
+              <span className="hidden sm:inline">Convidar</span>
+            </button>
 
-                {/* Credit Wallet Pill */}
-                <button
-                  type="button"
-                  onClick={() => setIsPaymentModalOpen(true)}
-                  className="px-2 py-1 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-900 text-[10px] sm:text-xs font-extrabold flex items-center gap-1 cursor-pointer"
-                >
-                  <Coins className="w-3 h-3 text-[#EA580C]" />
-                  <span>{creditsBalance} Créd.</span>
-                </button>
+            {/* Subtle Notification History Button */}
+            <button
+              type="button"
+              onClick={() =>
+                setActiveContextualPanel((prev) =>
+                  prev === 'notificacoes' ? null : 'notificacoes'
+                )
+              }
+              className="relative w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 flex items-center justify-center text-slate-300 hover:text-white transition-colors cursor-pointer"
+              title="Notificações da reunião"
+            >
+              <Bell className="w-4 h-4" />
+              {notificationHistory.length > 0 && (
+                <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#F97316]" />
+              )}
+            </button>
 
-                {isRecording && (
-                  <span className="px-2 py-0.5 rounded-full bg-red-100 border border-red-300 text-red-700 text-[10px] font-black flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-red-600 animate-ping" />
-                    REC
-                  </span>
-                )}
-              </div>
+            {/* Three-Dot Menu (Downward Compact Dropdown) */}
+            <div ref={threeDotMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsThreeDotMenuOpen((prev) => !prev)}
+                aria-expanded={isThreeDotMenuOpen}
+                aria-label="Mais opções da reunião"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 flex items-center justify-center text-white transition-colors cursor-pointer"
+                title="Mais opções"
+              >
+                <MoreVertical className="w-4 h-4 text-[#F97316]" />
+              </button>
 
-              <div className="flex items-center gap-1.5">
-                {boardOverlay === 'none' && (
+              {isThreeDotMenuOpen && (
+                <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-[#111927] border border-white/15 shadow-2xl py-1.5 z-50 text-xs font-semibold text-white overflow-hidden">
                   <button
                     type="button"
                     onClick={() => {
-                      if (meeting.presentationMode === 'camera') {
-                        handleChangeStageMode('slides');
-                      } else {
-                        if (!isVideoEnabled) setIsVideoEnabled(true);
-                        handleChangeStageMode('camera');
-                      }
+                      setIsThreeDotMenuOpen(false);
+                      setIsRoomLobbyOpen(true);
                     }}
-                    className={`px-2.5 py-1 rounded-xl text-[10px] sm:text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                      meeting.presentationMode === 'camera'
-                        ? 'bg-[#EA580C] text-white shadow-sm'
-                        : 'bg-slate-800 hover:bg-slate-700 text-white'
-                    }`}
-                    title="Alternar entre Quadro e Câmara Principal (Google Meet / Zoom)"
+                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-white/10 text-left transition-colors"
                   >
-                    <Video className="w-3 h-3 text-orange-300" />
-                    <span>{meeting.presentationMode === 'camera' ? 'Ver Quadro' : 'Modo Câmara'}</span>
+                    <UserPlus className="w-4 h-4 text-[#F97316]" />
+                    <span>Convidar</span>
                   </button>
-                )}
-                {boardOverlay !== 'none' && (
+
                   <button
                     type="button"
-                    onClick={() => setBoardOverlay('none')}
-                    className="px-2.5 py-1 rounded-xl bg-slate-800 text-white text-[10px] sm:text-xs font-bold cursor-pointer"
+                    onClick={() => {
+                      setIsThreeDotMenuOpen(false);
+                      setActiveContextualPanel('documentos');
+                    }}
+                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-white/10 text-left transition-colors"
                   >
-                    Quadro Branco
+                    <FileText className="w-4 h-4 text-blue-400" />
+                    <span>Documentos</span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setIsRoomLobbyOpen(true)}
-                  className="px-2.5 py-1 rounded-xl bg-[#0D316E] hover:bg-[#1E4B9B] text-white text-[10px] sm:text-xs font-bold flex items-center gap-1 cursor-pointer"
-                >
-                  <Share2 className="w-3 h-3 text-orange-300" />
-                  <span>Sala {meeting.roomCode}</span>
-                </button>
-              </div>
-            </div>
 
-            {/* Live Speech-to-Text Subtitle Banner inside Board when Tradução -> Texto is active */}
-            {isTranslating && (
-              <div className="px-3 py-1.5 bg-emerald-950 text-white text-xs flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/40 shrink-0">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-[10px] text-emerald-300 font-black uppercase shrink-0">
-                    Tradução / Texto Ativo
-                  </span>
-                  <span className="font-medium text-emerald-100 truncate">
-                    {liveTranscript || 'A escutar microfone... Fale para transcrever e traduzir.'}
-                  </span>
-                </div>
-                {liveTranslatedSubtitle && (
-                  <span className="text-[11px] text-amber-300 font-semibold italic">
-                    {liveTranslatedSubtitle}
-                  </span>
-                )}
-              </div>
-            )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsThreeDotMenuOpen(false);
+                      setActiveContextualPanel('camara');
+                    }}
+                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-white/10 text-left transition-colors"
+                  >
+                    <Camera className="w-4 h-4 text-emerald-400" />
+                    <span>Câmara</span>
+                  </button>
 
-            {/* Dynamic Content inside the White Board */}
-            <div className="relative flex-1 min-h-0 w-full h-full overflow-y-auto">
-              {boardOverlay === 'acta' ? (
-                <MeetingMinutesPanel
-                  minute={meeting.minute}
-                  transcriptSegments={meeting.transcriptSegments}
-                  currentCredits={creditsBalance}
-                  onUpdateMinute={handleUpdateMinute}
-                  onGenerateSmartSummary={handleGenerateSmartSummary}
-                  onExportActaPdf={handleExportActaWithCredit}
-                  onOpenContractModal={() => setIsPaymentModalOpen(true)}
-                  onAddVoiceSegment={handleAddTranscriptSegment}
-                  onClose={() => setBoardOverlay('none')}
-                />
-              ) : boardOverlay === 'chat' ? (
-                <MeetingChatPanel
-                  roomCode={meeting.roomCode}
-                  messages={meeting.chatMessages}
-                  currentUserName={localUserName}
-                  currentUserRole="moderator"
-                  currentUserLocation={localUserCity}
-                  onSendMessage={handleSendChatMessage}
-                  onPinMessageToMinutes={handlePinMessageToMinutes}
-                  onLikeMessage={handleLikeChatMessage}
-                  onTriggerSmartSummary={() => {
-                    handleGenerateSmartSummary();
-                    setBoardOverlay('acta');
-                  }}
-                  onClose={() => setBoardOverlay('none')}
-                />
-              ) : boardOverlay === 'declaracao' ||
-                boardOverlay === 'requerimento' ||
-                boardOverlay === 'juramentada' ? (
-                <div className="p-4 sm:p-5 space-y-3 text-slate-900 max-w-2xl mx-auto">
-                  <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                    <h3 className="text-sm sm:text-base font-black text-[#0D316E] uppercase">
-                      {boardOverlay === 'declaracao'
-                        ? 'Declaração Oficial MozFácil'
-                        : boardOverlay === 'requerimento'
-                          ? 'Requerimento Oficial MozFácil'
-                          : 'Tradução A Juramentada (PT ↔ EN)'}
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => setBoardOverlay('none')}
-                      className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
-                    >
-                      Fechar ×
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsThreeDotMenuOpen(false);
+                      setActiveContextualPanel('galeria');
+                    }}
+                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-white/10 text-left transition-colors"
+                  >
+                    <ImageIcon className="w-4 h-4 text-amber-400" />
+                    <span>Galeria</span>
+                  </button>
 
-                  <div className="space-y-2 text-xs">
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">
-                        Destinatário / Entidade:
-                      </label>
-                      <input
-                        type="text"
-                        value={docRecipient}
-                        onChange={(e) => setDocRecipient(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-900"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">
-                        Texto do Documento:
-                      </label>
-                      <textarea
-                        rows={4}
-                        value={docBodyText}
-                        onChange={(e) => setDocBodyText(e.target.value)}
-                        className="w-full p-3 rounded-xl border border-slate-300 text-xs text-slate-900 leading-relaxed"
-                      />
-                    </div>
-                    {boardOverlay === 'juramentada' && (
-                      <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-[#0D316E]">
-                        <span className="font-black block uppercase text-[10px] mb-1">
-                          Tradução Certificada (Inglês):
-                        </span>
-                        <p className="italic">{translateTranscriptPtToEn(docBodyText)}</p>
-                      </div>
-                    )}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsThreeDotMenuOpen(false);
+                      setActiveContextualPanel('notas');
+                    }}
+                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-white/10 text-left transition-colors"
+                  >
+                    <NotebookPen className="w-4 h-4 text-purple-400" />
+                    <span>Notas da Reunião</span>
+                  </button>
 
-                  <div className="flex items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleExportOfficialDocWithCredit(
-                          boardOverlay === 'declaracao'
-                            ? 'declaracao'
-                            : boardOverlay === 'requerimento'
-                              ? 'requerimento'
-                              : 'traducao_juramentada'
-                        )
-                      }
-                      className="px-4 py-2 rounded-xl bg-[#0D316E] hover:bg-[#092452] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5 text-orange-400" />
-                      <span>Exportar PDF (1 Créd.)</span>
-                    </button>
-                  </div>
-                </div>
-              ) : isScreenSharing || meeting.slides.length > 0 || meeting.presentationMode === 'camera' ? (
-                <MeetingPresentationCanvas
-                  slides={meeting.slides}
-                  currentSlideIndex={meeting.currentSlideIndex}
-                  onSelectSlide={handleSelectSlide}
-                  onAddSlide={handleAddSlide}
-                  isScreenSharing={isScreenSharing}
-                  onToggleScreenShare={handleToggleScreenShare}
-                  screenStream={screenStream}
-                  stageMode={meeting.presentationMode}
-                  onChangeStageMode={handleChangeStageMode}
-                  activeCameraStream={localStream || remotePeerStream}
-                  activeCameraLabel={localStream ? `${localUserName} (A sua câmara)` : remotePeerName}
-                  onSwitchCameraFacing={handleSwitchCameraFacing}
-                  cameraFacingMode={cameraFacingMode}
-                />
-              ) : (
-                /* Clean White Canvas exactly like the screenshots, allowing live notes or slide upload */
-                <div className="w-full h-full flex flex-col justify-between bg-white overflow-hidden">
-                  <div className="flex items-center justify-between px-3 py-1.5 bg-slate-100 border-b border-slate-200 text-xs shrink-0">
-                    <span className="font-bold text-slate-700 flex items-center gap-1.5">
-                      <FileText className="w-3.5 h-3.5 text-[#0D316E]" />
-                      Quadro de Notas da Reunião
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!isVideoEnabled) setIsVideoEnabled(true);
-                        handleChangeStageMode('camera');
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-[#EA580C] hover:bg-[#F97316] text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
-                      title="Ver a sua câmara filmando em direto no ecrã principal (estilo Google Meet / Zoom / WhatsApp)"
-                    >
-                      <Video className="w-3.5 h-3.5" />
-                      <span>Ver Minha Câmara (Modo Chamada)</span>
-                    </button>
-                  </div>
-                  <div className="flex-1 p-3 sm:p-5 flex flex-col">
-                    <textarea
-                      value={whiteboardText}
-                      onChange={(e) => setWhiteboardText(e.target.value)}
-                      placeholder="Quadro de Apresentação e Notas da Reunião (escreva aqui ou utilize a barra lateral direita para Presença, Documentos, Partilha de Ecrã e Tradução)..."
-                      className="w-full flex-1 resize-none bg-transparent text-slate-800 placeholder:text-slate-300 text-xs sm:text-sm font-medium focus:outline-none"
-                    />
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsThreeDotMenuOpen(false);
+                      setIsRoomLobbyOpen(true);
+                    }}
+                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-white/10 text-left transition-colors"
+                  >
+                    <Settings className="w-4 h-4 text-slate-300" />
+                    <span>Definições</span>
+                  </button>
+
+                  <div className="my-1 border-t border-white/10" />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsThreeDotMenuOpen(false);
+                      onBackToApp();
+                    }}
+                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-red-500/20 text-red-400 font-bold text-left transition-colors"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>Sair da reunião</span>
+                  </button>
                 </div>
               )}
             </div>
           </div>
+        </div>
+      </header>
 
-          {/* =============================================================== */}
-          {/* FLOATING POPOVER 1: PRESENÇA (Matches Screenshot 2)             */}
-          {/* =============================================================== */}
-          {isRightToolbarOpen && activeRightPopover === 'presenca' && (
-            <div className="absolute right-14 sm:right-16 top-2 z-40 w-[290px] sm:w-[360px] rounded-3xl bg-black/95 border-2 border-[#F97316] shadow-[0_0_30px_rgba(249,115,22,0.75)] p-3 sm:p-4 text-white">
-              {/* Right pointer arrow pointing to Presença icon */}
-              <div className="hidden sm:block absolute -right-2.5 top-16 w-4 h-4 bg-black border-t-2 border-r-2 border-[#F97316] rotate-45" />
+      {/* Subtle Non-Blocking Notification Toast (Bottom-Right above toolbar, never covering participants) */}
+      {notificationMessage && (
+        <div className="fixed bottom-20 right-3 z-40 px-3.5 py-2 rounded-xl bg-[#111927]/95 text-white text-xs font-medium shadow-xl flex items-center gap-2 border border-white/15 max-w-xs backdrop-blur-md">
+          <FileCheck className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+          <span className="truncate">{notificationMessage}</span>
+          <button
+            type="button"
+            onClick={() => setNotificationMessage(null)}
+            className="ml-1 text-slate-400 hover:text-white text-xs cursor-pointer"
+          >
+            ×
+          </button>
+        </div>
+      )}
 
-              {/* Close Red X */}
+      {/* Subtle Reaction Indicator */}
+      {activeReaction && (
+        <div className="fixed bottom-20 left-3 z-40 px-3.5 py-1.5 rounded-full bg-[#111927]/95 border border-[#F97316]/60 text-white text-xs font-bold shadow-lg flex items-center gap-2">
+          <span>{activeReaction}</span>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* 2. MAIN WORKSPACE (Topic Bar + Participants Grid + Stage + Toolbar)   */}
+      {/* ===================================================================== */}
+      <main className="relative flex-1 min-h-0 px-3 sm:px-5 py-2 flex flex-col justify-between gap-2 max-w-5xl mx-auto w-full overflow-y-auto">
+        {/* Compact Meeting Topic & Contract Status Bar */}
+        <div className="shrink-0 w-full rounded-2xl bg-[#111927] border border-white/10 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <span className="px-2 py-0.5 rounded-md bg-[#1E3A8A] text-[10px] font-bold text-blue-200 shrink-0">
+              {meeting.roomCode}
+            </span>
+            {isEditingTopic ? (
+              <input
+                type="text"
+                autoFocus
+                value={meeting.title}
+                onChange={(e) => {
+                  const nextTitle = e.target.value;
+                  setMeeting((prev) => ({
+                    ...prev,
+                    title: nextTitle,
+                    minute: { ...prev.minute, title: nextTitle },
+                  }));
+                }}
+                onBlur={() => setIsEditingTopic(false)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') setIsEditingTopic(false);
+                }}
+                className="flex-1 bg-transparent text-xs sm:text-sm font-bold text-white focus:outline-none border-b border-[#F97316]"
+              />
+            ) : (
               <button
                 type="button"
-                onClick={() => setActiveRightPopover(null)}
-                className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-red-600 hover:bg-red-500 border border-white flex items-center justify-center text-white cursor-pointer"
-                aria-label="Fechar Presença"
+                onClick={() => setIsEditingTopic(true)}
+                className="text-left text-xs sm:text-sm font-bold text-white truncate hover:text-orange-300 cursor-pointer"
+                title="Editar tema da reunião"
               >
-                <X className="w-3.5 h-3.5 stroke-[3]" />
+                {meeting.title}
               </button>
+            )}
+          </div>
 
-              {/* Header */}
-              <div className="flex items-center justify-center gap-2 pb-2">
-                <Users className="w-6 h-6 text-[#FBBF24]" />
-                <h3 className="text-base sm:text-lg font-black text-white tracking-tight">
-                  Presença
-                </h3>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsPaymentModalOpen(true)}
+              className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-[#EA580C] to-[#F97316] hover:opacity-95 text-white text-[11px] font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+            >
+              <Handshake className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {meeting.contractRecord || meeting.isPaid
+                  ? 'Contrato Homologado'
+                  : 'Fechar Contrato'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsPaymentModalOpen(true)}
+              className="px-2.5 py-1 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-amber-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+              title="Saldo de créditos"
+            >
+              <Coins className="w-3 h-3 text-[#F97316]" />
+              <span>{creditsBalance} Créd.</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Live Subtitle Strip when Tradução is active */}
+        {isTranslating && (
+          <div className="shrink-0 px-3.5 py-2 rounded-xl bg-emerald-950/90 border border-emerald-500/30 text-xs flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-[10px] text-emerald-300 font-bold uppercase shrink-0">
+                Tradução Ativa
+              </span>
+              <span className="text-emerald-100 truncate">
+                {liveTranscript || 'A escutar microfone para transcrição e tradução...'}
+              </span>
+            </div>
+            {liveTranslatedSubtitle && (
+              <span className="text-[11px] text-amber-300 font-medium italic">
+                {liveTranslatedSubtitle}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* ----------------------------------------------------------------- */}
+        {/* PARTICIPANTS AREA & MAIN PRESENTATION / SHARED SCREEN STAGE       */}
+        {/* ----------------------------------------------------------------- */}
+        <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-y-auto">
+          {/* Organized Responsive Participant Cards Grid (2 columns on mobile, 4 on desktop) */}
+          <div
+            className={`grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0 ${
+              boardOverlay === 'none' &&
+              !isScreenSharing &&
+              meeting.slides.length === 0 &&
+              meeting.presentationMode !== 'camera'
+                ? 'flex-1 min-h-[240px]'
+                : 'h-[136px] sm:h-[148px]'
+            }`}
+          >
+            {/* Card 1: Local Participant (Active Speaker Ring when speaking) */}
+            <div
+              className={`relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 transition-all flex flex-col justify-between ${
+                micVolumeLevel > 15
+                  ? 'border-emerald-400 shadow-[0_0_16px_rgba(16,185,129,0.35)]'
+                  : 'border-white/15'
+              }`}
+            >
+              {isVideoEnabled && localStream ? (
+                <video
+                  ref={localVideoTopCenterRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className={`w-full h-full object-cover ${
+                    cameraFacingMode === 'user' ? 'scale-x-[-1]' : ''
+                  }`}
+                />
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-b from-[#17233B] to-[#0E1626]">
+                  {localProfilePhotoUrl ? (
+                    <img
+                      src={localProfilePhotoUrl}
+                      alt={localSlot.name}
+                      className="w-14 h-14 sm:w-16 sm:h-16 rounded-full object-cover border-2 border-[#F97316] shadow-md"
+                    />
+                  ) : (
+                    <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-[#EA580C] to-[#F97316] border-2 border-white/80 flex items-center justify-center text-white font-black text-base sm:text-lg shadow-md">
+                      {localSlot.name.slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Top badges: Hand Raised or Switch Camera */}
+              <div className="absolute top-2 inset-x-2 flex items-center justify-between pointer-events-none">
+                {isHandRaised ? (
+                  <span className="px-2 py-0.5 rounded-lg bg-[#F97316] text-white text-[10px] font-bold flex items-center gap-1 shadow">
+                    <Hand className="w-3 h-3" />
+                    <span>Mão</span>
+                  </span>
+                ) : (
+                  <span />
+                )}
+                {isVideoEnabled && (
+                  <button
+                    type="button"
+                    onClick={handleSwitchCameraFacing}
+                    className="pointer-events-auto p-1.5 rounded-lg bg-black/60 hover:bg-black/80 text-white border border-white/15"
+                    title="Alternar câmara"
+                  >
+                    <SwitchCamera className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
-              {/* Blue Pill Subheader */}
-              <div className="w-full rounded-full bg-gradient-to-r from-[#0A2E73] via-[#1346A8] to-[#0A2E73] border border-[#F59E0B] py-1 px-3 flex items-center justify-between mb-2">
-                <span className="text-xs sm:text-sm font-extrabold text-white mx-auto">
-                  Lista de Presença ({attendanceList.length})
+              {/* Bottom Participant Name & Online Indicator */}
+              <div className="absolute bottom-2 inset-x-2 px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                  <span className="text-[11px] font-bold text-white truncate">
+                    {localSlot.name} (Eu)
+                  </span>
+                </div>
+                {isMicMuted ? (
+                  <MicOff className="w-3 h-3 text-red-400 shrink-0" />
+                ) : (
+                  <Mic
+                    className={`w-3 h-3 shrink-0 ${
+                      micVolumeLevel > 15 ? 'text-emerald-400' : 'text-slate-300'
+                    }`}
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* Card 2: Remote Peer / Second Participant */}
+            <div
+              onClick={() => {
+                if (!remoteSlot1 && !isWebRtcConnected) setIsRoomLobbyOpen(true);
+              }}
+              className={`relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 transition-all flex flex-col justify-between ${
+                isWebRtcConnected ? 'border-emerald-400/70' : 'border-white/15 cursor-pointer'
+              }`}
+            >
+              {isWebRtcConnected && remotePeerStream ? (
+                <video
+                  ref={remoteVideoTopLeftRef}
+                  autoPlay
+                  playsInline
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-b from-[#17233B] to-[#0E1626]">
+                  <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#1E3A8A] border-2 border-white/60 flex items-center justify-center text-white font-black text-base sm:text-lg shadow-md">
+                    {remoteSlot1 ? remoteSlot1.name.slice(0, 2).toUpperCase() : 'MP'}
+                  </div>
+                </div>
+              )}
+
+              <div className="absolute bottom-2 inset-x-2 px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      isWebRtcConnected || remoteSlot1 ? 'bg-emerald-400' : 'bg-slate-400'
+                    }`}
+                  />
+                  <span className="text-[11px] font-bold text-white truncate">
+                    {isWebRtcConnected
+                      ? remotePeerName
+                      : remoteSlot1
+                        ? remoteSlot1.name
+                        : 'Convidado • Sala'}
+                  </span>
+                </div>
+                <span className="text-[9px] font-semibold text-slate-300 shrink-0">
+                  {isWebRtcConnected || remoteSlot1 ? 'Online' : 'Aguardar'}
+                </span>
+              </div>
+            </div>
+
+            {/* Card 3: Participant 3 */}
+            <div
+              onClick={() =>
+                setActiveContextualPanel((prev) =>
+                  prev === 'calendario' ? null : 'calendario'
+                )
+              }
+              className="relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 border-white/15 flex flex-col justify-between cursor-pointer hover:border-white/30 transition-colors"
+            >
+              <div className="w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-b from-[#17233B] to-[#0E1626]">
+                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#0F295A] border-2 border-white/50 flex items-center justify-center text-white font-black text-base sm:text-lg shadow-md">
+                  {remoteSlot2 ? (
+                    remoteSlot2.name.slice(0, 2).toUpperCase()
+                  ) : (
+                    <Users className="w-6 h-6 text-blue-300" />
+                  )}
+                </div>
+              </div>
+              <div className="absolute bottom-2 inset-x-2 px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      remoteSlot2 ? 'bg-emerald-400' : 'bg-slate-500'
+                    }`}
+                  />
+                  <span className="text-[11px] font-bold text-white truncate">
+                    {remoteSlot2 ? remoteSlot2.name : 'Participante 3'}
+                  </span>
+                </div>
+                <span className="text-[9px] font-semibold text-slate-400 shrink-0">
+                  {remoteSlot2 ? 'Online' : 'Offline'}
+                </span>
+              </div>
+            </div>
+
+            {/* Card 4: Participant 4 / Invite Card */}
+            <div
+              onClick={() => setIsRoomLobbyOpen(true)}
+              className="relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 border-white/15 flex flex-col justify-between cursor-pointer hover:border-[#F97316]/60 transition-colors"
+            >
+              <div className="w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-b from-[#17233B] to-[#0E1626]">
+                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white/5 border-2 border-dashed border-white/30 flex items-center justify-center text-[#F97316] font-black text-base sm:text-lg">
+                  {remoteSlot3 ? (
+                    remoteSlot3.name.slice(0, 2).toUpperCase()
+                  ) : (
+                    <UserPlus className="w-6 h-6" />
+                  )}
+                </div>
+              </div>
+              <div className="absolute bottom-2 inset-x-2 px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      remoteSlot3 ? 'bg-emerald-400' : 'bg-[#F97316]'
+                    }`}
+                  />
+                  <span className="text-[11px] font-bold text-white truncate">
+                    {remoteSlot3 ? remoteSlot3.name : 'Convidar'}
+                  </span>
+                </div>
+                <span className="text-[9px] font-semibold text-slate-300 shrink-0">
+                  {remoteSlot3 ? 'Online' : '+ Sala'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Active Shared Screen, Presentation, Acta, Chat, or Official Document Stage */}
+          {(boardOverlay !== 'none' ||
+            isScreenSharing ||
+            meeting.slides.length > 0 ||
+            meeting.presentationMode === 'camera') && (
+            <div className="relative flex-1 min-h-[260px] w-full rounded-2xl bg-white text-slate-900 border border-white/20 shadow-xl overflow-hidden flex flex-col">
+              <div className="px-3.5 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+                <span className="text-xs font-extrabold text-[#0D316E]">
+                  {boardOverlay === 'acta'
+                    ? `Acta Oficial N.º ${meeting.minute.actaNumber}`
+                    : boardOverlay === 'chat'
+                      ? 'Chat e Comentários da Reunião'
+                      : boardOverlay === 'declaracao'
+                        ? 'Declaração Oficial MozFácil'
+                        : boardOverlay === 'requerimento'
+                          ? 'Requerimento Oficial MozFácil'
+                          : boardOverlay === 'juramentada'
+                            ? 'Tradução A Juramentada (PT ↔ EN)'
+                            : isScreenSharing
+                              ? 'Partilha de Ecrã em Direto'
+                              : 'Apresentação e Conteúdo Partilhado'}
                 </span>
                 <button
                   type="button"
-                  onClick={() => setIsAddingAttendee((prev) => !prev)}
-                  className="text-[10px] font-black text-amber-300 hover:underline cursor-pointer"
+                  onClick={() => {
+                    setBoardOverlay('none');
+                    if (meeting.presentationMode === 'camera') {
+                      handleChangeStageMode('slides');
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
                 >
-                  {isAddingAttendee ? 'Cancelar' : '+ Registar'}
+                  Fechar
                 </button>
+              </div>
+
+              <div className="relative flex-1 min-h-0 w-full overflow-y-auto">
+                {boardOverlay === 'acta' ? (
+                  <MeetingMinutesPanel
+                    minute={meeting.minute}
+                    transcriptSegments={meeting.transcriptSegments}
+                    currentCredits={creditsBalance}
+                    onUpdateMinute={handleUpdateMinute}
+                    onGenerateSmartSummary={handleGenerateSmartSummary}
+                    onExportActaPdf={handleExportActaWithCredit}
+                    onOpenContractModal={() => setIsPaymentModalOpen(true)}
+                    onAddVoiceSegment={handleAddTranscriptSegment}
+                    onClose={() => setBoardOverlay('none')}
+                  />
+                ) : boardOverlay === 'chat' ? (
+                  <MeetingChatPanel
+                    roomCode={meeting.roomCode}
+                    messages={meeting.chatMessages}
+                    currentUserName={localUserName}
+                    currentUserRole="moderator"
+                    currentUserLocation={localUserCity}
+                    onSendMessage={handleSendChatMessage}
+                    onPinMessageToMinutes={handlePinMessageToMinutes}
+                    onLikeMessage={handleLikeChatMessage}
+                    onTriggerSmartSummary={() => {
+                      handleGenerateSmartSummary();
+                      setBoardOverlay('acta');
+                    }}
+                    onClose={() => setBoardOverlay('none')}
+                  />
+                ) : boardOverlay === 'declaracao' ||
+                  boardOverlay === 'requerimento' ||
+                  boardOverlay === 'juramentada' ? (
+                  <div className="p-4 sm:p-5 space-y-3 text-slate-900 max-w-2xl mx-auto">
+                    <div className="space-y-2 text-xs">
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          Destinatário / Entidade:
+                        </label>
+                        <input
+                          type="text"
+                          value={docRecipient}
+                          onChange={(e) => setDocRecipient(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          Texto do Documento:
+                        </label>
+                        <textarea
+                          rows={4}
+                          value={docBodyText}
+                          onChange={(e) => setDocBodyText(e.target.value)}
+                          className="w-full p-3 rounded-xl border border-slate-300 text-xs text-slate-900 leading-relaxed"
+                        />
+                      </div>
+                      {boardOverlay === 'juramentada' && (
+                        <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-[#0D316E]">
+                          <span className="font-black block uppercase text-[10px] mb-1">
+                            Tradução Certificada (Inglês):
+                          </span>
+                          <p className="italic">{translateTranscriptPtToEn(docBodyText)}</p>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleExportOfficialDocWithCredit(
+                            boardOverlay === 'declaracao'
+                              ? 'declaracao'
+                              : boardOverlay === 'requerimento'
+                                ? 'requerimento'
+                                : 'traducao_juramentada'
+                          )
+                        }
+                        className="px-4 py-2 rounded-xl bg-[#0D316E] hover:bg-[#092452] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5 text-orange-400" />
+                        <span>Exportar PDF (1 Créd.)</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <MeetingPresentationCanvas
+                    slides={meeting.slides}
+                    currentSlideIndex={meeting.currentSlideIndex}
+                    onSelectSlide={handleSelectSlide}
+                    onAddSlide={handleAddSlide}
+                    isScreenSharing={isScreenSharing}
+                    onToggleScreenShare={handleToggleScreenShare}
+                    screenStream={screenStream}
+                    stageMode={meeting.presentationMode}
+                    onChangeStageMode={handleChangeStageMode}
+                    activeCameraStream={localStream || remotePeerStream}
+                    activeCameraLabel={
+                      localStream ? `${localUserName} (A sua câmara)` : remotePeerName
+                    }
+                    onSwitchCameraFacing={handleSwitchCameraFacing}
+                    cameraFacingMode={cameraFacingMode}
+                  />
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ----------------------------------------------------------------- */}
+          {/* EXPANDABLE CONTEXTUAL PANELS (Câmara, Galeria, Documentos, etc.)   */}
+          {/* ----------------------------------------------------------------- */}
+          {(activeContextualPanel === 'camara' || activeContextualPanel === 'galeria') && (
+            <MeetingCameraMediaPanel
+              activeSection={activeContextualPanel}
+              onChangeSection={(sec) => setActiveContextualPanel(sec)}
+              onClose={() => setActiveContextualPanel(null)}
+              currentParticipantName={localUserName}
+              currentAvatarUrl={localProfilePhotoUrl}
+              onSaveProfilePhoto={handleSaveProfilePhotoFromCamera}
+              onNotify={(msg) => pushSubtleNotification(msg)}
+              userId={firebaseUserUid || undefined}
+            />
+          )}
+
+          {/* DOCUMENTOS E CONTRATOS PANEL */}
+          {activeContextualPanel === 'documentos' && (
+            <div className="bg-[#111926] border border-white/15 rounded-2xl shadow-2xl p-4 space-y-4 text-white">
+              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                <div className="flex items-center gap-2">
+                  <FileText className="w-5 h-5 text-[#F97316]" />
+                  <div>
+                    <h3 className="text-sm sm:text-base font-black text-white">
+                      Documentos e Contratos
+                    </h3>
+                    <p className="text-[11px] text-slate-400">
+                      Gestão de contratos, acta oficial, validação e partilha de documentos
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveContextualPanel(null)}
+                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Quick Section Switcher: Câmara | Galeria | Documentos */}
+              <div className="flex items-center gap-1.5 bg-[#0b111a] p-1 rounded-xl border border-white/10 w-fit">
+                <button
+                  type="button"
+                  onClick={() => setActiveContextualPanel('camara')}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 text-slate-300 hover:text-white"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>Câmara</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveContextualPanel('galeria')}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 text-slate-300 hover:text-white"
+                >
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span>Galeria</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveContextualPanel('documentos')}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-[#ea580c] text-white shadow"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Documentos</span>
+                </button>
+              </div>
+
+              {/* Contract Highlight Card (Preserves Close Contract functionality) */}
+              <div className="p-3.5 rounded-xl bg-gradient-to-r from-[#1E3A8A]/60 to-[#0F172A] border border-blue-400/30 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <Handshake className="w-4 h-4 text-[#F97316]" />
+                    <span className="text-xs font-black text-white">
+                      Contrato de Prestação de Serviços
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        meeting.contractRecord || meeting.isPaid
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                          : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                      }`}
+                    >
+                      {meeting.contractRecord || meeting.isPaid ? 'Homologado' : 'Em preparação'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-300">
+                    Formalize cláusulas, assinaturas e homologação contratual da reunião.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveContextualPanel(null);
+                    setIsPaymentModalOpen(true);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-[#EA580C] hover:bg-[#D9460F] text-white text-xs font-black flex items-center gap-1.5 shadow-md cursor-pointer"
+                >
+                  <Handshake className="w-4 h-4" />
+                  <span>Fechar Contrato</span>
+                </button>
+              </div>
+
+              {/* Documents List with Status, Review/Validation & Export */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {[
+                  {
+                    key: 'acta' as const,
+                    title: `Acta da Reunião (${meeting.minute.actaNumber})`,
+                    desc: 'Deliberações, presenças e resumo inteligente',
+                    onOpen: () => {
+                      setBoardOverlay('acta');
+                      setActiveContextualPanel(null);
+                    },
+                  },
+                  {
+                    key: 'declaracao' as const,
+                    title: 'Declaração',
+                    desc: 'Declaração de participação e subscrição',
+                    onOpen: () => {
+                      setDocBodyText(
+                        'Declaro, para os devidos efeitos legais na plataforma MozFácil, que participei na reunião supra identificada e concordo com os termos deliberados pelas partes.'
+                      );
+                      setBoardOverlay('declaracao');
+                      setActiveContextualPanel(null);
+                    },
+                  },
+                  {
+                    key: 'requerimento' as const,
+                    title: 'Requerimento',
+                    desc: 'Pedido formal dirigido à entidade contratante',
+                    onOpen: () => {
+                      setDocBodyText(
+                        'Exmo(a). Senhor(a),\nVenho por este meio requerer a homologação e emissão do comprovativo referente às actividades acordadas na presente sessão MozFácil Meeting.'
+                      );
+                      setBoardOverlay('requerimento');
+                      setActiveContextualPanel(null);
+                    },
+                  },
+                  {
+                    key: 'juramentada' as const,
+                    title: 'Tradução Certificada',
+                    desc: 'Documento bilingue Português ↔ Inglês',
+                    onOpen: () => {
+                      setBoardOverlay('juramentada');
+                      setActiveContextualPanel(null);
+                    },
+                  },
+                ].map((docItem) => (
+                  <div
+                    key={docItem.key}
+                    className="p-3 rounded-xl bg-white/5 border border-white/10 flex flex-col justify-between gap-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-white">{docItem.title}</p>
+                        <p className="text-[11px] text-slate-400 mt-0.5">{docItem.desc}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDocumentStatuses((prev) => ({
+                            ...prev,
+                            [docItem.key]:
+                              prev[docItem.key] === 'Validado' ? 'Em revisão' : 'Validado',
+                          }))
+                        }
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 flex items-center gap-1 cursor-pointer ${
+                          documentStatuses[docItem.key] === 'Validado'
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                            : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                        }`}
+                        title="Alternar estado de validação do documento"
+                      >
+                        <ShieldCheck className="w-3 h-3" />
+                        <span>{documentStatuses[docItem.key]}</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={docItem.onOpen}
+                        className="flex-1 py-1.5 px-2.5 rounded-lg bg-[#1E3A8A] hover:bg-[#1D4ED8] text-white text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        Rever Documento
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleExportActaWithCredit}
+                        className="py-1.5 px-2.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        title="Exportar / Partilhar PDF"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[#F97316]" />
+                        <span>PDF</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* CALENDÁRIO & LISTA DE PRESENÇA PANEL */}
+          {activeContextualPanel === 'calendario' && (
+            <div className="bg-[#111926] border border-white/15 rounded-2xl shadow-2xl p-4 space-y-3 text-white">
+              <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+                <div className="flex items-center gap-2">
+                  <CalendarCheck className="w-5 h-5 text-[#F97316]" />
+                  <div>
+                    <h3 className="text-sm font-black text-white">
+                      Calendário e Lista de Presença ({attendanceList.length})
+                    </h3>
+                    <p className="text-[11px] text-slate-400">
+                      Horário: {meeting.minute.startTime} – {meeting.minute.endTime} • Sala{' '}
+                      {meeting.roomCode}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsAddingAttendee((prev) => !prev)}
+                    className="px-2.5 py-1 rounded-lg bg-[#EA580C] text-white text-xs font-bold cursor-pointer"
+                  >
+                    {isAddingAttendee ? 'Cancelar' : '+ Registar'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveContextualPanel(null)}
+                    className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
 
               {isAddingAttendee && (
                 <form
                   onSubmit={handleAddAttendeeSubmit}
-                  className="mb-2 p-2 rounded-xl bg-white/10 border border-orange-400/50 flex items-center gap-1.5"
+                  className="p-2.5 rounded-xl bg-white/5 border border-white/15 flex flex-wrap items-center gap-2"
                 >
                   <input
                     type="text"
                     value={newAttendeeName}
                     onChange={(e) => setNewAttendeeName(e.target.value)}
                     placeholder="Nome do participante..."
-                    className="flex-1 bg-black/80 border border-white/25 rounded-lg px-2 py-1 text-xs text-white"
+                    className="flex-1 min-w-[140px] bg-[#070B14] border border-white/20 rounded-lg px-2.5 py-1.5 text-xs text-white"
                   />
                   <input
                     type="text"
                     value={newAttendeeLocation}
                     onChange={(e) => setNewAttendeeLocation(e.target.value)}
                     placeholder="Cidade"
-                    className="w-20 bg-black/80 border border-white/25 rounded-lg px-2 py-1 text-xs text-white"
+                    className="w-28 bg-[#070B14] border border-white/20 rounded-lg px-2.5 py-1.5 text-xs text-white"
                   />
                   <button
                     type="submit"
-                    className="px-2.5 py-1 rounded-lg bg-[#EA580C] text-white text-xs font-black cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer"
                   >
-                    OK
+                    Guardar
                   </button>
                 </form>
               )}
 
-              {/* Attendance Table */}
-              <div className="rounded-xl border border-[#F59E0B]/80 overflow-hidden bg-black/90 max-h-[165px] overflow-y-auto">
-                <table className="w-full text-left border-collapse text-[11px] sm:text-xs">
+              <div className="rounded-xl border border-white/10 overflow-hidden bg-[#0B111C] max-h-44 overflow-y-auto">
+                <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="border-b border-[#F59E0B]/80 text-[#FBBF24] font-extrabold">
-                      <th className="py-1 px-2 w-9 text-center border-r border-[#F59E0B]/50">
-                        Nº
-                      </th>
-                      <th className="py-1 px-2 border-r border-[#F59E0B]/50">
-                        Participante
-                      </th>
-                      <th className="py-1 px-2 text-right">Hora de Subscrição</th>
+                    <tr className="border-b border-white/10 text-slate-300 font-bold bg-white/5">
+                      <th className="py-2 px-3 w-10">Nº</th>
+                      <th className="py-2 px-3">Participante</th>
+                      <th className="py-2 px-3">Localização</th>
+                      <th className="py-2 px-3 text-right">Hora</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-white/20">
+                  <tbody className="divide-y divide-white/10">
                     {attendanceList.map((item, idx) => (
-                      <tr key={item.id} className="hover:bg-white/5">
-                        <td className="py-1 px-2 text-center border-r border-white/15">
-                          <span className="inline-flex items-center justify-center w-5 h-5 rounded border border-white/70 text-[10px] font-black text-white">
-                            {idx + 1}
-                          </span>
-                        </td>
-                        <td className="py-1 px-2 border-r border-white/15 font-bold text-white">
-                          <div className="flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
-                            <span className="truncate">{item.name}</span>
+                      <tr key={item.id}>
+                        <td className="py-2 px-3 font-bold text-slate-400">{idx + 1}</td>
+                        <td className="py-2 px-3 font-bold text-white">
+                          <div className="flex items-center gap-2">
+                            <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                            <span>{item.name}</span>
                           </div>
                         </td>
-                        <td className="py-1 px-2 text-right font-mono font-bold text-white">
+                        <td className="py-2 px-3 text-slate-300">{item.location}</td>
+                        <td className="py-2 px-3 text-right font-mono text-slate-300">
                           {item.joinedAt}
                         </td>
                       </tr>
@@ -2048,8 +2506,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                 </table>
               </div>
 
-              {/* Export Buttons: Exportar (PDF) & Exportar (Excel) */}
-              <div className="grid grid-cols-2 gap-2 mt-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() =>
@@ -2059,12 +2516,11 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                       attendees: attendanceList,
                     })
                   }
-                  className="py-1.5 px-2.5 rounded-full bg-gradient-to-r from-[#0D316E] to-[#1E4B9B] hover:from-[#1E4B9B] hover:to-[#2563EB] border border-white/80 text-white text-[11px] font-extrabold flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                  className="py-2 px-3 rounded-xl bg-[#1E3A8A] hover:bg-[#1D4ED8] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5 text-white shrink-0" />
-                  <span>Exportar (PDF)</span>
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Exportar Lista (PDF)</span>
                 </button>
-
                 <button
                   type="button"
                   onClick={() =>
@@ -2074,488 +2530,495 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                       attendees: attendanceList,
                     })
                   }
-                  className="py-1.5 px-2.5 rounded-full bg-gradient-to-r from-emerald-700 to-emerald-500 hover:from-emerald-600 hover:to-emerald-400 border border-white/80 text-white text-[11px] font-extrabold flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                  className="py-2 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <span className="px-1 rounded bg-white text-emerald-800 font-black text-[10px]">
-                    X
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Exportar Lista (Excel)</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* TRADUÇÃO PANEL */}
+          {activeContextualPanel === 'traducao' && (
+            <div className="bg-[#111926] border border-white/15 rounded-2xl shadow-2xl p-4 space-y-3 text-white">
+              <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded-lg bg-[#F97316] text-white font-black text-xs">
+                    A/文
                   </span>
-                  <span>Exportar (Excel)</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* =============================================================== */}
-          {/* FLOATING POPOVER 2: DOCUMENTOS (Matches Screenshot 3)           */}
-          {/* =============================================================== */}
-          {isRightToolbarOpen && activeRightPopover === 'documentos' && (
-            <div className="absolute right-14 sm:right-16 top-16 z-40 w-[240px] sm:w-[270px] rounded-3xl bg-black/95 border-2 border-[#F97316] shadow-[0_0_30px_rgba(249,115,22,0.75)] p-3.5 text-white">
-              <div className="hidden sm:block absolute -right-2.5 top-28 w-4 h-4 bg-black border-t-2 border-r-2 border-[#F97316] rotate-45" />
-
-              <button
-                type="button"
-                onClick={() => setActiveRightPopover(null)}
-                className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-red-600 hover:bg-red-500 border border-white flex items-center justify-center text-white cursor-pointer"
-                aria-label="Fechar Documentos"
-              >
-                <X className="w-3.5 h-3.5 stroke-[3]" />
-              </button>
-
-              <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/30">
-                <FileText className="w-6 h-6 text-[#FBBF24]" />
-                <h3 className="text-base sm:text-lg font-black text-white">
-                  Documentos
-                </h3>
-              </div>
-
-              <div className="divide-y divide-white/30 text-sm font-extrabold">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBoardOverlay('acta');
-                    setActiveRightPopover(null);
-                  }}
-                  className="w-full py-2.5 px-2 flex items-center gap-3 hover:bg-white/10 transition-colors text-left cursor-pointer"
-                >
-                  <FileText className="w-4 h-4 text-white shrink-0" />
-                  <span>Acta</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDocBodyText(
-                      'Declaro, para os devidos efeitos legais na plataforma MozFácil, que participei na reunião supra identificada e concordo com os termos deliberados pelas partes.'
-                    );
-                    setBoardOverlay('declaracao');
-                    setActiveRightPopover(null);
-                  }}
-                  className="w-full py-2.5 px-2 flex items-center gap-3 hover:bg-white/10 transition-colors text-left cursor-pointer"
-                >
-                  <FileText className="w-4 h-4 text-white shrink-0" />
-                  <span>Declaração</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDocBodyText(
-                      'Exmo(a). Senhor(a),\nVenho por este meio requerer a homologação e emissão do comprovativo referente às actividades acordadas na presente sessão MozFácil Meeting.'
-                    );
-                    setBoardOverlay('requerimento');
-                    setActiveRightPopover(null);
-                  }}
-                  className="w-full py-2.5 px-2 flex items-center gap-3 hover:bg-white/10 transition-colors text-left cursor-pointer"
-                >
-                  <FileText className="w-4 h-4 text-white shrink-0" />
-                  <span>Requerimento</span>
-                </button>
-              </div>
-
-              {/* Bottom ••• / Fechar Contrato action */}
-              <button
-                type="button"
-                onClick={() => {
-                  setIsPaymentModalOpen(true);
-                  setActiveRightPopover(null);
-                }}
-                className="w-full pt-2 mt-1 border-t border-white/30 flex items-center justify-center gap-1.5 text-xs font-black text-[#FBBF24] hover:text-white cursor-pointer"
-                title="Fechar Contrato Oficial"
-              >
-                <Handshake className="w-4 h-4" />
-                <span>Fechar Contrato •••</span>
-              </button>
-            </div>
-          )}
-
-          {/* =============================================================== */}
-          {/* FLOATING POPOVER 3: TRADUÇÃO (Matches Screenshot 1)             */}
-          {/* =============================================================== */}
-          {isRightToolbarOpen && activeRightPopover === 'traducao' && (
-            <div className="absolute right-14 sm:right-16 top-20 z-40 w-[240px] sm:w-[270px] rounded-3xl bg-black/95 border-2 border-[#F97316] shadow-[0_0_30px_rgba(249,115,22,0.75)] p-3.5 text-white">
-              <div className="hidden sm:block absolute -right-2.5 top-32 w-4 h-4 bg-black border-t-2 border-r-2 border-[#F97316] rotate-45" />
-
-              <button
-                type="button"
-                onClick={() => setActiveRightPopover(null)}
-                className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-red-600 hover:bg-red-500 border border-white flex items-center justify-center text-white cursor-pointer"
-                aria-label="Fechar Tradução"
-              >
-                <X className="w-3.5 h-3.5 stroke-[3]" />
-              </button>
-
-              <div className="flex items-center gap-2.5 pb-2.5 border-b border-white/30">
-                <div className="px-1.5 py-0.5 rounded-lg bg-[#F59E0B] text-black font-black text-xs leading-tight">
-                  A/文
+                  <h3 className="text-sm font-black text-white">Tradução e Legendas</h3>
                 </div>
-                <h3 className="text-base sm:text-lg font-black text-white">
-                  Tradução
-                </h3>
+                <button
+                  type="button"
+                  onClick={() => setActiveContextualPanel(null)}
+                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
 
-              <div className="divide-y divide-white/30 text-sm font-extrabold">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => {
                     setIsTranslating((prev) => !prev);
-                    setActiveRightPopover(null);
-                    setNotificationMessage(
+                    setActiveContextualPanel(null);
+                    pushSubtleNotification(
                       !isTranslating
-                        ? 'Tradução em Texto ativada (Voz ➔ Texto e Legendas).'
-                        : 'Tradução em Texto desativada.'
+                        ? 'Legendas e tradução em tempo real ativadas.'
+                        : 'Legendas e tradução desativadas.'
                     );
                   }}
-                  className="w-full py-2.5 px-2 flex items-center justify-between hover:bg-white/10 transition-colors text-left cursor-pointer"
+                  className="p-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-between text-left cursor-pointer"
                 >
-                  <div className="flex items-center gap-3">
-                    <FileText className="w-4 h-4 text-white shrink-0" />
-                    <span>Texto</span>
+                  <div className="flex items-center gap-2.5">
+                    <FileText className="w-4 h-4 text-[#F97316]" />
+                    <div>
+                      <p className="text-xs font-bold text-white">Tradução em Texto</p>
+                      <p className="text-[10px] text-slate-400">Legendas em direto na reunião</p>
+                    </div>
                   </div>
-                  {isTranslating && (
-                    <span className="px-1.5 py-0.5 rounded bg-emerald-500 text-black text-[9px] font-black">
-                      ON
-                    </span>
-                  )}
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-black ${
+                      isTranslating
+                        ? 'bg-emerald-500 text-black'
+                        : 'bg-white/10 text-slate-300'
+                    }`}
+                  >
+                    {isTranslating ? 'ATIVO' : 'ATIVAR'}
+                  </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => {
                     setBoardOverlay('juramentada');
-                    setActiveRightPopover(null);
+                    setActiveContextualPanel(null);
                   }}
-                  className="w-full py-2.5 px-2 flex items-center gap-3 hover:bg-white/10 transition-colors text-left cursor-pointer"
+                  className="p-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center gap-2.5 text-left cursor-pointer"
                 >
-                  <Scale className="w-4 h-4 text-[#F59E0B] shrink-0" />
-                  <span>A Juramentada</span>
+                  <Scale className="w-4 h-4 text-amber-400 shrink-0" />
+                  <div>
+                    <p className="text-xs font-bold text-white">Tradução A Juramentada</p>
+                    <p className="text-[10px] text-slate-400">Documento oficial PT ↔ EN</p>
+                  </div>
                 </button>
               </div>
             </div>
           )}
 
-          {/* =============================================================== */}
-          {/* BOTTOM FLOATING 3-ICON INTERACTION BOX (Chat, Emoji, Raise Hand) */}
-          {/* =============================================================== */}
-          {isBottomQuickBarOpen && (
-            <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-30 rounded-3xl bg-black/95 border-2 border-[#F97316] shadow-[0_0_25px_rgba(249,115,22,0.75)] px-4 sm:px-5 py-2.5 flex items-center gap-3 sm:gap-4">
-              {/* Top-Right Close (X) */}
-              <button
-                type="button"
-                onClick={() => setIsBottomQuickBarOpen(false)}
-                className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-black border-2 border-white flex items-center justify-center text-white hover:bg-slate-800 cursor-pointer"
-                aria-label="Ocultar barra rápida"
-              >
-                <X className="w-3.5 h-3.5 stroke-[3]" />
-              </button>
-
-              {/* Bottom Triangle Pointer */}
-              <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-3.5 h-3.5 bg-black border-b-2 border-r-2 border-[#F97316] rotate-45" />
-
-              {/* 1. Chat Button (Speech bubble with 3 dots) */}
-              <button
-                type="button"
-                onClick={() => {
-                  setBoardOverlay((prev) => (prev === 'chat' ? 'none' : 'chat'));
-                  setUnreadChatCount(0);
-                }}
-                className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-b from-[#2A1810] to-black border-2 border-[#F97316] shadow-[0_0_14px_rgba(249,115,22,0.65)] hover:scale-105 active:scale-95 transition-transform flex items-center justify-center cursor-pointer"
-                title="Chat e Comentários da Reunião"
-              >
-                <div className="w-7 h-6 sm:w-8 sm:h-7 rounded-full bg-white flex items-center justify-center gap-0.5 text-black font-black">
-                  <span className="w-1.5 h-1.5 rounded-full bg-black" />
-                  <span className="w-1.5 h-1.5 rounded-full bg-black" />
-                  <span className="w-1.5 h-1.5 rounded-full bg-black" />
+          {/* SEPARATE EXPANDABLE MEETING NOTES SECTION (Preserves saved notes without occupying main screen by default) */}
+          {activeContextualPanel === 'notas' && (
+            <div className="bg-[#111926] border border-white/15 rounded-2xl shadow-2xl p-4 space-y-3 text-white">
+              <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+                <div className="flex items-center gap-2">
+                  <NotebookPen className="w-4 h-4 text-[#F97316]" />
+                  <div>
+                    <h3 className="text-sm font-black text-white">Notas da Reunião</h3>
+                    <p className="text-[10px] text-slate-400">
+                      As suas notas ficam guardadas durante toda a reunião
+                    </p>
+                  </div>
                 </div>
-                {unreadChatCount > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 px-1.5 py-0.2 rounded-full bg-emerald-500 text-white text-[9px] font-black">
-                    +{unreadChatCount}
-                  </span>
-                )}
-              </button>
-
-              {/* 2. Smile Reaction Button */}
-              <button
-                type="button"
-                onClick={handleTriggerReaction}
-                className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-b from-[#2A1810] to-black border-2 border-[#F97316] shadow-[0_0_14px_rgba(249,115,22,0.65)] hover:scale-105 active:scale-95 transition-transform flex items-center justify-center cursor-pointer"
-                title="Enviar reação na sala"
-              >
-                <div className="w-8 h-8 rounded-full bg-gradient-to-b from-yellow-300 to-amber-500 flex items-center justify-center text-black shadow-md">
-                  <Smile className="w-6 h-6 stroke-[2.5]" />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (whiteboardText.trim()) {
+                        handleAddTranscriptSegment(whiteboardText.trim());
+                        pushSubtleNotification('Notas adicionadas à Acta da Reunião.');
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-[#1E3A8A] hover:bg-[#1D4ED8] text-white text-xs font-bold cursor-pointer"
+                  >
+                    Enviar para Acta
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveContextualPanel(null)}
+                    className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-              </button>
+              </div>
+              <textarea
+                rows={4}
+                value={whiteboardText}
+                onChange={(e) => setWhiteboardText(e.target.value)}
+                placeholder="Escreva aqui os apontamentos da reunião..."
+                className="w-full p-3 rounded-xl bg-[#090E17] border border-white/15 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#F97316]"
+              />
+            </div>
+          )}
 
-              {/* 3. Raise Hand Button */}
-              <button
-                type="button"
-                onClick={handleToggleHandRaise}
-                className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl border-2 shadow-[0_0_14px_rgba(249,115,22,0.65)] hover:scale-105 active:scale-95 transition-transform flex items-center justify-center cursor-pointer ${
-                  isHandRaised
-                    ? 'bg-[#EA580C] border-white'
-                    : 'bg-gradient-to-b from-[#2A1810] to-black border-[#F97316]'
-                }`}
-                title="Levantar a mão / Pedir a palavra"
-              >
-                <Hand className="w-7 h-7 text-white fill-white" />
-              </button>
+          {/* SUBTLE NOTIFICATION HISTORY PANEL */}
+          {activeContextualPanel === 'notificacoes' && (
+            <div className="bg-[#111926] border border-white/15 rounded-2xl shadow-2xl p-4 space-y-2.5 text-white">
+              <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                <div className="flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-[#F97316]" />
+                  <h3 className="text-xs sm:text-sm font-black text-white">
+                    Registo de Atividade da Sala
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveContextualPanel(null)}
+                  className="p-1 rounded-lg bg-white/10 text-slate-300"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {notificationHistory.length === 0 ? (
+                <p className="text-xs text-slate-400 py-2">Sem notificações recentes.</p>
+              ) : (
+                <div className="max-h-36 overflow-y-auto space-y-1.5">
+                  {notificationHistory.map((item) => (
+                    <div
+                      key={item.id}
+                      className="px-3 py-1.5 rounded-lg bg-white/5 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <span className="text-slate-200 truncate">{item.text}</span>
+                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                        {item.time}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
 
         {/* ================================================================= */}
-        {/* RIGHT VERTICAL FLOATING TOOLBAR (Anchored under '+' Button)       */}
+        {/* 6. SECONDARY TOOLBAR (Clean Grid: Câmara, Galeria, Documentos,    */}
+        {/*    Calendário, Ecrã, Tradução)                                    */}
         {/* ================================================================= */}
-        {isRightToolbarOpen && (
-          <aside className="absolute right-2.5 sm:right-4 top-1.5 z-30 w-12 sm:w-14 rounded-3xl bg-black/95 border-2 border-[#F59E0B] shadow-[0_0_24px_rgba(249,115,22,0.6)] py-2.5 px-1.5 flex flex-col items-center gap-2">
-            {/* Top Triangle Pointer pointing up to '+' button */}
-            <div className="absolute -top-2 right-3 w-3.5 h-3.5 bg-black border-t-2 border-l-2 border-[#F59E0B] rotate-45" />
-
-            {/* 1. MozFácil Leaf / Main Stage */}
-            <button
-              type="button"
-              onClick={() => {
-                setBoardOverlay('none');
-                setActiveRightPopover(null);
-              }}
-              className="w-full pb-2 border-b border-white/25 flex items-center justify-center text-[#F59E0B] hover:scale-110 transition-transform cursor-pointer"
-              title="Quadro Principal MozFácil"
-            >
-              <Leaf className="w-6 h-6 fill-[#F59E0B]" />
-            </button>
-
-            {/* 2. Download / Export */}
-            <button
-              type="button"
-              onClick={handleExportActaWithCredit}
-              className="w-full pb-2 border-b border-white/25 flex items-center justify-center text-[#F59E0B] hover:scale-110 transition-transform cursor-pointer"
-              title="Transferir / Exportar Acta (PDF)"
-            >
-              <Download className="w-6 h-6 stroke-[2.5]" />
-            </button>
-
-            {/* 3. Presença (Calendar + People) */}
-            <button
-              type="button"
-              onClick={() =>
-                setActiveRightPopover((prev) =>
-                  prev === 'presenca' ? null : 'presenca'
-                )
-              }
-              className={`w-full py-1.5 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
-                activeRightPopover === 'presenca'
-                  ? 'border-2 border-[#F97316] bg-[#F97316]/20 shadow-[0_0_12px_rgba(249,115,22,0.8)] text-[#FBBF24]'
-                  : 'border-b border-white/25 text-[#F59E0B] hover:scale-110'
-              }`}
-              title="Lista de Presença"
-            >
-              <CalendarCheck className="w-6 h-6" />
-            </button>
-
-            {/* 4. REC / Presenter */}
-            <button
-              type="button"
-              onClick={() => {
-                setIsRecording((prev) => !prev);
-                setNotificationMessage(
-                  !isRecording
-                    ? 'Gravação e registo de sessão ativados (•REC).'
-                    : 'Gravação de sessão pausada.'
-                );
-              }}
-              className={`w-full pb-2 border-b border-white/25 flex flex-col items-center justify-center cursor-pointer ${
-                isRecording ? 'text-red-400' : 'text-slate-300 hover:text-white'
-              }`}
-              title="Modo Apresentador / Gravação (•REC)"
-            >
-              <span className="px-1 py-0.2 rounded border border-current text-[8px] font-black leading-none">
-                •REC
-              </span>
-            </button>
-
-            {/* 5. Screen Share / Upload Presentation (Monitor with Up Arrow) */}
-            <button
-              type="button"
-              onClick={handleToggleScreenShare}
-              className="w-full pb-2 border-b border-white/25 flex items-center justify-center text-[#F59E0B] hover:scale-110 transition-transform cursor-pointer"
-              title="Partilhar Ecrã ou Apresentar Ficheiro"
-            >
-              <Monitor className="w-6 h-6" />
-            </button>
-
-            {/* 6. Documentos (Acta, Declaração, Requerimento) */}
-            <button
-              type="button"
-              onClick={() =>
-                setActiveRightPopover((prev) =>
-                  prev === 'documentos' ? null : 'documentos'
-                )
-              }
-              className={`w-full py-1.5 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
-                activeRightPopover === 'documentos'
-                  ? 'border-2 border-[#F97316] bg-[#F97316]/20 shadow-[0_0_12px_rgba(249,115,22,0.8)] text-[#FBBF24]'
-                  : 'border-b border-white/25 text-[#F59E0B] hover:scale-110'
-              }`}
-              title="Documentos (Acta, Declaração, Requerimento)"
-            >
-              <FileText className="w-6 h-6" />
-            </button>
-
-            {/* 7. Tradução (A / 文) */}
-            <button
-              type="button"
-              onClick={() =>
-                setActiveRightPopover((prev) =>
-                  prev === 'traducao' ? null : 'traducao'
-                )
-              }
-              className={`w-full py-1.5 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
-                activeRightPopover === 'traducao'
-                  ? 'border-2 border-[#F97316] bg-[#F97316]/20 shadow-[0_0_12px_rgba(249,115,22,0.8)] text-[#FBBF24]'
-                  : 'border-b border-white/25 text-[#F59E0B] hover:scale-110'
-              }`}
-              title="Tradução (Texto e A Juramentada)"
-            >
-              <span className="px-1 py-0.5 rounded bg-[#F59E0B] text-black font-black text-[10px] leading-none">
-                A/文
-              </span>
-            </button>
-
-            {/* 8. Close Toolbar (X) */}
-            <button
-              type="button"
-              onClick={() => {
-                setActiveRightPopover(null);
-                setIsRightToolbarOpen(false);
-              }}
-              className="w-6 h-6 rounded-full border-2 border-white/80 flex items-center justify-center text-white hover:bg-white/20 cursor-pointer mt-0.5"
-              title="Fechar menu lateral"
-            >
-              <X className="w-3.5 h-3.5 stroke-[3]" />
-            </button>
-          </aside>
-        )}
-
-        {/* ----------------------------------------------------------------- */}
-        {/* D. THREE ORANGE DOTS PILL ( • • • )                               */}
-        {/* ----------------------------------------------------------------- */}
-        <div className="shrink-0 flex justify-center">
-          <button
-            type="button"
-            onClick={() => setIsBottomQuickBarOpen((prev) => !prev)}
-            className="px-4 py-1 rounded-full border border-white/80 bg-black hover:border-[#F97316] flex items-center gap-2 shadow-md cursor-pointer"
-            title="Mostrar / ocultar atalhos de Chat, Reações e Levantar a Mão"
-          >
-            <span className="w-2 h-2 rounded-full bg-[#F97316]" />
-            <span className="w-2 h-2 rounded-full bg-[#F97316]" />
-            <span className="w-2 h-2 rounded-full bg-[#F97316]" />
-          </button>
-        </div>
-
-        {/* ----------------------------------------------------------------- */}
-        {/* E. BOTTOM ROW (Left Video + 3 Center Call Buttons + Right Circle) */}
-        {/* ----------------------------------------------------------------- */}
-        <div className="shrink-0 flex items-end justify-between gap-2 pt-0.5 pb-1">
-          {/* Bottom-Left: Rounded-Square Participant Video Card */}
-          <div
-            onClick={() => slideUploadInputRef.current?.click()}
-            className="relative w-24 h-24 sm:w-32 sm:h-32 rounded-2xl border-2 border-white overflow-hidden bg-gradient-to-b from-[#CBE7F5] to-[#8BBAD6] shadow-lg cursor-pointer shrink-0"
-            title="Clique para carregar slide ou apresentação"
-          >
-            {isWebRtcConnected && remotePeerStream ? (
-              <video
-                ref={localVideoBottomLeftRef}
-                autoPlay
-                playsInline
-                muted
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center p-2">
-                <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-[#071F4A] border-2 border-white flex items-center justify-center text-white font-black text-xs sm:text-sm">
-                  {bottomLeftSlot.name.slice(0, 2).toUpperCase()}
-                </div>
-              </div>
-            )}
-            <div className="absolute bottom-0 inset-x-0 bg-black/95 py-0.5 px-1.5 flex items-center justify-center gap-1 border-t border-white/20">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-              <span className="text-[9px] sm:text-[11px] font-bold text-white truncate">
-                {bottomLeftSlot.name}
-              </span>
-            </div>
-          </div>
-
-          {/* Bottom-Center: 3 Call Control Buttons (Mic, Video, Exit) */}
-          <div className="flex items-center justify-center gap-2 sm:gap-3 pb-1">
-            {/* 1. Microphone Toggle with Red Diagonal Slash */}
-            <button
-              type="button"
-              onClick={handleToggleMic}
-              aria-label={isMicMuted ? 'Ativar microfone' : 'Silenciar microfone'}
-              className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl border-2 border-white bg-black hover:bg-slate-900 flex items-center justify-center shadow-lg cursor-pointer active:scale-95 transition-transform"
-            >
-              <Mic className="w-6 h-6 sm:w-7 sm:h-7 text-white" />
-              {isMicMuted && (
-                <span className="absolute w-10 h-1 bg-red-600 rotate-[-45deg] rounded-full shadow-[0_0_6px_#dc2626]" />
-              )}
-            </button>
-
-            {/* 2. Camera Toggle with Red Diagonal Slash */}
-            <button
-              type="button"
-              onClick={handleToggleVideo}
-              aria-label={isVideoEnabled ? 'Desligar câmara' : 'Ligar câmara'}
-              className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl border-2 border-white bg-black hover:bg-slate-900 flex items-center justify-center shadow-lg cursor-pointer active:scale-95 transition-transform"
-            >
-              <Video className="w-6 h-6 sm:w-7 sm:h-7 text-white" />
-              {!isVideoEnabled && (
-                <span className="absolute w-10 h-1 bg-red-600 rotate-[-45deg] rounded-full shadow-[0_0_6px_#dc2626]" />
-              )}
-            </button>
-
-            {/* 3. Red Exit / Leave Call Button ([->) */}
-            <button
-              type="button"
-              onClick={onBackToApp}
-              aria-label="Sair da reunião"
-              className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl border-2 border-white bg-gradient-to-br from-red-500 to-red-700 hover:from-red-600 hover:to-red-800 shadow-[0_0_18px_rgba(239,68,68,0.85)] flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
-            >
-              <LogOut className="w-6 h-6 sm:w-7 sm:h-7 text-white" />
-            </button>
-          </div>
-
-          {/* Bottom-Right: Circular Host / Active Camera Video Frame */}
-          <div
-            onClick={handleSwitchCameraFacing}
-            className="relative w-24 h-24 sm:w-32 sm:h-32 rounded-full border-2 border-white overflow-hidden bg-gradient-to-b from-[#CBE7F5] to-[#8BBAD6] shadow-[0_0_20px_rgba(0,168,255,0.45)] cursor-pointer shrink-0"
-            title="Clique para alternar câmara frontal / traseira"
-          >
-            {isVideoEnabled && localStream ? (
-              <video
-                ref={localVideoBottomRightRef}
-                autoPlay
-                playsInline
-                muted
-                className={`w-full h-full object-cover ${
-                  cameraFacingMode === 'user' ? 'scale-x-[-1]' : ''
+        <div className="shrink-0 space-y-1.5">
+          {isSecondaryToolbarOpen && (
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 sm:gap-2 p-2 rounded-2xl bg-[#111927] border border-white/10 shadow-lg">
+              {/* 1. Câmara */}
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveContextualPanel((prev) => (prev === 'camara' ? null : 'camara'))
+                }
+                className={`py-2 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all cursor-pointer ${
+                  activeContextualPanel === 'camara'
+                    ? 'bg-[#EA580C] text-white shadow'
+                    : 'bg-white/5 hover:bg-white/10 text-slate-200'
                 }`}
-              />
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center">
-                <VideoOff className="w-6 h-6 text-[#071F4A]" />
-              </div>
-            )}
-            <div className="absolute bottom-1 inset-x-2 rounded-full bg-black/95 border border-white/60 py-0.5 px-2 flex items-center justify-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-              <span className="text-[9px] sm:text-[10px] font-bold text-white truncate">
-                {localUserName}
-              </span>
+              >
+                <Camera className="w-4 h-4 text-[#F97316] shrink-0" />
+                <span>Câmara</span>
+              </button>
+
+              {/* 2. Galeria */}
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveContextualPanel((prev) =>
+                    prev === 'galeria' ? null : 'galeria'
+                  )
+                }
+                className={`py-2 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all cursor-pointer ${
+                  activeContextualPanel === 'galeria'
+                    ? 'bg-[#EA580C] text-white shadow'
+                    : 'bg-white/5 hover:bg-white/10 text-slate-200'
+                }`}
+              >
+                <ImageIcon className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>Galeria</span>
+              </button>
+
+              {/* 3. Documentos */}
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveContextualPanel((prev) =>
+                    prev === 'documentos' ? null : 'documentos'
+                  )
+                }
+                className={`py-2 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all cursor-pointer ${
+                  activeContextualPanel === 'documentos'
+                    ? 'bg-[#EA580C] text-white shadow'
+                    : 'bg-white/5 hover:bg-white/10 text-slate-200'
+                }`}
+              >
+                <FileText className="w-4 h-4 text-blue-400 shrink-0" />
+                <span>Documentos</span>
+              </button>
+
+              {/* 4. Calendário */}
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveContextualPanel((prev) =>
+                    prev === 'calendario' ? null : 'calendario'
+                  )
+                }
+                className={`py-2 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all cursor-pointer ${
+                  activeContextualPanel === 'calendario'
+                    ? 'bg-[#EA580C] text-white shadow'
+                    : 'bg-white/5 hover:bg-white/10 text-slate-200'
+                }`}
+              >
+                <CalendarCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>Calendário</span>
+              </button>
+
+              {/* 5. Ecrã */}
+              <button
+                type="button"
+                onClick={handleToggleScreenShare}
+                className={`py-2 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all cursor-pointer ${
+                  isScreenSharing
+                    ? 'bg-emerald-600 text-white shadow'
+                    : 'bg-white/5 hover:bg-white/10 text-slate-200'
+                }`}
+              >
+                <Monitor className="w-4 h-4 text-sky-400 shrink-0" />
+                <span>Ecrã</span>
+              </button>
+
+              {/* 6. Tradução */}
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveContextualPanel((prev) =>
+                    prev === 'traducao' ? null : 'traducao'
+                  )
+                }
+                className={`py-2 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all cursor-pointer ${
+                  activeContextualPanel === 'traducao' || isTranslating
+                    ? 'bg-[#EA580C] text-white shadow'
+                    : 'bg-white/5 hover:bg-white/10 text-slate-200'
+                }`}
+              >
+                <Scale className="w-4 h-4 text-orange-300 shrink-0" />
+                <span>Tradução</span>
+              </button>
             </div>
+          )}
+
+          {/* Secondary Quick Bar: Notas da Reunião, Acta, Gravação & Expand/Collapse Toggle */}
+          <div className="flex items-center justify-between gap-2 px-1">
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveContextualPanel((prev) => (prev === 'notas' ? null : 'notas'))
+                }
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                  activeContextualPanel === 'notas'
+                    ? 'bg-[#1E3A8A] border-blue-400 text-white'
+                    : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
+                }`}
+              >
+                <NotebookPen className="w-3.5 h-3.5 text-[#F97316]" />
+                <span>Notas da Reunião</span>
+                {whiteboardText.trim().length > 0 && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setBoardOverlay((prev) => (prev === 'acta' ? 'none' : 'acta'))
+                }
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                  boardOverlay === 'acta'
+                    ? 'bg-[#EA580C] border-orange-300 text-white'
+                    : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5 text-amber-400" />
+                <span>Acta</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsRecording((prev) => !prev);
+                  pushSubtleNotification(
+                    !isRecording
+                      ? 'Gravação de sessão ativada.'
+                      : 'Gravação de sessão concluída.'
+                  );
+                }}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                  isRecording
+                    ? 'bg-red-600/20 border-red-500 text-red-300'
+                    : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    isRecording ? 'bg-red-500 animate-ping' : 'bg-slate-400'
+                  }`}
+                />
+                <span>Gravar</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsSecondaryToolbarOpen((prev) => !prev)}
+              className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-bold text-slate-300 flex items-center gap-1 cursor-pointer shrink-0"
+              title="Mostrar ou ocultar ferramentas"
+            >
+              <LayoutGrid className="w-3.5 h-3.5 text-[#F97316]" />
+              <span className="hidden xs:inline">Ferramentas</span>
+              {isSecondaryToolbarOpen ? (
+                <ChevronDown className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronUp className="w-3.5 h-3.5" />
+              )}
+            </button>
           </div>
         </div>
       </main>
 
       {/* ===================================================================== */}
-      {/* MODAL: CONVIDAR PARTICIPANTE PARA A REUNIÃO                           */}
+      {/* 10. BOTTOM MEETING CONTROLS (Mic, Camera, Reactions, Screen, Leave)   */}
+      {/* ===================================================================== */}
+      <footer className="relative z-30 px-3 sm:px-5 py-2.5 bg-[#0B1220] border-t border-white/10 shrink-0">
+        <div className="max-w-xl mx-auto flex items-center justify-between sm:justify-center gap-2.5 sm:gap-4">
+          {/* Chat Button */}
+          <button
+            type="button"
+            onClick={() => {
+              setBoardOverlay((prev) => (prev === 'chat' ? 'none' : 'chat'));
+              setUnreadChatCount(0);
+            }}
+            aria-label="Chat e comentários"
+            className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-full border flex items-center justify-center transition-all cursor-pointer ${
+              boardOverlay === 'chat'
+                ? 'bg-[#1E3A8A] border-blue-400 text-white'
+                : 'bg-white/10 hover:bg-white/15 border-white/15 text-white'
+            }`}
+            title="Chat e Comentários"
+          >
+            <MessageSquare className="w-5 h-5" />
+            {unreadChatCount > 0 && (
+              <span className="absolute -top-1 -right-1 px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[9px] font-black leading-none">
+                {unreadChatCount}
+              </span>
+            )}
+          </button>
+
+          {/* 1. Microphone Control */}
+          <button
+            type="button"
+            onClick={handleToggleMic}
+            aria-label={isMicMuted ? 'Ativar microfone' : 'Silenciar microfone'}
+            className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-full border flex items-center justify-center transition-all cursor-pointer ${
+              isMicMuted
+                ? 'bg-red-500/20 border-red-500/50 text-red-400'
+                : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-400 text-white shadow-[0_0_15px_rgba(16,185,129,0.4)]'
+            }`}
+            title={isMicMuted ? 'Ativar microfone' : 'Silenciar microfone'}
+          >
+            {isMicMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+          </button>
+
+          {/* 2. Meeting Camera Control */}
+          <button
+            type="button"
+            onClick={handleToggleVideo}
+            aria-label={isVideoEnabled ? 'Desligar câmara da reunião' : 'Ligar câmara da reunião'}
+            className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-full border flex items-center justify-center transition-all cursor-pointer ${
+              isVideoEnabled
+                ? 'bg-[#1E3A8A] border-blue-400 text-white shadow-[0_0_15px_rgba(59,130,246,0.4)]'
+                : 'bg-white/10 hover:bg-white/15 border-white/15 text-slate-300'
+            }`}
+            title={isVideoEnabled ? 'Desligar câmara da reunião' : 'Ligar câmara da reunião'}
+          >
+            {isVideoEnabled ? <Video className="w-5 h-5" /> : <VideoOff className="w-5 h-5" />}
+          </button>
+
+          {/* 3. Expandable Reactions & Emotions Menu */}
+          <div ref={reactionMenuRef} className="relative">
+            {isReactionMenuOpen && (
+              <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-50 bg-[#111927] border border-white/20 rounded-full px-3 py-2 shadow-2xl flex items-center gap-2 whitespace-nowrap">
+                {REACTION_EMOJIS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => handleSendEmojiReaction(emoji)}
+                    className="w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center text-lg hover:scale-125 transition-transform cursor-pointer"
+                    title={`Reagir com ${emoji}`}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+                <div className="w-px h-5 bg-white/15 mx-0.5" />
+                <button
+                  type="button"
+                  onClick={handleToggleHandRaise}
+                  className={`px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                    isHandRaised
+                      ? 'bg-[#EA580C] text-white'
+                      : 'bg-white/10 hover:bg-white/20 text-white'
+                  }`}
+                  title="Levantar ou baixar a mão"
+                >
+                  <Hand className="w-3.5 h-3.5" />
+                  <span>Mão</span>
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setIsReactionMenuOpen((prev) => !prev)}
+              aria-expanded={isReactionMenuOpen}
+              aria-label="Reações e levantar a mão"
+              className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full border flex items-center justify-center transition-all cursor-pointer ${
+                isReactionMenuOpen || isHandRaised
+                  ? 'bg-[#EA580C] border-orange-300 text-white shadow-[0_0_14px_rgba(234,88,12,0.5)]'
+                  : 'bg-white/10 hover:bg-white/15 border-white/15 text-white'
+              }`}
+              title="Reações"
+            >
+              <Smile className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* 4. Screen Sharing Control */}
+          <button
+            type="button"
+            onClick={handleToggleScreenShare}
+            aria-label="Partilhar ecrã"
+            className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full border flex items-center justify-center transition-all cursor-pointer ${
+              isScreenSharing
+                ? 'bg-emerald-600 border-emerald-300 text-white'
+                : 'bg-white/10 hover:bg-white/15 border-white/15 text-white'
+            }`}
+            title="Partilhar Ecrã"
+          >
+            <Monitor className="w-5 h-5" />
+          </button>
+
+          {/* 5. Visually Distinct Leave Meeting Control */}
+          <button
+            type="button"
+            onClick={onBackToApp}
+            aria-label="Sair da reunião"
+            className="px-4 h-11 sm:h-12 rounded-full bg-gradient-to-r from-red-600 to-red-700 hover:from-red-500 hover:to-red-600 border border-red-400/40 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-[0_0_16px_rgba(220,38,38,0.5)] active:scale-95 transition-all cursor-pointer"
+            title="Sair da reunião"
+          >
+            <LogOut className="w-4 h-4" />
+            <span className="hidden xs:inline">Sair</span>
+          </button>
+        </div>
+      </footer>
+
+      {/* ===================================================================== */}
+      {/* MODAL: CONVIDAR PARTICIPANTE & DEFINIÇÕES DA REUNIÃO                  */}
       {/* ===================================================================== */}
       {isRoomLobbyOpen && (
         <div
@@ -2564,14 +3027,14 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           aria-label="Convidar para a Reunião"
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-[#051739] border-2 border-[#EA580C] rounded-2xl max-w-md w-full p-5 text-white shadow-2xl space-y-4 my-auto">
-            <div className="flex items-center justify-between border-b border-white/15 pb-3">
+          <div className="bg-[#0B1528] border border-white/15 rounded-2xl max-w-md w-full p-5 text-white shadow-2xl space-y-4 my-auto">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div>
                 <h3 className="text-base font-black text-white">
-                  Convidar para a Reunião
+                  Convidar e Definições da Sala
                 </h3>
                 <p className="text-xs text-slate-300">
-                  Partilhe o link para outra pessoa entrar na chamada consigo
+                  Partilhe o link para outros participantes entrarem na reunião
                 </p>
               </div>
               <button
@@ -2584,13 +3047,13 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
             </div>
 
             {/* Invite Link Box */}
-            <div className="bg-[#092252] border border-orange-500/40 rounded-xl p-3 space-y-2.5">
+            <div className="bg-[#111E38] border border-white/10 rounded-xl p-3 space-y-2.5">
               <div className="flex items-center gap-1.5">
                 <input
                   type="text"
                   readOnly
                   value={buildShareableRoomUrl(meeting.roomCode)}
-                  className="flex-1 bg-[#03112B] border border-white/15 rounded-lg px-2.5 py-2 text-xs text-slate-200"
+                  className="flex-1 bg-[#070D19] border border-white/15 rounded-lg px-2.5 py-2 text-xs text-slate-200"
                 />
                 <button
                   type="button"
@@ -2616,7 +3079,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
             </div>
 
             {/* Form to customize user name & room */}
-            <form onSubmit={handleApplyRoomJoin} className="space-y-3 border-t border-white/15 pt-3">
+            <form onSubmit={handleApplyRoomJoin} className="space-y-3 border-t border-white/10 pt-3">
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-xs font-bold text-slate-200 mb-1">Seu Nome:</label>
@@ -2624,7 +3087,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                     type="text"
                     value={localUserName}
                     onChange={(e) => setLocalUserName(e.target.value)}
-                    className="w-full bg-[#03112B] border border-white/20 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-400"
+                    className="w-full bg-[#070D19] border border-white/20 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-400"
                   />
                 </div>
                 <div>
@@ -2633,7 +3096,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                     type="text"
                     value={localUserCity}
                     onChange={(e) => setLocalUserCity(e.target.value)}
-                    className="w-full bg-[#03112B] border border-white/20 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-400"
+                    className="w-full bg-[#070D19] border border-white/20 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-400"
                   />
                 </div>
               </div>
@@ -2656,7 +3119,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                   type="text"
                   value={roomCodeInput}
                   onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-                  className="w-full bg-[#03112B] border border-white/20 rounded-xl px-3 py-2 text-xs font-mono text-white uppercase focus:outline-none focus:border-orange-400"
+                  className="w-full bg-[#070D19] border border-white/20 rounded-xl px-3 py-2 text-xs font-mono text-white uppercase focus:outline-none focus:border-orange-400"
                 />
               </div>
 
@@ -2673,9 +3136,9 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                   setIsRoomLobbyOpen(false);
                   setHasCompletedMeetingRegistration(false);
                 }}
-                className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-xs cursor-pointer"
+                className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white font-bold text-xs cursor-pointer"
               >
-                Abrir Ecrã de Registo / Dados da Reunião
+                Configurar Agenda e Dados da Reunião
               </button>
             </form>
           </div>

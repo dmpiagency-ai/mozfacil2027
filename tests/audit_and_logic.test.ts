@@ -3355,7 +3355,48 @@ async function runAuditAndLogicTests() {
       meetingServiceContent.includes('export function generateSmartSummaryAndDecisions'),
     'MeetingMinutesPanel e meetingService devem integrar o motor de Resumo Inteligente alimentado por voz e chat'
   );
-  console.log('✓ MozFácil Meeting (WebRTC P2P, Chat & Comentários, Resumo Inteligente e Acta) validado com sucesso.');
+
+  // Verify refined Meeting Room UX: no intrusive welcome banner, no auto-camera on open,
+  // dedicated Camera & Gallery panel, Documentos e Contratos with Fechar Contrato,
+  // secondary toolbar labels, three-dot dropdown, and strict Portuguese UI text
+  const cameraMediaPanelContent = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/meeting/MeetingCameraMediaPanel.tsx'),
+    'utf-8'
+  );
+  assert(
+    !meetingRoomContent.includes('Bem-vindo(a),') &&
+      meetingRoomContent.includes('const [isVideoEnabled, setIsVideoEnabled] = useState(false);') &&
+      meetingRoomContent.includes('Documentos e Contratos') &&
+      meetingRoomContent.includes('Fechar Contrato') &&
+      meetingRoomContent.includes('Notas da Reunião') &&
+      meetingRoomContent.includes('Convidar') &&
+      meetingRoomContent.includes('Definições') &&
+      meetingRoomContent.includes('Sair da reunião') &&
+      meetingRoomContent.includes('Câmara') &&
+      meetingRoomContent.includes('Galeria') &&
+      meetingRoomContent.includes('Documentos') &&
+      meetingRoomContent.includes('Calendário') &&
+      meetingRoomContent.includes('Ecrã') &&
+      meetingRoomContent.includes('Tradução') &&
+      cameraMediaPanelContent.includes('Fotografia de Perfil') &&
+      cameraMediaPanelContent.includes('Galeria de Fotos da Família') &&
+      cameraMediaPanelContent.includes('Gravação Rápida'),
+    'MozFacilMeetingRoom e MeetingCameraMediaPanel devem apresentar a interface reorganizada com Câmara, Galeria, Documentos e Contratos, menu de 3 pontos e sem banner intrusivo'
+  );
+  for (const forbiddenMetaPhrase of [
+    'Remove intrusive notifications',
+    'Improve responsive interface',
+    'Preserve business logic',
+    'Before and After',
+    'Technical implementation notes',
+  ]) {
+    assert(
+      !meetingRoomContent.includes(forbiddenMetaPhrase) &&
+        !cameraMediaPanelContent.includes(forbiddenMetaPhrase),
+      `A interface de reunião não deve conter instruções técnicas de desenvolvimento: ${forbiddenMetaPhrase}`
+    );
+  }
+  console.log('✓ MozFácil Meeting (WebRTC P2P, Câmara, Galeria, Documentos e Contratos, Menu de 3 Pontos, Reações e Acta) validado com sucesso.');
 
   console.log(
     '\n=== 17. TESTE DE ACESSO DE CONVIDADO, REGISTO SIMPLIFICADO POR TELEFONE E PERFIL PROGRESSIVO (19 CENÁRIOS) ==='

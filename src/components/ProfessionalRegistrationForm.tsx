@@ -74,7 +74,6 @@ import {
   validateMandatoryLegalConsent,
 } from '../utils/consentValidation';
 import { DynamicCategorySelector } from './DynamicCategorySelector';
-import { TermsAndPrivacyConsent } from './TermsAndPrivacyConsent';
 import { scanAndVerifyImage, ImageScanResult } from '../utils/imageScannerVerification';
 
 interface ProfessionalRegistrationFormProps {

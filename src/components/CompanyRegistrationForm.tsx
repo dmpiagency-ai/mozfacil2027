@@ -62,7 +62,6 @@ import {
   evaluateExistingEntityConsentVersionStatus,
   validateMandatoryLegalConsent,
 } from '../utils/consentValidation';
-import { TermsAndPrivacyConsent } from './TermsAndPrivacyConsent';
 import {
   auth,
   createSparkWhatsappOtpChallenge,
