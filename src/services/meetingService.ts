@@ -3,6 +3,7 @@ import {
   doc,
   setDoc,
   getDoc,
+  onSnapshot,
   runTransaction,
   serverTimestamp,
 } from 'firebase/firestore';
@@ -67,21 +68,21 @@ const defaultStartTimeStr = defaultNow.toLocaleTimeString('pt-MZ', {
 
 export const INITIAL_MEETING_DATA: MozFacilMeetingSession = {
   id: `meet_${defaultNow.getTime()}`,
-  roomCode: 'SALA-01',
-  title: 'Planeamento das Actividades do Projecto MozFácil',
+  roomCode: `MF-${defaultNow.getTime().toString(36).slice(-5).toUpperCase()}`,
+  title: 'Reunião de Coordenação e Serviços',
   scheduledTime: defaultStartTimeStr,
-  remainingSeconds: 3506,
+  remainingSeconds: 3600,
   isTxovaMode: false,
   txovaDataUsageMb: 0,
   participants: [
     {
-      id: 'part_pedro',
-      name: 'Participante Principal',
+      id: 'part_local',
+      name: 'Participante',
       role: 'moderator',
       location: 'Moçambique',
-      avatarUrl: createAvatarSvg('MP', '#EA580C', '#F97316'),
+      avatarUrl: createAvatarSvg('MF', '#EA580C', '#F97316'),
       isMuted: false,
-      isVideoEnabled: true,
+      isVideoEnabled: false,
       connectionQuality: 'excellent',
     },
   ],
@@ -484,6 +485,64 @@ export async function getMeetingSessionFromFirestore(
     // Graceful fallback
   }
   return null;
+}
+
+export async function syncMeetingSessionToFirestore(payload: {
+  roomCode: string;
+  title?: string;
+  attendees?: MeetingAttendanceEntry[];
+  chatMessages?: MeetingChatMessage[];
+  transcriptSegments?: MeetingTranscriptSegment[];
+  minute?: MeetingMinuteData;
+  whiteboardText?: string;
+}): Promise<void> {
+  const cleanCode = payload.roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!cleanCode) return;
+  try {
+    const docRef = doc(collection(db, 'meeting_rooms'), cleanCode);
+    await setDoc(
+      docRef,
+      {
+        ...payload,
+        roomCode: cleanCode,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch {
+    // Graceful fallback when Firestore rules restrict unauthenticated writes
+  }
+}
+
+export function subscribeToMeetingSession(
+  roomCode: string,
+  onUpdate: (data: {
+    title?: string;
+    attendees?: MeetingAttendanceEntry[];
+    chatMessages?: MeetingChatMessage[];
+    transcriptSegments?: MeetingTranscriptSegment[];
+    minute?: MeetingMinuteData;
+    whiteboardText?: string;
+  }) => void
+): () => void {
+  const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!cleanCode) return () => {};
+  try {
+    const docRef = doc(collection(db, 'meeting_rooms'), cleanCode);
+    return onSnapshot(
+      docRef,
+      (snap) => {
+        if (snap.exists()) {
+          onUpdate(snap.data() as any);
+        }
+      },
+      () => {
+        // Ignore listener error if unauthenticated
+      }
+    );
+  } catch {
+    return () => {};
+  }
 }
 
 function triggerHtmlDownloadAndPrint(docHtml: string, filename: string): void {

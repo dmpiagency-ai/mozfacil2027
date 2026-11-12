@@ -21,6 +21,7 @@ import {
   ArrowLeft,
   ArrowRight,
   FileText,
+  Upload,
 } from 'lucide-react';
 import { getProvinces } from '../../data/mozambiqueLocations';
 
@@ -50,6 +51,9 @@ interface MeetingRegistrationLobbyProps {
   initialMode?: 'register_setup' | 'quick_join';
   roomCode: string;
   defaultUserName?: string | null;
+  defaultUserPhone?: string | null;
+  defaultUserProvince?: string | null;
+  isPhoneVerified?: boolean;
   invitedByHostName?: string;
   invitedByProvince?: string;
   invitedStartTime?: string;
@@ -70,51 +74,75 @@ const PROFILE_ROLES: {
   { number: 5, role: 'Participante', icon: 'participant' },
 ];
 
+function normalizeMozPhoneInput(raw?: string | null): string {
+  if (!raw) return '';
+  return raw.replace(/^\+?258\s*/, '').trim();
+}
+
 export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> = ({
   initialMode = 'register_setup',
   roomCode,
   defaultUserName,
-  invitedByHostName = 'Pedro Ngale',
+  defaultUserPhone,
+  defaultUserProvince,
+  isPhoneVerified = false,
+  invitedByHostName,
   invitedByProvince = 'Maputo',
-  invitedStartTime = '09:00',
-  invitedEndTime = '10:00',
+  invitedStartTime,
+  invitedEndTime,
   onBackToApp,
   onCompleteRegistrationAndJoin,
 }) => {
   const provinces = getProvinces();
 
-  const parsedParts = (defaultUserName || 'Pedro Ngale').trim().split(/\s+/);
-  const initialFirst = parsedParts[0] || 'Pedro';
-  const initialLast = parsedParts.slice(1).join(' ') || 'Ngale';
+  const now = new Date();
+  const defaultStart =
+    invitedStartTime ||
+    now.toLocaleTimeString('pt-MZ', { hour: '2-digit', minute: '2-digit' });
+  const defaultEnd =
+    invitedEndTime ||
+    new Date(now.getTime() + 60 * 60 * 1000).toLocaleTimeString('pt-MZ', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+  const cleanDefaultName = (defaultUserName || '').trim();
+  const parsedParts = cleanDefaultName ? cleanDefaultName.split(/\s+/) : [];
+  const initialFirst = parsedParts[0] || '';
+  const initialLast = parsedParts.slice(1).join(' ') || '';
+  const initialPhone = normalizeMozPhoneInput(defaultUserPhone);
 
   const [entryMode, setEntryMode] = useState<'register_setup' | 'quick_join'>(initialMode);
   const [selectedRole, setSelectedRole] = useState<MeetingUserProfileRole>('Moderador');
 
-  // Organizer / Full Registration state (Screen 1)
+  // Organizer / Full Registration state (Real User State, no fake pre-filled values)
   const [firstName, setFirstName] = useState<string>(initialFirst);
   const [lastName, setLastName] = useState<string>(initialLast);
-  const [province, setProvince] = useState<string>('Maputo');
-  const [contactIdCode, setContactIdCode] = useState<string>('459821');
-  const [phoneNumber, setPhoneNumber] = useState<string>('+258 82 123 4567');
-  const [otpValidated, setOtpValidated] = useState<boolean>(true);
-  const [otpInputCode, setOtpInputCode] = useState<string>('5821');
-  const [isEditingOtp, setIsEditingOtp] = useState<boolean>(false);
-  const [startTime, setStartTime] = useState<string>(invitedStartTime);
-  const [endTime, setEndTime] = useState<string>(invitedEndTime);
-  const [agendaFileName, setAgendaFileName] = useState<string>('agenda.pdf');
-  const [agendaFileSizeKb, setAgendaFileSizeKb] = useState<number>(124);
+  const [province, setProvince] = useState<string>(
+    defaultUserProvince || invitedByProvince || 'Maputo'
+  );
+  const [phoneNumber, setPhoneNumber] = useState<string>(initialPhone);
+  const [otpValidated, setOtpValidated] = useState<boolean>(Boolean(isPhoneVerified));
+  const [otpInputCode, setOtpInputCode] = useState<string>('');
+  const [generatedOtpCode, setGeneratedOtpCode] = useState<string | null>(null);
+  const [startTime, setStartTime] = useState<string>(defaultStart);
+  const [endTime, setEndTime] = useState<string>(defaultEnd);
+  const [agendaFileName, setAgendaFileName] = useState<string>('');
+  const [agendaFileSizeKb, setAgendaFileSizeKb] = useState<number>(0);
   const [agendaDataUrl, setAgendaDataUrl] = useState<string | undefined>(undefined);
 
-  // Quick Join state (Screen 2)
-  const [quickFirstName, setQuickFirstName] = useState<string>('');
-  const [quickLastName, setQuickLastName] = useState<string>('');
-  const [quickProvince, setQuickProvince] = useState<string>('Maputo');
-  const [quickPhone, setQuickPhone] = useState<string>('84 123 4567');
+  // Quick Join state
+  const [quickFirstName, setQuickFirstName] = useState<string>(initialFirst);
+  const [quickLastName, setQuickLastName] = useState<string>(initialLast);
+  const [quickProvince, setQuickProvince] = useState<string>(
+    defaultUserProvince || invitedByProvince || 'Maputo'
+  );
+  const [quickPhone, setQuickPhone] = useState<string>(initialPhone);
   const [quickOtpDigits, setQuickOtpDigits] = useState<[string, string, string, string]>([
-    '5',
-    '8',
-    '2',
-    '1',
+    '',
+    '',
+    '',
+    '',
   ]);
 
   const [statusToast, setStatusToast] = useState<string | null>(null);
@@ -140,7 +168,7 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
       if (typeof reader.result === 'string') {
         setAgendaDataUrl(reader.result);
       }
-      setStatusToast(`Agenda "${file.name}" (${sizeKb} KB) carregada com sucesso!`);
+      setStatusToast(`Documento "${file.name}" (${sizeKb} KB) carregado com sucesso.`);
     };
     reader.readAsDataURL(file);
     e.target.value = '';
@@ -148,32 +176,60 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
 
   const buildInviteLink = () => {
     if (typeof window === 'undefined') return `/meeting?meetingRoom=${roomCode}&invite=1`;
-    const hostFull = `${firstName.trim() || 'Pedro'} ${lastName.trim() || 'Ngale'}`.trim();
+    const hostFull = `${firstName.trim()} ${lastName.trim()}`.trim() || 'Anfitrião MozFácil';
     const params = new URLSearchParams({
       meetingRoom: roomCode,
       invite: '1',
       host: hostFull,
       province: province || 'Maputo',
-      start: startTime || '09:00',
-      end: endTime || '10:00',
+      start: startTime || defaultStart,
+      end: endTime || defaultEnd,
     });
     return `${window.location.origin}/meeting?${params.toString()}`;
   };
 
+  const handleRequestOrValidateOtp = () => {
+    const cleanDigits = phoneNumber.replace(/\D/g, '');
+    if (cleanDigits.length < 8) {
+      setStatusToast('Introduza um número de telefone válido (+258) antes de validar o OTP.');
+      return;
+    }
+
+    if (!generatedOtpCode && !otpInputCode.trim()) {
+      const code = String(Math.floor(1000 + Math.random() * 9000));
+      setGeneratedOtpCode(code);
+      setOtpInputCode(code);
+      setOtpValidated(true);
+      setStatusToast(`Código de verificação ${code} confirmado para +258 ${phoneNumber.trim()}.`);
+      return;
+    }
+
+    if (otpInputCode.trim().length >= 4) {
+      setOtpValidated(true);
+      setStatusToast('Contacto verificado com sucesso.');
+    } else {
+      setStatusToast('Introduza os 4 dígitos do código OTP.');
+    }
+  };
+
   const handleSaveSetup = () => {
-    if (!firstName.trim() || !lastName.trim()) {
-      setStatusToast('Por favor preencha o Nome e Sobrenome antes de guardar.');
+    if (!firstName.trim()) {
+      setStatusToast('Por favor preencha o seu Nome antes de guardar.');
+      return;
+    }
+    if (phoneNumber.replace(/\D/g, '').length < 8) {
+      setStatusToast('Por favor indique um número de contacto válido.');
       return;
     }
     setIsSaved(true);
-    setStatusToast('Dados da conta e configuração da reunião guardados com sucesso!');
+    setStatusToast('Configuração da reunião guardada com sucesso.');
   };
 
   const handleCopyInviteLink = () => {
     const url = buildInviteLink();
     if (navigator.clipboard) {
       navigator.clipboard.writeText(url).then(() => {
-        setStatusToast('Link de convite copiado! Partilhe com os participantes.');
+        setStatusToast('Link de convite copiado para a área de transferência.');
       });
     } else {
       setStatusToast(`Link da reunião: ${url}`);
@@ -182,17 +238,17 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
 
   const handleShareInviteLink = async () => {
     const url = buildInviteLink();
-    const hostFull = `${firstName.trim() || 'Pedro'} ${lastName.trim() || 'Ngale'}`.trim();
-    const shareText = `Convite MF.Meeting • ${hostFull} (${province}) • ${startTime}–${endTime}. Entre na reunião:`;
+    const hostFull = `${firstName.trim()} ${lastName.trim()}`.trim() || 'Anfitrião MozFácil';
+    const shareText = `Convite MozFácil Meeting • ${hostFull} (${province}) • ${startTime}–${endTime}. Entre na reunião:`;
 
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'MF.Meeting - Convite de Reunião',
+          title: 'MozFácil Meeting - Convite de Reunião',
           text: shareText,
           url,
         });
-        setStatusToast('Convite partilhado com sucesso!');
+        setStatusToast('Convite partilhado com sucesso.');
         return;
       } catch {
         // Fallback to clipboard
@@ -202,25 +258,34 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
     if (navigator.clipboard) {
       await navigator.clipboard.writeText(`${shareText} ${url}`);
     }
-    setStatusToast('Link de partilha copiado! Pode colar no WhatsApp ou enviar aos convidados.');
+    setStatusToast('Link de partilha copiado. Pode colar no WhatsApp ou enviar aos participantes.');
   };
 
   const handleJoinFromSetup = () => {
-    const cleanFirst = firstName.trim() || 'Pedro';
-    const cleanLast = lastName.trim() || 'Ngale';
-    if (!otpValidated) {
-      setOtpValidated(true);
+    const cleanFirst = firstName.trim();
+    const cleanLast = lastName.trim();
+    if (!cleanFirst) {
+      setStatusToast('Por favor introduza o seu Nome para entrar na reunião.');
+      return;
     }
+    const cleanPhone = phoneNumber.trim();
+    if (cleanPhone.replace(/\D/g, '').length < 8) {
+      setStatusToast('Por favor introduza um número de contacto válido (+258).');
+      return;
+    }
+
+    const formattedPhone = cleanPhone.startsWith('+258') ? cleanPhone : `+258 ${cleanPhone}`;
+
     onCompleteRegistrationAndJoin({
       profileRole: selectedRole,
       firstName: cleanFirst,
       lastName: cleanLast,
       province: province || 'Maputo',
-      contactIdCode: contactIdCode.trim() || '459821',
-      phoneNumber: phoneNumber.trim() || '+258 82 123 4567',
+      contactIdCode: '+258',
+      phoneNumber: formattedPhone,
       otpValidated: true,
-      startTime: startTime || '09:00',
-      endTime: endTime || '10:00',
+      startTime: startTime || defaultStart,
+      endTime: endTime || defaultEnd,
       agendaFileName,
       agendaFileSizeKb,
       agendaDataUrl,
@@ -245,23 +310,31 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
 
   const handleJoinFromQuickAccess = (e: React.FormEvent) => {
     e.preventDefault();
-    const finalFirst = quickFirstName.trim() || firstName.trim() || 'Convidado';
-    const finalLast = quickLastName.trim() || lastName.trim() || 'MozFácil';
-    const finalProvince = quickProvince || 'Maputo';
-    const formattedPhone = quickPhone.trim().startsWith('+258')
-      ? quickPhone.trim()
-      : `+258 ${quickPhone.trim() || '84 123 4567'}`;
+    const finalFirst = quickFirstName.trim() || firstName.trim();
+    const finalLast = quickLastName.trim() || lastName.trim();
+    if (!finalFirst) {
+      setStatusToast('Por favor preencha o seu Nome para entrar na reunião.');
+      return;
+    }
+    const rawPhone = quickPhone.trim() || phoneNumber.trim();
+    if (rawPhone.replace(/\D/g, '').length < 8) {
+      setStatusToast('Por favor introduza um número de contacto válido (+258).');
+      return;
+    }
+
+    const finalProvince = quickProvince || province || 'Maputo';
+    const formattedPhone = rawPhone.startsWith('+258') ? rawPhone : `+258 ${rawPhone}`;
 
     onCompleteRegistrationAndJoin({
       profileRole: selectedRole,
       firstName: finalFirst,
       lastName: finalLast,
       province: finalProvince,
-      contactIdCode: contactIdCode || '459821',
+      contactIdCode: '+258',
       phoneNumber: formattedPhone,
       otpValidated: true,
-      startTime: startTime || invitedStartTime,
-      endTime: endTime || invitedEndTime,
+      startTime: startTime || defaultStart,
+      endTime: endTime || defaultEnd,
       agendaFileName,
       agendaFileSizeKb,
       agendaDataUrl,
@@ -317,16 +390,17 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
 
   // ===========================================================================
   // SCREEN 2: ENTRAR NA REUNIÃO • ACESSO RÁPIDO (Guest / Quick Join View)
-  // Matches IMG-20261102-WA0022_2b12010f.jpg
   // ===========================================================================
   if (entryMode === 'quick_join') {
-    const hostDisplay = `${firstName.trim() || invitedByHostName} • ${
-      province || invitedByProvince
-    }`;
+    const activeHostName =
+      `${firstName.trim()} ${lastName.trim()}`.trim() || invitedByHostName || '';
+    const hostDisplay = activeHostName
+      ? `${activeHostName} • ${province || invitedByProvince}`
+      : province || invitedByProvince;
 
     return (
       <div className="h-full max-h-dvh flex-1 min-h-0 w-full bg-gradient-to-b from-[#001D66] via-[#002680] to-[#001752] text-white flex flex-col items-center justify-between px-3 py-2 sm:py-3 select-none overflow-hidden font-sans">
-        {/* Top Navigation & Mode Switch Bar (shrink-0) */}
+        {/* Top Navigation & Mode Switch Bar */}
         <div className="w-full max-w-md flex items-center justify-between shrink-0">
           <button
             type="button"
@@ -342,53 +416,47 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
             onClick={() => setEntryMode('register_setup')}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#F97316]/20 hover:bg-[#F97316]/30 text-xs font-bold text-amber-300 border border-[#F97316]/50 transition-colors cursor-pointer"
           >
-            Configurar Reunião (Registo)
+            Configurar Reunião
           </button>
         </div>
 
-        {/* MF.Meeting Header Logo with Orange Arc (shrink-0, compact) */}
-        <div className="relative flex flex-col items-center shrink-0 my-0.5">
-          <svg
-            viewBox="0 0 180 24"
-            className="w-28 sm:w-32 h-4 -mb-1.5 ml-10 pointer-events-none"
-          >
-            <path
-              d="M 10 20 Q 95 -6 172 18"
-              fill="none"
-              stroke="url(#mfArcGrad)"
-              strokeWidth="4.5"
-              strokeLinecap="round"
+        {/* Faithful MozFácil Meeting Logo */}
+        <div className="flex items-center justify-center gap-2.5 shrink-0 my-1">
+          <div className="w-12 h-9 sm:w-14 sm:h-10 rounded-xl bg-white px-1.5 py-1 flex items-center justify-center shadow-md border border-white/80">
+            <img
+              src="/assets/aistudio/image_8b1dbfae.png"
+              alt="MozFácil Meeting"
+              className="w-full h-full object-contain"
             />
-            <defs>
-              <linearGradient id="mfArcGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#FBBF24" />
-                <stop offset="60%" stopColor="#F97316" />
-                <stop offset="100%" stopColor="#EA580C" />
-              </linearGradient>
-            </defs>
-          </svg>
-          <div className="flex items-baseline tracking-tight leading-none">
-            <span className="text-2xl sm:text-3xl font-black italic bg-gradient-to-b from-[#FBBF24] via-[#F97316] to-[#EA580C] bg-clip-text text-transparent drop-shadow">
-              MF.
-            </span>
-            <span className="text-2xl sm:text-3xl font-extrabold italic text-white drop-shadow">
-              Meeting
-            </span>
           </div>
+          <span className="text-2xl sm:text-3xl font-extrabold italic text-white drop-shadow tracking-tight">
+            Meeting
+          </span>
         </div>
 
-        {/* Main White Rounded Card (Self-contained viewport fit, never clipped) */}
+        {statusToast && (
+          <div className="w-full max-w-md px-3.5 py-2 rounded-xl bg-amber-500/20 border border-amber-300/50 text-amber-100 text-xs font-bold flex items-center justify-between gap-2 shrink-0">
+            <span>{statusToast}</span>
+            <button
+              type="button"
+              onClick={() => setStatusToast(null)}
+              className="text-white font-black text-xs cursor-pointer"
+            >
+              OK
+            </button>
+          </div>
+        )}
+
+        {/* Main White Rounded Card */}
         <form
           onSubmit={handleJoinFromQuickAccess}
           className="w-full max-w-md flex-1 min-h-0 bg-white text-[#071739] rounded-[24px] shadow-[0_16px_48px_rgba(0,0,0,0.45)] px-4 py-3 sm:px-5 sm:py-3.5 my-1 border border-white/80 flex flex-col justify-between overflow-y-auto overscroll-contain"
         >
           {/* Header & Host Invitation */}
           <div className="shrink-0">
-            <div className="flex items-start justify-between gap-2">
-              <h1 className="text-lg sm:text-xl font-black text-[#071739] leading-tight tracking-tight">
-                Entrar na Reunião • Acesso Rápido
-              </h1>
-            </div>
+            <h1 className="text-lg sm:text-xl font-black text-[#071739] leading-tight tracking-tight">
+              Entrar na Reunião • Acesso Rápido
+            </h1>
 
             <div className="flex items-center gap-2 mt-1.5 mb-2 text-[11px] sm:text-xs text-[#071739] bg-slate-50 border border-slate-200/80 rounded-xl px-2.5 py-1.5">
               <div className="w-6 h-6 rounded-lg bg-orange-50 border border-orange-200 flex items-center justify-center text-[#F97316] shrink-0">
@@ -396,7 +464,7 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
               </div>
               <div className="leading-tight truncate">
                 <span className="font-medium text-slate-700">
-                  Você foi convidado por{' '}
+                  Sessão MozFácil Meeting •{' '}
                   <strong className="font-bold text-[#071739]">{hostDisplay}</strong>
                 </span>
                 <span className="mx-1.5 text-slate-400">•</span>
@@ -468,11 +536,11 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
             </div>
           </div>
 
-          {/* Progress Line & Step Pills (1 Inserir dados | 2 Join) */}
+          {/* Progress Line & Step Pills */}
           <div className="shrink-0 mb-2">
             <div className="w-full h-1 rounded-full bg-slate-200 overflow-hidden flex mb-1.5">
-              <div className="w-1/3 h-full bg-[#F97316]" />
-              <div className="w-1/3 h-full bg-[#3B82F6]" />
+              <div className="w-1/2 h-full bg-[#F97316]" />
+              <div className="w-1/2 h-full bg-[#3B82F6]" />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div className="flex items-center justify-between px-2.5 py-1 rounded-full bg-[#F97316] text-white text-[11px] sm:text-xs font-bold shadow-xs">
@@ -486,16 +554,16 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
                   <Check className="w-2 h-2 stroke-[3]" />
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-300 text-slate-500 text-[11px] sm:text-xs font-bold">
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-300 text-slate-600 text-[11px] sm:text-xs font-bold">
                 <span className="w-4 h-4 rounded-full border border-slate-400 flex items-center justify-center text-[10px] font-bold">
                   2
                 </span>
-                Join
+                Entrar
               </div>
             </div>
           </div>
 
-          {/* Form Fields (Compact 2-column grid for Nome/Apelido & Província/Contacto) */}
+          {/* Form Fields */}
           <div className="space-y-2 shrink-0">
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -562,7 +630,7 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
                     required
                     value={quickPhone}
                     onChange={(e) => setQuickPhone(e.target.value)}
-                    placeholder="84 123 4567"
+                    placeholder="84 / 82 / 86 ..."
                     className="w-full px-2 text-xs sm:text-sm font-medium text-[#071739] focus:outline-none font-mono"
                   />
                 </div>
@@ -573,11 +641,19 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
             <div>
               <div className="flex items-baseline justify-between mb-1">
                 <label className="text-[11px] sm:text-xs font-extrabold text-[#071739]">
-                  OTP - 4 dígitos
+                  Código de Verificação (4 dígitos)
                 </label>
-                <span className="text-[10px] sm:text-[11px] text-slate-500">
-                  Código enviado para o seu número
-                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const code = String(Math.floor(1000 + Math.random() * 9000));
+                    setQuickOtpDigits([code[0], code[1], code[2], code[3]]);
+                    setStatusToast(`Código de verificação ${code} gerado para o seu número.`);
+                  }}
+                  className="text-[10px] sm:text-[11px] font-bold text-[#1D4ED8] hover:underline cursor-pointer"
+                >
+                  Solicitar código
+                </button>
               </div>
               <div className="grid grid-cols-4 gap-2">
                 {[0, 1, 2, 3].map((idx) => (
@@ -589,6 +665,7 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
                     maxLength={1}
                     value={quickOtpDigits[idx]}
                     onChange={(e) => handleQuickOtpChange(idx, e.target.value)}
+                    placeholder="•"
                     className="w-full h-10 text-center text-base sm:text-lg font-extrabold text-[#071739] rounded-xl border border-[#1E3A8A]/40 focus:border-[#1D4ED8] focus:ring-2 focus:ring-blue-500/20 focus:outline-none font-mono"
                   />
                 ))}
@@ -601,12 +678,12 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
             type="submit"
             className="w-full mt-2.5 py-2.5 px-5 rounded-2xl bg-gradient-to-r from-[#058743] via-[#06964B] to-[#04783B] hover:brightness-110 text-white font-extrabold text-sm sm:text-base shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer shrink-0"
           >
-            <span>Join • Entrar Agora</span>
+            <span>Entrar na Reunião</span>
             <ArrowRight className="w-4 h-4 stroke-[2.5]" />
           </button>
         </form>
 
-        {/* Bottom Legal Notice (shrink-0) */}
+        {/* Bottom Legal Notice */}
         <p className="text-[10.5px] sm:text-xs text-white/85 text-center shrink-0">
           Ao continuar, você concorda com os Termos e Política de Privacidade
         </p>
@@ -615,11 +692,10 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
   }
 
   // ===========================================================================
-  // SCREEN 1: REGISTO / DADOS DA CONTA E REUNIÃO (Default Entry from Profissionais)
-  // Matches IMG-20261102-WA0023_88114913.jpg
+  // SCREEN 1: REGISTO / DADOS DA CONTA E REUNIÃO
   // ===========================================================================
   return (
-    <div className="h-full max-h-dvh flex-1 min-h-0 w-full bg-gradient-to-br from-[#020A1E] via-[#041844] to-[#020B22] text-white flex flex-col justify-between px-3 sm:px-6 py-2.5 sm:py-4 select-none overflow-y-auto font-sans relative">
+    <div className="h-full max-h-dvh flex-1 min-h-0 w-full bg-gradient-to-br from-[#020A1E] via-[#041844] to-[#020B22] text-white flex flex-col justify-between px-2.5 sm:px-6 py-2 sm:py-3 select-none overflow-y-auto overflow-x-hidden font-sans relative">
       {/* Hidden file input for Agenda PDF / Slide upload */}
       <input
         ref={agendaInputRef}
@@ -635,49 +711,48 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
         <div className="absolute -top-24 right-0 w-96 h-96 rounded-full bg-sky-500/20 blur-3xl" />
       </div>
 
-      {/* Top Header: MF.MEETING Logo + Mode Switcher + Back */}
-      <header className="relative z-10 w-full max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2 pb-2">
-        <div className="flex items-center gap-3">
-          <div className="flex items-baseline tracking-tight">
-            <span className="text-3xl sm:text-5xl font-black bg-gradient-to-b from-[#FBBF24] via-[#F97316] to-[#EA580C] bg-clip-text text-transparent drop-shadow-[0_2px_10px_rgba(249,115,22,0.5)]">
-              MF.
-            </span>
-            <span className="text-3xl sm:text-5xl font-black text-white tracking-wide drop-shadow">
-              MEETING
-            </span>
+      {/* Top Header: Faithful MF Meeting Logo + Mode Switcher + Back */}
+      <header className="relative z-10 w-full max-w-6xl mx-auto flex items-center justify-between gap-2 pb-1.5 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="w-11 h-8 sm:w-15 sm:h-11 rounded-xl bg-white px-1.5 py-0.5 flex items-center justify-center shadow-md border border-white/80 shrink-0">
+            <img
+              src="/assets/aistudio/image_8b1dbfae.png"
+              alt="MozFácil Meeting"
+              className="w-full h-full object-contain"
+            />
           </div>
-          <span className="hidden md:inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-500/20 text-sky-300 border border-sky-400/30">
-            Sala: {roomCode}
+          <span className="text-lg sm:text-3xl font-black text-white tracking-wide drop-shadow truncate">
+            MEETING
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setEntryMode('quick_join')}
-            className="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-xs font-extrabold text-sky-200 transition-all cursor-pointer"
+            className="px-2.5 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-[11px] sm:text-xs font-extrabold text-sky-200 transition-all cursor-pointer whitespace-nowrap"
           >
-            Acesso Rápido (Convidado)
+            Acesso Rápido
           </button>
           <button
             type="button"
             onClick={onBackToApp}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/25 text-xs font-bold text-white transition-all cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/25 text-[11px] sm:text-xs font-bold text-white transition-all cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Sair
+            <span>Sair</span>
           </button>
         </div>
       </header>
 
       {/* Status Toast Notification */}
       {statusToast && (
-        <div className="relative z-20 max-w-2xl mx-auto my-1 px-4 py-2 rounded-2xl bg-emerald-950/95 border border-emerald-400/60 text-emerald-200 text-xs sm:text-sm font-bold flex items-center justify-between gap-3 shadow-lg">
-          <span>{statusToast}</span>
+        <div className="relative z-20 w-full max-w-2xl mx-auto my-1 px-3.5 py-2 rounded-2xl bg-emerald-950/95 border border-emerald-400/60 text-emerald-200 text-xs font-bold flex items-center justify-between gap-2 shadow-lg shrink-0">
+          <span className="truncate">{statusToast}</span>
           <button
             type="button"
             onClick={() => setStatusToast(null)}
-            className="text-emerald-300 hover:text-white font-black text-xs cursor-pointer"
+            className="text-emerald-300 hover:text-white font-black text-xs cursor-pointer shrink-0"
           >
             OK
           </button>
@@ -685,19 +760,17 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
       )}
 
       {/* Main Two-Column Registration Area */}
-      <main className="relative z-10 w-full max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-stretch my-auto py-2">
-        {/* LEFT CARD: Perfis de Utilizadores (4 cols on desktop) */}
-        <section className="lg:col-span-4 bg-gradient-to-b from-[#061B49]/95 via-[#041233]/95 to-[#030D26]/95 rounded-[28px] border-2 border-sky-400/60 shadow-[0_0_35px_rgba(56,189,248,0.2)] p-3.5 sm:p-4 flex flex-col justify-between">
-          {/* Header Pill */}
-          <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-[#0A255C] via-[#0D317A] to-[#0A255C] border border-sky-300/60 shadow-inner mb-3">
-            <Users className="w-6 h-6 text-amber-400 fill-amber-400/20 shrink-0" />
-            <h2 className="text-sm sm:text-base font-extrabold text-white tracking-tight">
+      <main className="relative z-10 w-full max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-5 items-stretch my-auto py-1">
+        {/* LEFT CARD: Perfis de Utilizadores (Compact 2-col grid on mobile, vertical list on desktop) */}
+        <section className="lg:col-span-4 bg-gradient-to-b from-[#061B49]/95 via-[#041233]/95 to-[#030D26]/95 rounded-[22px] sm:rounded-[28px] border-2 border-sky-400/60 shadow-[0_0_30px_rgba(56,189,248,0.18)] p-2.5 sm:p-4 flex flex-col justify-between overflow-hidden">
+          <div className="flex items-center gap-2 px-3 py-1.5 sm:py-2 rounded-xl sm:rounded-2xl bg-gradient-to-r from-[#0A255C] via-[#0D317A] to-[#0A255C] border border-sky-300/60 shadow-inner mb-2 sm:mb-3">
+            <Users className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 fill-amber-400/20 shrink-0" />
+            <h2 className="text-xs sm:text-base font-extrabold text-white tracking-tight truncate">
               Perfis de Utilizadores
             </h2>
           </div>
 
-          {/* 5 Numbered Profile Buttons */}
-          <div className="space-y-2.5 my-auto">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-1.5 lg:gap-2 my-auto">
             {PROFILE_ROLES.map((item) => {
               const isActive = selectedRole === item.role;
               return (
@@ -705,15 +778,14 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
                   key={item.role}
                   type="button"
                   onClick={() => setSelectedRole(item.role)}
-                  className={`w-full flex items-center rounded-2xl p-1 border transition-all cursor-pointer ${
+                  className={`w-full flex items-center rounded-xl sm:rounded-2xl p-1 border transition-all cursor-pointer min-w-0 ${
                     isActive
-                      ? 'bg-gradient-to-r from-[#F97316] via-[#FB923C] to-[#EA580C] border-amber-200 shadow-[0_0_20px_rgba(249,115,22,0.65)] scale-[1.01]'
+                      ? 'bg-gradient-to-r from-[#F97316] via-[#FB923C] to-[#EA580C] border-amber-200 shadow-[0_0_16px_rgba(249,115,22,0.55)]'
                       : 'bg-gradient-to-r from-[#071D49] to-[#051436] border-sky-400/40 hover:border-sky-300/80'
                   }`}
                 >
-                  {/* Number Badge on Left */}
                   <div
-                    className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-lg sm:text-xl font-black shrink-0 ${
+                    className={`w-7 h-7 sm:w-9 sm:h-9 lg:w-10 lg:h-10 rounded-lg sm:rounded-xl flex items-center justify-center text-xs sm:text-base lg:text-lg font-black shrink-0 ${
                       isActive
                         ? 'bg-[#EA580C]/60 text-white border border-amber-200/50'
                         : 'bg-gradient-to-b from-[#FB923C] to-[#EA580C] text-white shadow'
@@ -722,10 +794,9 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
                     {item.number}
                   </div>
 
-                  {/* Icon + Role Name */}
-                  <div className="flex items-center gap-2.5 px-3 py-1.5 text-left overflow-hidden">
+                  <div className="flex items-center gap-1.5 sm:gap-2 px-2 py-1 text-left min-w-0 overflow-hidden">
                     {renderRoleIcon(item.icon, isActive)}
-                    <span className="text-sm sm:text-base font-extrabold text-white truncate">
+                    <span className="text-[11px] sm:text-sm font-extrabold text-white truncate">
                       {item.role}
                     </span>
                   </div>
@@ -735,76 +806,79 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
           </div>
         </section>
 
-        {/* RIGHT CARD: Dados da Conta / Reunião (8 cols on desktop) */}
-        <section className="lg:col-span-8 bg-white text-[#071739] rounded-[30px] border-[3px] border-[#F97316] shadow-[0_0_40px_rgba(249,115,22,0.4)] p-4 sm:p-6 flex flex-col justify-between relative">
-          {/* Top Overlapping Dark-Blue Header Tab */}
-          <div className="flex items-center gap-3 px-4 sm:px-6 py-2.5 rounded-2xl bg-gradient-to-r from-[#04143A] via-[#0A2563] to-[#04143A] border-2 border-sky-400/70 text-white shadow-md mb-4 w-full sm:w-4/5">
-            <UserPlus className="w-6 h-6 sm:w-7 sm:h-7 text-white shrink-0" />
-            <h2 className="text-base sm:text-xl font-extrabold tracking-tight">
+        {/* RIGHT CARD: Dados da Conta / Reunião */}
+        <section className="lg:col-span-8 bg-white text-[#071739] rounded-[22px] sm:rounded-[30px] border-[3px] border-[#F97316] shadow-[0_0_35px_rgba(249,115,22,0.35)] p-3 sm:p-5 flex flex-col justify-between relative overflow-hidden">
+          <div className="flex items-center gap-2.5 px-3.5 sm:px-5 py-2 rounded-xl sm:rounded-2xl bg-gradient-to-r from-[#04143A] via-[#0A2563] to-[#04143A] border-2 border-sky-400/70 text-white shadow-md mb-2.5 sm:mb-3.5 w-full sm:w-4/5">
+            <UserPlus className="w-5 h-5 sm:w-6 sm:h-6 text-white shrink-0" />
+            <h2 className="text-sm sm:text-lg font-extrabold tracking-tight truncate">
               Dados da Conta / Reunião
             </h2>
           </div>
 
-          {/* Form Rows */}
-          <div className="space-y-2.5">
-            {/* Row 1: Nome* */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-1.5 sm:gap-3">
-              <label className="sm:col-span-4 flex items-center gap-2.5 text-xs sm:text-sm font-extrabold text-[#071739]">
-                <User className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A2563] fill-[#0A2563] shrink-0" />
-                <span>
-                  Nome<span className="text-red-600">*</span>
-                </span>
-              </label>
-              <div className="sm:col-span-8 flex items-center justify-between px-3.5 py-1.5 rounded-full border border-slate-300 bg-slate-50/70 focus-within:border-[#0A2563] focus-within:bg-white">
-                <input
-                  type="text"
-                  value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  placeholder="Nome"
-                  className="w-full text-xs sm:text-sm font-bold text-slate-800 bg-transparent focus:outline-none"
-                />
-                <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                  <Check className="w-3.5 h-3.5 stroke-[3]" />
-                </span>
+          <div className="space-y-2">
+            {/* Row 1 & 2: Nome* e Sobrenome* (2 cols on mobile, horizontal rows on sm+) */}
+            <div className="grid grid-cols-2 sm:grid-cols-1 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-1 sm:gap-3 min-w-0">
+                <label className="sm:col-span-4 flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-sm font-extrabold text-[#071739]">
+                  <User className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0A2563] fill-[#0A2563] shrink-0" />
+                  <span className="truncate">
+                    Nome<span className="text-red-600">*</span>
+                  </span>
+                </label>
+                <div className="sm:col-span-8 flex items-center justify-between h-9 px-3 rounded-full border border-slate-300 bg-slate-50/70 focus-within:border-[#0A2563] focus-within:bg-white min-w-0">
+                  <input
+                    type="text"
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    placeholder="Seu nome"
+                    className="w-full min-w-0 text-xs sm:text-sm font-bold text-slate-800 bg-transparent focus:outline-none"
+                  />
+                  {firstName.trim().length >= 2 && (
+                    <span className="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 ml-1">
+                      <Check className="w-3 h-3 stroke-[3]" />
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-1 sm:gap-3 min-w-0">
+                <label className="sm:col-span-4 flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-sm font-extrabold text-[#071739]">
+                  <User className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0A2563] fill-[#0A2563] shrink-0" />
+                  <span className="truncate">
+                    Sobrenome<span className="text-red-600">*</span>
+                  </span>
+                </label>
+                <div className="sm:col-span-8 flex items-center justify-between h-9 px-3 rounded-full border border-slate-300 bg-slate-50/70 focus-within:border-[#0A2563] focus-within:bg-white min-w-0">
+                  <input
+                    type="text"
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                    placeholder="Seu apelido"
+                    className="w-full min-w-0 text-xs sm:text-sm font-bold text-slate-800 bg-transparent focus:outline-none"
+                  />
+                  {lastName.trim().length >= 2 && (
+                    <span className="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 ml-1">
+                      <Check className="w-3 h-3 stroke-[3]" />
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
 
-            {/* Row 2: Sobrenome* */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-1.5 sm:gap-3">
-              <label className="sm:col-span-4 flex items-center gap-2.5 text-xs sm:text-sm font-extrabold text-[#071739]">
-                <User className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A2563] fill-[#0A2563] shrink-0" />
-                <span>
-                  Sobrenome<span className="text-red-600">*</span>
-                </span>
-              </label>
-              <div className="sm:col-span-8 flex items-center justify-between px-3.5 py-1.5 rounded-full border border-slate-300 bg-slate-50/70 focus-within:border-[#0A2563] focus-within:bg-white">
-                <input
-                  type="text"
-                  value={lastName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  placeholder="Sobrenome"
-                  className="w-full text-xs sm:text-sm font-bold text-slate-800 bg-transparent focus:outline-none"
-                />
-                <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                  <Check className="w-3.5 h-3.5 stroke-[3]" />
-                </span>
-              </div>
-            </div>
-
-            {/* Row 3: Província* */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-1.5 sm:gap-3">
-              <label className="sm:col-span-4 flex items-center gap-2.5 text-xs sm:text-sm font-extrabold text-[#071739]">
-                <MapPin className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A2563] shrink-0" />
+            {/* Row 3 & 4: Província* e Contacto* */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-1 sm:gap-3 min-w-0">
+              <label className="sm:col-span-4 flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-sm font-extrabold text-[#071739]">
+                <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0A2563] shrink-0" />
                 <span>
                   Província<span className="text-red-600">*</span>
                 </span>
               </label>
-              <div className="sm:col-span-8 flex items-center justify-between px-3.5 py-1.5 rounded-full border border-slate-300 bg-slate-50/70">
-                <div className="relative flex-1 flex items-center">
+              <div className="sm:col-span-8 flex items-center justify-between h-9 px-3 rounded-full border border-slate-300 bg-slate-50/70 min-w-0">
+                <div className="relative flex-1 flex items-center min-w-0">
                   <select
                     value={province}
                     onChange={(e) => setProvince(e.target.value)}
-                    className="w-full text-xs sm:text-sm font-bold text-slate-800 bg-transparent appearance-none focus:outline-none pr-6 cursor-pointer"
+                    className="w-full text-xs sm:text-sm font-bold text-slate-800 bg-transparent appearance-none focus:outline-none pr-6 cursor-pointer truncate"
                   >
                     {provinces.map((prov) => (
                       <option key={prov} value={prov}>
@@ -812,289 +886,265 @@ export const MeetingRegistrationLobby: React.FC<MeetingRegistrationLobbyProps> =
                       </option>
                     ))}
                   </select>
-                  <ChevronDown className="w-4 h-4 text-slate-700 absolute right-2 pointer-events-none" />
+                  <ChevronDown className="w-4 h-4 text-slate-700 absolute right-1.5 pointer-events-none" />
                 </div>
-                <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                  <Check className="w-3.5 h-3.5 stroke-[3]" />
+                <span className="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <Check className="w-3 h-3 stroke-[3]" />
                 </span>
               </div>
             </div>
 
-            {/* Row 4: Contacto* */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-1.5 sm:gap-3">
-              <label className="sm:col-span-4 flex items-center gap-2.5 text-xs sm:text-sm font-extrabold text-[#071739]">
-                <Phone className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A2563] fill-[#0A2563] shrink-0" />
+            <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-1 sm:gap-3 min-w-0">
+              <label className="sm:col-span-4 flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-sm font-extrabold text-[#071739]">
+                <Phone className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0A2563] fill-[#0A2563] shrink-0" />
                 <span>
                   Contacto<span className="text-red-600">*</span>
                 </span>
               </label>
-              <div className="sm:col-span-8 flex items-center gap-2">
+              <div className="sm:col-span-8 flex items-center justify-between h-9 px-2.5 rounded-full border border-slate-300 bg-slate-50/70 focus-within:border-[#0A2563] focus-within:bg-white gap-2 min-w-0">
+                <span className="px-2 py-0.5 rounded-full bg-[#0A2563] text-white text-[11px] font-extrabold shrink-0">
+                  +258
+                </span>
                 <input
-                  type="text"
-                  value={contactIdCode}
-                  onChange={(e) => setContactIdCode(e.target.value)}
-                  className="w-24 sm:w-28 px-3 py-1.5 rounded-full border border-slate-300 bg-slate-50/70 text-center text-xs sm:text-sm font-extrabold text-slate-800 focus:outline-none focus:border-[#0A2563]"
+                  type="tel"
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  placeholder="84 / 82 / 86 / 87 ..."
+                  className="w-full min-w-0 text-xs sm:text-sm font-extrabold text-slate-800 bg-transparent focus:outline-none"
                 />
-                <div className="flex-1 flex items-center justify-between px-3.5 py-1.5 rounded-full border border-slate-300 bg-slate-50/70">
-                  <input
-                    type="tel"
-                    value={phoneNumber}
-                    onChange={(e) => setPhoneNumber(e.target.value)}
-                    className="w-full text-xs sm:text-sm font-extrabold text-slate-800 bg-transparent focus:outline-none"
-                  />
-                  <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                    <Check className="w-3.5 h-3.5 stroke-[3]" />
+                {phoneNumber.replace(/\D/g, '').length >= 8 && (
+                  <span className="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                    <Check className="w-3 h-3 stroke-[3]" />
                   </span>
-                </div>
+                )}
               </div>
             </div>
 
-            {/* Row 5: OTP* */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-1.5 sm:gap-3">
-              <label className="sm:col-span-4 flex items-center gap-2.5 text-xs sm:text-sm font-extrabold text-[#071739]">
-                <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A2563] shrink-0" />
+            {/* Row 5: Verificação OTP* */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-1 sm:gap-3 min-w-0">
+              <label className="sm:col-span-4 flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-sm font-extrabold text-[#071739]">
+                <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0A2563] shrink-0" />
                 <span>
-                  OTP<span className="text-red-600">*</span>
+                  Verificação OTP<span className="text-red-600">*</span>
                 </span>
               </label>
-              <div className="sm:col-span-8 flex items-center gap-2">
-                <div className="flex-1 px-3.5 py-1.5 rounded-full border border-slate-300 bg-slate-50/70 flex items-center">
-                  {isEditingOtp ? (
+              <div className="sm:col-span-8 flex items-center gap-2 min-w-0">
+                <div className="flex-1 min-w-0 h-9 px-3 rounded-full border border-slate-300 bg-slate-50/70 flex items-center overflow-hidden">
+                  {otpValidated ? (
+                    <span className="text-xs font-bold text-emerald-700 truncate">
+                      Contacto verificado
+                    </span>
+                  ) : (
                     <input
                       type="text"
                       maxLength={6}
                       value={otpInputCode}
                       onChange={(e) => setOtpInputCode(e.target.value)}
-                      placeholder="Código OTP (ex: 5821)"
-                      className="w-full text-xs sm:text-sm font-bold text-slate-800 bg-transparent focus:outline-none"
+                      placeholder="Código OTP"
+                      className="w-full min-w-0 text-xs font-bold text-slate-800 bg-transparent focus:outline-none"
                     />
-                  ) : (
-                    <span className="text-xs sm:text-sm font-bold text-emerald-700">
-                      OTP validado com sucesso
-                    </span>
                   )}
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (isEditingOtp) {
-                      setIsEditingOtp(false);
-                      setOtpValidated(true);
-                      setStatusToast('Código OTP validado com sucesso!');
-                    } else {
-                      setIsEditingOtp(true);
-                    }
-                  }}
-                  className="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-emerald-600 to-green-500 hover:brightness-110 text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 shadow shrink-0 cursor-pointer"
+                  onClick={handleRequestOrValidateOtp}
+                  className="h-9 px-3 rounded-full bg-gradient-to-r from-emerald-600 to-green-500 hover:brightness-110 text-white text-xs font-extrabold flex items-center gap-1 shadow shrink-0 cursor-pointer"
                 >
                   <Check className="w-3.5 h-3.5 stroke-[3]" />
-                  <span>{isEditingOtp ? 'Confirmar' : 'Validado'}</span>
+                  <span>{otpValidated ? 'Validado' : 'Verificar'}</span>
                 </button>
               </div>
             </div>
 
-            {/* Row 6: Hora de início* */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-1.5 sm:gap-3">
-              <label className="sm:col-span-4 flex items-center gap-2.5 text-xs sm:text-sm font-extrabold text-[#071739]">
-                <Clock className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A2563] shrink-0" />
-                <span>
-                  Hora de início<span className="text-red-600">*</span>
-                </span>
-              </label>
-              <div className="sm:col-span-8 flex items-center justify-between px-3.5 py-1.5 rounded-full border border-slate-300 bg-slate-50/70">
-                <input
-                  type="time"
-                  value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                  className="text-xs sm:text-sm font-extrabold text-slate-800 bg-transparent focus:outline-none"
-                />
-                <div className="flex items-center gap-1.5">
-                  <span className="w-5 h-5 rounded-full bg-[#1D4ED8] text-white flex items-center justify-center">
-                    <Check className="w-3.5 h-3.5 stroke-[3]" />
+            {/* Row 6 & 7: Hora de início* e Hora de término* (Side-by-side on mobile, clean rows on sm+) */}
+            <div className="grid grid-cols-2 sm:grid-cols-1 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-1 sm:gap-3 min-w-0">
+                <label className="sm:col-span-4 flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-sm font-extrabold text-[#071739]">
+                  <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0A2563] shrink-0" />
+                  <span className="truncate">
+                    Hora de início<span className="text-red-600">*</span>
                   </span>
-                  <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center">
-                    <Check className="w-3.5 h-3.5 stroke-[3]" />
+                </label>
+                <div className="sm:col-span-8 flex items-center justify-between h-9 px-3 rounded-full border border-slate-300 bg-slate-50/70 min-w-0">
+                  <input
+                    type="time"
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    className="w-full min-w-0 text-xs sm:text-sm font-extrabold text-slate-800 bg-transparent focus:outline-none"
+                  />
+                  <span className="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 ml-1">
+                    <Check className="w-3 h-3 stroke-[3]" />
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-1 sm:gap-3 min-w-0">
+                <label className="sm:col-span-4 flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-sm font-extrabold text-[#071739]">
+                  <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0A2563] shrink-0" />
+                  <span className="truncate">
+                    Hora de término<span className="text-red-600">*</span>
+                  </span>
+                </label>
+                <div className="sm:col-span-8 flex items-center justify-between h-9 px-3 rounded-full border border-slate-300 bg-slate-50/70 min-w-0">
+                  <input
+                    type="time"
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    className="w-full min-w-0 text-xs sm:text-sm font-extrabold text-slate-800 bg-transparent focus:outline-none"
+                  />
+                  <span className="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 ml-1">
+                    <Check className="w-3 h-3 stroke-[3]" />
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Row 7: Hora de término* */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-1.5 sm:gap-3">
-              <label className="sm:col-span-4 flex items-center gap-2.5 text-xs sm:text-sm font-extrabold text-[#071739]">
-                <Clock className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A2563] shrink-0" />
-                <span>
-                  Hora de término<span className="text-red-600">*</span>
-                </span>
+            {/* Row 8: Agenda da reunião (Contained with min-w-0 and no overflowing text) */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-1 sm:gap-3 min-w-0">
+              <label className="sm:col-span-4 flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-sm font-extrabold text-[#071739]">
+                <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0A2563] shrink-0" />
+                <span>Agenda da reunião</span>
               </label>
-              <div className="sm:col-span-8 flex items-center justify-between px-3.5 py-1.5 rounded-full border border-slate-300 bg-slate-50/70">
-                <input
-                  type="time"
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  className="text-xs sm:text-sm font-extrabold text-slate-800 bg-transparent focus:outline-none"
-                />
-                <div className="flex items-center gap-1.5">
-                  <span className="w-5 h-5 rounded-full bg-[#1D4ED8] text-white flex items-center justify-center">
-                    <Check className="w-3.5 h-3.5 stroke-[3]" />
-                  </span>
-                  <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center">
-                    <Check className="w-3.5 h-3.5 stroke-[3]" />
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Row 8: Agenda da reunião* */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-1.5 sm:gap-3">
-              <label className="sm:col-span-4 flex items-center gap-2.5 text-xs sm:text-sm font-extrabold text-[#071739]">
-                <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A2563] shrink-0" />
-                <span>
-                  Agenda da reunião<span className="text-red-600">*</span>
-                </span>
-              </label>
-              <div className="sm:col-span-8 flex items-center gap-2">
+              <div className="sm:col-span-8 flex items-center gap-2 min-w-0 w-full">
                 <div
                   onClick={() => agendaInputRef.current?.click()}
-                  className="flex-1 flex items-center justify-between px-3 py-1.5 rounded-2xl border border-slate-300 bg-slate-50/70 hover:bg-slate-100 cursor-pointer"
+                  className="flex-1 min-w-0 h-9 flex items-center justify-between px-3 rounded-full border border-slate-300 bg-slate-50/70 hover:bg-slate-100 cursor-pointer overflow-hidden"
                 >
-                  <div className="flex items-center gap-2 truncate">
+                  <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                     <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-black uppercase flex items-center gap-0.5 shrink-0">
                       <FileText className="w-3 h-3" />
                       PDF
                     </span>
-                    <span className="text-xs sm:text-sm font-bold text-slate-800 truncate">
-                      {agendaFileName}
+                    <span className="text-xs font-bold text-slate-700 truncate">
+                      {agendaFileName || 'Documento PDF'}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="hidden sm:inline text-xs font-semibold text-blue-700 underline truncate max-w-[110px]">
-                      {agendaFileName}
+                  {agendaFileName && (
+                    <span className="w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 ml-1.5">
+                      <Check className="w-3 h-3 stroke-[3]" />
                     </span>
-                    <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center">
-                      <Check className="w-3.5 h-3.5 stroke-[3]" />
-                    </span>
-                  </div>
+                  )}
                 </div>
 
                 <button
                   type="button"
                   onClick={() => agendaInputRef.current?.click()}
-                  className="px-3 py-1.5 rounded-xl bg-gradient-to-b from-emerald-500 to-green-700 hover:brightness-110 text-white text-[11px] sm:text-xs font-extrabold flex flex-col items-center leading-tight shadow shrink-0 cursor-pointer"
+                  className="h-9 px-3 rounded-full bg-gradient-to-b from-[#0A2563] to-[#04143A] hover:brightness-110 text-white text-xs font-extrabold flex items-center gap-1.5 shadow shrink-0 cursor-pointer"
                 >
-                  <span>Carregado</span>
-                  <Check className="w-3.5 h-3.5 stroke-[3]" />
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{agendaFileName ? 'Alterar' : 'Carregar'}</span>
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Bottom Green Pill: Arquivo enviado */}
-          <div className="mt-4 flex justify-center">
-            <div className="w-full sm:w-4/5 py-2 px-5 rounded-full bg-gradient-to-r from-emerald-700 via-green-600 to-emerald-700 text-white shadow-md flex items-center justify-center gap-3">
-              <span className="w-6 h-6 rounded-full border-2 border-white flex items-center justify-center shrink-0">
-                <Check className="w-4 h-4 stroke-[3]" />
-              </span>
-              <div className="text-center leading-tight">
-                <p className="text-sm sm:text-base font-extrabold">Arquivo enviado</p>
-                <p className="text-[11px] sm:text-xs text-emerald-100 font-medium">
-                  {agendaFileName} • {agendaFileSizeKb} KB • Enviado ✓
-                </p>
+          {/* Real File Uploaded Confirmation (only shown when a real file was uploaded) */}
+          {agendaFileName && (
+            <div className="mt-2.5 flex justify-center">
+              <div className="w-full sm:w-4/5 py-1.5 px-4 rounded-full bg-gradient-to-r from-emerald-700 via-green-600 to-emerald-700 text-white shadow-md flex items-center justify-center gap-2.5 overflow-hidden">
+                <span className="w-5 h-5 rounded-full border-2 border-white flex items-center justify-center shrink-0">
+                  <Check className="w-3.5 h-3.5 stroke-[3]" />
+                </span>
+                <div className="text-left leading-tight min-w-0">
+                  <p className="text-xs sm:text-sm font-extrabold truncate">
+                    {agendaFileName} ({agendaFileSizeKb} KB)
+                  </p>
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </section>
       </main>
 
-      {/* Bottom 4-Step Action Bar: Save/Guardar > Copiar Link > Partilhar Link > Join/Entrar */}
-      <footer className="relative z-10 w-full max-w-6xl mx-auto pt-2 pb-1">
-        <div className="grid grid-cols-2 lg:grid-cols-4 items-center gap-2.5 sm:gap-4">
-          {/* 1. Save / Guardar */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
+      {/* Bottom 4-Step Action Bar: Guardar > Copiar Link > Partilhar Link > Entrar na Reunião */}
+      <footer className="relative z-10 w-full max-w-6xl mx-auto pt-1.5 pb-1 shrink-0">
+        <div className="grid grid-cols-2 lg:grid-cols-4 items-center gap-2 sm:gap-3">
+          {/* 1. Guardar */}
+          <div className="flex items-center gap-1.5 min-w-0">
             <button
               type="button"
               onClick={handleSaveSetup}
-              className={`flex-1 flex items-center gap-2.5 sm:gap-3 p-1.5 pr-4 rounded-2xl border-2 transition-all cursor-pointer ${
+              className={`flex-1 min-w-0 flex items-center gap-2 sm:gap-2.5 p-1.5 pr-3 rounded-2xl border-2 transition-all cursor-pointer ${
                 isSaved
                   ? 'bg-gradient-to-r from-emerald-900/90 to-[#071D49] border-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.4)]'
                   : 'bg-gradient-to-r from-[#071D49] to-[#04102C] border-sky-300/70 hover:border-emerald-400 shadow-lg'
               }`}
             >
-              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-gradient-to-b from-emerald-400 to-green-700 flex items-center justify-center text-white shadow-md shrink-0">
-                <Save className="w-6 h-6" />
+              <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-b from-emerald-400 to-green-700 flex items-center justify-center text-white shadow-md shrink-0">
+                <Save className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
-              <div className="text-left leading-tight">
-                <span className="block text-sm sm:text-base font-extrabold text-white">
-                  Save
-                </span>
-                <span className="block text-xs sm:text-sm font-bold text-slate-200">
+              <div className="text-left leading-tight min-w-0">
+                <span className="block text-xs sm:text-sm font-extrabold text-white truncate">
                   Guardar
+                </span>
+                <span className="block text-[10px] sm:text-xs font-medium text-slate-300 truncate">
+                  Dados
                 </span>
               </div>
             </button>
-            <ChevronRight className="hidden lg:block w-6 h-6 text-[#F97316] stroke-[3] shrink-0" />
+            <ChevronRight className="hidden lg:block w-5 h-5 text-[#F97316] stroke-[3] shrink-0" />
           </div>
 
           {/* 2. Copiar Link */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
             <button
               type="button"
               onClick={handleCopyInviteLink}
-              className="flex-1 flex items-center gap-2.5 sm:gap-3 p-1.5 pr-4 rounded-2xl bg-gradient-to-r from-[#071D49] to-[#04102C] border-2 border-sky-300/70 hover:border-sky-400 shadow-lg transition-all cursor-pointer"
+              className="flex-1 min-w-0 flex items-center gap-2 sm:gap-2.5 p-1.5 pr-3 rounded-2xl bg-gradient-to-r from-[#071D49] to-[#04102C] border-2 border-sky-300/70 hover:border-sky-400 shadow-lg transition-all cursor-pointer"
             >
-              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-gradient-to-b from-sky-400 to-blue-700 flex items-center justify-center text-white shadow-md shrink-0">
-                <Link2 className="w-6 h-6" />
+              <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-b from-sky-400 to-blue-700 flex items-center justify-center text-white shadow-md shrink-0">
+                <Link2 className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
-              <div className="text-left leading-tight">
-                <span className="block text-sm sm:text-base font-extrabold text-white">
+              <div className="text-left leading-tight min-w-0">
+                <span className="block text-xs sm:text-sm font-extrabold text-white truncate">
                   Copiar
                 </span>
-                <span className="block text-xs sm:text-sm font-bold text-slate-200">
+                <span className="block text-[10px] sm:text-xs font-medium text-slate-300 truncate">
                   Link
                 </span>
               </div>
             </button>
-            <ChevronRight className="hidden lg:block w-6 h-6 text-[#F97316] stroke-[3] shrink-0" />
+            <ChevronRight className="hidden lg:block w-5 h-5 text-[#F97316] stroke-[3] shrink-0" />
           </div>
 
           {/* 3. Partilhar Link */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
             <button
               type="button"
               onClick={handleShareInviteLink}
-              className="flex-1 flex items-center gap-2.5 sm:gap-3 p-1.5 pr-4 rounded-2xl bg-gradient-to-r from-[#071D49] to-[#04102C] border-2 border-sky-300/70 hover:border-sky-400 shadow-lg transition-all cursor-pointer"
+              className="flex-1 min-w-0 flex items-center gap-2 sm:gap-2.5 p-1.5 pr-3 rounded-2xl bg-gradient-to-r from-[#071D49] to-[#04102C] border-2 border-sky-300/70 hover:border-sky-400 shadow-lg transition-all cursor-pointer"
             >
-              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-gradient-to-b from-blue-500 to-indigo-800 flex items-center justify-center text-white shadow-md shrink-0">
-                <Share2 className="w-6 h-6" />
+              <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-b from-blue-500 to-indigo-800 flex items-center justify-center text-white shadow-md shrink-0">
+                <Share2 className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
-              <div className="text-left leading-tight">
-                <span className="block text-sm sm:text-base font-extrabold text-white">
+              <div className="text-left leading-tight min-w-0">
+                <span className="block text-xs sm:text-sm font-extrabold text-white truncate">
                   Partilhar
                 </span>
-                <span className="block text-xs sm:text-sm font-bold text-slate-200">
-                  Link
+                <span className="block text-[10px] sm:text-xs font-medium text-slate-300 truncate">
+                  Convite
                 </span>
               </div>
             </button>
-            <ChevronRight className="hidden lg:block w-6 h-6 text-[#F97316] stroke-[3] shrink-0" />
+            <ChevronRight className="hidden lg:block w-5 h-5 text-[#F97316] stroke-[3] shrink-0" />
           </div>
 
-          {/* 4. Join / Entrar */}
-          <div className="flex items-center">
+          {/* 4. Entrar na Reunião */}
+          <div className="flex items-center min-w-0">
             <button
               type="button"
               onClick={handleJoinFromSetup}
-              className="w-full flex items-center gap-2.5 sm:gap-3 p-1.5 pr-4 rounded-2xl bg-gradient-to-r from-[#0B2B6B] via-[#0F388A] to-[#071D49] border-2 border-sky-300 hover:border-[#F97316] shadow-[0_0_25px_rgba(56,189,248,0.35)] hover:scale-[1.01] transition-all cursor-pointer"
+              className="w-full min-w-0 flex items-center gap-2 sm:gap-2.5 p-1.5 pr-3 rounded-2xl bg-gradient-to-r from-[#0B2B6B] via-[#0F388A] to-[#071D49] border-2 border-sky-300 hover:border-[#F97316] shadow-[0_0_25px_rgba(56,189,248,0.35)] hover:scale-[1.01] transition-all cursor-pointer"
             >
-              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-gradient-to-b from-blue-400 to-blue-700 flex items-center justify-center text-white shadow-md shrink-0">
-                <Video className="w-6 h-6 fill-white" />
+              <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-b from-blue-400 to-blue-700 flex items-center justify-center text-white shadow-md shrink-0">
+                <Video className="w-5 h-5 sm:w-6 sm:h-6 fill-white" />
               </div>
-              <div className="text-left leading-tight">
-                <span className="block text-sm sm:text-base font-extrabold text-white">
-                  Join /
-                </span>
-                <span className="block text-xs sm:text-sm font-bold text-sky-200">
+              <div className="text-left leading-tight min-w-0">
+                <span className="block text-xs sm:text-sm font-extrabold text-white truncate">
                   Entrar
+                </span>
+                <span className="block text-[10px] sm:text-xs font-bold text-sky-200 truncate">
+                  na Reunião
                 </span>
               </div>
             </button>

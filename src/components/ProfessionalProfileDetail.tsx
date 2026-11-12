@@ -642,7 +642,7 @@ export const ProfessionalProfileDetail: React.FC<ProfessionalProfileDetailProps>
             className="shrink-0 px-3 py-2 rounded-2xl border-2 border-[#EA580C] bg-[#041638] hover:bg-[#07214E] hover:border-orange-400 active:scale-95 shadow-md transition-all flex items-center gap-2 group cursor-pointer self-start sm:self-center"
           >
             <img
-              src="/assets/aistudio/image_c42de33b.png"
+              src="/assets/aistudio/image_8b1dbfae.png"
               alt="MozFácil Meeting"
               className="w-8 h-8 sm:w-9 sm:h-9 object-contain rounded-lg group-hover:scale-105 transition-transform shrink-0"
             />
@@ -871,7 +871,7 @@ export const ProfessionalProfileDetail: React.FC<ProfessionalProfileDetailProps>
                     className="min-h-[46px] rounded-xl bg-[#041638] hover:bg-[#07214E] border-2 border-[#EA580C] hover:border-orange-400 active:scale-[0.98] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer"
                   >
                     <img
-                      src="/assets/aistudio/image_c42de33b.png"
+                      src="/assets/aistudio/image_8b1dbfae.png"
                       alt="MozFácil Meeting"
                       className="w-5 h-5 object-contain rounded shrink-0"
                     />
@@ -972,7 +972,7 @@ export const ProfessionalProfileDetail: React.FC<ProfessionalProfileDetailProps>
                       className="min-h-[46px] rounded-xl bg-[#041638] hover:bg-[#07214E] border-2 border-[#EA580C] hover:border-orange-400 active:scale-[0.98] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer"
                     >
                       <img
-                        src="/assets/aistudio/image_c42de33b.png"
+                        src="/assets/aistudio/image_8b1dbfae.png"
                         alt="MozFácil Meeting"
                         className="w-5 h-5 object-contain rounded shrink-0"
                       />

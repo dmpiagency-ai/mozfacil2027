@@ -55,6 +55,8 @@ import {
   MeetingAttendanceEntry,
   createAvatarSvg,
   saveMeetingMinuteToFirestore,
+  syncMeetingSessionToFirestore,
+  subscribeToMeetingSession,
   generateSmartSummaryAndDecisions,
   translateTranscriptPtToEn,
   performMeetingTaskCreditDebit,
@@ -81,6 +83,9 @@ interface MozFacilMeetingRoomProps {
   userCredits?: number;
   firebaseUserUid?: string | null;
   userName?: string | null;
+  userPhone?: string | null;
+  userProvince?: string | null;
+  isUserPhoneVerified?: boolean;
   onActivateCreditPackage?: (pkgId: CreditPackageId) => Promise<void>;
 }
 
@@ -106,23 +111,30 @@ function resolveInviteMetadataFromUrl(): {
   start: string;
   end: string;
 } {
+  const now = new Date();
+  const defaultStart = now.toLocaleTimeString('pt-MZ', { hour: '2-digit', minute: '2-digit' });
+  const defaultEnd = new Date(now.getTime() + 60 * 60 * 1000).toLocaleTimeString('pt-MZ', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
   if (typeof window === 'undefined') {
     return {
       mode: 'register_setup',
-      host: 'Pedro Ngale',
+      host: '',
       province: 'Maputo',
-      start: '09:00',
-      end: '10:00',
+      start: defaultStart,
+      end: defaultEnd,
     };
   }
   const params = new URLSearchParams(window.location.search);
   const isInvite = params.get('invite') === '1' || params.get('quickJoin') === '1';
   return {
     mode: isInvite ? 'quick_join' : 'register_setup',
-    host: params.get('host') || 'Pedro Ngale',
+    host: params.get('host') || '',
     province: params.get('province') || 'Maputo',
-    start: params.get('start') || '09:00',
-    end: params.get('end') || '10:00',
+    start: params.get('start') || defaultStart,
+    end: params.get('end') || defaultEnd,
   };
 }
 
@@ -157,6 +169,9 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   userCredits,
   firebaseUserUid,
   userName,
+  userPhone,
+  userProvince,
+  isUserPhoneVerified = false,
   onActivateCreditPackage,
 }) => {
   const [meeting, setMeeting] = useState<MozFacilMeetingSession>(() => {
@@ -169,7 +184,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
 
   // MozFácil Credit Balance (1 Crédito = 1 MT)
   const [creditsBalance, setCreditsBalance] = useState<number>(() =>
-    typeof userCredits === 'number' ? userCredits : 10
+    typeof userCredits === 'number' ? userCredits : 0
   );
 
   useEffect(() => {
@@ -235,10 +250,10 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   const [inviteMeta] = useState(() => resolveInviteMetadataFromUrl());
   const [, setSelectedUserRole] = useState<MeetingUserProfileRole>('Moderador');
 
-  // Room Join / Customization Inputs
+  // Room Join / Customization Inputs (initialized from real authenticated user props)
   const [roomCodeInput, setRoomCodeInput] = useState(meeting.roomCode);
-  const [localUserName, setLocalUserName] = useState(userName || 'Pedro Ngale');
-  const [localUserCity, setLocalUserCity] = useState('Maputo');
+  const [localUserName, setLocalUserName] = useState(userName || '');
+  const [localUserCity, setLocalUserCity] = useState(userProvince || 'Maputo');
 
   // Attendance List (Lista de Presença)
   const [attendanceList, setAttendanceList] = useState<MeetingAttendanceEntry[]>(() => {
@@ -250,14 +265,14 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     return [
       {
         id: 'att_local',
-        name: userName || 'Titular MozFácil',
-        location: 'Maputo',
+        name: userName || 'Participante',
+        location: userProvince || 'Maputo',
         joinedAt: joinTime,
       },
     ];
   });
   const [newAttendeeName, setNewAttendeeName] = useState('');
-  const [newAttendeeLocation, setNewAttendeeLocation] = useState('Maputo');
+  const [newAttendeeLocation, setNewAttendeeLocation] = useState(userProvince || 'Maputo');
   const [isAddingAttendee, setIsAddingAttendee] = useState(false);
 
   // Official Documents State (Declaração, Requerimento, Tradução Juramentada)
@@ -276,7 +291,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [remotePeerStream, setRemotePeerStream] = useState<MediaStream | null>(null);
-  const [remotePeerName, setRemotePeerName] = useState<string>('Convidado Remoto');
+  const [remotePeerName, setRemotePeerName] = useState<string>('Participante Remoto');
   const [isWebRtcConnected, setIsWebRtcConnected] = useState(false);
   const [isLoopbackCallActive] = useState(false);
 
@@ -382,14 +397,51 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
 
   // Keep first attendance record synced with localUserName
   useEffect(() => {
+    if (!localUserName.trim()) return;
     setAttendanceList((prev) =>
       prev.map((item) =>
         item.id === 'att_local'
-          ? { ...item, name: localUserName, location: localUserCity }
+          ? { ...item, name: localUserName.trim(), location: localUserCity }
           : item
       )
     );
   }, [localUserName, localUserCity]);
+
+  // Real-time Firestore room synchronization
+  useEffect(() => {
+    if (!hasCompletedMeetingRegistration) return;
+    const unsubscribe = subscribeToMeetingSession(meeting.roomCode, (remoteData) => {
+      if (remoteData.attendees && remoteData.attendees.length > 0) {
+        setAttendanceList((prev) => {
+          const merged = [...prev];
+          for (const att of remoteData.attendees!) {
+            if (!merged.some((m) => m.id === att.id || m.name === att.name)) {
+              merged.push(att);
+            }
+          }
+          return merged;
+        });
+      }
+      if (typeof remoteData.whiteboardText === 'string' && !whiteboardText) {
+        setWhiteboardText(remoteData.whiteboardText);
+      }
+      setMeeting((prev) => ({
+        ...prev,
+        title: remoteData.title || prev.title,
+        chatMessages:
+          remoteData.chatMessages && remoteData.chatMessages.length > prev.chatMessages.length
+            ? remoteData.chatMessages
+            : prev.chatMessages,
+        transcriptSegments:
+          remoteData.transcriptSegments &&
+          remoteData.transcriptSegments.length > prev.transcriptSegments.length
+            ? remoteData.transcriptSegments
+            : prev.transcriptSegments,
+        minute: remoteData.minute || prev.minute,
+      }));
+    });
+    return () => unsubscribe();
+  }, [meeting.roomCode, hasCompletedMeetingRegistration]);
 
   // =========================================================================
   // 1. REAL CAMERA & MICROPHONE INITIALIZATION (On Explicit User Activation)
@@ -471,7 +523,9 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           }));
         }
       } catch {
-        pushSubtleNotification('Não foi possível ativar a câmara da reunião. Verifique as permissões.');
+        pushSubtleNotification(
+          'Não foi possível ativar a câmara da reunião. Verifique as permissões.'
+        );
       }
     },
     [isMicMuted, isScreenSharing, pushSubtleNotification]
@@ -639,7 +693,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           setRemotePeerName(`${joinedName} • ${joinedCity}`);
 
           // Silent update to participant counter & notification center without intrusive welcome banner
-          pushSubtleNotification(`${joinedName} entrou na sala ${meeting.roomCode}.`, false);
+          pushSubtleNotification(`${joinedName} entrou na reunião.`, false);
 
           const joinTimestamp = new Date().toLocaleTimeString('pt-MZ', {
             hour: '2-digit',
@@ -648,7 +702,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           });
           setAttendanceList((prev) => {
             if (prev.some((a) => a.id === data.senderPeerId)) return prev;
-            return [
+            const nextList = [
               ...prev,
               {
                 id: data.senderPeerId,
@@ -657,6 +711,11 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                 joinedAt: joinTimestamp,
               },
             ];
+            syncMeetingSessionToFirestore({
+              roomCode: meeting.roomCode,
+              attendees: nextList,
+            }).catch(() => {});
+            return nextList;
           });
 
           const pc = setupPeerConnectionForRoom(channel, `${joinedName} • ${joinedCity}`);
@@ -666,7 +725,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           channel.postMessage({
             type: 'webrtc_offer',
             senderPeerId: localPeerIdRef.current,
-            userName: localUserName,
+            userName: localUserName || 'Participante',
             userCity: localUserCity,
             sdp: offer,
           });
@@ -700,7 +759,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           channel.postMessage({
             type: 'webrtc_answer',
             senderPeerId: localPeerIdRef.current,
-            userName: localUserName,
+            userName: localUserName || 'Participante',
             userCity: localUserCity,
             sdp: answer,
           });
@@ -756,7 +815,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     channel.postMessage({
       type: 'peer_join',
       senderPeerId: localPeerIdRef.current,
-      userName: localUserName,
+      userName: localUserName || 'Participante',
       userCity: localUserCity,
     });
 
@@ -857,7 +916,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
 
       const newSeg: MeetingTranscriptSegment = {
         id: `seg_${Date.now()}`,
-        speakerName: localUserName,
+        speakerName: localUserName || 'Participante',
         text: cleaned,
         translatedText: translated,
         timestamp: nowTime,
@@ -874,6 +933,11 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           transcriptSegments: nextSegments,
         });
         saveMeetingMinuteToFirestore(prev.id, updatedMinute).catch(() => {});
+        syncMeetingSessionToFirestore({
+          roomCode: prev.roomCode,
+          transcriptSegments: nextSegments,
+          minute: updatedMinute,
+        }).catch(() => {});
         return {
           ...prev,
           transcriptSegments: nextSegments,
@@ -985,7 +1049,11 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     setIsVideoEnabled((prev) => {
       const next = !prev;
       if (next) {
-        if (localStream && localStream.getVideoTracks().length > 0 && localStream.getVideoTracks().some((t) => t.readyState === 'live')) {
+        if (
+          localStream &&
+          localStream.getVideoTracks().length > 0 &&
+          localStream.getVideoTracks().some((t) => t.readyState === 'live')
+        ) {
           localStream.getVideoTracks().forEach((track) => {
             track.enabled = true;
           });
@@ -1110,12 +1178,13 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   };
 
   const handleSendEmojiReaction = (emoji: string) => {
-    setActiveReaction(`${localUserName}: ${emoji}`);
+    const displaySender = localUserName || 'Participante';
+    setActiveReaction(`${displaySender}: ${emoji}`);
     setIsReactionMenuOpen(false);
     broadcastChannelRef.current?.postMessage({
       type: 'reaction_sync',
       senderPeerId: localPeerIdRef.current,
-      userName: localUserName,
+      userName: displaySender,
       emoji,
     });
   };
@@ -1124,7 +1193,9 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     setIsHandRaised((prev) => {
       const next = !prev;
       pushSubtleNotification(
-        next ? `${localUserName} pediu a palavra (Mão levantada).` : 'Mão baixada.'
+        next
+          ? `${localUserName || 'Participante'} pediu a palavra (Mão levantada).`
+          : 'Mão baixada.'
       );
       return next;
     });
@@ -1141,7 +1212,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     setMeeting((prev) => ({
       ...prev,
       participants: prev.participants.map((p) =>
-        p.id === 'part_pedro' ? { ...p, avatarUrl: photoDataUrl } : p
+        p.id === 'part_local' ? { ...p, avatarUrl: photoDataUrl } : p
       ),
     }));
   };
@@ -1155,15 +1226,22 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       minute: '2-digit',
       second: '2-digit',
     });
-    setAttendanceList((prev) => [
-      ...prev,
-      {
-        id: `att_${Date.now()}`,
-        name: newAttendeeName.trim(),
-        location: newAttendeeLocation.trim() || 'Moçambique',
-        joinedAt: joinTimestamp,
-      },
-    ]);
+    setAttendanceList((prev) => {
+      const nextList = [
+        ...prev,
+        {
+          id: `att_${Date.now()}`,
+          name: newAttendeeName.trim(),
+          location: newAttendeeLocation.trim() || 'Moçambique',
+          joinedAt: joinTimestamp,
+        },
+      ];
+      syncMeetingSessionToFirestore({
+        roomCode: meeting.roomCode,
+        attendees: nextList,
+      }).catch(() => {});
+      return nextList;
+    });
     setNewAttendeeName('');
     setIsAddingAttendee(false);
     pushSubtleNotification('Participante registado na Lista de Presença.');
@@ -1179,8 +1257,8 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     const newMsg: MeetingChatMessage = {
       id: `chat_${Date.now()}`,
       roomCode: meeting.roomCode,
-      senderId: 'part_pedro',
-      senderName: localUserName,
+      senderId: firebaseUserUid || 'part_local',
+      senderName: localUserName || 'Participante',
       senderRole: 'moderator',
       senderLocation: localUserCity,
       category,
@@ -1199,12 +1277,21 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           transcriptSegments: prev.transcriptSegments,
         });
         saveMeetingMinuteToFirestore(prev.id, updatedMinute).catch(() => {});
+        syncMeetingSessionToFirestore({
+          roomCode: prev.roomCode,
+          chatMessages: nextChat,
+          minute: updatedMinute,
+        }).catch(() => {});
         return {
           ...prev,
           chatMessages: nextChat,
           minute: updatedMinute,
         };
       }
+      syncMeetingSessionToFirestore({
+        roomCode: prev.roomCode,
+        chatMessages: nextChat,
+      }).catch(() => {});
       return {
         ...prev,
         chatMessages: nextChat,
@@ -1229,6 +1316,11 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         transcriptSegments: prev.transcriptSegments,
       });
       saveMeetingMinuteToFirestore(prev.id, updatedMinute).catch(() => {});
+      syncMeetingSessionToFirestore({
+        roomCode: prev.roomCode,
+        chatMessages: nextChat,
+        minute: updatedMinute,
+      }).catch(() => {});
       broadcastChannelRef.current?.postMessage({
         type: 'minute_sync',
         senderPeerId: localPeerIdRef.current,
@@ -1245,12 +1337,19 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   };
 
   const handleLikeChatMessage = (messageId: string) => {
-    setMeeting((prev) => ({
-      ...prev,
-      chatMessages: prev.chatMessages.map((m) =>
+    setMeeting((prev) => {
+      const nextChat = prev.chatMessages.map((m) =>
         m.id === messageId ? { ...m, likes: m.likes + 1 } : m
-      ),
-    }));
+      );
+      syncMeetingSessionToFirestore({
+        roomCode: prev.roomCode,
+        chatMessages: nextChat,
+      }).catch(() => {});
+      return {
+        ...prev,
+        chatMessages: nextChat,
+      };
+    });
   };
 
   // =========================================================================
@@ -1262,7 +1361,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     ): Promise<{ success: boolean; remainingCredits: number; error?: string }> => {
       const result = await performMeetingTaskCreditDebit({
         userId: firebaseUserUid || null,
-        userName: localUserName,
+        userName: localUserName || 'Participante',
         currentBalance: creditsBalance,
         taskType,
       });
@@ -1326,7 +1425,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       exportOfficialMeetingDocumentAsPdf({
         docType,
         meetingTitle: meeting.title,
-        authorName: localUserName,
+        authorName: localUserName || 'Participante',
         recipientOrEntity: docRecipient,
         bodyText: docBodyText,
         translatedBodyText:
@@ -1354,6 +1453,10 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         transcriptSegments: prev.transcriptSegments,
       });
       saveMeetingMinuteToFirestore(prev.id, updatedMinute).catch(() => {});
+      syncMeetingSessionToFirestore({
+        roomCode: prev.roomCode,
+        minute: updatedMinute,
+      }).catch(() => {});
       broadcastChannelRef.current?.postMessage({
         type: 'minute_sync',
         senderPeerId: localPeerIdRef.current,
@@ -1377,6 +1480,10 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       minute: updated,
     }));
     saveMeetingMinuteToFirestore(meeting.id, updated).catch(() => {});
+    syncMeetingSessionToFirestore({
+      roomCode: meeting.roomCode,
+      minute: updated,
+    }).catch(() => {});
     broadcastChannelRef.current?.postMessage({
       type: 'minute_sync',
       senderPeerId: localPeerIdRef.current,
@@ -1420,21 +1527,21 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   const handleApplyRoomJoin = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanedCode =
-      roomCodeInput.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '') || 'SALA-01';
+      roomCodeInput.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '') || meeting.roomCode;
 
     setMeeting((prev) => ({
       ...prev,
       roomCode: cleanedCode,
       participants: prev.participants.map((p) =>
-        p.id === 'part_pedro'
+        p.id === 'part_local'
           ? {
               ...p,
-              name: localUserName.trim() || 'Titular',
+              name: localUserName.trim() || 'Participante',
               location: localUserCity.trim() || 'Maputo',
               avatarUrl:
                 localProfilePhotoUrl ||
                 createAvatarSvg(
-                  (localUserName.trim() || 'TM').slice(0, 2),
+                  (localUserName.trim() || 'MP').slice(0, 2),
                   '#EA580C',
                   '#F97316'
                 ),
@@ -1459,12 +1566,12 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
 
   const handleGenerateRandomRoom = () => {
     const randNum = Math.floor(1000 + Math.random() * 9000);
-    const nextCode = `SALA-${randNum}`;
+    const nextCode = `MF-${randNum}`;
     setRoomCodeInput(nextCode);
   };
 
   const handleCompleteRegistrationAndJoin = (regData: MeetingRegistrationData) => {
-    const fullName = `${regData.firstName} ${regData.lastName}`.trim() || 'Pedro Ngale';
+    const fullName = `${regData.firstName} ${regData.lastName}`.trim() || 'Participante';
     const selectedCity = regData.province || 'Maputo';
     const joinTimestamp = new Date().toLocaleTimeString('pt-MZ', {
       hour: '2-digit',
@@ -1476,18 +1583,17 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     setLocalUserCity(selectedCity);
     setSelectedUserRole(regData.profileRole);
 
-    setAttendanceList((prev) =>
-      prev.map((item) =>
-        item.id === 'att_local'
-          ? {
-              ...item,
-              name: fullName,
-              location: selectedCity,
-              joinedAt: joinTimestamp,
-            }
-          : item
-      )
+    const updatedAttendees: MeetingAttendanceEntry[] = attendanceList.map((item) =>
+      item.id === 'att_local'
+        ? {
+            ...item,
+            name: fullName,
+            location: selectedCity,
+            joinedAt: joinTimestamp,
+          }
+        : item
     );
+    setAttendanceList(updatedAttendees);
 
     setMeeting((prev) => {
       const nextSlides: MeetingSlide[] = regData.agendaDataUrl
@@ -1509,37 +1615,43 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           ]
         : prev.slides;
 
+      const nextMinute: MeetingMinuteData = {
+        ...prev.minute,
+        startTime: regData.startTime || prev.minute.startTime,
+        endTime: regData.endTime || prev.minute.endTime,
+        moderatorName:
+          regData.profileRole === 'Moderador' ? fullName : prev.minute.moderatorName,
+        secretaryName:
+          regData.profileRole === 'Secretário' ? fullName : prev.minute.secretaryName,
+      };
+
+      syncMeetingSessionToFirestore({
+        roomCode: prev.roomCode,
+        title: prev.title,
+        attendees: updatedAttendees,
+        minute: nextMinute,
+      }).catch(() => {});
+
       return {
         ...prev,
         slides: nextSlides,
         currentSlideIndex: 0,
-        minute: {
-          ...prev.minute,
-          startTime: regData.startTime || prev.minute.startTime,
-          endTime: regData.endTime || prev.minute.endTime,
-          locationOrMode: `${selectedCity} • MozFácil Meeting`,
-          moderatorName:
-            regData.profileRole === 'Moderador' ? fullName : prev.minute.moderatorName,
-          secretaryName:
-            regData.profileRole === 'Secretário' ? fullName : prev.minute.secretaryName,
-        },
+        minute: nextMinute,
       };
     });
 
     setHasCompletedMeetingRegistration(true);
     // Do NOT show the intrusive green welcome banner or automatically turn on camera on join
-    pushSubtleNotification(`Sessão iniciada na sala ${meeting.roomCode}.`, false);
+    pushSubtleNotification(`Sessão iniciada por ${fullName}.`, false);
   };
 
   const localSlot = attendanceList[0] || {
     id: 'att_local',
-    name: localUserName,
+    name: localUserName || 'Participante',
     location: localUserCity,
     joinedAt: currentTimeStr,
   };
-  const remoteSlot1 = attendanceList[1] || null;
-  const remoteSlot2 = attendanceList[2] || null;
-  const remoteSlot3 = attendanceList[3] || null;
+  const remoteParticipants = attendanceList.slice(1);
 
   if (!hasCompletedMeetingRegistration) {
     return (
@@ -1547,6 +1659,9 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         initialMode={inviteMeta.mode}
         roomCode={meeting.roomCode}
         defaultUserName={localUserName}
+        defaultUserPhone={userPhone}
+        defaultUserProvince={userProvince || localUserCity}
+        isPhoneVerified={isUserPhoneVerified}
         invitedByHostName={inviteMeta.host}
         invitedByProvince={inviteMeta.province}
         invitedStartTime={inviteMeta.start}
@@ -1568,27 +1683,31 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       />
 
       {/* ===================================================================== */}
-      {/* 1. COMPACT MAIN MEETING HEADER                                        */}
+      {/* 1. COMPACT MAIN MEETING HEADER (Faithful MF Logo)                     */}
       {/* ===================================================================== */}
       <header className="relative z-40 px-3 sm:px-5 py-2 bg-[#0B1220] border-b border-white/10 shrink-0">
         <div className="flex items-center justify-between gap-2 max-w-5xl mx-auto">
-          {/* Left: MF Branding */}
+          {/* Left: Faithful MozFácil Meeting Logo */}
           <button
             type="button"
             onClick={onBackToApp}
             className="flex items-center gap-2 pr-2.5 border-r border-white/15 hover:opacity-90 transition-opacity cursor-pointer shrink-0"
             title="Voltar ao MozFácil"
           >
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#F97316] to-[#EA580C] flex items-center justify-center shadow-md">
-              <span className="text-sm font-black tracking-tighter text-white">MF</span>
+            <div className="w-10 h-8 rounded-xl bg-white px-1 py-0.5 flex items-center justify-center shadow-md border border-white/80">
+              <img
+                src="/assets/aistudio/image_8b1dbfae.png"
+                alt="MozFácil Meeting"
+                className="w-full h-full object-contain"
+              />
             </div>
             <div className="hidden xs:flex flex-col items-start leading-none">
               <span className="text-xs font-extrabold text-white tracking-tight">MozFácil</span>
-              <span className="text-[10px] font-medium text-slate-400">Reunião</span>
+              <span className="text-[10px] font-semibold text-orange-400">Meeting</span>
             </div>
           </button>
 
-          {/* Center: Meeting Duration & Room Code */}
+          {/* Center: Meeting Duration */}
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10">
             <span
               className={`w-2 h-2 rounded-full ${
@@ -1782,12 +1901,9 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       {/* 2. MAIN WORKSPACE (Topic Bar + Participants Grid + Stage + Toolbar)   */}
       {/* ===================================================================== */}
       <main className="relative flex-1 min-h-0 px-3 sm:px-5 py-2 flex flex-col justify-between gap-2 max-w-5xl mx-auto w-full overflow-y-auto">
-        {/* Compact Meeting Topic & Contract Status Bar */}
-        <div className="shrink-0 w-full rounded-2xl bg-[#111927] border border-white/10 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+        {/* Clean Meeting Topic Bar (No repetitive room code or duplicate contract buttons) */}
+        <div className="shrink-0 w-full rounded-2xl bg-[#111927] border border-white/10 px-3.5 py-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <span className="px-2 py-0.5 rounded-md bg-[#1E3A8A] text-[10px] font-bold text-blue-200 shrink-0">
-              {meeting.roomCode}
-            </span>
             {isEditingTopic ? (
               <input
                 type="text"
@@ -1801,9 +1917,21 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                     minute: { ...prev.minute, title: nextTitle },
                   }));
                 }}
-                onBlur={() => setIsEditingTopic(false)}
+                onBlur={() => {
+                  setIsEditingTopic(false);
+                  syncMeetingSessionToFirestore({
+                    roomCode: meeting.roomCode,
+                    title: meeting.title,
+                  }).catch(() => {});
+                }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') setIsEditingTopic(false);
+                  if (e.key === 'Enter') {
+                    setIsEditingTopic(false);
+                    syncMeetingSessionToFirestore({
+                      roomCode: meeting.roomCode,
+                      title: meeting.title,
+                    }).catch(() => {});
+                  }
                 }}
                 className="flex-1 bg-transparent text-xs sm:text-sm font-bold text-white focus:outline-none border-b border-[#F97316]"
               />
@@ -1819,30 +1947,15 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsPaymentModalOpen(true)}
-              className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-[#EA580C] to-[#F97316] hover:opacity-95 text-white text-[11px] font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
-            >
-              <Handshake className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {meeting.contractRecord || meeting.isPaid
-                  ? 'Contrato Homologado'
-                  : 'Fechar Contrato'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsPaymentModalOpen(true)}
-              className="px-2.5 py-1 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-amber-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-              title="Saldo de créditos"
-            >
-              <Coins className="w-3 h-3 text-[#F97316]" />
-              <span>{creditsBalance} Créd.</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setIsPaymentModalOpen(true)}
+            className="px-2.5 py-1 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-amber-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+            title="Saldo de créditos"
+          >
+            <Coins className="w-3 h-3 text-[#F97316]" />
+            <span>{creditsBalance} Créd.</span>
+          </button>
         </div>
 
         {/* Live Subtitle Strip when Tradução is active */}
@@ -1868,9 +1981,11 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         {/* PARTICIPANTS AREA & MAIN PRESENTATION / SHARED SCREEN STAGE       */}
         {/* ----------------------------------------------------------------- */}
         <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-y-auto">
-          {/* Organized Responsive Participant Cards Grid (2 columns on mobile, 4 on desktop) */}
+          {/* Dynamic Real Participant Cards Grid (No fake 'Convidado • Sala' or 'Participante 3 Offline' placeholders) */}
           <div
-            className={`grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0 ${
+            className={`grid grid-cols-2 ${
+              remoteParticipants.length >= 2 ? 'sm:grid-cols-4' : 'sm:grid-cols-2'
+            } gap-2.5 shrink-0 ${
               boardOverlay === 'none' &&
               !isScreenSharing &&
               meeting.slides.length === 0 &&
@@ -1879,7 +1994,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                 : 'h-[136px] sm:h-[148px]'
             }`}
           >
-            {/* Card 1: Local Participant (Active Speaker Ring when speaking) */}
+            {/* Card 1: Local Authenticated/Registered Participant */}
             <div
               className={`relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 transition-all flex flex-col justify-between ${
                 micVolumeLevel > 15
@@ -1940,7 +2055,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
                   <span className="text-[11px] font-bold text-white truncate">
-                    {localSlot.name} (Eu)
+                    {localSlot.name}
                   </span>
                 </div>
                 {isMicMuted ? (
@@ -1955,116 +2070,70 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
               </div>
             </div>
 
-            {/* Card 2: Remote Peer / Second Participant */}
-            <div
-              onClick={() => {
-                if (!remoteSlot1 && !isWebRtcConnected) setIsRoomLobbyOpen(true);
-              }}
-              className={`relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 transition-all flex flex-col justify-between ${
-                isWebRtcConnected ? 'border-emerald-400/70' : 'border-white/15 cursor-pointer'
-              }`}
-            >
-              {isWebRtcConnected && remotePeerStream ? (
+            {/* Active WebRTC Remote Stream Card (when connected) */}
+            {isWebRtcConnected && remotePeerStream && (
+              <div className="relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 border-emerald-400/70 transition-all flex flex-col justify-between">
                 <video
                   ref={remoteVideoTopLeftRef}
                   autoPlay
                   playsInline
                   className="w-full h-full object-cover"
                 />
-              ) : (
+                <div className="absolute bottom-2 inset-x-2 px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                    <span className="text-[11px] font-bold text-white truncate">
+                      {remotePeerName}
+                    </span>
+                  </div>
+                  <span className="text-[9px] font-semibold text-emerald-300 shrink-0">
+                    Online
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Dynamically Joined Participants from Attendance List */}
+            {remoteParticipants.slice(0, 3).map((part) => (
+              <div
+                key={part.id}
+                className="relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 border-white/15 flex flex-col justify-between"
+              >
                 <div className="w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-b from-[#17233B] to-[#0E1626]">
                   <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#1E3A8A] border-2 border-white/60 flex items-center justify-center text-white font-black text-base sm:text-lg shadow-md">
-                    {remoteSlot1 ? remoteSlot1.name.slice(0, 2).toUpperCase() : 'MP'}
+                    {part.name.slice(0, 2).toUpperCase()}
                   </div>
                 </div>
-              )}
-
-              <div className="absolute bottom-2 inset-x-2 px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      isWebRtcConnected || remoteSlot1 ? 'bg-emerald-400' : 'bg-slate-400'
-                    }`}
-                  />
-                  <span className="text-[11px] font-bold text-white truncate">
-                    {isWebRtcConnected
-                      ? remotePeerName
-                      : remoteSlot1
-                        ? remoteSlot1.name
-                        : 'Convidado • Sala'}
+                <div className="absolute bottom-2 inset-x-2 px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                    <span className="text-[11px] font-bold text-white truncate">
+                      {part.name}
+                    </span>
+                  </div>
+                  <span className="text-[9px] font-semibold text-emerald-300 shrink-0">
+                    {part.location}
                   </span>
                 </div>
-                <span className="text-[9px] font-semibold text-slate-300 shrink-0">
-                  {isWebRtcConnected || remoteSlot1 ? 'Online' : 'Aguardar'}
-                </span>
               </div>
-            </div>
+            ))}
 
-            {/* Card 3: Participant 3 */}
-            <div
-              onClick={() =>
-                setActiveContextualPanel((prev) =>
-                  prev === 'calendario' ? null : 'calendario'
-                )
-              }
-              className="relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 border-white/15 flex flex-col justify-between cursor-pointer hover:border-white/30 transition-colors"
-            >
-              <div className="w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-b from-[#17233B] to-[#0E1626]">
-                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#0F295A] border-2 border-white/50 flex items-center justify-center text-white font-black text-base sm:text-lg shadow-md">
-                  {remoteSlot2 ? (
-                    remoteSlot2.name.slice(0, 2).toUpperCase()
-                  ) : (
-                    <Users className="w-6 h-6 text-blue-300" />
-                  )}
-                </div>
-              </div>
-              <div className="absolute bottom-2 inset-x-2 px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      remoteSlot2 ? 'bg-emerald-400' : 'bg-slate-500'
-                    }`}
-                  />
-                  <span className="text-[11px] font-bold text-white truncate">
-                    {remoteSlot2 ? remoteSlot2.name : 'Participante 3'}
+            {/* Single Clean Invite Action Card when room has space */}
+            {remoteParticipants.length === 0 && !isWebRtcConnected && (
+              <div
+                onClick={() => setIsRoomLobbyOpen(true)}
+                className="relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 border-dashed border-white/20 flex flex-col justify-between cursor-pointer hover:border-[#F97316]/60 transition-colors"
+              >
+                <div className="w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-b from-[#17233B] to-[#0E1626] gap-1.5">
+                  <div className="w-12 h-12 rounded-full bg-white/5 border border-white/20 flex items-center justify-center text-[#F97316]">
+                    <UserPlus className="w-5 h-5" />
+                  </div>
+                  <span className="text-[11px] font-bold text-slate-300">
+                    Convidar Participante
                   </span>
                 </div>
-                <span className="text-[9px] font-semibold text-slate-400 shrink-0">
-                  {remoteSlot2 ? 'Online' : 'Offline'}
-                </span>
               </div>
-            </div>
-
-            {/* Card 4: Participant 4 / Invite Card */}
-            <div
-              onClick={() => setIsRoomLobbyOpen(true)}
-              className="relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 border-white/15 flex flex-col justify-between cursor-pointer hover:border-[#F97316]/60 transition-colors"
-            >
-              <div className="w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-b from-[#17233B] to-[#0E1626]">
-                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white/5 border-2 border-dashed border-white/30 flex items-center justify-center text-[#F97316] font-black text-base sm:text-lg">
-                  {remoteSlot3 ? (
-                    remoteSlot3.name.slice(0, 2).toUpperCase()
-                  ) : (
-                    <UserPlus className="w-6 h-6" />
-                  )}
-                </div>
-              </div>
-              <div className="absolute bottom-2 inset-x-2 px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      remoteSlot3 ? 'bg-emerald-400' : 'bg-[#F97316]'
-                    }`}
-                  />
-                  <span className="text-[11px] font-bold text-white truncate">
-                    {remoteSlot3 ? remoteSlot3.name : 'Convidar'}
-                  </span>
-                </div>
-                <span className="text-[9px] font-semibold text-slate-300 shrink-0">
-                  {remoteSlot3 ? 'Online' : '+ Sala'}
-                </span>
-              </div>
-            </div>
+            )}
           </div>
 
           {/* Active Shared Screen, Presentation, Acta, Chat, or Official Document Stage */}
@@ -2120,7 +2189,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                   <MeetingChatPanel
                     roomCode={meeting.roomCode}
                     messages={meeting.chatMessages}
-                    currentUserName={localUserName}
+                    currentUserName={localUserName || 'Participante'}
                     currentUserRole="moderator"
                     currentUserLocation={localUserCity}
                     onSendMessage={handleSendChatMessage}
@@ -2201,7 +2270,9 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                     onChangeStageMode={handleChangeStageMode}
                     activeCameraStream={localStream || remotePeerStream}
                     activeCameraLabel={
-                      localStream ? `${localUserName} (A sua câmara)` : remotePeerName
+                      localStream
+                        ? `${localUserName || 'Participante'} (A sua câmara)`
+                        : remotePeerName
                     }
                     onSwitchCameraFacing={handleSwitchCameraFacing}
                     cameraFacingMode={cameraFacingMode}
@@ -2219,7 +2290,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
               activeSection={activeContextualPanel}
               onChangeSection={(sec) => setActiveContextualPanel(sec)}
               onClose={() => setActiveContextualPanel(null)}
-              currentParticipantName={localUserName}
+              currentParticipantName={localUserName || 'Participante'}
               currentAvatarUrl={localProfilePhotoUrl}
               onSaveProfilePhoto={handleSaveProfilePhotoFromCamera}
               onNotify={(msg) => pushSubtleNotification(msg)}
@@ -2248,34 +2319,6 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                   className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300"
                 >
                   <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Quick Section Switcher: Câmara | Galeria | Documentos */}
-              <div className="flex items-center gap-1.5 bg-[#0b111a] p-1 rounded-xl border border-white/10 w-fit">
-                <button
-                  type="button"
-                  onClick={() => setActiveContextualPanel('camara')}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 text-slate-300 hover:text-white"
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>Câmara</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveContextualPanel('galeria')}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 text-slate-300 hover:text-white"
-                >
-                  <ImageIcon className="w-3.5 h-3.5" />
-                  <span>Galeria</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveContextualPanel('documentos')}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-[#ea580c] text-white shadow"
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>Documentos</span>
                 </button>
               </div>
 
@@ -2425,8 +2468,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                       Calendário e Lista de Presença ({attendanceList.length})
                     </h3>
                     <p className="text-[11px] text-slate-400">
-                      Horário: {meeting.minute.startTime} – {meeting.minute.endTime} • Sala{' '}
-                      {meeting.roomCode}
+                      Horário: {meeting.minute.startTime} – {meeting.minute.endTime}
                     </p>
                   </div>
                 </div>
@@ -2608,7 +2650,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
             </div>
           )}
 
-          {/* SEPARATE EXPANDABLE MEETING NOTES SECTION (Preserves saved notes without occupying main screen by default) */}
+          {/* SEPARATE EXPANDABLE MEETING NOTES SECTION */}
           {activeContextualPanel === 'notas' && (
             <div className="bg-[#111926] border border-white/15 rounded-2xl shadow-2xl p-4 space-y-3 text-white">
               <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
@@ -2627,6 +2669,10 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                     onClick={() => {
                       if (whiteboardText.trim()) {
                         handleAddTranscriptSegment(whiteboardText.trim());
+                        syncMeetingSessionToFirestore({
+                          roomCode: meeting.roomCode,
+                          whiteboardText: whiteboardText.trim(),
+                        }).catch(() => {});
                         pushSubtleNotification('Notas adicionadas à Acta da Reunião.');
                       }
                     }}
@@ -2647,6 +2693,12 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                 rows={4}
                 value={whiteboardText}
                 onChange={(e) => setWhiteboardText(e.target.value)}
+                onBlur={() => {
+                  syncMeetingSessionToFirestore({
+                    roomCode: meeting.roomCode,
+                    whiteboardText,
+                  }).catch(() => {});
+                }}
                 placeholder="Escreva aqui os apontamentos da reunião..."
                 className="w-full p-3 rounded-xl bg-[#090E17] border border-white/15 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#F97316]"
               />
@@ -2660,7 +2712,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                 <div className="flex items-center gap-2">
                   <Bell className="w-4 h-4 text-[#F97316]" />
                   <h3 className="text-xs sm:text-sm font-black text-white">
-                    Registo de Atividade da Sala
+                    Registo de Atividade
                   </h3>
                 </div>
                 <button
@@ -2803,7 +2855,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
             </div>
           )}
 
-          {/* Secondary Quick Bar: Notas da Reunião, Acta, Gravação & Expand/Collapse Toggle */}
+          {/* Secondary Quick Bar: Notas da Reunião, Gravar & Ferramentas Toggle */}
           <div className="flex items-center justify-between gap-2 px-1">
             <div className="flex items-center gap-1.5 overflow-x-auto">
               <button
@@ -2822,21 +2874,6 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                 {whiteboardText.trim().length > 0 && (
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                 )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  setBoardOverlay((prev) => (prev === 'acta' ? 'none' : 'acta'))
-                }
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
-                  boardOverlay === 'acta'
-                    ? 'bg-[#EA580C] border-orange-300 text-white'
-                    : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
-                }`}
-              >
-                <FileText className="w-3.5 h-3.5 text-amber-400" />
-                <span>Acta</span>
               </button>
 
               <button
@@ -3031,7 +3068,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div>
                 <h3 className="text-base font-black text-white">
-                  Convidar e Definições da Sala
+                  Convidar e Definições da Reunião
                 </h3>
                 <p className="text-xs text-slate-300">
                   Partilhe o link para outros participantes entrarem na reunião
@@ -3078,7 +3115,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
               </a>
             </div>
 
-            {/* Form to customize user name & room */}
+            {/* Form to customize user name & meeting identifier */}
             <form onSubmit={handleApplyRoomJoin} className="space-y-3 border-t border-white/10 pt-3">
               <div className="grid grid-cols-2 gap-2">
                 <div>
@@ -3087,6 +3124,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                     type="text"
                     value={localUserName}
                     onChange={(e) => setLocalUserName(e.target.value)}
+                    placeholder="Nome completo"
                     className="w-full bg-[#070D19] border border-white/20 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-400"
                   />
                 </div>
@@ -3104,7 +3142,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-bold text-slate-200">
-                    Código da Sala:
+                    Identificador da Reunião:
                   </label>
                   <button
                     type="button"
@@ -3112,7 +3150,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                     className="text-[11px] font-bold text-orange-400 hover:underline flex items-center gap-1 cursor-pointer"
                   >
                     <RefreshCw className="w-3 h-3" />
-                    <span>Nova Sala</span>
+                    <span>Gerar Novo</span>
                   </button>
                 </div>
                 <input

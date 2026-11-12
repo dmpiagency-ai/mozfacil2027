@@ -196,7 +196,7 @@ const AnimatedFloatingMeetingButton: React.FC<{ onOpenMeeting: () => void }> = (
       >
         <div className="relative">
           <img
-            src="/assets/aistudio/image_c42de33b.png"
+            src="/assets/aistudio/image_8b1dbfae.png"
             alt="MozFácil Meeting"
             className="w-10 h-10 sm:w-12 sm:h-12 object-contain rounded-xl group-hover:scale-105 transition-transform shrink-0"
           />
@@ -3579,6 +3579,9 @@ export default function App() {
               userCredits={mozUser?.creditsBalance}
               firebaseUserUid={firebaseUser?.uid || null}
               userName={mozUser?.displayName || firebaseUser?.displayName || null}
+              userPhone={mozUser?.whatsapp || firebaseUser?.phoneNumber || null}
+              userProvince={mozUser?.province || null}
+              isUserPhoneVerified={Boolean(mozUser?.phoneVerified || firebaseUser?.phoneNumber)}
               onActivateCreditPackage={async (pkgId) => {
                 if (!firebaseUser || !mozUser) return;
                 await activateCreditPackage({
