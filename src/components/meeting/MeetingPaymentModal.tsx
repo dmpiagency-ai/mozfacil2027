@@ -27,6 +27,7 @@ import {
   printOrExportContractAsDocument,
   printOrExportActaAsDocument,
 } from '../../services/meetingService';
+import { toUserFriendlyError } from '../../firebase';
 
 interface MeetingPaymentModalProps {
   meetingId: string;
@@ -144,7 +145,7 @@ export const MeetingPaymentModal: React.FC<MeetingPaymentModalProps> = ({
       onPaymentSuccess(record, contract);
     } catch (err: unknown) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Falha ao registar o fecho do contrato.'
+        toUserFriendlyError(err, 'Falha ao registar o fecho do contrato.')
       );
     } finally {
       setIsSubmitting(false);
@@ -170,7 +171,7 @@ export const MeetingPaymentModal: React.FC<MeetingPaymentModalProps> = ({
       meetingId,
       contractNumber: `CTR-MF-${Date.now().toString().slice(-6)}`,
       clientName: clientName.trim() || 'Cliente Contratante',
-      clientPhone: `+258${cleanPhone || '840000000'}`,
+      clientPhone: cleanPhone ? `+258${cleanPhone}` : existingContract?.clientPhone || '',
       professionalName: professionalName.trim() || minute.moderatorName,
       professionalRole: minute.moderatorRole,
       serviceScope: serviceScope.trim(),
@@ -401,7 +402,7 @@ export const MeetingPaymentModal: React.FC<MeetingPaymentModalProps> = ({
                   required
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
-                  placeholder="841234567"
+                  placeholder="84 / 82 / 86 / 87 ..."
                   className="w-full bg-[#03112B] border border-white/20 rounded-xl px-3 py-1.5 text-xs text-white font-mono focus:outline-hidden focus:border-[#FB923C]"
                 />
               </div>

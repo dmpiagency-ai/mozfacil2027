@@ -156,12 +156,11 @@ export function formatFirebaseAuthError(error: unknown): string {
   const msg = error instanceof Error ? error.message : String(error || '');
 
   if (isTokenServiceDisabledError(error)) {
-    return 'A API "Token Service API" (securetoken.googleapis.com) está desativada no seu projeto Google Cloud 701961670549 (enhanced-voyage-nvr20). Clique no botão abaixo para ativá-la no Google Cloud Console com 1 clique e reestabelecer a ligação.';
+    return 'Não foi possível concluir a autenticação neste momento. Tente novamente mais tarde.';
   }
 
   if (isUnauthorizedDomainError(error)) {
-    const domain = getCurrentHostDomain();
-    return `O domínio "${domain}" ainda não está autorizado no Firebase Authentication. No Firebase Console (projeto ${activeFirebaseConfig.projectId}), aceda a Authentication > Configurações (Settings) > Domínios autorizados (Authorized domains) e adicione "${domain}".`;
+    return 'O acesso por autenticação não está disponível neste endereço neste momento.';
   }
 
   if (
@@ -180,10 +179,10 @@ export function formatFirebaseAuthError(error: unknown): string {
     code === 'auth/network-request-failed' ||
     msg.includes('auth/network-request-failed')
   ) {
-    return 'Falha de ligação à rede ao comunicar com o servidor de autenticação. Verifique a sua internet.';
+    return 'Verifique a sua ligação à Internet e tente novamente.';
   }
 
-  return msg || 'Não foi possível iniciar sessão com Google.';
+  return toUserFriendlyError(error, 'Não foi possível iniciar sessão com Google.');
 }
 
 export interface MozPhoneValidationResult {
@@ -313,11 +312,11 @@ export function formatFirebasePhoneAuthError(error: unknown): FormattedPhoneAuth
   const combined = `${rawCode} ${rawMsg}`;
 
   if (isUnauthorizedDomainError(error)) {
-    const domain = getCurrentHostDomain();
     return {
       code: 'auth/unauthorized-domain',
       isGatewayConfigIssue: true,
-      userMessage: `Domínio não autorizado (${domain}). No Firebase Console (projeto ${activeFirebaseConfig.projectId} > Authentication > Settings > Authorized domains), adicione "${domain}" para permitir reCAPTCHA e envio de SMS.`,
+      userMessage:
+        'A verificação por SMS não está disponível neste endereço neste momento. Tente novamente mais tarde.',
     };
   }
 
@@ -326,7 +325,7 @@ export function formatFirebasePhoneAuthError(error: unknown): FormattedPhoneAuth
       code: 'auth/invalid-phone-number',
       isGatewayConfigIssue: false,
       userMessage:
-        'O número de telefone foi rejeitado pelo Firebase (auth/invalid-phone-number). Confirme que segue o formato +258 82/83/84/85/86/87 XXX XXXX.',
+        'O número de telefone indicado não é válido. Confirme que segue o formato +258 82/83/84/85/86/87 XXX XXXX.',
     };
   }
 
@@ -339,11 +338,11 @@ export function formatFirebasePhoneAuthError(error: unknown): FormattedPhoneAuth
   }
 
   if (combined.includes('auth/captcha-check-failed')) {
-    const domain = getCurrentHostDomain();
     return {
       code: 'auth/captcha-check-failed',
       isGatewayConfigIssue: true,
-      userMessage: `A verificação reCAPTCHA falhou (auth/captcha-check-failed). Confirme que o domínio "${domain}" está nos Domínios Autorizados do Firebase Authentication e atualize a página.`,
+      userMessage:
+        'Não foi possível validar a verificação de segurança. Atualize a página e tente novamente.',
     };
   }
 
@@ -356,7 +355,7 @@ export function formatFirebasePhoneAuthError(error: unknown): FormattedPhoneAuth
       code: 'auth/missing-client-identifier',
       isGatewayConfigIssue: true,
       userMessage:
-        'Falha ao validar o identificador de cliente reCAPTCHA no Firebase (auth/missing-client-identifier). Verifique a configuração de Authentication e os domínios autorizados no Firebase Console.',
+        'Não foi possível iniciar a verificação por SMS neste momento. Tente novamente mais tarde.',
     };
   }
 
@@ -364,7 +363,8 @@ export function formatFirebasePhoneAuthError(error: unknown): FormattedPhoneAuth
     return {
       code: 'auth/billing-not-enabled',
       isGatewayConfigIssue: true,
-      userMessage: `O envio de SMS requer faturação ativa (plano Blaze) no projeto Firebase "${activeFirebaseConfig.projectId}" (auth/billing-not-enabled). Ative o plano Blaze no Firebase Console ou registe um número de teste em Authentication > Sign-in method > Phone.`,
+      userMessage:
+        'O envio de SMS encontra-se temporariamente indisponível. Tente novamente mais tarde.',
     };
   }
 
@@ -372,7 +372,8 @@ export function formatFirebasePhoneAuthError(error: unknown): FormattedPhoneAuth
     return {
       code: 'auth/operation-not-allowed',
       isGatewayConfigIssue: true,
-      userMessage: `A autenticação por SMS está desativada no Firebase (auth/operation-not-allowed). No Firebase Console do projeto "${activeFirebaseConfig.projectId}", aceda a Authentication > Sign-in method e ative o fornecedor "Phone" (Telemóvel). Em Authentication > Settings > SMS region policy, certifique-se de que Moçambique (+258) está permitido.`,
+      userMessage:
+        'A verificação por SMS encontra-se temporariamente indisponível para esta região.',
     };
   }
 
@@ -381,7 +382,7 @@ export function formatFirebasePhoneAuthError(error: unknown): FormattedPhoneAuth
       code: 'auth/quota-exceeded',
       isGatewayConfigIssue: true,
       userMessage:
-        'A quota diária de envio de SMS do projeto Firebase foi atingida (auth/quota-exceeded). Tente novamente mais tarde.',
+        'O limite diário de envios de SMS foi atingido. Tente novamente mais tarde.',
     };
   }
 
@@ -390,7 +391,7 @@ export function formatFirebasePhoneAuthError(error: unknown): FormattedPhoneAuth
       code: 'auth/too-many-requests',
       isGatewayConfigIssue: true,
       userMessage:
-        'Demasiadas tentativas de verificação para este número ou dispositivo (auth/too-many-requests). Aguarde alguns minutos antes de tentar novamente.',
+        'Demasiadas tentativas de verificação para este número ou dispositivo. Aguarde alguns minutos antes de tentar novamente.',
     };
   }
 
@@ -399,7 +400,7 @@ export function formatFirebasePhoneAuthError(error: unknown): FormattedPhoneAuth
       code: 'auth/code-expired',
       isGatewayConfigIssue: false,
       userMessage:
-        'O código SMS expirou (auth/code-expired). Clique em "Reenviar" para receber um novo código de 6 dígitos.',
+        'O código SMS expirou. Clique em "Reenviar" para receber um novo código de 6 dígitos.',
     };
   }
 
@@ -408,7 +409,7 @@ export function formatFirebasePhoneAuthError(error: unknown): FormattedPhoneAuth
       code: 'auth/invalid-verification-code',
       isGatewayConfigIssue: false,
       userMessage:
-        'O código de 6 dígitos introduzido está incorreto (auth/invalid-verification-code). Verifique o SMS recebido e tente novamente.',
+        'O código de 6 dígitos introduzido está incorreto. Verifique o SMS recebido e tente novamente.',
     };
   }
 
@@ -420,7 +421,7 @@ export function formatFirebasePhoneAuthError(error: unknown): FormattedPhoneAuth
       code: 'auth/credential-already-in-use',
       isGatewayConfigIssue: false,
       userMessage:
-        'Este número de telefone já está verificado e associado a outra conta no MozFácil (auth/credential-already-in-use).',
+        'Este número de telefone já está verificado e associado a outra conta no MozFácil.',
     };
   }
 
@@ -429,7 +430,7 @@ export function formatFirebasePhoneAuthError(error: unknown): FormattedPhoneAuth
       code: 'auth/provider-already-linked',
       isGatewayConfigIssue: false,
       userMessage:
-        'A sua conta já possui um número de telefone verificado associado (auth/provider-already-linked).',
+        'A sua conta já possui um número de telefone verificado associado.',
     };
   }
 
@@ -437,16 +438,71 @@ export function formatFirebasePhoneAuthError(error: unknown): FormattedPhoneAuth
     return {
       code: 'auth/network-request-failed',
       isGatewayConfigIssue: true,
-      userMessage:
-        'Falha de ligação à rede ao comunicar com o Firebase Authentication. Verifique a sua ligação à internet.',
+      userMessage: 'Verifique a sua ligação à Internet e tente novamente.',
     };
   }
 
   return {
     code: rawCode || 'auth/unknown',
     isGatewayConfigIssue: true,
-    userMessage: `Não foi possível concluir a verificação por SMS (${rawCode || 'erro de autenticação'}). Tente novamente.`,
+    userMessage: 'Não foi possível concluir a verificação por SMS. Tente novamente.',
   };
+}
+
+/**
+ * Sanitizes thrown errors before displaying in UI so raw JSON (FirestoreErrorInfo),
+ * stack traces, database paths, API errors, or internal codes are never exposed to users.
+ */
+export function toUserFriendlyError(error: unknown, fallback: string): string {
+  const raw =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'string'
+        ? error
+        : '';
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+
+  if (
+    trimmed.startsWith('{') &&
+    (trimmed.includes('"operationType"') ||
+      trimmed.includes('"authInfo"') ||
+      trimmed.includes('"path"'))
+  ) {
+    const lower = trimmed.toLowerCase();
+    if (
+      lower.includes('permission') ||
+      lower.includes('insufficient') ||
+      lower.includes('unauthenticated') ||
+      lower.includes('unauthorized')
+    ) {
+      return 'Sem permissão para concluir esta operação.';
+    }
+    if (
+      lower.includes('network') ||
+      lower.includes('offline') ||
+      lower.includes('unavailable')
+    ) {
+      return 'Verifique a sua ligação à Internet.';
+    }
+    return fallback;
+  }
+
+  if (
+    /firebase|firestore|googleapis|securetoken|recaptcha|auth\/[a-z-]+|permission-denied|missing or insufficient|failed-precondition|deadline-exceeded|resource-exhausted|unauthenticated|webrtc|rtcpeerconnection|typeerror:|referenceerror:|syntaxerror:|at\s+[a-z0-9_$.]+\s*\(|https?:\/\/|\/databases\/|quota-exceeded|network-request-failed|client is offline/i.test(
+      trimmed
+    )
+  ) {
+    if (/permission|insufficient|unauthenticated|unauthorized/i.test(trimmed)) {
+      return 'Sem permissão para concluir esta operação.';
+    }
+    if (/network|offline|unavailable|timeout|deadline/i.test(trimmed)) {
+      return 'Verifique a sua ligação à Internet.';
+    }
+    return fallback;
+  }
+
+  return trimmed;
 }
 
 export enum OperationType {

@@ -35,6 +35,7 @@ import {
   auth,
   formatFirebasePhoneAuthError,
   OtpVerificationChannel,
+  toUserFriendlyError,
   validateMozambiquePhone,
 } from '../firebase';
 import {
@@ -521,7 +522,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
       setVerifiedFirebasePhone(validation.e164);
       setOtpConfirmation(null);
       setOtpNotice(
-        `O número ${validation.formattedDisplay} já se encontra verificado pelo Firebase na sua conta.`
+        `O número ${validation.formattedDisplay} já se encontra verificado na sua conta.`
       );
       return;
     }
@@ -588,7 +589,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
       }
 
       if (!recaptchaVerifierRef.current) {
-        throw new Error('Não foi possível inicializar o verificador reCAPTCHA na página.');
+        throw new Error('Não foi possível inicializar o verificador de segurança na página.');
       }
 
       const result = await linkWithPhoneNumber(
@@ -644,7 +645,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
       ) {
         setVerifiedFirebasePhone(validation.e164);
         setOtpNotice(
-          `O número ${validation.formattedDisplay} já está verificado pelo Firebase na sua conta.`
+          `O número ${validation.formattedDisplay} já está verificado na sua conta.`
         );
       } else {
         setOtpError(formattedErr.userMessage);
@@ -926,7 +927,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
         });
     } catch (err) {
       setValidationError(
-        err instanceof Error ? err.message : 'Erro ao processar fotografia de perfil.'
+        toUserFriendlyError(err, 'Erro ao processar fotografia de perfil.')
       );
     } finally {
       e.target.value = '';
@@ -957,7 +958,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
       ]);
     } catch (err) {
       e.target.value = '';
-      setValidationError(err instanceof Error ? err.message : 'Erro ao carregar ficheiro.');
+      setValidationError(toUserFriendlyError(err, 'Erro ao carregar ficheiro.'));
     }
   };
 
@@ -1043,9 +1044,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
         setPendingProfessionText('');
       } catch (catErr) {
         setValidationError(
-          catErr instanceof Error
-            ? catErr.message
-            : 'Não foi possível validar a categoria digitada.'
+          toUserFriendlyError(catErr, 'Não foi possível validar a categoria digitada.')
         );
         return;
       }
@@ -1295,7 +1294,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
         onSaved(existingProfile?.id || `prof_${Date.now()}`);
       } else {
         setValidationError(
-          err instanceof Error ? err.message : 'Ocorreu um erro ao guardar o perfil.'
+          toUserFriendlyError(err, 'Ocorreu um erro ao guardar o perfil.')
         );
       }
     } finally {
@@ -1978,7 +1977,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
               {isPhoneVerifiedByFirebase ? (
                 <span className="text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md font-bold inline-flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                  <span>Estado: Contacto verificado pelo Firebase (SMS)</span>
+                  <span>Estado: Contacto verificado por SMS</span>
                 </span>
               ) : isPhoneVerifiedByAdmin ? (
                 <span className="text-teal-700 bg-teal-50 border border-teal-200 px-2.5 py-1 rounded-md font-bold inline-flex items-center gap-1.5">

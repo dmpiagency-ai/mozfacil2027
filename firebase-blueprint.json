@@ -1935,6 +1935,96 @@
         "expiresAtMs": { "type": "number" }
       },
       "required": ["id", "uid", "phoneE164", "channel", "provider", "status", "attemptsCount", "maxAttempts", "lastRequestedAtMs", "expiresAtMs"]
+    },
+    "MeetingTranscript": {
+      "title": "MeetingTranscript",
+      "description": "Meeting transcript metadata record keyed by meeting room code.",
+      "type": "object",
+      "properties": {
+        "meetingId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roomCode": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "language": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "status": { "type": "string", "enum": ["inactive", "active", "paused", "stopped"] },
+        "activatedByUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "activatedByName": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "segmentsCount": { "type": "number" },
+        "lastUpdatedAt": { "type": "string" }
+      },
+      "required": ["meetingId", "roomCode", "language", "status"]
+    },
+    "TranscriptSegment": {
+      "title": "TranscriptSegment",
+      "description": "Idempotent speech transcription segment with speaker attribution, timestamps, and correction status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "meetingId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "participantUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "speakerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "startTime": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "endTime": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "language": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "correctionStatus": { "type": "string", "enum": ["original", "corrected"] },
+        "timestamp": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "addedToMinutes": { "type": "boolean" }
+      },
+      "required": ["id", "meetingId", "speakerName", "text", "timestamp"]
+    },
+    "MeetingSummary": {
+      "title": "MeetingSummary",
+      "description": "Structured meeting summary grounded in the verified meeting transcript.",
+      "type": "object",
+      "properties": {
+        "meetingId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "generatedAt": { "type": "string" },
+        "basedOnSegmentsCount": { "type": "number" },
+        "objective": { "type": "string" },
+        "mainTopics": { "type": "array" },
+        "importantInfo": { "type": "array" },
+        "decisions": { "type": "array" },
+        "agreements": { "type": "array" },
+        "unresolvedIssues": { "type": "array" },
+        "nextSteps": { "type": "array" },
+        "uncertainties": { "type": "array" }
+      },
+      "required": ["meetingId", "objective"]
+    },
+    "MeetingActionItemRecord": {
+      "title": "MeetingActionItemRecord",
+      "description": "Traceable meeting task or action item linked to transcript segment and timestamp.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "meetingId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "responsibleName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "deadline": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "sourceTimestamp": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "sourceSegmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "transcriptExcerpt": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "status": {
+          "type": "string",
+          "enum": ["awaiting_confirmation", "confirmed", "in_progress", "completed", "overdue"]
+        },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "meetingId", "description", "responsibleName", "status"]
+    },
+    "MeetingAiSettingsRecord": {
+      "title": "MeetingAiSettingsRecord",
+      "description": "Host consent and active transcription settings for a meeting room.",
+      "type": "object",
+      "properties": {
+        "meetingId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "transcriptionActive": { "type": "boolean" },
+        "activatedByUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "activatedByName": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "language": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "consentConfirmed": { "type": "boolean" }
+      },
+      "required": ["meetingId", "transcriptionActive", "language", "consentConfirmed"]
     }
   },
   "firestore": {
@@ -2029,6 +2119,26 @@
     "/meetingRooms/{roomId}/signals/{signalId}": {
       "schema": "MeetingWebRtcSignal",
       "description": "WebRTC SDP offer/answer and ICE candidate signaling messages."
+    },
+    "/meeting_transcripts/{meetingId}": {
+      "schema": "MeetingTranscript",
+      "description": "Meeting transcript metadata records."
+    },
+    "/transcript_segments/{segmentId}": {
+      "schema": "TranscriptSegment",
+      "description": "Idempotent speech transcription segments associated with a meeting."
+    },
+    "/meeting_summaries/{meetingId}": {
+      "schema": "MeetingSummary",
+      "description": "Structured meeting summaries grounded in real transcripts."
+    },
+    "/meeting_action_items/{itemId}": {
+      "schema": "MeetingActionItemRecord",
+      "description": "Traceable meeting tasks and action items."
+    },
+    "/meeting_ai_settings/{meetingId}": {
+      "schema": "MeetingAiSettingsRecord",
+      "description": "Meeting host consent and transcription state."
     },
     "/utente_profiles/{uid}": {
       "schema": "UtenteProfile",

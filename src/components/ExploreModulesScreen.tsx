@@ -53,56 +53,7 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
       'https://images.unsplash.com/photo-1619642751034-765dfdf7c58e?auto=format&fit=crop&w=900&q=85',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-mechanic-repairing-a-car-engine-41695-large.mp4',
-    testimonials: [
-      {
-        id: 'joao_auto',
-        author: 'Mestre João Auto',
-        role: 'Mecânico Automóvel Registado',
-        location: 'Matola, Província de Maputo',
-        avatarUrl:
-          'https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&w=240&q=80',
-        videoUrl:
-          'https://assets.mixkit.co/videos/preview/mixkit-mechanic-repairing-a-car-engine-41695-large.mp4',
-        posterUrl:
-          'https://images.unsplash.com/photo-1619642751034-765dfdf7c58e?auto=format&fit=crop&w=900&q=85',
-        durationLabel: '0:30',
-        videoTitle: 'Depoimento em Vídeo: Como o MozFácil aumentou os pedidos de oficina mecânica',
-        summaryQuote:
-          'Passei a receber diagnósticos e pedidos de assistência automóvel diretamente de condutores da Matola e Maputo.',
-      },
-      {
-        id: 'helena_mondlane',
-        author: 'Dra. Helena Mondlane',
-        role: 'Advogada & Consultora Jurídica',
-        location: 'Maputo Cidade (Polana)',
-        avatarUrl:
-          'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=240&q=80',
-        videoUrl:
-          'https://assets.mixkit.co/videos/preview/mixkit-woman-speaking-in-a-video-call-42352-large.mp4',
-        posterUrl:
-          'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=900&q=85',
-        durationLabel: '0:28',
-        videoTitle: 'Depoimento em Vídeo: Credibilidade do perfil verificado e agendamentos',
-        summaryQuote:
-          'Os clientes encontram o meu perfil verificado com rapidez e segurança, facilitando o agendamento de consultas sem intermediários.',
-      },
-      {
-        id: 'arnaldo_cossa',
-        author: 'Eng. Arnaldo Cossa',
-        role: 'Engenheiro Civil & Fiscal de Obras',
-        location: 'Maputo Cidade / Zimpeto',
-        avatarUrl:
-          'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=240&q=80',
-        videoUrl:
-          'https://assets.mixkit.co/videos/preview/mixkit-young-man-talking-to-camera-at-office-41481-large.mp4',
-        posterUrl:
-          'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=900&q=85',
-        durationLabel: '0:35',
-        videoTitle: 'Depoimento em Vídeo: Vistorias técnicas com clientes certificados',
-        summaryQuote:
-          'A verificação profissional e o sistema de recomendação garantem contratações diretas para fiscalização e projetos.',
-      },
-    ],
+    testimonials: [],
   },
   companies_institutions: {
     headerTitle: 'EMPRESAS & INSTITUIÇÕES',
@@ -111,56 +62,7 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
       'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=900&q=85',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-people-working-in-a-modern-office-4345-large.mp4',
-    testimonials: [
-      {
-        id: 'carlos_sitoe',
-        author: 'Carlos Sitoe',
-        role: 'Diretor de Operações Empresariais',
-        location: 'Beira, Sofala',
-        avatarUrl:
-          'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=240&q=80',
-        videoUrl:
-          'https://assets.mixkit.co/videos/preview/mixkit-people-working-in-a-modern-office-4345-large.mp4',
-        posterUrl:
-          'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=900&q=85',
-        durationLabel: '0:32',
-        videoTitle: 'Depoimento em Vídeo: Visibilidade de balcões e transparência operacional',
-        summaryQuote:
-          'O diretório de empresas e instituições permite aos cidadãos e parceiros localizarem filiais, horários e canais oficiais num instante.',
-      },
-      {
-        id: 'teresa_guambe',
-        author: 'Dra. Teresa Guambe',
-        role: 'Diretora Clínica · Cuidados de Saúde',
-        location: 'Nampula Cidade',
-        avatarUrl:
-          'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?auto=format&fit=crop&w=240&q=80',
-        videoUrl:
-          'https://assets.mixkit.co/videos/preview/mixkit-female-doctor-giving-medical-advice-to-camera-41852-large.mp4',
-        posterUrl:
-          'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?auto=format&fit=crop&w=900&q=85',
-        durationLabel: '0:30',
-        videoTitle: 'Depoimento em Vídeo: Atendimento institucional e agendamentos de saúde',
-        summaryQuote:
-          'A nossa presença institucional no MozFácil aproximou os utentes das especialidades clínicas e horários de atendimento.',
-      },
-      {
-        id: 'inacio_tembe',
-        author: 'Inácio Tembe',
-        role: 'Gestor de Balcão e Apoio ao Utente',
-        location: 'Maputo Cidade',
-        avatarUrl:
-          'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=240&q=80',
-        videoUrl:
-          'https://assets.mixkit.co/videos/preview/mixkit-businessman-talking-to-the-camera-42862-large.mp4',
-        posterUrl:
-          'https://images.unsplash.com/photo-1497215728101-856f4ea42174?auto=format&fit=crop&w=900&q=85',
-        durationLabel: '0:29',
-        videoTitle: 'Depoimento em Vídeo: Informação oficial prévia e redução de filas',
-        summaryQuote:
-          'Os cidadãos acedem aos horários e requisitos dos serviços antes de se deslocarem, tornando o atendimento muito mais célere.',
-      },
-    ],
+    testimonials: [],
   },
   shopping_opportunities: {
     headerTitle: 'COMPRAS & OPORTUNIDADES',
@@ -419,12 +321,12 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
       aria-label="Explore — Carrossel Interativo de Módulos MozFácil"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className="relative max-w-md w-full mx-auto h-full flex-1 min-h-0 flex flex-col justify-between px-2.5 sm:px-4 pt-0.5 pb-1.5 select-none overflow-hidden"
+      className="relative max-w-md md:max-w-3xl lg:max-w-5xl w-full mx-auto min-h-full flex flex-col justify-between lg:justify-center gap-3 sm:gap-4 px-2 sm:px-4 pt-1 pb-2 select-none"
     >
       {/* Top Curved Navy Dome Arch Backdrop matching reference print */}
       <svg
         viewBox="0 0 400 130"
-        className="pointer-events-none absolute -top-2 inset-x-0 w-full h-24 opacity-60"
+        className="pointer-events-none absolute -top-2 inset-x-0 w-full h-24 sm:h-32 opacity-60"
         preserveAspectRatio="none"
         aria-hidden="true"
       >
@@ -447,7 +349,7 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
         </h1>
 
         {/* Glowing Orange Flare Underline */}
-        <div className="relative w-64 sm:w-72 mx-auto mt-1.5 mb-2">
+        <div className="relative w-64 sm:w-80 mx-auto mt-1.5 mb-2">
           <div className="h-[2px] w-full bg-gradient-to-r from-transparent via-[#F97316] to-transparent" />
           <div className="absolute inset-x-1/4 -top-0.5 h-[4px] bg-gradient-to-r from-transparent via-[#FB923C] to-transparent blur-[2px]" />
         </div>
@@ -457,22 +359,22 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
           <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-[10px] bg-gradient-to-b from-[#FB923C] to-[#EA580C] text-white font-black text-base sm:text-lg flex items-center justify-center shrink-0 shadow-[0_2px_8px_rgba(234,88,12,0.5)] tabular-nums">
             {activeModule.number}
           </span>
-          <h2 className="text-[16px] min-[380px]:text-[18px] sm:text-[21px] font-extrabold uppercase tracking-tight text-[#F97316] leading-tight text-left">
+          <h2 className="text-[16px] min-[380px]:text-[18px] sm:text-[22px] font-extrabold uppercase tracking-tight text-[#F97316] leading-tight text-left">
             {slideMeta.headerTitle}
           </h2>
         </div>
       </div>
 
-      {/* 2. Main Featured Card with Orange Frame Border */}
+      {/* 2. Main Featured Card with Orange Frame Border (Stacked on mobile, 2-column showcase on tablet/desktop) */}
       <div
         data-module-id={activeModule.id}
         data-module-number={activeModule.number}
-        className="relative z-10 flex-1 min-h-0 my-1.5 rounded-[22px] border-[2px] border-[#EA580C] bg-gradient-to-b from-[#071D42]/95 to-[#04122C]/98 p-2.5 sm:p-3.5 shadow-[0_8px_28px_rgba(0,0,0,0.5)] flex flex-col justify-between gap-2 overflow-hidden"
+        className="relative z-10 flex flex-col md:grid md:grid-cols-12 md:gap-5 lg:gap-6 md:items-center gap-3 rounded-[22px] border-[2px] border-[#EA580C] bg-gradient-to-b from-[#071D42]/95 to-[#04122C]/98 p-3 sm:p-4 lg:p-5 shadow-[0_8px_28px_rgba(0,0,0,0.5)]"
       >
-        {/* Top Media / Video Player Frame */}
+        {/* Top / Left Proportional Media / Video Player Frame (Always true 16:9 aspect-video, zero squashing) */}
         <div
           ref={mediaContainerRef}
-          className="relative w-full flex-1 min-h-[135px] sm:min-h-[175px] rounded-[15px] overflow-hidden border border-white/25 bg-[#020B1C] shadow-inner group"
+          className="md:col-span-7 relative w-full aspect-video rounded-[15px] overflow-hidden border border-white/25 bg-[#020B1C] shadow-inner group shrink-0"
         >
           {isPlayingPreviewVideo ? (
             <video
@@ -508,12 +410,12 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
           />
 
           {/* Player Control Bar: Pause/Play + Orange Progress Scrubber + 00:15 / 00:30 + Fullscreen */}
-          <div className="absolute inset-x-0 bottom-0 px-2.5 py-2 flex items-center gap-2.5 text-white">
+          <div className="absolute inset-x-0 bottom-0 px-2.5 sm:px-3 py-2 flex items-center gap-2.5 text-white">
             <button
               type="button"
               onClick={handleTogglePlayPause}
               aria-label={isAutoPlaying ? 'Pausar apresentação' : 'Reproduzir apresentação'}
-              className="w-6 h-6 flex items-center justify-center text-white hover:text-[#FB923C] transition-colors shrink-0"
+              className="w-7 h-7 flex items-center justify-center text-white hover:text-[#FB923C] transition-colors shrink-0"
             >
               {isAutoPlaying ? (
                 <Pause className="w-4 h-4 fill-current stroke-[2.5]" />
@@ -550,52 +452,56 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
               type="button"
               onClick={handleFullscreenMedia}
               aria-label="Ecrã inteiro"
-              className="w-6 h-6 flex items-center justify-center text-white/90 hover:text-white transition-colors shrink-0"
+              className="w-7 h-7 flex items-center justify-center text-white/90 hover:text-white transition-colors shrink-0"
             >
               <Maximize2 className="w-3.5 h-3.5 stroke-[2.4]" />
             </button>
           </div>
         </div>
 
-        {/* Module Description Text with Orange Highlighted Ending */}
-        <p className="text-[13px] min-[380px]:text-[14.5px] sm:text-[16px] text-white/95 font-normal leading-[1.32] text-left px-0.5">
-          {slideMeta.bodyCopy}{' '}
-          <strong className="font-extrabold text-[#F97316]">
-            todos na palma da mão.
-          </strong>
-        </p>
+        {/* Right / Bottom Module Description & Primary Actions */}
+        <div className="md:col-span-5 flex flex-col justify-between gap-3.5 md:h-full md:py-1">
+          <p className="text-[13.5px] min-[380px]:text-[15px] sm:text-[16px] lg:text-[17px] text-white/95 font-normal leading-[1.4] text-left px-0.5">
+            {slideMeta.bodyCopy}{' '}
+            <strong className="font-extrabold text-[#F97316]">
+              todos na palma da mão.
+            </strong>
+          </p>
 
-        {/* Action Buttons Stack */}
-        <div className="space-y-2 shrink-0 pt-0.5">
-          {/* Primary Orange Pill Button: Acessar módulo */}
-          <button
-            type="button"
-            onClick={() => onSelectModule(activeModule)}
-            className="w-full min-h-[44px] sm:min-h-[48px] px-4 py-2 rounded-full bg-gradient-to-b from-[#FB923C] via-[#F97316] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] active:scale-[0.99] text-white font-extrabold text-sm sm:text-base shadow-[0_4px_14px_rgba(234,88,12,0.45)] border border-orange-300/40 flex items-center justify-between transition-all"
-          >
-            <span className="w-5" aria-hidden="true" />
-            <span className="flex items-center justify-center gap-2.5">
-              <LayoutGrid className="w-5 h-5 fill-current shrink-0" />
-              <span>Acessar módulo</span>
-            </span>
-            <ChevronRight className="w-5 h-5 stroke-[2.8] shrink-0" />
-          </button>
-
-          {/* Secondary Dark Outlined Pill Button: Ver testemunhos reais */}
-          <button
-            type="button"
-            onClick={handleOpenTestimonialsModal}
-            className="w-full min-h-[40px] sm:min-h-[44px] px-4 py-1.5 rounded-full bg-[#03112B]/90 hover:bg-[#08204B] active:scale-[0.99] text-white/95 font-medium text-xs sm:text-sm border border-white/45 flex items-center justify-between transition-all"
-          >
-            <span className="w-4" aria-hidden="true" />
-            <span className="flex items-center justify-center gap-2">
-              <span className="w-6 h-6 rounded-full border-2 border-[#F97316] flex items-center justify-center text-[#F97316] shrink-0">
-                <Play className="w-3 h-3 fill-current ml-0.5" />
+          {/* Action Buttons Stack */}
+          <div className="space-y-2.5 shrink-0">
+            {/* Primary Orange Pill Button: Acessar módulo */}
+            <button
+              type="button"
+              onClick={() => onSelectModule(activeModule)}
+              className="w-full min-h-[46px] sm:min-h-[50px] px-4 py-2 rounded-full bg-gradient-to-b from-[#FB923C] via-[#F97316] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] active:scale-[0.99] text-white font-extrabold text-sm sm:text-base shadow-[0_4px_14px_rgba(234,88,12,0.45)] border border-orange-300/40 flex items-center justify-between transition-all"
+            >
+              <span className="w-5" aria-hidden="true" />
+              <span className="flex items-center justify-center gap-2.5">
+                <LayoutGrid className="w-5 h-5 fill-current shrink-0" />
+                <span>Acessar módulo</span>
               </span>
-              <span>Ver testemunhos reais</span>
-            </span>
-            <ChevronRight className="w-4 h-4 stroke-[2.5] text-white/90 shrink-0" />
-          </button>
+              <ChevronRight className="w-5 h-5 stroke-[2.8] shrink-0" />
+            </button>
+
+            {/* Secondary Dark Outlined Pill Button: Ver testemunhos reais (only shown when real testimonials exist) */}
+            {currentTestimonials.length > 0 && (
+              <button
+                type="button"
+                onClick={handleOpenTestimonialsModal}
+                className="w-full min-h-[42px] sm:min-h-[46px] px-4 py-2 rounded-full bg-[#03112B]/90 hover:bg-[#08204B] active:scale-[0.99] text-white/95 font-medium text-xs sm:text-sm border border-white/45 flex items-center justify-between transition-all"
+              >
+                <span className="w-4" aria-hidden="true" />
+                <span className="flex items-center justify-center gap-2">
+                  <span className="w-6 h-6 rounded-full border-2 border-[#F97316] flex items-center justify-center text-[#F97316] shrink-0">
+                    <Play className="w-3 h-3 fill-current ml-0.5" />
+                  </span>
+                  <span>Ver testemunhos reais</span>
+                </span>
+                <ChevronRight className="w-4 h-4 stroke-[2.5] text-white/90 shrink-0" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -940,7 +846,7 @@ export const ModuleDestinationUnavailable: React.FC<ModuleDestinationUnavailable
   onOpenProfessionalsModule,
 }) => {
   return (
-    <div className="max-w-xl mx-auto bg-white rounded-2xl border border-slate-200 shadow-md overflow-hidden mb-20 sm:mb-8">
+    <div className="max-w-xl md:max-w-2xl mx-auto bg-white rounded-2xl border border-slate-200 shadow-md overflow-hidden mb-4">
       <div className="bg-gradient-to-r from-[#061A3E] to-[#0D316E] text-white p-4 sm:p-5 flex items-center gap-3">
         <button
           type="button"

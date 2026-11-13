@@ -19,7 +19,7 @@ import {
   Star,
   UserCheck,
 } from 'lucide-react';
-import { db } from '../firebase';
+import { db, toUserFriendlyError } from '../firebase';
 import {
   CompanyReview,
   EntityRatingSummary,
@@ -269,9 +269,7 @@ export const EntityRatingAndReviews: React.FC<EntityRatingAndReviewsProps> = ({
       );
     } catch (err) {
       setSubmitError(
-        err instanceof Error
-          ? err.message
-          : 'Erro ao submeter avaliação. Tente novamente.'
+        toUserFriendlyError(err, 'Erro ao submeter avaliação. Tente novamente.')
       );
     } finally {
       setSubmitting(false);
@@ -307,9 +305,7 @@ export const EntityRatingAndReviews: React.FC<EntityRatingAndReviewsProps> = ({
       );
     } catch (err) {
       setModerationError(
-        err instanceof Error
-          ? err.message
-          : 'Não foi possível moderar a avaliação.'
+        toUserFriendlyError(err, 'Não foi possível moderar a avaliação.')
       );
     } finally {
       setModeratingReviewId(null);

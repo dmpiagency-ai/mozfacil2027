@@ -52,6 +52,7 @@ import {
   MeetingConnectionState,
   MeetingPresenceRecord,
   MeetingWebRtcSignal,
+  getMeetingRoleCapabilities,
 } from '../../types/meeting';
 import {
   INITIAL_MEETING_DATA,
@@ -86,10 +87,24 @@ import {
   inspectTurnConfigurationDiagnostics,
   probeTurnIceGathering,
   inspectPeerConnectionCandidatePair,
+  syncUserMeetingAvatarToFirestore,
+  MEETING_MINUTES_TEMPLATES,
+  buildIdempotentTranscriptSegmentId,
+  mergeAndDeduplicateTranscriptSegments,
+  saveMeetingAiSettingsToFirestore,
+  subscribeToMeetingAiSettingsInFirestore,
+  saveTranscriptSegmentToFirestore,
+  transcribeAudioChunkViaServer,
+  generateMeetingStructuredSummary,
+  extractTraceableDecisionsAndActionItems,
+  generateFormalMeetingMinutesDraft,
+  buildContractPrefillFromConfirmedDecisions,
+  MeetingMinutesTemplateId,
 } from '../../services/meetingService';
+import { MeetingAgendaTopicItem, MeetingAgendaItemStatus } from '../../types/meeting';
 import { CreditPackageId, CREDIT_PACKAGES } from '../../types/mozfacil';
 import { MeetingPresentationCanvas } from './MeetingPresentationCanvas';
-import { MeetingMinutesPanel } from './MeetingMinutesPanel';
+import { MeetingMinutesPanel, AssistantInternalSection } from './MeetingMinutesPanel';
 import { MeetingChatPanel } from './MeetingChatPanel';
 import { MeetingPaymentModal } from './MeetingPaymentModal';
 import {
@@ -98,6 +113,7 @@ import {
   MeetingUserProfileRole,
 } from './MeetingRegistrationLobby';
 import { MeetingCameraMediaPanel } from './MeetingCameraMediaPanel';
+import { HorizontalSlideDeck } from './HorizontalSlideDeck';
 
 interface MozFacilMeetingRoomProps {
   onBackToApp: () => void;
@@ -216,6 +232,7 @@ type ContextualPanelType =
 
 type ActiveBoardOverlay =
   | 'none'
+  | 'quadro'
   | 'acta'
   | 'chat'
   | 'declaracao'
@@ -243,6 +260,7 @@ interface RemoteParticipantCardItemProps {
     peerId: string;
     name: string;
     location: string;
+    profileRole?: MeetingUserProfileRole;
     stream: MediaStream | null;
     isVideoEnabled: boolean;
     isAudioEnabled: boolean;
@@ -250,6 +268,11 @@ interface RemoteParticipantCardItemProps {
   };
   idx: number;
   trackTick: number;
+  isCompact?: boolean;
+  customWidth?: number;
+  onSelectFocus?: () => void;
+  onStepProportionalSize?: () => void;
+  onDragProportionalResize?: (deltaPx: number) => void;
   onAudioRef: (peerId: string, node: HTMLAudioElement | null) => void;
   onVideoRef: (node: HTMLVideoElement | null) => void;
 }
@@ -258,11 +281,31 @@ const RemoteParticipantCardItem: React.FC<RemoteParticipantCardItemProps> = ({
   peerCard,
   idx,
   trackTick,
+  isCompact = false,
+  customWidth,
+  onSelectFocus,
+  onStepProportionalSize,
+  onDragProportionalResize,
   onAudioRef,
   onVideoRef,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const handleResizeRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    lastDelta: number;
+    moved: boolean;
+  }>({
+    active: false,
+    pointerId: -1,
+    startX: 0,
+    startY: 0,
+    lastDelta: 0,
+    moved: false,
+  });
 
   const liveVideoTracks = peerCard.stream
     ? peerCard.stream.getVideoTracks().filter((t) => t.readyState === 'live')
@@ -330,12 +373,92 @@ const RemoteParticipantCardItem: React.FC<RemoteParticipantCardItemProps> = ({
 
   return (
     <div
-      className={`relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 transition-all flex flex-col justify-between ${
+      onClick={onSelectFocus}
+      role={onSelectFocus ? 'button' : undefined}
+      tabIndex={onSelectFocus ? 0 : undefined}
+      title={onSelectFocus ? `Tocar para destacar ${peerCard.name} na tela principal` : undefined}
+      className={`relative w-full h-full rounded-2xl overflow-hidden bg-[#131C2E] border-2 transition-all flex flex-col justify-between ${
+        onSelectFocus ? 'cursor-pointer hover:border-[#F97316] active:scale-[0.98]' : ''
+      } ${
         showLiveVideo || peerCard.isAudioEnabled
-          ? 'border-emerald-400/70 shadow-[0_0_12px_rgba(16,185,129,0.25)]'
-          : 'border-white/15'
+          ? 'border-emerald-400/75 shadow-[0_0_14px_rgba(16,185,129,0.28)]'
+          : 'border-white/20'
       }`}
     >
+      {/* Tracinho superior interativo: Arraste ou toque para redimensionar proporcionalmente sem achatar o vídeo */}
+      {(onStepProportionalSize || onDragProportionalResize) && (
+        <div
+          role="button"
+          tabIndex={0}
+          data-no-drag="true"
+          onClick={(ev) => {
+            ev.stopPropagation();
+          }}
+          onPointerDown={(ev) => {
+            ev.stopPropagation();
+            handleResizeRef.current = {
+              active: true,
+              pointerId: ev.pointerId,
+              startX: ev.clientX,
+              startY: ev.clientY,
+              lastDelta: 0,
+              moved: false,
+            };
+            try {
+              ev.currentTarget.setPointerCapture(ev.pointerId);
+            } catch {}
+          }}
+          onPointerMove={(ev) => {
+            const st = handleResizeRef.current;
+            if (!st.active || st.pointerId !== ev.pointerId) return;
+            ev.stopPropagation();
+            const dx = ev.clientX - st.startX;
+            const dy = st.startY - ev.clientY;
+            if (Math.hypot(dx, dy) > 5) {
+              st.moved = true;
+            }
+            const rawDelta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+            const stepDelta = rawDelta - st.lastDelta;
+            if (Math.abs(stepDelta) >= 2 && onDragProportionalResize) {
+              st.lastDelta = rawDelta;
+              onDragProportionalResize(stepDelta);
+            }
+          }}
+          onPointerUp={(ev) => {
+            const st = handleResizeRef.current;
+            if (!st.active || st.pointerId !== ev.pointerId) return;
+            ev.stopPropagation();
+            st.active = false;
+            try {
+              ev.currentTarget.releasePointerCapture(ev.pointerId);
+            } catch {}
+            if (!st.moved && onStepProportionalSize) {
+              onStepProportionalSize();
+            }
+          }}
+          onPointerCancel={(ev) => {
+            const st = handleResizeRef.current;
+            if (!st.active || st.pointerId !== ev.pointerId) return;
+            st.active = false;
+            try {
+              ev.currentTarget.releasePointerCapture(ev.pointerId);
+            } catch {}
+          }}
+          title={`Arraste ou toque no tracinho para ajustar proporcionalmente o tamanho de ${peerCard.name}`}
+          className="absolute top-0 inset-x-0 z-30 pt-1.5 pb-2.5 flex flex-col items-center justify-center group cursor-ns-resize touch-none select-none focus:outline-none"
+        >
+          <span
+            className={`${
+              customWidth && customWidth > 110
+                ? 'w-9 h-1.5 bg-[#F97316]'
+                : isCompact
+                  ? 'w-6 h-1.5 bg-white/65 group-hover:bg-[#F97316]'
+                  : 'w-9 h-1.5 bg-white/55 group-hover:bg-[#F97316]'
+            } rounded-full shadow-md transition-all group-hover:scale-110`}
+          />
+        </div>
+      )}
+
       {/* Dedicated Audio Element - Permanently Mounted */}
       <audio
         ref={(node) => {
@@ -363,8 +486,14 @@ const RemoteParticipantCardItem: React.FC<RemoteParticipantCardItemProps> = ({
 
       {/* Fallback Avatar Placeholder Overlay - Visible when camera video is not live */}
       {!showLiveVideo && (
-        <div className="w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-b from-[#17233B] to-[#0E1626]">
-          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#1E3A8A] border-2 border-white/60 flex items-center justify-center text-white font-black text-base sm:text-lg shadow-md">
+        <div className="w-full h-full flex flex-col items-center justify-center p-2.5 bg-gradient-to-b from-[#17233B] to-[#0E1626]">
+          <div
+            className={`${
+              isCompact
+                ? 'w-10 h-10 sm:w-12 sm:h-12 text-xs sm:text-sm'
+                : 'w-16 h-16 sm:w-20 sm:h-20 text-lg sm:text-xl'
+            } rounded-full bg-[#1E3A8A] border-2 border-white/60 flex items-center justify-center text-white font-black shadow-md`}
+          >
             {peerCard.name.slice(0, 2).toUpperCase()}
           </div>
         </div>
@@ -372,28 +501,49 @@ const RemoteParticipantCardItem: React.FC<RemoteParticipantCardItemProps> = ({
 
       {peerCard.isHandRaised && (
         <div className="absolute top-2 left-2 pointer-events-none">
-          <span className="px-2 py-0.5 rounded-lg bg-[#F97316] text-white text-[10px] font-bold flex items-center gap-1 shadow">
-            <Hand className="w-3 h-3" />
-            <span>Mão</span>
+          <span
+            className={`${
+              isCompact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[10px]'
+            } rounded-lg bg-[#F97316] text-white font-bold flex items-center gap-1 shadow`}
+          >
+            <Hand className="w-2.5 h-2.5" />
+            {!isCompact && <span>Mão</span>}
           </span>
         </div>
       )}
 
-      <div className="absolute bottom-2 inset-x-2 px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1.5">
+      <div
+        className={`absolute ${
+          isCompact
+            ? 'bottom-1.5 inset-x-1.5 px-1.5 py-0.5 rounded-lg'
+            : 'bottom-2.5 left-2.5 right-2.5 sm:right-auto sm:max-w-[70%] px-3 py-1.5 rounded-xl'
+        } bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1.5 pointer-events-none`}
+      >
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-          <span className="text-[11px] font-bold text-white truncate">
-            {peerCard.name}
+          <span
+            className={`${
+              isCompact ? 'text-[9px] sm:text-[10px]' : 'text-xs sm:text-sm'
+            } font-bold text-white truncate`}
+          >
+            {isCompact ? peerCard.name.split(' ')[0] : peerCard.name}
           </span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          <span className="text-[9px] font-semibold text-emerald-300">
-            {peerCard.location || 'Online'}
-          </span>
+          {!isCompact && peerCard.profileRole && (
+            <span className="px-1.5 py-0.5 rounded bg-[#EA580C]/85 text-[9px] font-extrabold text-white">
+              {peerCard.profileRole}
+            </span>
+          )}
+          {!isCompact && (
+            <span className="text-[10px] font-semibold text-emerald-300">
+              {peerCard.location || 'Online'}
+            </span>
+          )}
           {peerCard.isAudioEnabled ? (
-            <Mic className="w-3 h-3 text-emerald-400 shrink-0" />
+            <Mic className={`${isCompact ? 'w-2.5 h-2.5' : 'w-3.5 h-3.5'} text-emerald-400 shrink-0`} />
           ) : (
-            <MicOff className="w-3 h-3 text-red-400 shrink-0" />
+            <MicOff className={`${isCompact ? 'w-2.5 h-2.5' : 'w-3.5 h-3.5'} text-red-400 shrink-0`} />
           )}
         </div>
       </div>
@@ -469,6 +619,282 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   const [isReactionMenuOpen, setIsReactionMenuOpen] = useState(false);
   const [boardOverlay, setBoardOverlay] = useState<ActiveBoardOverlay>('none');
   const [isEditingTopic, setIsEditingTopic] = useState(false);
+
+  // Dynamic Google Meet Mobile Stage: Draggable & Proportionally Resizable (3:4) Self-View PiP & Floating Previews
+  const stageContainerRef = useRef<HTMLDivElement | null>(null);
+  const pipCardRef = useRef<HTMLDivElement | null>(null);
+  const [pipPosition, setPipPosition] = useState<{ x: number; y: number } | null>(null);
+  // Strictly proportional 3:4 width (height is always Math.round(pipWidth * 4 / 3) so video is never squished)
+  const [pipWidth, setPipWidth] = useState<number>(108);
+  const [isPipDragging, setIsPipDragging] = useState(false);
+  const [isPipResizing, setIsPipResizing] = useState(false);
+  const [focusedPeerId, setFocusedPeerId] = useState<string | null>(null);
+  const [isGridViewMode, setIsGridViewMode] = useState(false);
+  const [remoteCardWidths, setRemoteCardWidths] = useState<Record<string, number>>({});
+  const pipDragRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  }>({
+    active: false,
+    pointerId: -1,
+    startClientX: 0,
+    startClientY: 0,
+    originX: 0,
+    originY: 0,
+    moved: false,
+  });
+
+  const pipResizeRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    startWidth: number;
+    originX: number;
+    originY: number;
+    anchorRightX: number;
+    moved: boolean;
+  }>({
+    active: false,
+    pointerId: -1,
+    startClientX: 0,
+    startClientY: 0,
+    startWidth: 108,
+    originX: 0,
+    originY: 0,
+    anchorRightX: 0,
+    moved: false,
+  });
+
+  const clampProportionalPipSizeAndPosition = useCallback(
+    (
+      requestedWidth: number,
+      currentPos: { x: number; y: number } | null,
+      anchorRightX?: number
+    ): { width: number; pos: { x: number; y: number } | null } => {
+      const stageEl = stageContainerRef.current;
+      const minW = 80;
+      if (!stageEl) {
+        const clampedW = Math.min(260, Math.max(minW, Math.round(requestedWidth)));
+        return { width: clampedW, pos: currentPos };
+      }
+      const stageRect = stageEl.getBoundingClientRect();
+      // Keep max width strictly within stage width and height at 3:4 aspect ratio so video never squishes
+      const maxByStageWidth = Math.max(minW, stageRect.width - 16);
+      const maxByStageHeight = Math.max(minW, Math.floor((stageRect.height - 16) * 0.75));
+      const maxW = Math.min(300, maxByStageWidth, maxByStageHeight);
+
+      const nextW = Math.round(Math.min(maxW, Math.max(minW, requestedWidth)));
+      const nextH = Math.round(nextW * (4 / 3));
+
+      const maxX = Math.max(8, stageRect.width - nextW - 8);
+      const maxY = Math.max(8, stageRect.height - nextH - 8);
+
+      if (!currentPos && anchorRightX === undefined) {
+        return { width: nextW, pos: null };
+      }
+
+      let rawX = currentPos ? currentPos.x : stageRect.width - nextW - 10;
+      const rawY = currentPos ? currentPos.y : 10;
+      if (anchorRightX !== undefined) {
+        rawX = anchorRightX - nextW;
+      }
+
+      return {
+        width: nextW,
+        pos: {
+          x: Math.min(maxX, Math.max(8, rawX)),
+          y: Math.min(maxY, Math.max(8, rawY)),
+        },
+      };
+    },
+    []
+  );
+
+  const handleStepLocalPipSize = useCallback(() => {
+    const presets = [86, 108, 144, 186, 232];
+    const nextPreset = presets.find((p) => p > pipWidth + 8) ?? presets[0];
+    const stageEl = stageContainerRef.current;
+    const pipEl = pipCardRef.current;
+    let anchorRightX: number | undefined;
+    if (stageEl && pipEl) {
+      const stageRect = stageEl.getBoundingClientRect();
+      const pipRect = pipEl.getBoundingClientRect();
+      const currentX = pipPosition ? pipPosition.x : pipRect.left - stageRect.left;
+      const isRightHalf = currentX + pipRect.width / 2 > stageRect.width / 2;
+      if (isRightHalf) {
+        anchorRightX = currentX + pipRect.width;
+      }
+    }
+    const res = clampProportionalPipSizeAndPosition(nextPreset, pipPosition, anchorRightX);
+    setPipWidth(res.width);
+    if (res.pos) {
+      setPipPosition(res.pos);
+    }
+  }, [clampProportionalPipSizeAndPosition, pipPosition, pipWidth]);
+
+  const handlePipResizePointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    e.stopPropagation();
+    const stageEl = stageContainerRef.current;
+    const pipEl = pipCardRef.current;
+    if (!stageEl || !pipEl) return;
+
+    const stageRect = stageEl.getBoundingClientRect();
+    const pipRect = pipEl.getBoundingClientRect();
+    const currentX = pipPosition ? pipPosition.x : pipRect.left - stageRect.left;
+    const currentY = pipPosition ? pipPosition.y : pipRect.top - stageRect.top;
+
+    pipResizeRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startWidth: pipWidth,
+      originX: currentX,
+      originY: currentY,
+      anchorRightX: currentX + pipRect.width,
+      moved: false,
+    };
+    setIsPipResizing(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
+  };
+
+  const handlePipResizePointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const resize = pipResizeRef.current;
+    if (!resize.active || resize.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+
+    const stageEl = stageContainerRef.current;
+    if (!stageEl) return;
+    const stageRect = stageEl.getBoundingClientRect();
+
+    const dx = e.clientX - resize.startClientX;
+    const dy = e.clientY - resize.startClientY;
+    if (Math.hypot(dx, dy) > 5) {
+      resize.moved = true;
+    }
+
+    const isRightSide = resize.originX + resize.startWidth / 2 > stageRect.width / 2;
+    const horizontalDelta = isRightSide ? -dx : dx;
+    const verticalDelta = dy * 0.85;
+    const dominantDelta =
+      Math.abs(horizontalDelta) > Math.abs(verticalDelta) ? horizontalDelta : verticalDelta;
+
+    const res = clampProportionalPipSizeAndPosition(
+      resize.startWidth + dominantDelta,
+      { x: resize.originX, y: resize.originY },
+      isRightSide ? resize.anchorRightX : undefined
+    );
+    setPipWidth(res.width);
+    if (res.pos) {
+      setPipPosition(res.pos);
+    }
+  };
+
+  const handlePipResizePointerUpOrCancel = (
+    e: React.PointerEvent<HTMLElement>,
+    stepOnTap: boolean
+  ) => {
+    const resize = pipResizeRef.current;
+    if (!resize.active || resize.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+
+    resize.active = false;
+    setIsPipResizing(false);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {}
+
+    if (!resize.moved && stepOnTap) {
+      handleStepLocalPipSize();
+    }
+  };
+
+  const handlePipPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Allow interactive inner buttons (like switch camera or resize handles) to handle their own pointer events
+    const target = e.target as HTMLElement;
+    if (target.closest('[data-no-drag="true"]')) return;
+
+    const stageEl = stageContainerRef.current;
+    const pipEl = pipCardRef.current;
+    if (!stageEl || !pipEl) return;
+
+    const stageRect = stageEl.getBoundingClientRect();
+    const pipRect = pipEl.getBoundingClientRect();
+    const currentX = pipPosition ? pipPosition.x : pipRect.left - stageRect.left;
+    const currentY = pipPosition ? pipPosition.y : pipRect.top - stageRect.top;
+
+    pipDragRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      originX: currentX,
+      originY: currentY,
+      moved: false,
+    };
+    setIsPipDragging(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
+  };
+
+  const handlePipPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = pipDragRef.current;
+    if (!drag.active || drag.pointerId !== e.pointerId) return;
+
+    const stageEl = stageContainerRef.current;
+    const pipEl = pipCardRef.current;
+    if (!stageEl || !pipEl) return;
+
+    const dx = e.clientX - drag.startClientX;
+    const dy = e.clientY - drag.startClientY;
+    if (Math.hypot(dx, dy) > 6) {
+      drag.moved = true;
+    }
+
+    const stageRect = stageEl.getBoundingClientRect();
+    const pipRect = pipEl.getBoundingClientRect();
+    const maxX = Math.max(8, stageRect.width - pipRect.width - 8);
+    const maxY = Math.max(8, stageRect.height - pipRect.height - 8);
+
+    const nextX = Math.min(maxX, Math.max(8, drag.originX + dx));
+    const nextY = Math.min(maxY, Math.max(8, drag.originY + dy));
+    setPipPosition({ x: nextX, y: nextY });
+  };
+
+  const handlePipPointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = pipDragRef.current;
+    if (!drag.active || drag.pointerId !== e.pointerId) return;
+
+    drag.active = false;
+    setIsPipDragging(false);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {}
+
+    // Snap horizontally to nearest edge on mobile for a crisp Google Meet feel if within 28px of edge
+    const stageEl = stageContainerRef.current;
+    const pipEl = pipCardRef.current;
+    if (stageEl && pipEl && pipPosition) {
+      const stageRect = stageEl.getBoundingClientRect();
+      const pipRect = pipEl.getBoundingClientRect();
+      const maxX = Math.max(10, stageRect.width - pipRect.width - 10);
+      const maxY = Math.max(10, stageRect.height - pipRect.height - 10);
+      let snappedX = pipPosition.x;
+      if (snappedX < 28) snappedX = 10;
+      else if (maxX - snappedX < 28) snappedX = maxX;
+      const clampedY = Math.min(maxY, Math.max(10, pipPosition.y));
+      setPipPosition({ x: snappedX, y: clampedY });
+    }
+  };
 
   const [unreadChatCount, setUnreadChatCount] = useState(0);
 
@@ -568,9 +994,32 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   const [isWebRtcConnected, setIsWebRtcConnected] = useState(false);
   const [isLoopbackCallActive] = useState(false);
 
-  // Speech Recognition Live Subtitles
+  // Speech Recognition Live Subtitles & Intelligent Meeting Assistant State
   const [liveTranscript, setLiveTranscript] = useState<string>('');
   const [liveTranslatedSubtitle, setLiveTranslatedSubtitle] = useState<string>('');
+  const [isAiTranscriptionActive, setIsAiTranscriptionActive] = useState<boolean>(false);
+  const [isAiTranscriptionPaused, setIsAiTranscriptionPaused] = useState<boolean>(false);
+  const [aiTranscriptionLanguage, setAiTranscriptionLanguage] = useState<string>('pt-MZ');
+  const [aiConsentConfirmed, setAiConsentConfirmed] = useState<boolean>(false);
+  const [assistantInitialSection, setAssistantInitialSection] =
+    useState<AssistantInternalSection>('acta');
+  const [agendaTopicItems, setAgendaTopicItems] = useState<MeetingAgendaTopicItem[]>([
+    {
+      id: 'ag_1',
+      title: 'Abertura e alinhamento do objetivo da reunião',
+      status: 'em_discussao',
+    },
+    {
+      id: 'ag_2',
+      title: 'Análise de propostas, escopo e condições',
+      status: 'pendente',
+    },
+    {
+      id: 'ag_3',
+      title: 'Deliberações finais, tarefas e encerramento',
+      status: 'pendente',
+    },
+  ]);
 
   // Network Telemetry State
   const [, setNetworkStats] = useState<MeetingNetworkStats>({
@@ -732,9 +1181,15 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     };
   }, []);
 
+  const activeRoleCapabilities = getMeetingRoleCapabilities(selectedUserRole);
+
   const isAuthorizedHost = Boolean(
     selectedUserRole === 'Moderador' &&
       (!roomCreatedBy || roomCreatedBy === actorUserIdRef.current)
+  );
+
+  const canControlSessionLifecycle = Boolean(
+    isAuthorizedHost || activeRoleCapabilities.canControlSessionLifecycle
   );
 
   const pushSubtleNotification = useCallback((message: string, showToast = true) => {
@@ -822,7 +1277,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     setIsMicMuted(liveAudioTracks.length === 0);
   }, []);
 
-  // Keep first attendance record synced with localUserName and localPeerIdRef
+  // Keep first attendance record synced with localUserName, localUserCity, and selectedUserRole
   useEffect(() => {
     if (!localUserName.trim()) return;
     setAttendanceList((prev) =>
@@ -833,11 +1288,12 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
               id: localPeerIdRef.current,
               name: localUserName.trim(),
               location: localUserCity,
+              role: selectedUserRole,
             }
           : item
       )
     );
-  }, [localUserName, localUserCity]);
+  }, [localUserName, localUserCity, selectedUserRole]);
 
   // Keep URL query parameter synced with active roomCode and auto-discover active room if opened without ?meetingRoom=
   useEffect(() => {
@@ -906,11 +1362,13 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         name: localUserName || 'Participante',
         location: localUserCity || 'Maputo',
         role: roleMap[selectedUserRole] || 'participant',
+        profileRole: selectedUserRole,
         status: connectionState === 'reconnecting' ? 'reconnecting' : 'connected',
         isAudioEnabled: !isMicMuted,
         isVideoEnabled: isVideoEnabled || isScreenSharing,
         isScreenSharing,
         isHandRaised,
+        avatarUrl: localProfilePhotoUrl || undefined,
         joinedAt: new Date().toISOString(),
         lastHeartbeat: Date.now(),
       }).catch(() => {});
@@ -936,6 +1394,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     isVideoEnabled,
     isScreenSharing,
     isHandRaised,
+    localProfilePhotoUrl,
   ]);
 
   // Monitor network online/offline and tab visibility for mobile resilience
@@ -1051,6 +1510,26 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         setWhiteboardText((prev) =>
           remoteData.whiteboardText !== undefined && remoteData.whiteboardText !== prev
             ? remoteData.whiteboardText
+            : prev
+        );
+      }
+      if (remoteData.documentStatuses) {
+        setDocumentStatuses((prev) => ({
+          ...prev,
+          ...remoteData.documentStatuses,
+        }));
+      }
+      if (typeof remoteData.docRecipient === 'string' && remoteData.docRecipient.trim()) {
+        setDocRecipient((prev) =>
+          remoteData.docRecipient !== undefined && remoteData.docRecipient !== prev
+            ? remoteData.docRecipient
+            : prev
+        );
+      }
+      if (typeof remoteData.docBodyText === 'string' && remoteData.docBodyText.trim()) {
+        setDocBodyText((prev) =>
+          remoteData.docBodyText !== undefined && remoteData.docBodyText !== prev
+            ? remoteData.docBodyText
             : prev
         );
       }
@@ -2227,10 +2706,19 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   ]);
 
   // =========================================================================
-  // 5. REAL SPEECH RECOGNITION -> TRANSCRIPT SEGMENTS & AUTO-ACTA
+  // 5. REAL SPEECH RECOGNITION & WEBRTC TRACK TRANSCRIPTION -> AUTO-ACTA
   // =========================================================================
   const handleAddTranscriptSegment = useCallback(
-    (spokenText: string) => {
+    (
+      spokenText: string,
+      options?: {
+        speakerName?: string;
+        participantUid?: string;
+        startTime?: string;
+        endTime?: string;
+        confidence?: number | null;
+      }
+    ) => {
       const cleaned = spokenText.trim();
       if (!cleaned) return;
 
@@ -2238,26 +2726,58 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         hour: '2-digit',
         minute: '2-digit',
       });
+      const speaker = (options?.speakerName || localUserName || 'Participante').trim();
+      const partUid = options?.participantUid || actorUserIdRef.current || '';
+      const startTs = options?.startTime || nowTime;
+      const endTs = options?.endTime || nowTime;
       const translated = translateTranscriptPtToEn(cleaned);
 
-      const newSeg: MeetingTranscriptSegment = {
-        id: `seg_${Date.now()}`,
-        speakerName: localUserName || 'Participante',
+      const deterministicId = buildIdempotentTranscriptSegmentId({
+        meetingId: meeting.roomCode,
+        participantUid: partUid,
+        speakerName: speaker,
+        startTime: startTs,
         text: cleaned,
+      });
+
+      const newSeg: MeetingTranscriptSegment = {
+        id: deterministicId,
+        meetingId: meeting.roomCode,
+        participantUid: partUid,
+        speakerName: speaker,
+        startTime: startTs,
+        endTime: endTs,
+        text: cleaned,
+        originalText: cleaned,
         translatedText: translated,
-        timestamp: nowTime,
+        timestamp: startTs,
+        language: aiTranscriptionLanguage,
+        confidence: options?.confidence ?? 0.94,
+        correctionStatus: 'original',
         addedToMinutes: true,
       };
 
       setLiveTranslatedSubtitle(translated);
 
       setMeeting((prev) => {
-        const nextSegments = [...prev.transcriptSegments, newSeg];
+        const nextSegments = mergeAndDeduplicateTranscriptSegments(prev.transcriptSegments, [
+          newSeg,
+        ]);
         const { updatedMinute } = generateSmartSummaryAndDecisions({
           minute: prev.minute,
           chatMessages: prev.chatMessages,
           transcriptSegments: nextSegments,
         });
+        saveTranscriptSegmentToFirestore({
+          meetingId: prev.roomCode,
+          roomCode: prev.roomCode,
+          title: prev.title,
+          language: aiTranscriptionLanguage,
+          activatedByUid: actorUserIdRef.current,
+          activatedByName: localUserName || 'Anfitrião',
+          segment: newSeg,
+          totalSegmentsCount: nextSegments.length,
+        }).catch(() => {});
         saveMeetingMinuteToFirestore(prev.id, updatedMinute).catch(() => {});
         syncMeetingSessionToFirestore({
           roomCode: prev.roomCode,
@@ -2277,26 +2797,294 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         segment: newSeg,
       });
     },
-    [localUserName]
+    [localUserName, meeting.roomCode, aiTranscriptionLanguage]
   );
+
+  const handleCorrectTranscriptSegment = useCallback(
+    (segmentId: string, correctedText: string) => {
+      const cleaned = correctedText.trim();
+      if (!segmentId || !cleaned) return;
+      const nowStr = new Date().toLocaleTimeString('pt-MZ', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+
+      setMeeting((prev) => {
+        const nextSegments = prev.transcriptSegments.map((seg) =>
+          seg.id === segmentId
+            ? {
+                ...seg,
+                text: cleaned,
+                translatedText: translateTranscriptPtToEn(cleaned),
+                correctionStatus: 'corrected' as const,
+                correctedBy: localUserName || 'Participante',
+                correctedAt: nowStr,
+              }
+            : seg
+        );
+        const correctedSeg = nextSegments.find((s) => s.id === segmentId);
+        if (correctedSeg) {
+          saveTranscriptSegmentToFirestore({
+            meetingId: prev.roomCode,
+            roomCode: prev.roomCode,
+            title: prev.title,
+            language: aiTranscriptionLanguage,
+            activatedByUid: actorUserIdRef.current,
+            activatedByName: localUserName || 'Participante',
+            segment: correctedSeg,
+            totalSegmentsCount: nextSegments.length,
+          }).catch(() => {});
+        }
+        const { updatedMinute } = generateSmartSummaryAndDecisions({
+          minute: prev.minute,
+          chatMessages: prev.chatMessages,
+          transcriptSegments: nextSegments,
+        });
+        saveMeetingMinuteToFirestore(prev.id, updatedMinute).catch(() => {});
+        syncMeetingSessionToFirestore({
+          roomCode: prev.roomCode,
+          transcriptSegments: nextSegments,
+          minute: updatedMinute,
+        }).catch(() => {});
+        return {
+          ...prev,
+          transcriptSegments: nextSegments,
+          minute: updatedMinute,
+        };
+      });
+      pushSubtleNotification('Intervenção corrigida na transcrição.');
+    },
+    [localUserName, aiTranscriptionLanguage]
+  );
+
+  // Synchronize AI Transcription state & participant notifications across the meeting room
+  useEffect(() => {
+    if (!meeting.roomCode) return;
+    const unsub = subscribeToMeetingAiSettingsInFirestore(meeting.roomCode, (settings) => {
+      setIsAiTranscriptionActive((prevActive) => {
+        if (!prevActive && settings.transcriptionActive) {
+          pushSubtleNotification(
+            `Transcrição de voz iniciada por ${settings.activatedByName || 'Anfitrião'}.`
+          );
+        } else if (prevActive && !settings.transcriptionActive) {
+          pushSubtleNotification('Transcrição de voz encerrada.');
+        }
+        return Boolean(settings.transcriptionActive);
+      });
+      setIsAiTranscriptionPaused(Boolean(settings.transcriptionPaused));
+      if (settings.language) setAiTranscriptionLanguage(settings.language);
+      if (settings.consentConfirmed) setAiConsentConfirmed(true);
+    });
+    return () => unsub();
+  }, [meeting.roomCode]);
+
+  const handleStartAiTranscription = useCallback(() => {
+    if (!canControlSessionLifecycle) {
+      pushSubtleNotification('Apenas o anfitrião pode ativar a transcrição da reunião.');
+      return;
+    }
+    if (!aiConsentConfirmed) {
+      pushSubtleNotification('Confirme o consentimento dos participantes antes de iniciar.');
+      return;
+    }
+    setIsAiTranscriptionActive(true);
+    setIsAiTranscriptionPaused(false);
+    saveMeetingAiSettingsToFirestore({
+      meetingId: meeting.roomCode,
+      transcriptionActive: true,
+      transcriptionPaused: false,
+      activatedByUid: actorUserIdRef.current,
+      activatedByName: localUserName || 'Anfitrião',
+      language: aiTranscriptionLanguage,
+      consentConfirmed: true,
+      startedAt: new Date().toISOString(),
+    }).catch(() => {});
+    pushSubtleNotification('Transcrição de voz ativa para todos os participantes.');
+  }, [canControlSessionLifecycle, aiConsentConfirmed, meeting.roomCode, localUserName, aiTranscriptionLanguage]);
+
+  const handlePauseResumeAiTranscription = useCallback(() => {
+    if (!canControlSessionLifecycle) return;
+    setIsAiTranscriptionPaused((prev) => {
+      const nextPaused = !prev;
+      saveMeetingAiSettingsToFirestore({
+        meetingId: meeting.roomCode,
+        transcriptionActive: true,
+        transcriptionPaused: nextPaused,
+        activatedByUid: actorUserIdRef.current,
+        activatedByName: localUserName || 'Anfitrião',
+        language: aiTranscriptionLanguage,
+        consentConfirmed: true,
+      }).catch(() => {});
+      pushSubtleNotification(
+        nextPaused ? 'Transcrição de voz em pausa.' : 'Transcrição de voz retomada.'
+      );
+      return nextPaused;
+    });
+  }, [canControlSessionLifecycle, meeting.roomCode, localUserName, aiTranscriptionLanguage]);
+
+  const handleStopAiTranscription = useCallback(() => {
+    if (!canControlSessionLifecycle) return;
+    setIsAiTranscriptionActive(false);
+    setIsAiTranscriptionPaused(false);
+    saveMeetingAiSettingsToFirestore({
+      meetingId: meeting.roomCode,
+      transcriptionActive: false,
+      transcriptionPaused: false,
+      activatedByUid: actorUserIdRef.current,
+      activatedByName: localUserName || 'Anfitrião',
+      language: aiTranscriptionLanguage,
+      consentConfirmed: aiConsentConfirmed,
+      stoppedAt: new Date().toISOString(),
+    }).catch(() => {});
+    pushSubtleNotification('Transcrição de voz parada.');
+  }, [canControlSessionLifecycle, meeting.roomCode, localUserName, aiTranscriptionLanguage, aiConsentConfirmed]);
+
+  // Real WebRTC Audio Track Chunk Capture -> Server Gemini 3.5 Transcribe (without duplicate getUserMedia)
+  useEffect(() => {
+    const shouldTranscribeAudio =
+      (isAiTranscriptionActive && !isAiTranscriptionPaused) || isTranslating;
+    if (!shouldTranscribeAudio || typeof MediaRecorder === 'undefined') return;
+
+    const activeRecorders: MediaRecorder[] = [];
+    const startRecorderForParticipantTrack = (
+      track: MediaStreamTrack,
+      speakerName: string,
+      participantUid: string
+    ) => {
+      if (!track || track.readyState !== 'live' || !track.enabled) return;
+      try {
+        const clonedTrack = track.clone ? track.clone() : track;
+        const singleAudioStream = new MediaStream([clonedTrack]);
+        const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+          ? 'audio/webm;codecs=opus'
+          : MediaRecorder.isTypeSupported('audio/webm')
+            ? 'audio/webm'
+            : '';
+        const recorder = mimeType
+          ? new MediaRecorder(singleAudioStream, { mimeType })
+          : new MediaRecorder(singleAudioStream);
+
+        let chunkStartTime = new Date().toLocaleTimeString('pt-MZ', {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+
+        recorder.ondataavailable = async (evt) => {
+          const chunkEndTime = new Date().toLocaleTimeString('pt-MZ', {
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+          const prevStart = chunkStartTime;
+          chunkStartTime = chunkEndTime;
+
+          if (!evt.data || evt.data.size < 1200) return;
+          const result = await transcribeAudioChunkViaServer({
+            audioBlob: evt.data,
+            speakerName,
+            participantUid,
+            meetingId: meeting.roomCode,
+            startTime: prevStart,
+            endTime: chunkEndTime,
+            language: aiTranscriptionLanguage,
+          });
+          if (result.text && result.text.trim()) {
+            handleAddTranscriptSegment(result.text.trim(), {
+              speakerName,
+              participantUid,
+              startTime: prevStart,
+              endTime: chunkEndTime,
+              confidence: result.confidence,
+            });
+          }
+        };
+
+        recorder.start(6000);
+        activeRecorders.push(recorder);
+      } catch {
+        // Ignore if browser restricts MediaRecorder on stream
+      }
+    };
+
+    // 1. Local participant microphone track from existing WebRTC localStream
+    if (localStream && !isMicMuted) {
+      const localAudioTrack = localStream
+        .getAudioTracks()
+        .find((t) => t.readyState === 'live' && t.enabled);
+      if (localAudioTrack) {
+        startRecorderForParticipantTrack(
+          localAudioTrack,
+          localUserName || 'Participante',
+          actorUserIdRef.current
+        );
+      }
+    }
+
+    // 2. Individual remote participant WebRTC audio tracks (when host is capturing room transcription)
+    if (canControlSessionLifecycle && remotePeerStreams.length > 0) {
+      for (const peerEntry of remotePeerStreams) {
+        const peerAudioTrack = peerEntry.stream
+          ?.getAudioTracks()
+          ?.find((t) => t.readyState === 'live' && t.enabled);
+        if (peerAudioTrack) {
+          startRecorderForParticipantTrack(
+            peerAudioTrack,
+            peerEntry.name || 'Participante',
+            peerEntry.peerId
+          );
+        }
+      }
+    }
+
+    return () => {
+      activeRecorders.forEach((rec) => {
+        try {
+          if (rec.state !== 'inactive') rec.stop();
+        } catch {}
+      });
+    };
+  }, [
+    isAiTranscriptionActive,
+    isAiTranscriptionPaused,
+    isTranslating,
+    localStream,
+    isMicMuted,
+    localUserName,
+    canControlSessionLifecycle,
+    remotePeerStreams,
+    meeting.roomCode,
+    aiTranscriptionLanguage,
+    handleAddTranscriptSegment,
+  ]);
 
   useEffect(() => {
     const SpeechRecognition =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
-    if (SpeechRecognition && isTranslating) {
+    const shouldRunSpeechRecognition =
+      Boolean(SpeechRecognition) &&
+      (isTranslating || (isAiTranscriptionActive && !isAiTranscriptionPaused));
+
+    if (shouldRunSpeechRecognition) {
       try {
         const recognition = new SpeechRecognition();
         recognition.continuous = true;
         recognition.interimResults = true;
-        recognition.lang = 'pt-PT';
+        recognition.lang = aiTranscriptionLanguage === 'en' ? 'en-US' : 'pt-PT';
 
         recognition.onresult = (event: any) => {
           let interimText = '';
           for (let i = event.resultIndex; i < event.results.length; ++i) {
             const transcriptPiece = event.results[i][0].transcript;
+            const confidence =
+              typeof event.results[i][0].confidence === 'number'
+                ? event.results[i][0].confidence
+                : 0.92;
             if (event.results[i].isFinal) {
-              handleAddTranscriptSegment(transcriptPiece);
+              handleAddTranscriptSegment(transcriptPiece, {
+                speakerName: localUserName || 'Participante',
+                participantUid: actorUserIdRef.current,
+                confidence,
+              });
             } else {
               interimText += transcriptPiece;
             }
@@ -2327,7 +3115,14 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         } catch {}
       }
     };
-  }, [isTranslating, handleAddTranscriptSegment]);
+  }, [
+    isTranslating,
+    isAiTranscriptionActive,
+    isAiTranscriptionPaused,
+    aiTranscriptionLanguage,
+    localUserName,
+    handleAddTranscriptSegment,
+  ]);
 
   // =========================================================================
   // 5B. REAL PERSISTED MEETING ELAPSED TIMER (Calculated from startedAt / endedAt)
@@ -2348,7 +3143,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   const formattedMeetingTimer = formatMeetingElapsedClock(elapsedSeconds, meetingStatus);
 
   const handleStartMeetingByHost = async () => {
-    if (!isAuthorizedHost) return;
+    if (!canControlSessionLifecycle) return;
     const nowMs = Date.now();
     setStartedAtMs((prev) => prev ?? nowMs);
     setEndedAtMs(null);
@@ -2358,7 +3153,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       roomCode: meeting.roomCode,
       actorUserId: actorUserIdRef.current,
     });
-    pushSubtleNotification('Reunião iniciada pelo anfitrião.');
+    pushSubtleNotification(`Reunião iniciada (${selectedUserRole}).`);
   };
 
   const handleEndMeetingByHost = async () => {
@@ -2830,6 +3625,29 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         p.id === 'part_local' ? { ...p, avatarUrl: photoDataUrl } : p
       ),
     }));
+    syncUserMeetingAvatarToFirestore(actorUserIdRef.current, photoDataUrl).catch(() => {});
+  };
+
+  const handleToggleDocumentStatus = (
+    docKey: 'acta' | 'declaracao' | 'requerimento' | 'juramentada'
+  ) => {
+    if (!activeRoleCapabilities.canManageMinutesAndDocs) {
+      pushSubtleNotification(
+        'Apenas o Moderador, Co-moderador ou Secretário pode validar documentos oficiais.'
+      );
+      return;
+    }
+    setDocumentStatuses((prev) => {
+      const next = {
+        ...prev,
+        [docKey]: prev[docKey] === 'Validado' ? ('Em revisão' as const) : ('Validado' as const),
+      };
+      syncMeetingSessionToFirestore({
+        roomCode: meeting.roomCode,
+        documentStatuses: next,
+      }).catch(() => {});
+      return next;
+    });
   };
 
   // Add Participant to Attendance List manually
@@ -2874,7 +3692,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       roomCode: meeting.roomCode,
       senderId: firebaseUserUid || 'part_local',
       senderName: localUserName || 'Participante',
-      senderRole: 'moderator',
+      senderRole: activeRoleCapabilities.systemRole,
       senderLocation: localUserCity,
       category,
       text,
@@ -3106,6 +3924,98 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     });
   };
 
+  const handleGenerateStructuredSummary = async () => {
+    const summary = await generateMeetingStructuredSummary({
+      meetingId: meeting.roomCode,
+      title: meeting.minute.title || meeting.title,
+      objective: meeting.minute.agendaObjective,
+      segments: meeting.transcriptSegments,
+    });
+    const { updatedMinute } = generateSmartSummaryAndDecisions({
+      minute: {
+        ...meeting.minute,
+        structuredSummary: summary,
+      },
+      chatMessages: meeting.chatMessages,
+      transcriptSegments: meeting.transcriptSegments,
+    });
+    handleUpdateMinute({
+      ...updatedMinute,
+      structuredSummary: summary,
+    });
+    pushSubtleNotification('Resumo estruturado da reunião atualizado.');
+  };
+
+  const handleExtractDecisionsAndTasks = async () => {
+    const { traceableDecisions, actionItems } = await extractTraceableDecisionsAndActionItems({
+      meetingId: meeting.roomCode,
+      segments: meeting.transcriptSegments,
+    });
+    const confirmedTexts = new Set(meeting.minute.decisions.map((d) => d.text.trim().toLowerCase()));
+    const additionalDecisions = traceableDecisions
+      .filter((d) => d.kind === 'confirmed' && !confirmedTexts.has(d.text.trim().toLowerCase()))
+      .map((d) => ({
+        id: `dec_${d.id}`,
+        text: d.text,
+        category: 'Deliberação Confirmada',
+        timestamp: d.timestamp,
+        source: 'voice_ai' as const,
+        authorName: d.speakerName,
+      }));
+
+    handleUpdateMinute({
+      ...meeting.minute,
+      traceableDecisions,
+      actionItems,
+      decisions: [...meeting.minute.decisions, ...additionalDecisions],
+    });
+    pushSubtleNotification('Decisões e tarefas extraídas da transcrição.');
+  };
+
+  const handleGenerateFormalMinutesWithTemplate = async (
+    templateId: MeetingMinutesTemplateId
+  ) => {
+    const presentNames = attendanceList.map((a) => a.name).filter(Boolean);
+    const formal = await generateFormalMeetingMinutesDraft({
+      meetingId: meeting.roomCode,
+      templateId,
+      minute: meeting.minute,
+      segments: meeting.transcriptSegments,
+      presentParticipants: presentNames,
+      summary: meeting.minute.structuredSummary,
+      traceableDecisions: meeting.minute.traceableDecisions,
+      actionItems: meeting.minute.actionItems,
+    });
+
+    handleUpdateMinute({
+      ...meeting.minute,
+      templateId,
+      minuteStatus: 'draft',
+      title: formal.title,
+      presentParticipants: formal.presentParticipants,
+      agendaItems: formal.agendaItems,
+      discussionByTopic: formal.discussionByTopic,
+      assignedTasksSummary: formal.assignedTasksSummary,
+      closingFormula: formal.closingAndApproval,
+    });
+    pushSubtleNotification('Rascunho da Acta preenchido para revisão.');
+  };
+
+  const handlePrefillContractFromDecisions = () => {
+    const prefill = buildContractPrefillFromConfirmedDecisions({
+      minute: meeting.minute,
+      traceableDecisions: meeting.minute.traceableDecisions || [],
+      actionItems: meeting.minute.actionItems || [],
+    });
+    if (prefill.serviceScopeDraft) {
+      setDocBodyText(prefill.serviceScopeDraft);
+    }
+    setIsPaymentModalOpen(true);
+    pushSubtleNotification(
+      'Minuta de acordo preenchida com as decisões confirmadas. Reveja antes de confirmar.'
+    );
+  };
+
   const handlePaymentSuccess = (
     record: MeetingPaymentRecord,
     contract?: MeetingContractRecord
@@ -3149,26 +4059,75 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     const cleanedCode =
       roomCodeInput.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '') || meeting.roomCode;
 
-    setMeeting((prev) => ({
-      ...prev,
-      roomCode: cleanedCode,
-      participants: prev.participants.map((p) =>
-        p.id === 'part_local'
-          ? {
-              ...p,
-              name: localUserName.trim() || 'Participante',
-              location: localUserCity.trim() || 'Maputo',
-              avatarUrl:
-                localProfilePhotoUrl ||
-                createAvatarSvg(
-                  (localUserName.trim() || 'MP').slice(0, 2),
-                  '#EA580C',
-                  '#F97316'
-                ),
-            }
-          : p
-      ),
-    }));
+    const roleCaps = getMeetingRoleCapabilities(selectedUserRole);
+    const updatedAttendees: MeetingAttendanceEntry[] = attendanceList.map((item, idx) =>
+      item.id === localPeerIdRef.current || item.id === 'att_local' || idx === 0
+        ? {
+            ...item,
+            id: localPeerIdRef.current,
+            name: localUserName.trim() || 'Participante',
+            location: localUserCity.trim() || 'Maputo',
+            role: selectedUserRole,
+          }
+        : item
+    );
+    setAttendanceList(updatedAttendees);
+
+    setMeeting((prev) => {
+      const nextMinute: MeetingMinuteData = {
+        ...prev.minute,
+        moderatorName:
+          selectedUserRole === 'Moderador'
+            ? localUserName.trim() || prev.minute.moderatorName
+            : prev.minute.moderatorName,
+        moderatorRole:
+          selectedUserRole === 'Moderador'
+            ? 'Moderador da Sessão'
+            : selectedUserRole === 'Co-moderador 1' || selectedUserRole === 'Co-moderador 2'
+              ? `${selectedUserRole} da Sessão`
+              : prev.minute.moderatorRole,
+        secretaryName:
+          selectedUserRole === 'Secretário'
+            ? localUserName.trim() || prev.minute.secretaryName
+            : prev.minute.secretaryName,
+      };
+
+      syncMeetingSessionToFirestore({
+        roomCode: cleanedCode,
+        attendees: updatedAttendees,
+        minute: nextMinute,
+      }).catch(() => {});
+
+      return {
+        ...prev,
+        roomCode: cleanedCode,
+        minute: nextMinute,
+        participants: prev.participants.map((p) =>
+          p.id === 'part_local'
+            ? {
+                ...p,
+                name: localUserName.trim() || 'Participante',
+                role: roleCaps.systemRole,
+                profileRole: selectedUserRole,
+                location: localUserCity.trim() || 'Maputo',
+                avatarUrl:
+                  localProfilePhotoUrl ||
+                  createAvatarSvg(
+                    (localUserName.trim() || 'MP').slice(0, 2),
+                    '#EA580C',
+                    '#F97316'
+                  ),
+              }
+            : p
+        ),
+      };
+    });
+
+    saveCachedRoomSession(cleanedCode, {
+      localUserName: localUserName.trim() || 'Participante',
+      localUserCity: localUserCity.trim() || 'Maputo',
+      selectedUserRole,
+    });
 
     if (typeof window !== 'undefined') {
       try {
@@ -3181,7 +4140,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     }
 
     setIsRoomLobbyOpen(false);
-    pushSubtleNotification('Definições da reunião guardadas.');
+    pushSubtleNotification(`Perfil sincronizado: ${selectedUserRole} (${roleCaps.functionTitle}).`);
   };
 
   const handleGenerateRandomRoom = () => {
@@ -3203,6 +4162,8 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     setLocalUserCity(selectedCity);
     setSelectedUserRole(regData.profileRole);
 
+    const joinedRoleCaps = getMeetingRoleCapabilities(regData.profileRole);
+
     const updatedAttendees: MeetingAttendanceEntry[] = attendanceList.map((item, idx) =>
       item.id === localPeerIdRef.current || item.id === 'att_local' || idx === 0
         ? {
@@ -3211,13 +4172,17 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
             name: fullName,
             location: selectedCity,
             joinedAt: joinTimestamp,
+            role: regData.profileRole,
           }
         : item
     );
     setAttendanceList(updatedAttendees);
 
     const isJoiningAsHost =
-      regData.profileRole === 'Moderador' && inviteMeta.mode !== 'quick_join';
+      (regData.profileRole === 'Moderador' ||
+        regData.profileRole === 'Co-moderador 1' ||
+        regData.profileRole === 'Co-moderador 2') &&
+      inviteMeta.mode !== 'quick_join';
     const initialStartMs = startedAtMs ?? Date.now();
 
     if (initialStartMs && !startedAtMs) {
@@ -3262,9 +4227,25 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         startTime: regData.startTime || prev.minute.startTime,
         endTime: regData.endTime || prev.minute.endTime,
         moderatorName:
-          regData.profileRole === 'Moderador' ? fullName : prev.minute.moderatorName,
+          regData.profileRole === 'Moderador'
+            ? fullName
+            : (regData.profileRole === 'Co-moderador 1' ||
+                regData.profileRole === 'Co-moderador 2') &&
+              !prev.minute.moderatorName
+            ? fullName
+            : prev.minute.moderatorName,
+        moderatorRole:
+          regData.profileRole === 'Moderador'
+            ? 'Moderador da Sessão'
+            : regData.profileRole === 'Co-moderador 1' || regData.profileRole === 'Co-moderador 2'
+              ? `${regData.profileRole} da Sessão`
+              : prev.minute.moderatorRole,
         secretaryName:
           regData.profileRole === 'Secretário' ? fullName : prev.minute.secretaryName,
+        secretaryRole:
+          regData.profileRole === 'Secretário'
+            ? 'Secretário(a) da Sessão'
+            : prev.minute.secretaryRole,
       };
 
       syncMeetingSessionToFirestore({
@@ -3279,12 +4260,29 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         slides: nextSlides,
         currentSlideIndex: 0,
         minute: nextMinute,
+        participants: prev.participants.map((p) =>
+          p.id === 'part_local'
+            ? {
+                ...p,
+                name: fullName,
+                role: joinedRoleCaps.systemRole,
+                profileRole: regData.profileRole,
+                location: selectedCity,
+              }
+            : p
+        ),
       };
     });
 
+    if (joinedRoleCaps.defaultToolTab) {
+      setActiveContextualPanel(joinedRoleCaps.defaultToolTab);
+    }
+
     setHasCompletedMeetingRegistration(true);
-    // Do NOT show the intrusive green welcome banner or automatically turn on camera on join
-    pushSubtleNotification(`Sessão iniciada por ${fullName}.`, false);
+    pushSubtleNotification(
+      `Sessão iniciada por ${fullName} como ${regData.profileRole} (${joinedRoleCaps.functionTitle}).`,
+      false
+    );
   };
 
   const localSlot =
@@ -3303,6 +4301,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         peerId: string;
         name: string;
         location: string;
+        profileRole?: MeetingUserProfileRole;
         stream: MediaStream | null;
         isVideoEnabled: boolean;
         isAudioEnabled: boolean;
@@ -3377,10 +4376,19 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           activeStream.getAudioTracks().some((t) => t.readyState === 'live' && t.enabled)
       );
 
+      const fallbackRole: MeetingUserProfileRole =
+        p.profileRole ||
+        (p.role === 'moderator'
+          ? 'Moderador'
+          : p.role === 'secretary'
+            ? 'Secretário'
+            : 'Participante');
+
       const resolvedCard = {
         peerId: existing?.peerId || matchingStreamEntry?.peerId || p.peerId,
         name: p.name || existing?.name || 'Participante',
         location: p.location || existing?.location || 'Moçambique',
+        profileRole: fallbackRole,
         stream: activeStream,
         isVideoEnabled: Boolean(p.isVideoEnabled || streamHasLiveVideo || existing?.isVideoEnabled),
         isAudioEnabled: Boolean(p.isAudioEnabled || streamHasLiveAudio || existing?.isAudioEnabled),
@@ -3410,6 +4418,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           peerId: att.id,
           name: att.name,
           location: att.location || 'Moçambique',
+          profileRole: att.role || 'Participante',
           stream: null,
           isVideoEnabled: false,
           isAudioEnabled: false,
@@ -3423,6 +4432,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       peerId: string;
       name: string;
       location: string;
+      profileRole?: MeetingUserProfileRole;
       stream: MediaStream | null;
       isVideoEnabled: boolean;
       isAudioEnabled: boolean;
@@ -3455,6 +4465,8 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       <MeetingRegistrationLobby
         initialMode={inviteMeta.mode}
         roomCode={meeting.roomCode}
+        selectedRoleProp={selectedUserRole}
+        onChangeSelectedRole={(role) => setSelectedUserRole(role)}
         defaultUserName={localUserName}
         defaultUserPhone={userPhone}
         defaultUserProvince={userProvince || localUserCity}
@@ -3482,16 +4494,16 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       {/* ===================================================================== */}
       {/* 1. COMPACT MAIN MEETING HEADER (Faithful MF Logo & Persisted Timer)   */}
       {/* ===================================================================== */}
-      <header className="relative z-40 px-3 sm:px-5 py-2 bg-[#0B1220] border-b border-white/10 shrink-0">
-        <div className="flex items-center justify-between gap-2 max-w-5xl mx-auto">
+      <header className="relative z-40 px-2 sm:px-5 py-1.5 sm:py-2 bg-[#0B1220] border-b border-white/10 shrink-0">
+        <div className="flex items-center justify-between gap-1 sm:gap-2 max-w-5xl mx-auto w-full min-w-0">
           {/* Left: Faithful MozFácil Meeting Logo */}
           <button
             type="button"
             onClick={handleLeaveMeetingAndBack}
-            className="flex items-center gap-2 pr-2.5 border-r border-white/15 hover:opacity-90 transition-opacity cursor-pointer shrink-0"
+            className="flex items-center gap-1.5 sm:gap-2 pr-1.5 sm:pr-2.5 border-r border-white/15 hover:opacity-90 transition-opacity cursor-pointer shrink-0"
             title="Voltar ao MozFácil"
           >
-            <div className="w-10 h-8 rounded-xl bg-white px-1 py-0.5 flex items-center justify-center shadow-md border border-white/80">
+            <div className="w-8 h-7 sm:w-10 sm:h-8 rounded-lg sm:rounded-xl bg-white px-1 py-0.5 flex items-center justify-center shadow-md border border-white/80">
               <img
                 src="/assets/aistudio/image_8b1dbfae.png"
                 alt="MozFácil Meeting"
@@ -3505,9 +4517,9 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           </button>
 
           {/* Center: Real Persisted Meeting Elapsed Duration */}
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10">
+          <div className="flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full bg-white/5 border border-white/10 shrink-0">
             <span
-              className={`w-2 h-2 rounded-full ${
+              className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full shrink-0 ${
                 isRecording
                   ? 'bg-red-500 animate-ping'
                   : meetingStatus === 'ended'
@@ -3517,9 +4529,9 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                       : 'bg-emerald-400'
               }`}
             />
-            <Clock className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+            <Clock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#F97316] shrink-0" />
             <span
-              className="text-xs sm:text-sm font-bold font-mono text-white tracking-tight"
+              className="text-[11px] sm:text-sm font-bold font-mono text-white tracking-tight tabular-nums"
               title={
                 meetingStatus === 'ended'
                   ? 'Reunião encerrada'
@@ -3530,11 +4542,11 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
             >
               {formattedMeetingTimer}
             </span>
-            {meetingStatus === 'waiting' && isAuthorizedHost && (
+            {meetingStatus === 'waiting' && canControlSessionLifecycle && (
               <button
                 type="button"
                 onClick={handleStartMeetingByHost}
-                className="ml-1 px-2 py-0.5 rounded-full bg-[#EA580C] hover:bg-[#D9460F] text-[10px] font-bold text-white cursor-pointer"
+                className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[#EA580C] hover:bg-[#D9460F] text-[10px] font-bold text-white cursor-pointer"
               >
                 Iniciar
               </button>
@@ -3542,10 +4554,46 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
             <span className="hidden sm:inline text-[11px] text-slate-400 border-l border-white/15 pl-2">
               {currentTimeStr}
             </span>
+            {isAiTranscriptionActive && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAssistantInitialSection('transcricao');
+                  setBoardOverlay('acta');
+                }}
+                title="Transcrição de voz ativa na reunião"
+                className="ml-0.5 px-1.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-[9.5px] sm:text-[10.5px] font-extrabold text-emerald-300 flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <Mic className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-emerald-400 animate-pulse" />
+                <span className="hidden md:inline">
+                  {isAiTranscriptionPaused ? 'Transcrição em pausa' : 'Transcrição ativa'}
+                </span>
+              </button>
+            )}
           </div>
 
-          {/* Right: Participant Counter, Invite Action, Notification Bell, and Three-Dot Dropdown */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Right: Synchronized User Profile Badge, Participant Counter, Invite Action, Notification Bell, and Three-Dot Dropdown */}
+          <div className="flex items-center gap-1 sm:gap-2 min-w-0 shrink-0">
+            {/* Synchronized User Profile Role Badge */}
+            <button
+              type="button"
+              onClick={() => setIsRoomLobbyOpen(true)}
+              className="px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-full bg-[#EA580C]/20 hover:bg-[#EA580C]/30 border border-[#F97316]/50 flex items-center gap-1 text-[10px] sm:text-xs font-extrabold text-amber-200 transition-colors cursor-pointer min-w-0 max-w-[74px] sm:max-w-none"
+              title={`Perfil ativo: ${selectedUserRole} — ${activeRoleCapabilities.functionTitle}`}
+            >
+              <ShieldCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#F97316] shrink-0" />
+              <span className="hidden md:inline whitespace-nowrap">{selectedUserRole}</span>
+              <span className="md:hidden truncate">
+                {selectedUserRole === 'Moderador'
+                  ? 'Mod.'
+                  : selectedUserRole === 'Participante'
+                    ? 'Part.'
+                    : selectedUserRole === 'Secretário'
+                      ? 'Sec.'
+                      : activeRoleCapabilities.shortLabel}
+              </span>
+            </button>
+
             {/* Participant Counter */}
             <button
               type="button"
@@ -3554,10 +4602,10 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                   prev === 'calendario' ? null : 'calendario'
                 )
               }
-              className="px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 flex items-center gap-1.5 text-xs font-bold text-white transition-colors cursor-pointer"
+              className="px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 flex items-center gap-1 text-[11px] sm:text-xs font-bold text-white transition-colors cursor-pointer shrink-0 tabular-nums"
               title="Participantes e Lista de Presença"
             >
-              <Users className="w-3.5 h-3.5 text-[#F97316]" />
+              <Users className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#F97316] shrink-0" />
               <span>{totalActiveParticipantsCount}</span>
             </button>
 
@@ -3565,10 +4613,11 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
             <button
               type="button"
               onClick={() => setIsRoomLobbyOpen(true)}
-              className="px-2.5 sm:px-3 py-1.5 rounded-full bg-[#1E3A8A] hover:bg-[#1D4ED8] border border-blue-400/30 flex items-center gap-1.5 text-xs font-bold text-white transition-colors cursor-pointer"
+              className="w-7 h-7 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-full bg-[#1E3A8A] hover:bg-[#1D4ED8] border border-blue-400/30 flex items-center justify-center gap-1.5 text-xs font-bold text-white transition-colors cursor-pointer shrink-0"
               title="Convidar participante"
+              aria-label="Convidar participante"
             >
-              <UserPlus className="w-3.5 h-3.5 text-orange-300" />
+              <UserPlus className="w-3.5 h-3.5 text-orange-300 shrink-0" />
               <span className="hidden sm:inline">Convidar</span>
             </button>
 
@@ -3580,26 +4629,27 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                   prev === 'notificacoes' ? null : 'notificacoes'
                 )
               }
-              className="relative w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 flex items-center justify-center text-slate-300 hover:text-white transition-colors cursor-pointer"
+              className="relative w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 flex items-center justify-center text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
               title="Notificações da reunião"
+              aria-label="Notificações da reunião"
             >
-              <Bell className="w-4 h-4" />
+              <Bell className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               {notificationHistory.length > 0 && (
-                <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#F97316]" />
+                <span className="absolute top-1 right-1 w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-[#F97316]" />
               )}
             </button>
 
             {/* Three-Dot Menu (Downward Compact Dropdown) */}
-            <div ref={threeDotMenuRef} className="relative">
+            <div ref={threeDotMenuRef} className="relative shrink-0">
               <button
                 type="button"
                 onClick={() => setIsThreeDotMenuOpen((prev) => !prev)}
                 aria-expanded={isThreeDotMenuOpen}
                 aria-label="Mais opções da reunião"
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 flex items-center justify-center text-white transition-colors cursor-pointer"
+                className="w-7 h-7 sm:w-9 sm:h-9 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 flex items-center justify-center text-white transition-colors cursor-pointer"
                 title="Mais opções"
               >
-                <MoreVertical className="w-4 h-4 text-[#F97316]" />
+                <MoreVertical className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#F97316]" />
               </button>
 
               {isThreeDotMenuOpen && (
@@ -3610,70 +4660,10 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                       setIsThreeDotMenuOpen(false);
                       setIsRoomLobbyOpen(true);
                     }}
-                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-white/10 text-left transition-colors"
+                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-white/10 text-left transition-colors cursor-pointer"
                   >
-                    <UserPlus className="w-4 h-4 text-[#F97316]" />
-                    <span>Convidar</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsThreeDotMenuOpen(false);
-                      setActiveContextualPanel('documentos');
-                    }}
-                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-white/10 text-left transition-colors"
-                  >
-                    <FileText className="w-4 h-4 text-blue-400" />
-                    <span>Documentos</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsThreeDotMenuOpen(false);
-                      setActiveContextualPanel('camara');
-                    }}
-                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-white/10 text-left transition-colors"
-                  >
-                    <Camera className="w-4 h-4 text-emerald-400" />
-                    <span>Câmara</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsThreeDotMenuOpen(false);
-                      setActiveContextualPanel('galeria');
-                    }}
-                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-white/10 text-left transition-colors"
-                  >
-                    <ImageIcon className="w-4 h-4 text-amber-400" />
-                    <span>Galeria</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsThreeDotMenuOpen(false);
-                      setActiveContextualPanel('notas');
-                    }}
-                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-white/10 text-left transition-colors"
-                  >
-                    <NotebookPen className="w-4 h-4 text-purple-400" />
-                    <span>Notas da Reunião</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsThreeDotMenuOpen(false);
-                      setIsRoomLobbyOpen(true);
-                    }}
-                    className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-white/10 text-left transition-colors"
-                  >
-                    <Settings className="w-4 h-4 text-slate-300" />
-                    <span>Definições</span>
+                    <Settings className="w-4 h-4 text-[#F97316]" />
+                    <span>Definições da Sala</span>
                   </button>
 
                   <div className="my-1 border-t border-white/10" />
@@ -3733,66 +4723,9 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* 2. MAIN WORKSPACE (Topic Bar + Participants Grid + Stage + Toolbar)   */}
+      {/* 2. MAIN WORKSPACE (Interlocutor / Quadro Main Stage + Top-Right PiP)  */}
       {/* ===================================================================== */}
-      <main className="relative flex-1 min-h-0 px-3 sm:px-5 py-2 flex flex-col justify-between gap-2 max-w-5xl mx-auto w-full overflow-y-auto">
-        {/* Clean Meeting Topic Bar (No repetitive room code or duplicate contract buttons) */}
-        <div className="shrink-0 w-full rounded-2xl bg-[#111927] border border-white/10 px-3.5 py-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            {isEditingTopic ? (
-              <input
-                type="text"
-                autoFocus
-                value={meeting.title}
-                onChange={(e) => {
-                  const nextTitle = e.target.value;
-                  setMeeting((prev) => ({
-                    ...prev,
-                    title: nextTitle,
-                    minute: { ...prev.minute, title: nextTitle },
-                  }));
-                }}
-                onBlur={() => {
-                  setIsEditingTopic(false);
-                  syncMeetingSessionToFirestore({
-                    roomCode: meeting.roomCode,
-                    title: meeting.title,
-                  }).catch(() => {});
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    setIsEditingTopic(false);
-                    syncMeetingSessionToFirestore({
-                      roomCode: meeting.roomCode,
-                      title: meeting.title,
-                    }).catch(() => {});
-                  }
-                }}
-                className="flex-1 bg-transparent text-xs sm:text-sm font-bold text-white focus:outline-none border-b border-[#F97316]"
-              />
-            ) : (
-              <button
-                type="button"
-                onClick={() => setIsEditingTopic(true)}
-                className="text-left text-xs sm:text-sm font-bold text-white truncate hover:text-orange-300 cursor-pointer"
-                title="Editar tema da reunião"
-              >
-                {meeting.title}
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setIsPaymentModalOpen(true)}
-            className="px-2.5 py-1 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-amber-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
-            title="Saldo de créditos"
-          >
-            <Coins className="w-3 h-3 text-[#F97316]" />
-            <span>{creditsBalance} Créd.</span>
-          </button>
-        </div>
-
+      <main className="relative flex-1 min-h-0 px-3 sm:px-5 py-2 flex flex-col justify-between gap-2 max-w-5xl mx-auto w-full overflow-hidden">
         {/* Live Subtitle Strip when Tradução is active */}
         {isTranslating && (
           <div className="shrink-0 px-3.5 py-2 rounded-xl bg-emerald-950/90 border border-emerald-500/30 text-xs flex flex-wrap items-center justify-between gap-2">
@@ -3813,137 +4746,9 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         )}
 
         {/* ----------------------------------------------------------------- */}
-        {/* PARTICIPANTS AREA & MAIN PRESENTATION / SHARED SCREEN STAGE       */}
+        {/* TELA PRINCIPAL (INTERLOCUTOR OU QUADRO DE AULA) + PIP SUPERIOR    */}
         {/* ----------------------------------------------------------------- */}
-        <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-y-auto">
-          {/* Dynamic Real Participant Cards Grid (No fake 'Convidado • Sala' or 'Participante 3 Offline' placeholders) */}
-          <div
-            className={`grid grid-cols-2 ${
-              remotePeerStreams.length + remoteParticipants.length >= 2
-                ? 'sm:grid-cols-4'
-                : 'sm:grid-cols-2'
-            } gap-2.5 shrink-0 ${
-              boardOverlay === 'none' &&
-              !isScreenSharing &&
-              meeting.slides.length === 0 &&
-              meeting.presentationMode !== 'camera'
-                ? 'flex-1 min-h-[240px]'
-                : 'h-[136px] sm:h-[148px]'
-            }`}
-          >
-            {/* Card 1: Local Authenticated/Registered Participant */}
-            <div
-              className={`relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 transition-all flex flex-col justify-between ${
-                micVolumeLevel > 15
-                  ? 'border-emerald-400 shadow-[0_0_16px_rgba(16,185,129,0.35)]'
-                  : 'border-white/15'
-              }`}
-            >
-              {isVideoEnabled && localStream ? (
-                <video
-                  ref={bindLocalVideoPreview}
-                  autoPlay
-                  playsInline
-                  muted
-                  className={`w-full h-full object-cover ${
-                    cameraFacingMode === 'user' ? 'scale-x-[-1]' : ''
-                  }`}
-                />
-              ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-b from-[#17233B] to-[#0E1626]">
-                  {localProfilePhotoUrl ? (
-                    <img
-                      src={localProfilePhotoUrl}
-                      alt={localSlot.name}
-                      className="w-14 h-14 sm:w-16 sm:h-16 rounded-full object-cover border-2 border-[#F97316] shadow-md"
-                    />
-                  ) : (
-                    <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-[#EA580C] to-[#F97316] border-2 border-white/80 flex items-center justify-center text-white font-black text-base sm:text-lg shadow-md">
-                      {localSlot.name.slice(0, 2).toUpperCase()}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Top badges: Hand Raised or Switch Camera */}
-              <div className="absolute top-2 inset-x-2 flex items-center justify-between pointer-events-none">
-                {isHandRaised ? (
-                  <span className="px-2 py-0.5 rounded-lg bg-[#F97316] text-white text-[10px] font-bold flex items-center gap-1 shadow">
-                    <Hand className="w-3 h-3" />
-                    <span>Mão</span>
-                  </span>
-                ) : (
-                  <span />
-                )}
-                {isVideoEnabled && (
-                  <button
-                    type="button"
-                    onClick={handleSwitchCameraFacing}
-                    className="pointer-events-auto p-1.5 rounded-lg bg-black/60 hover:bg-black/80 text-white border border-white/15"
-                    title="Alternar câmara"
-                  >
-                    <SwitchCamera className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
-              {/* Bottom Participant Name & Online Indicator */}
-              <div className="absolute bottom-2 inset-x-2 px-2.5 py-1 rounded-xl bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-                  <span className="text-[11px] font-bold text-white truncate">
-                    {localSlot.name}
-                  </span>
-                </div>
-                {isMicMuted ? (
-                  <MicOff className="w-3 h-3 text-red-400 shrink-0" />
-                ) : (
-                  <Mic
-                    className={`w-3 h-3 shrink-0 ${
-                      micVolumeLevel > 15 ? 'text-emerald-400' : 'text-slate-300'
-                    }`}
-                  />
-                )}
-              </div>
-            </div>
-
-            {/* Remote Participant Cards (Unified Live WebRTC Video + Dedicated Audio + Firestore Presence + Attendance) */}
-            {remoteParticipantCards.slice(0, 3).map((peerCard, idx) => (
-              <RemoteParticipantCardItem
-                key={peerCard.peerId}
-                peerCard={peerCard}
-                idx={idx}
-                trackTick={remoteTrackUpdateTick}
-                onAudioRef={(peerId, audioNode) => {
-                  remoteAudioElementsMapRef.current.set(peerId, audioNode);
-                }}
-                onVideoRef={(node) => {
-                  if (idx === 0) {
-                    remoteVideoTopLeftRef.current = node;
-                  }
-                }}
-              />
-            ))}
-
-            {/* Single Clean Invite Action Card when no remote participant has joined yet */}
-            {remoteParticipantCards.length === 0 && (
-              <div
-                onClick={() => setIsRoomLobbyOpen(true)}
-                className="relative rounded-2xl overflow-hidden bg-[#131C2E] border-2 border-dashed border-white/20 flex flex-col justify-between cursor-pointer hover:border-[#F97316]/60 transition-colors"
-              >
-                <div className="w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-b from-[#17233B] to-[#0E1626] gap-1.5">
-                  <div className="w-12 h-12 rounded-full bg-white/5 border border-white/20 flex items-center justify-center text-[#F97316]">
-                    <UserPlus className="w-5 h-5" />
-                  </div>
-                  <span className="text-[11px] font-bold text-slate-300">
-                    Convidar Participante
-                  </span>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Active Shared Screen, Presentation, Acta, Chat, or Official Document Stage */}
+        <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
           {(() => {
             const activeScreenSharingStream =
               screenStream ||
@@ -3962,790 +4767,1670 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
               null;
 
             const isAnyScreenSharingActive = Boolean(isScreenSharing || activeScreenSharingStream);
+            const isQuadroOrStageActive = Boolean(
+              boardOverlay !== 'none' ||
+                isAnyScreenSharingActive ||
+                meeting.presentationMode === 'screenshare' ||
+                meeting.slides.length > 0 ||
+                meeting.presentationMode === 'camera'
+            );
 
-            if (
-              boardOverlay === 'none' &&
-              !isAnyScreenSharingActive &&
-              meeting.presentationMode !== 'screenshare' &&
-              meeting.slides.length === 0 &&
-              meeting.presentationMode !== 'camera'
-            ) {
-              return null;
-            }
+            // Resolve which remote participant is currently highlighted in the Main Stage (Google Meet Mobile Spotlight)
+            const effectiveFocusedPeerId =
+              focusedPeerId === '__local__'
+                ? '__local__'
+                : remoteParticipantCards.some((p) => p.peerId === focusedPeerId)
+                  ? focusedPeerId
+                  : remoteParticipantCards[0]?.peerId || null;
+
+            const isLocalOnMainStage =
+              !isQuadroOrStageActive &&
+              !isGridViewMode &&
+              effectiveFocusedPeerId === '__local__' &&
+              remoteParticipantCards.length > 0;
+
+            const pipHeight = Math.round(pipWidth * (4 / 3));
+            const isLargePip = pipWidth >= 156;
 
             return (
-              <div className="relative flex-1 min-h-[260px] w-full rounded-2xl bg-white text-slate-900 border border-white/20 shadow-xl overflow-hidden flex flex-col">
-                <div className="px-3.5 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
-                  <span className="text-xs font-extrabold text-[#0D316E]">
-                    {boardOverlay === 'acta'
-                      ? `Acta Oficial N.º ${meeting.minute.actaNumber}`
-                      : boardOverlay === 'chat'
-                        ? 'Chat e Comentários da Reunião'
-                        : boardOverlay === 'declaracao'
-                          ? 'Declaração Oficial MozFácil'
-                          : boardOverlay === 'requerimento'
-                            ? 'Requerimento Oficial MozFácil'
-                            : boardOverlay === 'juramentada'
-                              ? 'Tradução A Juramentada (PT ↔ EN)'
-                              : isAnyScreenSharingActive || meeting.presentationMode === 'screenshare'
-                                ? 'Partilha de Ecrã em Direto'
-                                : 'Apresentação e Conteúdo Partilhado'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBoardOverlay('none');
-                      if (
-                        meeting.presentationMode === 'camera' ||
-                        meeting.presentationMode === 'screenshare'
-                      ) {
-                        handleChangeStageMode('slides');
+              <div
+                ref={stageContainerRef}
+                className="relative flex-1 min-h-0 w-full rounded-2xl overflow-hidden bg-[#131C2E] border border-white/15 shadow-2xl flex flex-col select-none transition-all duration-200"
+              >
+                {/* ========================================================= */}
+                {/* BOTÃO DE ALTERNÂNCIA DESTAQUE / GRELHA (QUANDO HÁ 2+ PEERS) */}
+                {/* ========================================================= */}
+                {!isQuadroOrStageActive && remoteParticipantCards.length >= 2 && (
+                  <div className="absolute top-2.5 left-2.5 z-30 flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsGridViewMode((prev) => !prev);
+                      }}
+                      className="px-2.5 py-1.5 rounded-xl bg-black/70 hover:bg-black/85 backdrop-blur-md border border-white/20 text-white text-[11px] font-bold flex items-center gap-1.5 shadow-lg cursor-pointer transition-all"
+                      title={
+                        isGridViewMode
+                          ? 'Mudar para Vista em Destaque com Miniaturas Flutuantes'
+                          : 'Mudar para Vista em Mosaico (Grelha)'
                       }
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5 text-[#F97316]" />
+                      <span>{isGridViewMode ? 'Modo Destaque' : 'Modo Grelha'}</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* ========================================================= */}
+                {/* QUADRADINHO MÓVEL E REDIMENSIONÁVEL PROPORCIONALMENTE     */}
+                {/* (VOCÊ / INUX - Proporção 3:4 fixa para nunca achatar!)    */}
+                {/* ========================================================= */}
+                <div
+                  ref={pipCardRef}
+                  onPointerDown={handlePipPointerDown}
+                  onPointerMove={handlePipPointerMove}
+                  onPointerUp={handlePipPointerUpOrCancel}
+                  onPointerCancel={handlePipPointerUpOrCancel}
+                  style={{
+                    width: `${pipWidth}px`,
+                    height: `${pipHeight}px`,
+                    aspectRatio: '3 / 4',
+                    ...(pipPosition
+                      ? {
+                          left: `${pipPosition.x}px`,
+                          top: `${pipPosition.y}px`,
+                        }
+                      : {
+                          right: '10px',
+                          top: '10px',
+                        }),
+                  }}
+                  className={`absolute z-30 touch-none rounded-2xl ${
+                    isPipDragging
+                      ? 'cursor-grabbing scale-[1.02] shadow-[0_14px_34px_rgba(0,0,0,0.65)]'
+                      : isPipResizing
+                        ? 'shadow-[0_14px_34px_rgba(249,115,22,0.45)]'
+                        : 'cursor-grab transition-[box-shadow,transform] duration-150'
+                  } overflow-hidden bg-[#0E1626]/95 border-2 shadow-2xl flex flex-col justify-between ${
+                    micVolumeLevel > 15
+                      ? 'border-emerald-400 shadow-[0_0_16px_rgba(16,185,129,0.45)]'
+                      : isVideoEnabled || isPipResizing
+                        ? 'border-[#F97316]'
+                        : 'border-white/30'
+                  }`}
+                >
+                  {/* Tracinho de cima interativo: Arraste ou toque para redimensionar proporcionalmente (3:4) */}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    data-no-drag="true"
+                    onClick={(ev) => ev.stopPropagation()}
+                    onPointerDown={handlePipResizePointerDown}
+                    onPointerMove={handlePipResizePointerMove}
+                    onPointerUp={(ev) => handlePipResizePointerUpOrCancel(ev, true)}
+                    onPointerCancel={(ev) => handlePipResizePointerUpOrCancel(ev, false)}
+                    title="Arraste ou toque no tracinho para ajustar proporcionalmente o tamanho sem achatar o vídeo"
+                    className="absolute top-0 inset-x-0 z-30 pt-1.5 pb-2.5 flex flex-col items-center justify-center group cursor-ns-resize touch-none select-none focus:outline-none"
                   >
-                    Fechar
-                  </button>
+                    <span
+                      className={`${
+                        isPipResizing || isLargePip
+                          ? 'w-10 h-1.5 bg-[#F97316]'
+                          : 'w-7 h-1.5 bg-white/70 group-hover:bg-[#F97316]'
+                      } rounded-full shadow-md transition-all group-hover:scale-110`}
+                    />
+                  </div>
+
+                  {/* Canto inferior de redimensionamento proporcional (3:4) */}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    data-no-drag="true"
+                    onClick={(ev) => ev.stopPropagation()}
+                    onPointerDown={handlePipResizePointerDown}
+                    onPointerMove={handlePipResizePointerMove}
+                    onPointerUp={(ev) => handlePipResizePointerUpOrCancel(ev, false)}
+                    onPointerCancel={(ev) => handlePipResizePointerUpOrCancel(ev, false)}
+                    title="Arraste para redimensionar proporcionalmente (3:4)"
+                    className="absolute bottom-0 right-0 z-30 w-6 h-6 flex items-end justify-end p-1 cursor-nwse-resize touch-none select-none group"
+                  >
+                    <span className="w-2.5 h-2.5 border-r-2 border-b-2 border-white/60 group-hover:border-[#F97316] rounded-br-sm transition-colors" />
+                  </div>
+
+                  {isVideoEnabled && localStream ? (
+                    <video
+                      ref={bindLocalVideoPreview}
+                      autoPlay
+                      playsInline
+                      muted
+                      onClick={() => {
+                        if (pipDragRef.current.moved || pipResizeRef.current.moved) return;
+                        if (remoteParticipantCards.length > 0) {
+                          setIsGridViewMode(false);
+                          setFocusedPeerId((prev) =>
+                            prev === '__local__'
+                              ? remoteParticipantCards[0]?.peerId || null
+                              : '__local__'
+                          );
+                        }
+                      }}
+                      className={`w-full h-full object-cover ${
+                        cameraFacingMode === 'user' ? 'scale-x-[-1]' : ''
+                      }`}
+                    />
+                  ) : (
+                    <div
+                      onClick={() => {
+                        if (pipDragRef.current.moved || pipResizeRef.current.moved) return;
+                        handleToggleVideo();
+                      }}
+                      title="Arraste o cartão para mover, use o tracinho superior para redimensionar proporcionalmente, ou toque para ativar a câmara"
+                      className="w-full h-full flex flex-col items-center justify-center p-2 bg-gradient-to-b from-[#17233B] to-[#0E1626] hover:from-[#1E2E4D] transition-colors gap-1.5"
+                    >
+                      {localProfilePhotoUrl ? (
+                        <img
+                          src={localProfilePhotoUrl}
+                          alt={localSlot.name}
+                          className={`${
+                            isLargePip ? 'w-16 h-16' : 'w-10 h-10 sm:w-12 sm:h-12'
+                          } rounded-full object-cover border-2 border-[#F97316] shadow-md pointer-events-none transition-all`}
+                        />
+                      ) : (
+                        <div
+                          className={`${
+                            isLargePip
+                              ? 'w-16 h-16 text-base sm:text-lg'
+                              : 'w-10 h-10 sm:w-12 sm:h-12 text-xs sm:text-sm'
+                          } rounded-full bg-gradient-to-br from-[#EA580C] to-[#F97316] border border-white/80 flex items-center justify-center text-white font-black shadow-md pointer-events-none transition-all`}
+                        >
+                          {localSlot.name.slice(0, 2).toUpperCase()}
+                        </div>
+                      )}
+                      <span
+                        className={`${
+                          isLargePip ? 'text-xs' : 'text-[9px]'
+                        } font-bold text-slate-300 leading-tight text-center pointer-events-none`}
+                      >
+                        {isLargePip ? `${localSlot.name} (Você)` : 'Você'}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Top badges inside local PiP: Hand Raised or Switch Camera */}
+                  <div className="absolute top-3.5 inset-x-2 z-20 flex items-center justify-between pointer-events-none">
+                    {isHandRaised ? (
+                      <span className="px-1.5 py-0.5 rounded-md bg-[#F97316] text-white text-[9px] font-bold flex items-center gap-0.5 shadow">
+                        <Hand className="w-2.5 h-2.5" />
+                      </span>
+                    ) : (
+                      <span />
+                    )}
+                    <div className="flex items-center gap-1.5 pointer-events-auto">
+                      {isVideoEnabled && (
+                        <button
+                          type="button"
+                          data-no-drag="true"
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            handleSwitchCameraFacing();
+                          }}
+                          className="p-1.5 rounded-lg bg-black/65 hover:bg-black/85 text-white border border-white/15 cursor-pointer"
+                          title="Alternar câmara"
+                        >
+                          <SwitchCamera className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Bottom Name & Mic Status inside local PiP */}
+                  <div
+                    className={`absolute ${
+                      isLargePip
+                        ? 'bottom-2 inset-x-2 px-2.5 py-1 rounded-xl'
+                        : 'bottom-1.5 inset-x-1.5 px-2 py-0.5 rounded-lg'
+                    } z-20 bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1 pointer-events-none`}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                      <span
+                        className={`${
+                          isLargePip ? 'text-[11px] sm:text-xs' : 'text-[9px] sm:text-[10px]'
+                        } font-bold text-white truncate`}
+                      >
+                        {isLargePip
+                          ? `${localSlot.name} (${selectedUserRole})`
+                          : `${localSlot.name.split(' ')[0] || 'Você'} · ${activeRoleCapabilities.shortLabel}`}
+                      </span>
+                    </div>
+                    {isMicMuted ? (
+                      <MicOff className="w-3 h-3 text-red-400 shrink-0" />
+                    ) : (
+                      <Mic
+                        className={`w-3 h-3 shrink-0 ${
+                          micVolumeLevel > 15 ? 'text-emerald-400' : 'text-slate-300'
+                        }`}
+                      />
+                    )}
+                  </div>
                 </div>
 
-                <div className="relative flex-1 min-h-0 w-full overflow-y-auto">
-                  {boardOverlay === 'acta' ? (
-                    <MeetingMinutesPanel
-                      minute={meeting.minute}
-                      transcriptSegments={meeting.transcriptSegments}
-                      currentCredits={creditsBalance}
-                      onUpdateMinute={handleUpdateMinute}
-                      onGenerateSmartSummary={handleGenerateSmartSummary}
-                      onExportActaPdf={handleExportActaWithCredit}
-                      onOpenContractModal={() => setIsPaymentModalOpen(true)}
-                      onAddVoiceSegment={handleAddTranscriptSegment}
-                      onClose={() => setBoardOverlay('none')}
-                    />
-                  ) : boardOverlay === 'chat' ? (
-                    <MeetingChatPanel
-                      roomCode={meeting.roomCode}
-                      messages={meeting.chatMessages}
-                      currentUserName={localUserName || 'Participante'}
-                      currentUserRole="moderator"
-                      currentUserLocation={localUserCity}
-                      onSendMessage={handleSendChatMessage}
-                      onPinMessageToMinutes={handlePinMessageToMinutes}
-                      onLikeMessage={handleLikeChatMessage}
-                      onTriggerSmartSummary={() => {
-                        handleGenerateSmartSummary();
-                        setBoardOverlay('acta');
-                      }}
-                      onClose={() => setBoardOverlay('none')}
-                    />
-                  ) : boardOverlay === 'declaracao' ||
-                    boardOverlay === 'requerimento' ||
-                    boardOverlay === 'juramentada' ? (
-                    <div className="p-4 sm:p-5 space-y-3 text-slate-900 max-w-2xl mx-auto">
-                      <div className="space-y-2 text-xs">
-                        <div>
-                          <label className="block font-bold text-slate-700 mb-1">
-                            Destinatário / Entidade:
-                          </label>
-                          <input
-                            type="text"
-                            value={docRecipient}
-                            onChange={(e) => setDocRecipient(e.target.value)}
-                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-900"
+                {/* ========================================================= */}
+                {/* CAMADA DE INTERLOCUTORES (PERMANENTEMENTE MONTADA NO DOM) */}
+                {/* Alterna dinamicamente entre Tela Principal, Grelha e      */}
+                {/* Miniaturas Flutuantes tipo Google Meet Mobile sem         */}
+                {/* desmontar os elementos <video> e <audio> WebRTC!          */}
+                {/* ========================================================= */}
+                {remoteParticipantCards.length > 0 && (
+                  <>
+                    {/* Se o utilizador tocou no seu próprio cartão para se ver em grande na Tela Principal */}
+                    {isLocalOnMainStage && (
+                      <div
+                        onClick={() =>
+                          setFocusedPeerId(remoteParticipantCards[0]?.peerId || null)
+                        }
+                        className="absolute inset-0 z-10 w-full h-full bg-[#131C2E] flex flex-col items-center justify-center cursor-pointer"
+                        title="Toque para voltar a destacar o interlocutor"
+                      >
+                        {isVideoEnabled && localStream ? (
+                          <video
+                            ref={bindLocalVideoPreview}
+                            autoPlay
+                            playsInline
+                            muted
+                            className={`w-full h-full object-cover ${
+                              cameraFacingMode === 'user' ? 'scale-x-[-1]' : ''
+                            }`}
                           />
-                        </div>
-                        <div>
-                          <label className="block font-bold text-slate-700 mb-1">
-                            Texto do Documento:
-                          </label>
-                          <textarea
-                            rows={4}
-                            value={docBodyText}
-                            onChange={(e) => setDocBodyText(e.target.value)}
-                            className="w-full p-3 rounded-xl border border-slate-300 text-xs text-slate-900 leading-relaxed"
-                          />
-                        </div>
-                        {boardOverlay === 'juramentada' && (
-                          <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-[#0D316E]">
-                            <span className="font-black block uppercase text-[10px] mb-1">
-                              Tradução Certificada (Inglês):
+                        ) : (
+                          <div className="flex flex-col items-center gap-2">
+                            <div className="w-20 h-20 rounded-full bg-gradient-to-br from-[#EA580C] to-[#F97316] border-2 border-white/80 flex items-center justify-center text-white font-black text-xl shadow-lg">
+                              {localSlot.name.slice(0, 2).toUpperCase()}
+                            </div>
+                            <span className="text-xs font-bold text-white">
+                              {localSlot.name} (Você)
                             </span>
-                            <p className="italic">{translateTranscriptPtToEn(docBodyText)}</p>
                           </div>
                         )}
                       </div>
+                    )}
 
-                      <div className="flex items-center gap-2 pt-1">
+                    {/* Container Único dos Interlocutores: Mosaico, Tela Principal + Flutuantes, ou Miniaturas sobre o Quadro */}
+                    <div
+                      className={
+                        isQuadroOrStageActive
+                          ? 'absolute bottom-2.5 left-2.5 z-30 flex items-end gap-2 overflow-x-auto max-w-[calc(100%-120px)] pb-0.5'
+                          : isGridViewMode && remoteParticipantCards.length >= 2
+                            ? `flex-1 min-h-0 w-full grid gap-2 p-1.5 ${
+                                remoteParticipantCards.length === 2
+                                  ? 'grid-cols-1 sm:grid-cols-2'
+                                  : 'grid-cols-2'
+                              }`
+                            : 'relative flex-1 min-h-0 w-full'
+                      }
+                    >
+                      {remoteParticipantCards.slice(0, 6).map((peerCard, idx) => {
+                        const isMainSpotlight =
+                          !isQuadroOrStageActive &&
+                          !isGridViewMode &&
+                          !isLocalOnMainStage &&
+                          peerCard.peerId === effectiveFocusedPeerId;
+
+                        const isFloatingThumbnail =
+                          isQuadroOrStageActive ||
+                          (!isGridViewMode && !isMainSpotlight);
+
+                        // Calculate horizontal offset when multiple floating thumbnails exist in Spotlight mode
+                        const floatingPeersBefore = remoteParticipantCards
+                          .slice(0, idx)
+                          .filter(
+                            (p) =>
+                              isQuadroOrStageActive ||
+                              (!isGridViewMode &&
+                                (isLocalOnMainStage || p.peerId !== effectiveFocusedPeerId))
+                          );
+
+                        const floatingLeftOffset = floatingPeersBefore.reduce(
+                          (acc, p) => acc + (remoteCardWidths[p.peerId] || 92) + 8,
+                          10
+                        );
+
+                        const customThumbW = remoteCardWidths[peerCard.peerId] || 92;
+                        const customThumbH = Math.round(customThumbW * (4 / 3));
+
+                        return (
+                          <div
+                            key={peerCard.peerId}
+                            style={
+                              isFloatingThumbnail
+                                ? {
+                                    width: `${customThumbW}px`,
+                                    height: `${customThumbH}px`,
+                                    aspectRatio: '3 / 4',
+                                    ...(!isQuadroOrStageActive
+                                      ? {
+                                          left: `${floatingLeftOffset}px`,
+                                          bottom: '10px',
+                                        }
+                                      : {}),
+                                  }
+                                : undefined
+                            }
+                            className={
+                              isMainSpotlight
+                                ? 'absolute inset-0 z-10 w-full h-full'
+                                : isQuadroOrStageActive
+                                  ? 'rounded-2xl overflow-hidden shadow-2xl shrink-0'
+                                  : isFloatingThumbnail
+                                    ? 'absolute z-20 rounded-2xl overflow-hidden shadow-[0_10px_28px_rgba(0,0,0,0.65)] ring-2 ring-white/25'
+                                    : 'relative w-full h-full min-h-[120px]'
+                            }
+                          >
+                            <RemoteParticipantCardItem
+                              peerCard={peerCard}
+                              idx={idx}
+                              trackTick={remoteTrackUpdateTick}
+                              isCompact={isFloatingThumbnail && customThumbW < 140}
+                              customWidth={isFloatingThumbnail ? customThumbW : undefined}
+                              onStepProportionalSize={
+                                isFloatingThumbnail
+                                  ? () => {
+                                      const presets = [82, 96, 128, 164, 204];
+                                      setRemoteCardWidths((prev) => {
+                                        const cur = prev[peerCard.peerId] || 92;
+                                        const next = presets.find((p) => p > cur + 6) ?? presets[0];
+                                        return { ...prev, [peerCard.peerId]: next };
+                                      });
+                                    }
+                                  : undefined
+                              }
+                              onDragProportionalResize={
+                                isFloatingThumbnail
+                                  ? (deltaPx) => {
+                                      setRemoteCardWidths((prev) => {
+                                        const cur = prev[peerCard.peerId] || 92;
+                                        const next = Math.round(
+                                          Math.min(220, Math.max(76, cur + deltaPx))
+                                        );
+                                        return { ...prev, [peerCard.peerId]: next };
+                                      });
+                                    }
+                                  : undefined
+                              }
+                              onSelectFocus={
+                                isFloatingThumbnail
+                                  ? () => {
+                                      setFocusedPeerId(peerCard.peerId);
+                                      if (isQuadroOrStageActive) {
+                                        setBoardOverlay('none');
+                                      }
+                                    }
+                                  : remoteParticipantCards.length >= 2 && isGridViewMode
+                                    ? () => {
+                                        setFocusedPeerId(peerCard.peerId);
+                                        setIsGridViewMode(false);
+                                      }
+                                    : undefined
+                              }
+                              onAudioRef={(peerId, audioNode) => {
+                                remoteAudioElementsMapRef.current.set(peerId, audioNode);
+                              }}
+                              onVideoRef={(node) => {
+                                if (idx === 0) {
+                                  remoteVideoTopLeftRef.current = node;
+                                }
+                              }}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+
+                {/* ========================================================= */}
+                {/* CONTEÚDO DA TELA PRINCIPAL:                               */}
+                {/* 1) QUADRO / AULA / ECRÃ PARTILHADO / DOCUMENTOS           */}
+                {/* 2) OU ECRÃ DE ESPERA QUANDO AINDA NÃO HÁ INTERLOCUTOR     */}
+                {/* ========================================================= */}
+                {isQuadroOrStageActive ? (
+                  <div className="relative z-10 flex-1 min-h-0 overflow-hidden w-full bg-white text-slate-900 flex flex-col">
+                    <div className="px-3.5 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0 pr-[112px] sm:pr-[144px]">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-xs font-extrabold text-[#0D316E] truncate">
+                          {boardOverlay === 'acta'
+                            ? `Acta Oficial N.º ${meeting.minute.actaNumber}`
+                            : boardOverlay === 'chat'
+                              ? 'Chat e Comentários da Reunião'
+                              : boardOverlay === 'declaracao'
+                                ? 'Declaração Oficial MozFácil'
+                                : boardOverlay === 'requerimento'
+                                  ? 'Requerimento Oficial MozFácil'
+                                  : boardOverlay === 'juramentada'
+                                    ? 'Tradução A Juramentada (PT ↔ EN)'
+                                    : isAnyScreenSharingActive ||
+                                        meeting.presentationMode === 'screenshare'
+                                      ? 'Quadro / Partilha de Ecrã em Direto'
+                                      : 'Quadro de Aula e Apresentação'}
+                        </span>
                         <button
                           type="button"
-                          onClick={() =>
-                            handleExportOfficialDocWithCredit(
-                              boardOverlay === 'declaracao'
-                                ? 'declaracao'
-                                : boardOverlay === 'requerimento'
-                                  ? 'requerimento'
-                                  : 'traducao_juramentada'
-                            )
-                          }
-                          className="px-4 py-2 rounded-xl bg-[#0D316E] hover:bg-[#092452] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                          onClick={() => {
+                            setBoardOverlay('none');
+                            if (
+                              meeting.presentationMode === 'camera' ||
+                              meeting.presentationMode === 'screenshare'
+                            ) {
+                              handleChangeStageMode('slides');
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-[11px] font-bold cursor-pointer shrink-0"
                         >
-                          <Download className="w-3.5 h-3.5 text-orange-400" />
-                          <span>Exportar PDF (1 Créd.)</span>
+                          Ver Interlocutor
                         </button>
                       </div>
                     </div>
-                  ) : (
-                    <MeetingPresentationCanvas
-                      slides={meeting.slides}
-                      currentSlideIndex={meeting.currentSlideIndex}
-                      onSelectSlide={handleSelectSlide}
-                      onAddSlide={handleAddSlide}
-                      isScreenSharing={isAnyScreenSharingActive}
-                      onToggleScreenShare={handleToggleScreenShare}
-                      screenStream={activeScreenSharingStream}
-                      stageMode={isAnyScreenSharingActive ? 'screenshare' : meeting.presentationMode}
-                      onChangeStageMode={handleChangeStageMode}
-                      activeCameraStream={remotePeerStream || localStream}
-                      activeCameraLabel={
-                        remotePeerStream
-                          ? remotePeerName
-                          : `${localUserName || 'Participante'} (A sua câmara)`
-                      }
-                      onSwitchCameraFacing={handleSwitchCameraFacing}
-                      cameraFacingMode={cameraFacingMode}
-                    />
-                  )}
-                </div>
+
+                    <div className="relative flex-1 min-h-0 w-full overflow-y-auto">
+                      {boardOverlay === 'acta' ? (
+                        <MeetingMinutesPanel
+                          minute={meeting.minute}
+                          transcriptSegments={meeting.transcriptSegments}
+                          currentCredits={creditsBalance}
+                          initialSection={assistantInitialSection}
+                          isHostOrModerator={canControlSessionLifecycle}
+                          canEditMinutes={activeRoleCapabilities.canManageMinutesAndDocs}
+                          currentUserName={localUserName || 'Participante'}
+                          currentUserUid={actorUserIdRef.current}
+                          presentParticipantsList={attendanceList.map((a) => a.name)}
+                          isTranscriptionActive={isAiTranscriptionActive}
+                          isTranscriptionPaused={isAiTranscriptionPaused}
+                          transcriptionLanguage={aiTranscriptionLanguage}
+                          transcriptionConsentConfirmed={aiConsentConfirmed}
+                          onToggleTranscriptionConsent={setAiConsentConfirmed}
+                          onStartTranscription={handleStartAiTranscription}
+                          onPauseResumeTranscription={handlePauseResumeAiTranscription}
+                          onStopTranscription={handleStopAiTranscription}
+                          onChangeTranscriptionLanguage={setAiTranscriptionLanguage}
+                          onCorrectTranscriptSegment={handleCorrectTranscriptSegment}
+                          onUpdateMinute={handleUpdateMinute}
+                          onGenerateSmartSummary={handleGenerateSmartSummary}
+                          onGenerateStructuredSummary={handleGenerateStructuredSummary}
+                          onGenerateFormalMinutesWithTemplate={
+                            handleGenerateFormalMinutesWithTemplate
+                          }
+                          onExtractDecisionsAndTasks={handleExtractDecisionsAndTasks}
+                          onExportActaPdf={handleExportActaWithCredit}
+                          onOpenContractModal={() => setIsPaymentModalOpen(true)}
+                          onPrefillContractFromDecisions={handlePrefillContractFromDecisions}
+                          onAddVoiceSegment={(txt) => handleAddTranscriptSegment(txt)}
+                          onClose={() => setBoardOverlay('none')}
+                        />
+                      ) : boardOverlay === 'chat' ? (
+                        <MeetingChatPanel
+                          roomCode={meeting.roomCode}
+                          messages={meeting.chatMessages}
+                          currentUserName={localUserName || 'Participante'}
+                          currentUserRole={activeRoleCapabilities.systemRole}
+                          currentUserLocation={localUserCity}
+                          onSendMessage={handleSendChatMessage}
+                          onPinMessageToMinutes={handlePinMessageToMinutes}
+                          onLikeMessage={handleLikeChatMessage}
+                          onTriggerSmartSummary={() => {
+                            handleGenerateSmartSummary();
+                            setBoardOverlay('acta');
+                          }}
+                          onClose={() => setBoardOverlay('none')}
+                        />
+                      ) : boardOverlay === 'declaracao' ||
+                        boardOverlay === 'requerimento' ||
+                        boardOverlay === 'juramentada' ? (
+                        <div className="p-4 sm:p-5 space-y-3 text-slate-900 max-w-2xl mx-auto">
+                          <div className="space-y-2 text-xs">
+                            <div>
+                              <label className="block font-bold text-slate-700 mb-1">
+                                Destinatário / Entidade:
+                              </label>
+                              <input
+                                type="text"
+                                value={docRecipient}
+                                onChange={(e) => setDocRecipient(e.target.value)}
+                                onBlur={() => {
+                                  syncMeetingSessionToFirestore({
+                                    roomCode: meeting.roomCode,
+                                    docRecipient,
+                                    docBodyText,
+                                  }).catch(() => {});
+                                }}
+                                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-bold text-slate-700 mb-1">
+                                Texto do Documento:
+                              </label>
+                              <textarea
+                                rows={4}
+                                value={docBodyText}
+                                onChange={(e) => setDocBodyText(e.target.value)}
+                                onBlur={() => {
+                                  syncMeetingSessionToFirestore({
+                                    roomCode: meeting.roomCode,
+                                    docRecipient,
+                                    docBodyText,
+                                  }).catch(() => {});
+                                }}
+                                className="w-full p-3 rounded-xl border border-slate-300 text-xs text-slate-900 leading-relaxed"
+                              />
+                            </div>
+                            {boardOverlay === 'juramentada' && (
+                              <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-[#0D316E]">
+                                <span className="font-black block uppercase text-[10px] mb-1">
+                                  Tradução Certificada (Inglês):
+                                </span>
+                                <p className="italic">{translateTranscriptPtToEn(docBodyText)}</p>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleExportOfficialDocWithCredit(
+                                  boardOverlay === 'declaracao'
+                                    ? 'declaracao'
+                                    : boardOverlay === 'requerimento'
+                                      ? 'requerimento'
+                                      : 'traducao_juramentada'
+                                )
+                              }
+                              className="px-4 py-2 rounded-xl bg-[#0D316E] hover:bg-[#092452] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Download className="w-3.5 h-3.5 text-orange-400" />
+                              <span>Exportar PDF (1 Créd.)</span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <MeetingPresentationCanvas
+                          slides={meeting.slides}
+                          currentSlideIndex={meeting.currentSlideIndex}
+                          onSelectSlide={handleSelectSlide}
+                          onAddSlide={handleAddSlide}
+                          isScreenSharing={isAnyScreenSharingActive}
+                          onToggleScreenShare={handleToggleScreenShare}
+                          screenStream={activeScreenSharingStream}
+                          stageMode={
+                            isAnyScreenSharingActive ? 'screenshare' : meeting.presentationMode
+                          }
+                          onChangeStageMode={handleChangeStageMode}
+                          activeCameraStream={remotePeerStream || localStream}
+                          activeCameraLabel={
+                            remotePeerStream
+                              ? remotePeerName
+                              : `${localUserName || 'Participante'} (A sua câmara)`
+                          }
+                          onSwitchCameraFacing={handleSwitchCameraFacing}
+                          cameraFacingMode={cameraFacingMode}
+                        />
+                      )}
+                    </div>
+                  </div>
+                ) : remoteParticipantCards.length === 0 ? (
+                  /* TELA PRINCIPAL A AGUARDAR O INTERLOCUTOR (OU ABRIR QUADRO DE AULA) */
+                  <div className="flex-1 min-h-0 overflow-hidden w-full flex flex-col items-center justify-center p-4 sm:p-6 bg-gradient-to-b from-[#17233B] to-[#0E1626] text-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setIsRoomLobbyOpen(true)}
+                      className="group flex flex-col items-center gap-2.5 cursor-pointer focus:outline-none"
+                    >
+                      <div className="w-16 h-16 rounded-full bg-white/5 group-hover:bg-[#F97316]/15 border-2 border-dashed border-white/25 group-hover:border-[#F97316] flex items-center justify-center text-[#F97316] transition-all shadow-lg">
+                        <UserPlus className="w-7 h-7" />
+                      </div>
+                      <div className="space-y-0.5">
+                        <span className="block text-sm font-black text-white group-hover:text-orange-300 transition-colors">
+                          Convidar Participante
+                        </span>
+                        <span className="block text-[11px] text-slate-400 max-w-xs">
+                          A imagem do seu interlocutor aparecerá aqui na tela principal
+                        </span>
+                      </div>
+                    </button>
+                  </div>
+                ) : null}
               </div>
             );
           })()}
 
-          {/* ----------------------------------------------------------------- */}
-          {/* EXPANDABLE CONTEXTUAL PANELS (Câmara, Galeria, Documentos, etc.)   */}
-          {/* ----------------------------------------------------------------- */}
-          {(activeContextualPanel === 'camara' || activeContextualPanel === 'galeria') && (
-            <MeetingCameraMediaPanel
-              activeSection={activeContextualPanel}
-              onChangeSection={(sec) => setActiveContextualPanel(sec)}
-              onClose={() => setActiveContextualPanel(null)}
-              currentParticipantName={localUserName || 'Participante'}
-              currentAvatarUrl={localProfilePhotoUrl}
-              onSaveProfilePhoto={handleSaveProfilePhotoFromCamera}
-              onNotify={(msg) => pushSubtleNotification(msg)}
-              userId={firebaseUserUid || undefined}
-            />
-          )}
-
-          {/* DOCUMENTOS E CONTRATOS PANEL */}
-          {activeContextualPanel === 'documentos' && (
-            <div className="bg-[#111926] border border-white/15 rounded-2xl shadow-2xl p-4 space-y-4 text-white">
-              <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                <div className="flex items-center gap-2">
-                  <FileText className="w-5 h-5 text-[#F97316]" />
-                  <div>
-                    <h3 className="text-sm sm:text-base font-black text-white">
-                      Documentos e Contratos
-                    </h3>
-                    <p className="text-[11px] text-slate-400">
-                      Gestão de contratos, acta oficial, validação e partilha de documentos
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveContextualPanel(null)}
-                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Contract Highlight Card (Preserves Close Contract functionality) */}
-              <div className="p-3.5 rounded-xl bg-gradient-to-r from-[#1E3A8A]/60 to-[#0F172A] border border-blue-400/30 flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <Handshake className="w-4 h-4 text-[#F97316]" />
-                    <span className="text-xs font-black text-white">
-                      Contrato de Prestação de Serviços
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        meeting.contractRecord || meeting.isPaid
-                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                          : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                      }`}
-                    >
-                      {meeting.contractRecord || meeting.isPaid ? 'Homologado' : 'Em preparação'}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-300">
-                    Formalize cláusulas, assinaturas e homologação contratual da reunião.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveContextualPanel(null);
-                    setIsPaymentModalOpen(true);
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-[#EA580C] hover:bg-[#D9460F] text-white text-xs font-black flex items-center gap-1.5 shadow-md cursor-pointer"
-                >
-                  <Handshake className="w-4 h-4" />
-                  <span>Fechar Contrato</span>
-                </button>
-              </div>
-
-              {/* Documents List with Status, Review/Validation & Export */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {[
-                  {
-                    key: 'acta' as const,
-                    title: `Acta da Reunião (${meeting.minute.actaNumber})`,
-                    desc: 'Deliberações, presenças e resumo inteligente',
-                    onOpen: () => {
-                      setBoardOverlay('acta');
-                      setActiveContextualPanel(null);
-                    },
-                  },
-                  {
-                    key: 'declaracao' as const,
-                    title: 'Declaração',
-                    desc: 'Declaração de participação e subscrição',
-                    onOpen: () => {
-                      setDocBodyText(
-                        'Declaro, para os devidos efeitos legais na plataforma MozFácil, que participei na reunião supra identificada e concordo com os termos deliberados pelas partes.'
-                      );
-                      setBoardOverlay('declaracao');
-                      setActiveContextualPanel(null);
-                    },
-                  },
-                  {
-                    key: 'requerimento' as const,
-                    title: 'Requerimento',
-                    desc: 'Pedido formal dirigido à entidade contratante',
-                    onOpen: () => {
-                      setDocBodyText(
-                        'Exmo(a). Senhor(a),\nVenho por este meio requerer a homologação e emissão do comprovativo referente às actividades acordadas na presente sessão MozFácil Meeting.'
-                      );
-                      setBoardOverlay('requerimento');
-                      setActiveContextualPanel(null);
-                    },
-                  },
-                  {
-                    key: 'juramentada' as const,
-                    title: 'Tradução Certificada',
-                    desc: 'Documento bilingue Português ↔ Inglês',
-                    onOpen: () => {
-                      setBoardOverlay('juramentada');
-                      setActiveContextualPanel(null);
-                    },
-                  },
-                ].map((docItem) => (
-                  <div
-                    key={docItem.key}
-                    className="p-3 rounded-xl bg-white/5 border border-white/10 flex flex-col justify-between gap-2.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-bold text-white">{docItem.title}</p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">{docItem.desc}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDocumentStatuses((prev) => ({
-                            ...prev,
-                            [docItem.key]:
-                              prev[docItem.key] === 'Validado' ? 'Em revisão' : 'Validado',
-                          }))
-                        }
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 flex items-center gap-1 cursor-pointer ${
-                          documentStatuses[docItem.key] === 'Validado'
-                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                            : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                        }`}
-                        title="Alternar estado de validação do documento"
-                      >
-                        <ShieldCheck className="w-3 h-3" />
-                        <span>{documentStatuses[docItem.key]}</span>
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={docItem.onOpen}
-                        className="flex-1 py-1.5 px-2.5 rounded-lg bg-[#1E3A8A] hover:bg-[#1D4ED8] text-white text-xs font-bold transition-colors cursor-pointer"
-                      >
-                        Rever Documento
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleExportActaWithCredit}
-                        className="py-1.5 px-2.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
-                        title="Exportar / Partilhar PDF"
-                      >
-                        <Download className="w-3.5 h-3.5 text-[#F97316]" />
-                        <span>PDF</span>
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* CALENDÁRIO & LISTA DE PRESENÇA PANEL */}
-          {activeContextualPanel === 'calendario' && (
-            <div className="bg-[#111926] border border-white/15 rounded-2xl shadow-2xl p-4 space-y-3 text-white">
-              <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-                <div className="flex items-center gap-2">
-                  <CalendarCheck className="w-5 h-5 text-[#F97316]" />
-                  <div>
-                    <h3 className="text-sm font-black text-white">
-                      Calendário e Lista de Presença ({attendanceList.length})
-                    </h3>
-                    <p className="text-[11px] text-slate-400">
-                      Horário: {meeting.minute.startTime} – {meeting.minute.endTime}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsAddingAttendee((prev) => !prev)}
-                    className="px-2.5 py-1 rounded-lg bg-[#EA580C] text-white text-xs font-bold cursor-pointer"
-                  >
-                    {isAddingAttendee ? 'Cancelar' : '+ Registar'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveContextualPanel(null)}
-                    className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              {isAddingAttendee && (
-                <form
-                  onSubmit={handleAddAttendeeSubmit}
-                  className="p-2.5 rounded-xl bg-white/5 border border-white/15 flex flex-wrap items-center gap-2"
-                >
-                  <input
-                    type="text"
-                    value={newAttendeeName}
-                    onChange={(e) => setNewAttendeeName(e.target.value)}
-                    placeholder="Nome do participante..."
-                    className="flex-1 min-w-[140px] bg-[#070B14] border border-white/20 rounded-lg px-2.5 py-1.5 text-xs text-white"
-                  />
-                  <input
-                    type="text"
-                    value={newAttendeeLocation}
-                    onChange={(e) => setNewAttendeeLocation(e.target.value)}
-                    placeholder="Cidade"
-                    className="w-28 bg-[#070B14] border border-white/20 rounded-lg px-2.5 py-1.5 text-xs text-white"
-                  />
-                  <button
-                    type="submit"
-                    className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer"
-                  >
-                    Guardar
-                  </button>
-                </form>
-              )}
-
-              <div className="rounded-xl border border-white/10 overflow-hidden bg-[#0B111C] max-h-44 overflow-y-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="border-b border-white/10 text-slate-300 font-bold bg-white/5">
-                      <th className="py-2 px-3 w-10">Nº</th>
-                      <th className="py-2 px-3">Participante</th>
-                      <th className="py-2 px-3">Localização</th>
-                      <th className="py-2 px-3 text-right">Hora</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/10">
-                    {attendanceList.map((item, idx) => (
-                      <tr key={item.id}>
-                        <td className="py-2 px-3 font-bold text-slate-400">{idx + 1}</td>
-                        <td className="py-2 px-3 font-bold text-white">
-                          <div className="flex items-center gap-2">
-                            <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-                            <span>{item.name}</span>
-                          </div>
-                        </td>
-                        <td className="py-2 px-3 text-slate-300">{item.location}</td>
-                        <td className="py-2 px-3 text-right font-mono text-slate-300">
-                          {item.joinedAt}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    exportAttendanceListAsPdf({
-                      title: meeting.title,
-                      roomCode: meeting.roomCode,
-                      attendees: attendanceList,
-                    })
-                  }
-                  className="py-2 px-3 rounded-xl bg-[#1E3A8A] hover:bg-[#1D4ED8] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Exportar Lista (PDF)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    exportAttendanceListAsExcelCsv({
-                      title: meeting.title,
-                      roomCode: meeting.roomCode,
-                      attendees: attendanceList,
-                    })
-                  }
-                  className="py-2 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Exportar Lista (Excel)</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* TRADUÇÃO PANEL */}
-          {activeContextualPanel === 'traducao' && (
-            <div className="bg-[#111926] border border-white/15 rounded-2xl shadow-2xl p-4 space-y-3 text-white">
-              <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-                <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded-lg bg-[#F97316] text-white font-black text-xs">
-                    A/文
-                  </span>
-                  <h3 className="text-sm font-black text-white">Tradução e Legendas</h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveContextualPanel(null)}
-                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsTranslating((prev) => !prev);
-                    setActiveContextualPanel(null);
-                    pushSubtleNotification(
-                      !isTranslating
-                        ? 'Legendas e tradução em tempo real ativadas.'
-                        : 'Legendas e tradução desativadas.'
-                    );
-                  }}
-                  className="p-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-between text-left cursor-pointer"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <FileText className="w-4 h-4 text-[#F97316]" />
-                    <div>
-                      <p className="text-xs font-bold text-white">Tradução em Texto</p>
-                      <p className="text-[10px] text-slate-400">Legendas em direto na reunião</p>
-                    </div>
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 rounded text-[10px] font-black ${
-                      isTranslating
-                        ? 'bg-emerald-500 text-black'
-                        : 'bg-white/10 text-slate-300'
-                    }`}
-                  >
-                    {isTranslating ? 'ATIVO' : 'ATIVAR'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBoardOverlay('juramentada');
-                    setActiveContextualPanel(null);
-                  }}
-                  className="p-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center gap-2.5 text-left cursor-pointer"
-                >
-                  <Scale className="w-4 h-4 text-amber-400 shrink-0" />
-                  <div>
-                    <p className="text-xs font-bold text-white">Tradução A Juramentada</p>
-                    <p className="text-[10px] text-slate-400">Documento oficial PT ↔ EN</p>
-                  </div>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* SEPARATE EXPANDABLE MEETING NOTES SECTION */}
-          {activeContextualPanel === 'notas' && (
-            <div className="bg-[#111926] border border-white/15 rounded-2xl shadow-2xl p-4 space-y-3 text-white">
-              <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-                <div className="flex items-center gap-2">
-                  <NotebookPen className="w-4 h-4 text-[#F97316]" />
-                  <div>
-                    <h3 className="text-sm font-black text-white">Notas da Reunião</h3>
-                    <p className="text-[10px] text-slate-400">
-                      As suas notas ficam guardadas durante toda a reunião
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (whiteboardText.trim()) {
-                        handleAddTranscriptSegment(whiteboardText.trim());
-                        syncMeetingSessionToFirestore({
-                          roomCode: meeting.roomCode,
-                          whiteboardText: whiteboardText.trim(),
-                        }).catch(() => {});
-                        pushSubtleNotification('Notas adicionadas à Acta da Reunião.');
-                      }
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-[#1E3A8A] hover:bg-[#1D4ED8] text-white text-xs font-bold cursor-pointer"
-                  >
-                    Enviar para Acta
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveContextualPanel(null)}
-                    className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-              <textarea
-                rows={4}
-                value={whiteboardText}
-                onChange={(e) => setWhiteboardText(e.target.value)}
-                onBlur={() => {
-                  syncMeetingSessionToFirestore({
-                    roomCode: meeting.roomCode,
-                    whiteboardText,
-                  }).catch(() => {});
-                }}
-                placeholder="Escreva aqui os apontamentos da reunião..."
-                className="w-full p-3 rounded-xl bg-[#090E17] border border-white/15 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#F97316]"
-              />
-            </div>
-          )}
-
-          {/* SUBTLE NOTIFICATION HISTORY PANEL */}
-          {activeContextualPanel === 'notificacoes' && (
-            <div className="bg-[#111926] border border-white/15 rounded-2xl shadow-2xl p-4 space-y-2.5 text-white">
-              <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                <div className="flex items-center gap-2">
-                  <Bell className="w-4 h-4 text-[#F97316]" />
-                  <h3 className="text-xs sm:text-sm font-black text-white">
-                    Registo de Atividade
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveContextualPanel(null)}
-                  className="p-1 rounded-lg bg-white/10 text-slate-300"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              {notificationHistory.length === 0 ? (
-                <p className="text-xs text-slate-400 py-2">Sem notificações recentes.</p>
-              ) : (
-                <div className="max-h-36 overflow-y-auto space-y-1.5">
-                  {notificationHistory.map((item) => (
-                    <div
-                      key={item.id}
-                      className="px-3 py-1.5 rounded-lg bg-white/5 flex items-center justify-between gap-2 text-xs"
-                    >
-                      <span className="text-slate-200 truncate">{item.text}</span>
-                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
-                        {item.time}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
         </div>
 
         {/* ================================================================= */}
-        {/* 6. SECONDARY TOOLBAR (Clean Grid: Câmara, Galeria, Documentos,    */}
-        {/*    Calendário, Ecrã, Tradução)                                    */}
+        {/* 6. CONVÉS HORIZONTAL DE FERRAMENTAS (Barra de Abas Uniforme +     */}
+        {/*    Slides Horizontais Intuitivos Sem Cortes e Sem Barra Branca)   */}
         {/* ================================================================= */}
         <div className="shrink-0 space-y-1.5">
-          {isSecondaryToolbarOpen && (
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 sm:gap-2 p-2 rounded-2xl bg-[#111927] border border-white/10 shadow-lg">
-              {/* 1. Câmara */}
-              <button
-                type="button"
-                onClick={() =>
-                  setActiveContextualPanel((prev) => (prev === 'camara' ? null : 'camara'))
-                }
-                className={`py-2 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all cursor-pointer ${
-                  activeContextualPanel === 'camara'
-                    ? 'bg-[#EA580C] text-white shadow'
-                    : 'bg-white/5 hover:bg-white/10 text-slate-200'
-                }`}
-              >
-                <Camera className="w-4 h-4 text-[#F97316] shrink-0" />
-                <span>Câmara</span>
-              </button>
+          {activeContextualPanel !== null ? (
+            <div className="rounded-2xl bg-[#0B1220] border border-white/10 overflow-hidden">
+              {/* Barra Superior de Abas Sem Cortes e Sem Cápsulas */}
+              <div className="flex items-stretch border-b border-white/10">
+                <div className="grid grid-cols-6 flex-1 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveContextualPanel((prev) => (prev === 'camara' ? null : 'camara'))
+                    }
+                    className={`py-2 px-1 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-[11px] font-bold border-b-2 transition-colors cursor-pointer min-w-0 ${
+                      activeContextualPanel === 'camara'
+                        ? 'border-[#F97316] text-white bg-white/[0.04]'
+                        : 'border-transparent text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Camera className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                    <span className="truncate max-w-full">Câmara</span>
+                  </button>
 
-              {/* 2. Galeria */}
-              <button
-                type="button"
-                onClick={() =>
-                  setActiveContextualPanel((prev) =>
-                    prev === 'galeria' ? null : 'galeria'
-                  )
-                }
-                className={`py-2 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all cursor-pointer ${
-                  activeContextualPanel === 'galeria'
-                    ? 'bg-[#EA580C] text-white shadow'
-                    : 'bg-white/5 hover:bg-white/10 text-slate-200'
-                }`}
-              >
-                <ImageIcon className="w-4 h-4 text-amber-400 shrink-0" />
-                <span>Galeria</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveContextualPanel((prev) => (prev === 'galeria' ? null : 'galeria'))
+                    }
+                    className={`py-2 px-1 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-[11px] font-bold border-b-2 transition-colors cursor-pointer min-w-0 ${
+                      activeContextualPanel === 'galeria'
+                        ? 'border-[#F97316] text-white bg-white/[0.04]'
+                        : 'border-transparent text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <ImageIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span className="truncate max-w-full">Galeria</span>
+                  </button>
 
-              {/* 3. Documentos */}
-              <button
-                type="button"
-                onClick={() =>
-                  setActiveContextualPanel((prev) =>
-                    prev === 'documentos' ? null : 'documentos'
-                  )
-                }
-                className={`py-2 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all cursor-pointer ${
-                  activeContextualPanel === 'documentos'
-                    ? 'bg-[#EA580C] text-white shadow'
-                    : 'bg-white/5 hover:bg-white/10 text-slate-200'
-                }`}
-              >
-                <FileText className="w-4 h-4 text-blue-400 shrink-0" />
-                <span>Documentos</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveContextualPanel((prev) =>
+                        prev === 'documentos' ? null : 'documentos'
+                      )
+                    }
+                    className={`py-2 px-1 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-[11px] font-bold border-b-2 transition-colors cursor-pointer min-w-0 ${
+                      activeContextualPanel === 'documentos'
+                        ? 'border-[#F97316] text-white bg-white/[0.04]'
+                        : 'border-transparent text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <FileText className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                    <span className="hidden sm:inline truncate">Documentos</span>
+                    <span className="sm:hidden truncate max-w-full">Docs</span>
+                  </button>
 
-              {/* 4. Calendário */}
-              <button
-                type="button"
-                onClick={() =>
-                  setActiveContextualPanel((prev) =>
-                    prev === 'calendario' ? null : 'calendario'
-                  )
-                }
-                className={`py-2 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all cursor-pointer ${
-                  activeContextualPanel === 'calendario'
-                    ? 'bg-[#EA580C] text-white shadow'
-                    : 'bg-white/5 hover:bg-white/10 text-slate-200'
-                }`}
-              >
-                <CalendarCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Calendário</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveContextualPanel((prev) =>
+                        prev === 'calendario' ? null : 'calendario'
+                      )
+                    }
+                    className={`py-2 px-1 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-[11px] font-bold border-b-2 transition-colors cursor-pointer min-w-0 ${
+                      activeContextualPanel === 'calendario'
+                        ? 'border-[#F97316] text-white bg-white/[0.04]'
+                        : 'border-transparent text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <CalendarCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span className="hidden sm:inline truncate">Calendário</span>
+                    <span className="sm:hidden truncate max-w-full">Agenda</span>
+                  </button>
 
-              {/* 5. Ecrã */}
-              <button
-                type="button"
-                onClick={handleToggleScreenShare}
-                className={`py-2 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all cursor-pointer ${
-                  isScreenSharing
-                    ? 'bg-emerald-600 text-white shadow'
-                    : 'bg-white/5 hover:bg-white/10 text-slate-200'
-                }`}
-              >
-                <Monitor className="w-4 h-4 text-sky-400 shrink-0" />
-                <span>Ecrã</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveContextualPanel((prev) =>
+                        prev === 'traducao' ? null : 'traducao'
+                      )
+                    }
+                    className={`py-2 px-1 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-[11px] font-bold border-b-2 transition-colors cursor-pointer min-w-0 ${
+                      activeContextualPanel === 'traducao'
+                        ? 'border-[#F97316] text-white bg-white/[0.04]'
+                        : 'border-transparent text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Scale className="w-3.5 h-3.5 text-orange-300 shrink-0" />
+                    <span className="truncate max-w-full">Tradução</span>
+                  </button>
 
-              {/* 6. Tradução */}
-              <button
-                type="button"
-                onClick={() =>
-                  setActiveContextualPanel((prev) =>
-                    prev === 'traducao' ? null : 'traducao'
-                  )
-                }
-                className={`py-2 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all cursor-pointer ${
-                  activeContextualPanel === 'traducao' || isTranslating
-                    ? 'bg-[#EA580C] text-white shadow'
-                    : 'bg-white/5 hover:bg-white/10 text-slate-200'
-                }`}
-              >
-                <Scale className="w-4 h-4 text-orange-300 shrink-0" />
-                <span>Tradução</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveContextualPanel((prev) => (prev === 'notas' ? null : 'notas'))
+                    }
+                    className={`py-2 px-1 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-[11px] font-bold border-b-2 transition-colors cursor-pointer min-w-0 ${
+                      activeContextualPanel === 'notas'
+                        ? 'border-[#F97316] text-white bg-white/[0.04]'
+                        : 'border-transparent text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <NotebookPen className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                    <span className="truncate max-w-full">Notas</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveContextualPanel(null)}
+                  className="w-9 shrink-0 border-l border-white/10 flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+                  title="Minimizar ferramentas"
+                  aria-label="Minimizar ferramentas"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Área Inferior de Slides Horizontais (Arrastar, Setas Centrais e Sem Barra Branca) */}
+              <div className="py-2.5 w-full overflow-hidden">
+                {(() => {
+                  const orderedTabs: Array<{
+                    id: Exclude<ContextualPanelType, null | 'notificacoes'>;
+                    label: string;
+                  }> = [
+                    { id: 'camara', label: 'Câmara' },
+                    { id: 'galeria', label: 'Galeria' },
+                    { id: 'documentos', label: 'Documentos' },
+                    { id: 'calendario', label: 'Calendário' },
+                    { id: 'traducao', label: 'Tradução' },
+                    { id: 'notas', label: 'Notas' },
+                  ];
+                  const currentTabIndex = orderedTabs.findIndex(
+                    (t) => t.id === activeContextualPanel
+                  );
+                  const prevTab =
+                    currentTabIndex > 0 ? orderedTabs[currentTabIndex - 1] : null;
+                  const nextTab =
+                    currentTabIndex >= 0 && currentTabIndex < orderedTabs.length - 1
+                      ? orderedTabs[currentTabIndex + 1]
+                      : null;
+                  const isAtFinalTab =
+                    activeContextualPanel === 'notas' ||
+                    activeContextualPanel === 'notificacoes';
+                  const handlePrevTab = prevTab
+                    ? () => setActiveContextualPanel(prevTab.id)
+                    : undefined;
+                  const handleNextTab = nextTab
+                    ? () => setActiveContextualPanel(nextTab.id)
+                    : undefined;
+                  const handleReturnToFirstTab = () => setActiveContextualPanel('camara');
+
+                  return (
+                    <>
+                      {(activeContextualPanel === 'camara' ||
+                        activeContextualPanel === 'galeria') && (
+                        <MeetingCameraMediaPanel
+                          activeSection={activeContextualPanel}
+                          onChangeSection={(sec) => setActiveContextualPanel(sec)}
+                          onClose={() => setActiveContextualPanel(null)}
+                          currentParticipantName={localUserName || 'Participante'}
+                          currentAvatarUrl={localProfilePhotoUrl}
+                          onSaveProfilePhoto={handleSaveProfilePhotoFromCamera}
+                          onNotify={(msg) => pushSubtleNotification(msg)}
+                          userId={firebaseUserUid || undefined}
+                          onPrevTab={handlePrevTab}
+                          onNextTab={handleNextTab}
+                          onReturnToFirstTab={handleReturnToFirstTab}
+                          prevTabLabel={prevTab?.label}
+                          nextTabLabel={nextTab?.label}
+                        />
+                      )}
+
+                      {/* DOCUMENTOS E CONTRATOS: Carrossel Horizontal */}
+                      {activeContextualPanel === 'documentos' && (
+                        <HorizontalSlideDeck
+                          deckKey="documentos"
+                          onPrevTab={handlePrevTab}
+                          onNextTab={handleNextTab}
+                          onReturnToFirstTab={handleReturnToFirstTab}
+                          prevTabLabel={prevTab?.label}
+                          nextTabLabel={nextTab?.label}
+                          isAtFinalTab={isAtFinalTab}
+                        >
+                    {/* Slide 1: Contrato de Prestação de Serviços */}
+                    <div className="snap-start shrink-0 w-[82vw] sm:w-[295px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-3 flex flex-col justify-between">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-xs font-bold text-white truncate">
+                            Documentos e Contratos
+                          </h3>
+                          <span
+                            className={`text-[10px] font-semibold shrink-0 ${
+                              meeting.contractRecord || meeting.isPaid
+                                ? 'text-emerald-400'
+                                : 'text-amber-300'
+                            }`}
+                          >
+                            {meeting.contractRecord || meeting.isPaid
+                              ? 'Homologado'
+                              : 'Em preparação'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-semibold text-slate-200">
+                          Contrato de Prestação de Serviços
+                        </p>
+                        <p className="text-[10px] text-slate-400 line-clamp-2 leading-relaxed">
+                          Formalize cláusulas, assinaturas e homologação contratual da sessão atual.
+                        </p>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+                        <span className="text-[10px] text-slate-400 tabular-nums">
+                          3 documentos oficiais
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveContextualPanel(null);
+                            setIsPaymentModalOpen(true);
+                          }}
+                          className="px-3 py-2 rounded-xl bg-[#EA580C] hover:bg-[#D9460F] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                        >
+                          <Handshake className="w-3.5 h-3.5" />
+                          <span>Fechar Contrato</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Slides 2..5: Documentos Oficiais */}
+                    {[
+                      {
+                        key: 'acta' as const,
+                        title: `Acta da Reunião (${meeting.minute.actaNumber})`,
+                        desc: 'Deliberações, presenças e resumo inteligente sincronizados na sala.',
+                        onOpen: () => {
+                          setBoardOverlay('acta');
+                          setActiveContextualPanel(null);
+                        },
+                      },
+                      {
+                        key: 'declaracao' as const,
+                        title: 'Declaração',
+                        desc: 'Declaração oficial de participação e subscrição na sessão.',
+                        onOpen: () => {
+                          const nextText =
+                            'Declaro, para os devidos efeitos legais na plataforma MozFácil, que participei na reunião supra identificada e concordo com os termos deliberados pelas partes.';
+                          setDocBodyText(nextText);
+                          syncMeetingSessionToFirestore({
+                            roomCode: meeting.roomCode,
+                            docBodyText: nextText,
+                          }).catch(() => {});
+                          setBoardOverlay('declaracao');
+                          setActiveContextualPanel(null);
+                        },
+                      },
+                      {
+                        key: 'requerimento' as const,
+                        title: 'Requerimento',
+                        desc: 'Pedido formal dirigido à entidade contratante ou direcção.',
+                        onOpen: () => {
+                          const nextText =
+                            'Exmo(a). Senhor(a),\nVenho por este meio requerer a homologação e emissão do comprovativo referente às actividades acordadas na presente sessão MozFácil Meeting.';
+                          setDocBodyText(nextText);
+                          syncMeetingSessionToFirestore({
+                            roomCode: meeting.roomCode,
+                            docBodyText: nextText,
+                          }).catch(() => {});
+                          setBoardOverlay('requerimento');
+                          setActiveContextualPanel(null);
+                        },
+                      },
+                    ].map((docItem, idx) => (
+                      <div
+                        key={docItem.key}
+                        className="snap-start shrink-0 w-[80vw] sm:w-[265px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-3 flex flex-col justify-between"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-medium text-slate-400 tabular-nums">
+                              Documento {idx + 1} / 3
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleDocumentStatus(docItem.key)}
+                              className={`text-[10px] font-bold shrink-0 flex items-center gap-1 cursor-pointer transition-colors ${
+                                documentStatuses[docItem.key] === 'Validado'
+                                  ? 'text-emerald-400 hover:text-emerald-300'
+                                  : 'text-amber-300 hover:text-amber-200'
+                              }`}
+                              title="Alternar estado de validação na sala"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              <span>{documentStatuses[docItem.key]}</span>
+                            </button>
+                          </div>
+                          <p className="text-xs font-bold text-white truncate">{docItem.title}</p>
+                          <p className="text-[10px] text-slate-400 line-clamp-2 leading-relaxed">
+                            {docItem.desc}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-2 pt-2 border-t border-white/10">
+                          <button
+                            type="button"
+                            onClick={docItem.onOpen}
+                            className="flex-1 py-2 px-3 rounded-xl bg-[#1E3A8A] hover:bg-[#1D4ED8] text-white text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            Rever Documento
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleExportActaWithCredit}
+                            className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+                            title="Exportar / Partilhar PDF"
+                          >
+                            <Download className="w-3.5 h-3.5 text-[#F97316]" />
+                            <span>PDF</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                        </HorizontalSlideDeck>
+                      )}
+
+                      {/* CALENDÁRIO E LISTA DE PRESENÇA: Carrossel Horizontal */}
+                      {activeContextualPanel === 'calendario' && (
+                        <HorizontalSlideDeck
+                          deckKey="calendario"
+                          onPrevTab={handlePrevTab}
+                          onNextTab={handleNextTab}
+                          onReturnToFirstTab={handleReturnToFirstTab}
+                          prevTabLabel={prevTab?.label}
+                          nextTabLabel={nextTab?.label}
+                          isAtFinalTab={isAtFinalTab}
+                        >
+                          {/* Slide 1: Resumo de Horário & Exportação */}
+                          <div className="snap-start shrink-0 w-[82vw] sm:w-[290px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-3 flex flex-col justify-between">
+                            <div>
+                              <div className="flex items-center justify-between gap-2">
+                                <h3 className="text-xs font-bold text-white tabular-nums">
+                                  Calendário e Presenças ({attendanceList.length})
+                                </h3>
+                                <span className="text-[10px] font-mono text-slate-400 tabular-nums">
+                                  {meeting.minute.startTime} – {meeting.minute.endTime}
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-slate-400 mt-1.5 line-clamp-3 leading-relaxed">
+                                Lista oficial de presenças da sessão pronta a exportar em PDF ou Excel.
+                              </p>
+                            </div>
+
+                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            exportAttendanceListAsPdf({
+                              title: meeting.title,
+                              roomCode: meeting.roomCode,
+                              attendees: attendanceList,
+                            })
+                          }
+                          className="py-2 px-2.5 rounded-xl bg-[#1E3A8A] hover:bg-[#1D4ED8] text-white text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Exportar (PDF)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            exportAttendanceListAsExcelCsv({
+                              title: meeting.title,
+                              roomCode: meeting.roomCode,
+                              attendees: attendanceList,
+                            })
+                          }
+                          className="py-2 px-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Exportar (Excel)</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Slide 2: Registo Rápido de Participante */}
+                    <form
+                      onSubmit={handleAddAttendeeSubmit}
+                      className="snap-start shrink-0 w-[80vw] sm:w-[265px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-3 flex flex-col justify-between"
+                    >
+                      <div className="space-y-1.5">
+                        <p className="text-xs font-bold text-white">
+                          Registar Participante na Lista
+                        </p>
+                        <input
+                          type="text"
+                          value={newAttendeeName}
+                          onChange={(e) => setNewAttendeeName(e.target.value)}
+                          placeholder="Nome do participante..."
+                          className="moz-inline-search w-full bg-[#070B14] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#F97316]"
+                        />
+                        <input
+                          type="text"
+                          value={newAttendeeLocation}
+                          onChange={(e) => setNewAttendeeLocation(e.target.value)}
+                          placeholder="Cidade / Província"
+                          className="moz-inline-search w-full bg-[#070B14] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#F97316]"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="w-full py-2 rounded-xl bg-[#EA580C] hover:bg-[#D9460F] text-white text-xs font-bold cursor-pointer transition-colors"
+                      >
+                        Guardar na Lista de Presença
+                      </button>
+                    </form>
+
+                    {/* Slides seguintes: Participantes Registados */}
+                    {attendanceList.map((item, idx) => (
+                      <div
+                        key={item.id}
+                        className="snap-start shrink-0 w-[70vw] sm:w-[220px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-3 flex flex-col justify-between"
+                      >
+                        <div className="flex items-center justify-between text-[10px] text-slate-400 tabular-nums">
+                          <span>Presença #{idx + 1}</span>
+                          <span className="font-mono text-emerald-400">{item.joinedAt}</span>
+                        </div>
+                        <div className="my-auto py-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <p className="text-xs font-bold text-white truncate">{item.name}</p>
+                            <span className="px-1.5 py-0.5 rounded bg-[#EA580C]/25 border border-[#F97316]/40 text-[9px] font-bold text-amber-200 shrink-0">
+                              {item.role || 'Participante'}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-400 mt-1 truncate">
+                            {item.location}
+                          </p>
+                        </div>
+                        <div className="pt-1.5 border-t border-white/10 text-[10px] text-slate-400 flex items-center justify-between">
+                          <span>Sincronizado na sala</span>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        </div>
+                      </div>
+                    ))}
+                    {/* Slide de Agenda & Tarefas Confirmadas no Calendário */}
+                    <div className="snap-start shrink-0 w-[82vw] sm:w-[290px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-3 flex flex-col justify-between">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <p className="text-xs font-bold text-white">Ordem de Trabalhos e Prazos</p>
+                          <span className="text-[10px] font-bold text-emerald-400">
+                            {(meeting.minute.actionItems || []).length} tarefa(s)
+                          </span>
+                        </div>
+                        <div className="space-y-1 max-h-[96px] overflow-y-auto pr-1">
+                          {agendaTopicItems.map((agItem) => (
+                            <div
+                              key={agItem.id}
+                              className="flex items-center justify-between gap-1.5 text-[10.5px] bg-[#070B14] px-2 py-1 rounded-lg border border-white/10"
+                            >
+                              <span className="text-slate-200 truncate">{agItem.title}</span>
+                              <select
+                                value={agItem.status}
+                                onChange={(e) => {
+                                  const nextSt = e.target.value as MeetingAgendaItemStatus;
+                                  setAgendaTopicItems((prev) =>
+                                    prev.map((it) =>
+                                      it.id === agItem.id ? { ...it, status: nextSt } : it
+                                    )
+                                  );
+                                }}
+                                className="bg-slate-800 text-[9.5px] font-bold text-orange-300 rounded px-1 py-0.5 border border-white/15 shrink-0"
+                              >
+                                <option value="pendente">Pendente</option>
+                                <option value="em_discussao">Em discussão</option>
+                                <option value="concluido">Concluído</option>
+                              </select>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAssistantInitialSection('tarefas_decisoes');
+                          setBoardOverlay('acta');
+                          setActiveContextualPanel(null);
+                        }}
+                        className="w-full py-1.5 rounded-xl bg-[#1E3A8A] hover:bg-[#1D4ED8] text-white text-[11px] font-bold cursor-pointer transition-colors"
+                      >
+                        Ver Tarefas e Prazos da Reunião
+                      </button>
+                    </div>
+                        </HorizontalSlideDeck>
+                      )}
+
+                      {/* TRADUÇÃO E LEGENDAS: Carrossel Horizontal */}
+                      {activeContextualPanel === 'traducao' && (
+                        <HorizontalSlideDeck
+                          deckKey="traducao"
+                          onPrevTab={handlePrevTab}
+                          onNextTab={handleNextTab}
+                          onReturnToFirstTab={handleReturnToFirstTab}
+                          prevTabLabel={prevTab?.label}
+                          nextTabLabel={nextTab?.label}
+                          isAtFinalTab={isAtFinalTab}
+                        >
+                    {/* Slide 1: Tradução em Texto (Legendas em Direto) */}
+                    <div className="snap-start shrink-0 w-[82vw] sm:w-[285px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-3 flex flex-col justify-between">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-xs font-bold text-white">Tradução em Texto</h3>
+                          <span
+                            className={`text-[10px] font-bold ${
+                              isTranslating ? 'text-emerald-400' : 'text-slate-400'
+                            }`}
+                          >
+                            {isTranslating ? 'Ativo' : 'Desativado'}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-400">
+                          Legendas bilingues em direto · Português ↔ Inglês
+                        </p>
+                        <p className="text-[10px] text-amber-300 italic truncate pt-1">
+                          {liveTranslatedSubtitle || 'Toque abaixo para iniciar legendas em tempo real.'}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsTranslating((prev) => !prev);
+                          pushSubtleNotification(
+                            !isTranslating
+                              ? 'Legendas e tradução em tempo real ativadas.'
+                              : 'Legendas e tradução desativadas.'
+                          );
+                        }}
+                        className="w-full py-2 rounded-xl bg-[#EA580C] hover:bg-[#D9460F] text-white text-xs font-bold cursor-pointer transition-colors"
+                      >
+                        {isTranslating ? 'Desativar Legendas' : 'Ativar Legendas em Direto'}
+                      </button>
+                    </div>
+
+                    {/* Slide 2: Tradução Certificada / Juramentada */}
+                    <div className="snap-start shrink-0 w-[82vw] sm:w-[285px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-3 flex flex-col justify-between">
+                      <div className="space-y-1.5">
+                        <h3 className="text-xs font-bold text-white">Tradução A Juramentada</h3>
+                        <p className="text-[10px] text-slate-400 line-clamp-3 leading-relaxed">
+                          Editor de documento oficial bilingue (Português ↔ Inglês) para certificação e exportação em PDF.
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBoardOverlay('juramentada');
+                          setActiveContextualPanel(null);
+                        }}
+                        className="w-full py-2 rounded-xl bg-[#1E3A8A] hover:bg-[#1D4ED8] text-white text-xs font-bold cursor-pointer transition-colors"
+                      >
+                        Abrir Documento Bilingue
+                      </button>
+                      </div>
+                        </HorizontalSlideDeck>
+                      )}
+
+                      {/* NOTAS DA REUNIÃO: 4 Secções Internas (1. Transcrição, 2. Resumo, 3. Acta, 4. Tarefas e Decisões) */}
+                      {activeContextualPanel === 'notas' && (
+                        <HorizontalSlideDeck
+                          deckKey="notas"
+                          onPrevTab={handlePrevTab}
+                          onNextTab={handleNextTab}
+                          onReturnToFirstTab={handleReturnToFirstTab}
+                          prevTabLabel={prevTab?.label}
+                          nextTabLabel={nextTab?.label}
+                          isAtFinalTab={isAtFinalTab}
+                        >
+                          {/* Secção 1: Transcrição de Voz & Perguntas */}
+                          <div className="snap-start shrink-0 w-[82vw] sm:w-[285px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-3 flex flex-col justify-between">
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <h3 className="text-xs font-bold text-white">1. Transcrição</h3>
+                                <span
+                                  className={`text-[10px] font-bold ${
+                                    isAiTranscriptionActive
+                                      ? 'text-emerald-400'
+                                      : 'text-slate-400'
+                                  }`}
+                                >
+                                  {isAiTranscriptionActive
+                                    ? isAiTranscriptionPaused
+                                      ? 'Em pausa'
+                                      : 'Ativa'
+                                    : `${meeting.transcriptSegments.length} fala(s)`}
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-slate-400 line-clamp-2 leading-relaxed">
+                                {meeting.transcriptSegments.length > 0
+                                  ? `${meeting.transcriptSegments[meeting.transcriptSegments.length - 1].speakerName}: "${meeting.transcriptSegments[meeting.transcriptSegments.length - 1].text}"`
+                                  : 'Transcrição de voz por participante com horários, correção de palavras e perguntas sobre a reunião.'}
+                              </p>
+                              {canControlSessionLifecycle && !isAiTranscriptionActive && (
+                                <label className="flex items-center gap-1.5 text-[10px] text-slate-300 cursor-pointer pt-0.5">
+                                  <input
+                                    type="checkbox"
+                                    checked={aiConsentConfirmed}
+                                    onChange={(e) => setAiConsentConfirmed(e.target.checked)}
+                                    className="rounded border-white/20 text-[#EA580C]"
+                                  />
+                                  <span className="truncate">Consentimento dos participantes</span>
+                                </label>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1.5 pt-2 border-t border-white/10">
+                              {canControlSessionLifecycle && (
+                                <button
+                                  type="button"
+                                  onClick={
+                                    isAiTranscriptionActive
+                                      ? handleStopAiTranscription
+                                      : handleStartAiTranscription
+                                  }
+                                  className={`flex-1 py-2 px-2.5 rounded-xl text-white text-[11px] font-bold cursor-pointer transition-colors ${
+                                    isAiTranscriptionActive
+                                      ? 'bg-red-600 hover:bg-red-500'
+                                      : 'bg-[#EA580C] hover:bg-[#D9460F]'
+                                  }`}
+                                >
+                                  {isAiTranscriptionActive ? 'Parar' : 'Iniciar Voz'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAssistantInitialSection('transcricao');
+                                  setBoardOverlay('acta');
+                                  setActiveContextualPanel(null);
+                                }}
+                                className="flex-1 py-2 px-2.5 rounded-xl bg-[#1E3A8A] hover:bg-[#1D4ED8] text-white text-[11px] font-bold cursor-pointer transition-colors"
+                              >
+                                Abrir Transcrição
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Secção 2: Resumo Estruturado */}
+                          <div className="snap-start shrink-0 w-[82vw] sm:w-[285px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-3 flex flex-col justify-between">
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <h3 className="text-xs font-bold text-white">2. Resumo</h3>
+                                <span className="text-[10px] font-bold text-orange-300">
+                                  {meeting.minute.structuredSummary ? 'Atualizado' : 'Pronto'}
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-slate-400 line-clamp-3 leading-relaxed">
+                                {meeting.minute.structuredSummary?.objective ||
+                                  meeting.minute.smartSummary?.executiveSummary ||
+                                  'Objetivo da reunião, principais tópicos, decisões, acordos, questões pendentes e próximos passos.'}
+                              </p>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 pt-2 border-t border-white/10">
+                              <button
+                                type="button"
+                                onClick={handleGenerateStructuredSummary}
+                                className="flex-1 py-2 px-2.5 rounded-xl bg-[#EA580C] hover:bg-[#D9460F] text-white text-[11px] font-bold cursor-pointer transition-colors"
+                              >
+                                Gerar Resumo
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAssistantInitialSection('resumo');
+                                  setBoardOverlay('acta');
+                                  setActiveContextualPanel(null);
+                                }}
+                                className="flex-1 py-2 px-2.5 rounded-xl bg-[#1E3A8A] hover:bg-[#1D4ED8] text-white text-[11px] font-bold cursor-pointer transition-colors"
+                              >
+                                Ver Resumo
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Secção 3: Acta da Reunião */}
+                          <div className="snap-start shrink-0 w-[82vw] sm:w-[285px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-3 flex flex-col justify-between">
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <h3 className="text-xs font-bold text-white">3. Acta da Reunião</h3>
+                                <span className="text-[10px] font-bold text-amber-300">
+                                  {meeting.minute.minuteStatus === 'approved'
+                                    ? 'Aprovada'
+                                    : 'Rascunho'}
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-slate-400 line-clamp-3 leading-relaxed">
+                                6 modelos oficiais (Coordenação, Negócios, Prestação de Serviços, Administrativa, Comunitária e Geral) para revisão e exportação em PDF.
+                              </p>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 pt-2 border-t border-white/10">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAssistantInitialSection('acta');
+                                  setBoardOverlay('acta');
+                                  setActiveContextualPanel(null);
+                                }}
+                                className="flex-1 py-2 px-3 rounded-xl bg-[#1E3A8A] hover:bg-[#1D4ED8] text-white text-xs font-bold cursor-pointer transition-colors"
+                              >
+                                Rever Acta
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleExportActaWithCredit}
+                                className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+                              >
+                                <Download className="w-3.5 h-3.5 text-[#F97316]" />
+                                <span>PDF</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Secção 4: Tarefas e Decisões */}
+                          <div className="snap-start shrink-0 w-[82vw] sm:w-[285px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-3 flex flex-col justify-between">
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <h3 className="text-xs font-bold text-white">
+                                  4. Tarefas e Decisões
+                                </h3>
+                                <span className="text-[10px] font-bold text-emerald-400">
+                                  {meeting.minute.decisions.length} dec. •{' '}
+                                  {(meeting.minute.actionItems || []).length} tar.
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-slate-400 line-clamp-3 leading-relaxed">
+                                Decisões confirmadas, propostas em análise e tarefas com responsável, hora e ligação direta à fala na transcrição.
+                              </p>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 pt-2 border-t border-white/10">
+                              <button
+                                type="button"
+                                onClick={handleExtractDecisionsAndTasks}
+                                className="flex-1 py-2 px-2.5 rounded-xl bg-[#EA580C] hover:bg-[#D9460F] text-white text-[11px] font-bold cursor-pointer transition-colors"
+                              >
+                                Extrair
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAssistantInitialSection('tarefas_decisoes');
+                                  setBoardOverlay('acta');
+                                  setActiveContextualPanel(null);
+                                }}
+                                className="flex-1 py-2 px-2.5 rounded-xl bg-[#1E3A8A] hover:bg-[#1D4ED8] text-white text-[11px] font-bold cursor-pointer transition-colors"
+                              >
+                                Gerir Tarefas
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Apontamentos Rápidos da Sala */}
+                          <div className="snap-start shrink-0 w-[82vw] sm:w-[285px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-3 flex flex-col justify-between gap-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <h3 className="text-xs font-bold text-white">Apontamentos Rápidos</h3>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (whiteboardText.trim()) {
+                                    handleAddTranscriptSegment(whiteboardText.trim());
+                                    syncMeetingSessionToFirestore({
+                                      roomCode: meeting.roomCode,
+                                      whiteboardText: whiteboardText.trim(),
+                                    }).catch(() => {});
+                                    pushSubtleNotification('Notas adicionadas à Acta da Reunião.');
+                                  }
+                                }}
+                                className="px-3 py-1 rounded-lg bg-[#1E3A8A] hover:bg-[#1D4ED8] text-white text-[10px] font-bold cursor-pointer transition-colors"
+                              >
+                                Enviar para Acta
+                              </button>
+                            </div>
+                            <textarea
+                              rows={4}
+                              value={whiteboardText}
+                              onChange={(e) => setWhiteboardText(e.target.value)}
+                              onBlur={() => {
+                                syncMeetingSessionToFirestore({
+                                  roomCode: meeting.roomCode,
+                                  whiteboardText,
+                                }).catch(() => {});
+                              }}
+                              placeholder="Escreva aqui os apontamentos da reunião (sincronizados na sala)..."
+                              className="w-full flex-1 p-2.5 rounded-xl bg-[#070B14] border border-white/15 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[#F97316] resize-none"
+                            />
+                          </div>
+                        </HorizontalSlideDeck>
+                      )}
+
+                      {/* NOTIFICAÇÕES: Carrossel Horizontal */}
+                      {activeContextualPanel === 'notificacoes' && (
+                        <HorizontalSlideDeck
+                          deckKey="notificacoes"
+                          onReturnToFirstTab={handleReturnToFirstTab}
+                          isAtFinalTab
+                        >
+                          {notificationHistory.length === 0 ? (
+                            <div className="snap-start shrink-0 w-full sm:w-[300px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-4 flex flex-col items-center justify-center text-center gap-1.5">
+                              <Bell className="w-5 h-5 text-[#F97316]" />
+                              <p className="text-xs font-bold text-white">Registo de Atividade</p>
+                              <p className="text-[11px] text-slate-400">Sem notificações recentes.</p>
+                            </div>
+                          ) : (
+                            notificationHistory.map((item, idx) => (
+                              <div
+                                key={item.id}
+                                className="snap-start shrink-0 w-[76vw] sm:w-[240px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-3 flex flex-col justify-between"
+                              >
+                                <div className="flex items-center justify-between text-[10px] tabular-nums">
+                                  <span className="font-semibold text-orange-400">
+                                    Registo #{idx + 1}
+                                  </span>
+                                  <span className="font-mono text-slate-400">{item.time}</span>
+                                </div>
+                                <p className="text-xs font-medium text-slate-100 line-clamp-4 my-auto">
+                                  {item.text}
+                                </p>
+                                <span className="text-[10px] text-slate-500">MozFácil Meeting</span>
+                              </div>
+                            ))
+                          )}
+                        </HorizontalSlideDeck>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
             </div>
-          )}
+          ) : (
+            /* MODO COMPACTO PADRÃO: Botões de Ferramentas Prontos para Abrir em Slide Horizontal */
+            <>
+              {isSecondaryToolbarOpen && (
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 sm:gap-2 p-2 rounded-2xl bg-[#111927] border border-white/10 shadow-lg">
+                  {/* 1. Câmara */}
+                  <button
+                    type="button"
+                    onClick={() => setActiveContextualPanel('camara')}
+                    className="py-2 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all cursor-pointer bg-white/5 hover:bg-white/10 text-slate-200"
+                  >
+                    <Camera className="w-4 h-4 text-[#F97316] shrink-0" />
+                    <span>Câmara</span>
+                  </button>
 
-          {/* Secondary Quick Bar: Notas da Reunião, Gravar & Ferramentas Toggle */}
-          <div className="flex items-center justify-between gap-2 px-1">
-            <div className="flex items-center gap-1.5 overflow-x-auto">
-              <button
-                type="button"
-                onClick={() =>
-                  setActiveContextualPanel((prev) => (prev === 'notas' ? null : 'notas'))
-                }
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
-                  activeContextualPanel === 'notas'
-                    ? 'bg-[#1E3A8A] border-blue-400 text-white'
-                    : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
-                }`}
-              >
-                <NotebookPen className="w-3.5 h-3.5 text-[#F97316]" />
-                <span>Notas da Reunião</span>
-                {whiteboardText.trim().length > 0 && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                )}
-              </button>
+                  {/* 2. Galeria */}
+                  <button
+                    type="button"
+                    onClick={() => setActiveContextualPanel('galeria')}
+                    className="py-2 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all cursor-pointer bg-white/5 hover:bg-white/10 text-slate-200"
+                  >
+                    <ImageIcon className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>Galeria</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={handleToggleRecording}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
-                  isRecording
-                    ? 'bg-red-600/20 border-red-500 text-red-300'
-                    : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
-                }`}
-              >
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    isRecording ? 'bg-red-500 animate-ping' : 'bg-slate-400'
-                  }`}
-                />
-                <span>Gravar</span>
-              </button>
-            </div>
+                  {/* 3. Documentos */}
+                  <button
+                    type="button"
+                    onClick={() => setActiveContextualPanel('documentos')}
+                    className="py-2 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all cursor-pointer bg-white/5 hover:bg-white/10 text-slate-200"
+                  >
+                    <FileText className="w-4 h-4 text-blue-400 shrink-0" />
+                    <span>Documentos</span>
+                  </button>
 
-            <button
-              type="button"
-              onClick={() => setIsSecondaryToolbarOpen((prev) => !prev)}
-              className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-bold text-slate-300 flex items-center gap-1 cursor-pointer shrink-0"
-              title="Mostrar ou ocultar ferramentas"
-            >
-              <LayoutGrid className="w-3.5 h-3.5 text-[#F97316]" />
-              <span className="hidden xs:inline">Ferramentas</span>
-              {isSecondaryToolbarOpen ? (
-                <ChevronDown className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronUp className="w-3.5 h-3.5" />
+                  {/* 4. Calendário */}
+                  <button
+                    type="button"
+                    onClick={() => setActiveContextualPanel('calendario')}
+                    className="py-2 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all cursor-pointer bg-white/5 hover:bg-white/10 text-slate-200"
+                  >
+                    <CalendarCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>Calendário</span>
+                  </button>
+
+                  {/* 5. Tradução */}
+                  <button
+                    type="button"
+                    onClick={() => setActiveContextualPanel('traducao')}
+                    className={`py-2 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all cursor-pointer ${
+                      isTranslating
+                        ? 'bg-[#EA580C] text-white shadow'
+                        : 'bg-white/5 hover:bg-white/10 text-slate-200'
+                    }`}
+                  >
+                    <Scale className="w-4 h-4 text-orange-300 shrink-0" />
+                    <span>Tradução</span>
+                  </button>
+
+                  {/* 6. Notas */}
+                  <button
+                    type="button"
+                    onClick={() => setActiveContextualPanel('notas')}
+                    className="relative py-2 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-all cursor-pointer bg-white/5 hover:bg-white/10 text-slate-200"
+                    title="Notas da Reunião"
+                  >
+                    <NotebookPen className="w-4 h-4 text-[#F97316] shrink-0" />
+                    <span>Notas</span>
+                    {whiteboardText.trim().length > 0 && (
+                      <span className="absolute top-1.5 right-2 w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    )}
+                  </button>
+                </div>
               )}
-            </button>
-          </div>
+
+              {/* Secondary Quick Bar: Quadro / Aula, Gravar & Ferramentas Toggle */}
+              <div className="flex items-center justify-between gap-1 sm:gap-2 px-0.5 sm:px-1 w-full min-w-0">
+                <div className="flex items-center gap-1 sm:gap-1.5 flex-1 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBoardOverlay((prev) => (prev === 'quadro' ? 'none' : 'quadro'))
+                    }
+                    className={`px-2 sm:px-2.5 py-1.5 rounded-lg text-[10.5px] sm:text-[11px] font-bold flex items-center gap-1 sm:gap-1.5 border transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                      boardOverlay === 'quadro'
+                        ? 'bg-[#EA580C] border-orange-400 text-white'
+                        : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
+                    }`}
+                    title="Quadro / Aula"
+                  >
+                    <Monitor className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                    <span className="sm:hidden">Quadro</span>
+                    <span className="hidden sm:inline">Quadro / Aula</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleRecording}
+                    className={`px-2 sm:px-2.5 py-1.5 rounded-lg text-[10.5px] sm:text-[11px] font-bold flex items-center gap-1 sm:gap-1.5 border transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                      isRecording
+                        ? 'bg-red-600/20 border-red-500 text-red-300'
+                        : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
+                    }`}
+                    title="Gravar Sessão"
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        isRecording ? 'bg-red-500 animate-ping' : 'bg-slate-400'
+                      }`}
+                    />
+                    <span className="sm:hidden">{isRecording ? 'A gravar' : 'Gravar'}</span>
+                    <span className="hidden sm:inline">Gravar Sessão</span>
+                  </button>
+
+                  {/* Contextual Logical Role Function Shortcut */}
+                  {selectedUserRole === 'Secretário' ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBoardOverlay((prev) => (prev === 'acta' ? 'none' : 'acta'))
+                      }
+                      className={`px-2 sm:px-2.5 py-1.5 rounded-lg text-[10.5px] sm:text-[11px] font-bold flex items-center gap-1 sm:gap-1.5 border transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                        boardOverlay === 'acta'
+                          ? 'bg-[#EA580C] border-orange-400 text-white'
+                          : 'bg-[#1E3A8A]/60 border-blue-400/40 text-amber-200 hover:text-white'
+                      }`}
+                      title="Função de Secretário: Redigir e validar Acta Oficial"
+                    >
+                      <NotebookPen className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span className="sm:hidden">Acta</span>
+                      <span className="hidden sm:inline">Secretariado: Acta</span>
+                    </button>
+                  ) : activeRoleCapabilities.canManageMinutesAndDocs ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBoardOverlay((prev) => (prev === 'acta' ? 'none' : 'acta'))
+                      }
+                      className={`px-2 sm:px-2.5 py-1.5 rounded-lg text-[10.5px] sm:text-[11px] font-bold flex items-center gap-1 sm:gap-1.5 border transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                        boardOverlay === 'acta'
+                          ? 'bg-[#EA580C] border-orange-400 text-white'
+                          : 'bg-white/5 border-white/10 text-amber-200 hover:text-white'
+                      }`}
+                      title={`Função de ${selectedUserRole}: Conduzir e validar Acta da Sessão`}
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                      <span className="min-[350px]:hidden">Acta</span>
+                      <span className="hidden min-[350px]:inline">Acta Oficial</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleToggleHandRaise}
+                      className={`px-2 sm:px-2.5 py-1.5 rounded-lg text-[10.5px] sm:text-[11px] font-bold flex items-center gap-1 sm:gap-1.5 border transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                        isHandRaised
+                          ? 'bg-[#EA580C] border-orange-400 text-white'
+                          : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
+                      }`}
+                      title="Função de Participante: Pedir a palavra na reunião"
+                    >
+                      <Hand className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span className="sm:hidden">{isHandRaised ? 'Mão' : 'Palavra'}</span>
+                      <span className="hidden sm:inline">
+                        {isHandRaised ? 'Mão Levantada' : 'Pedir Palavra'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsSecondaryToolbarOpen((prev) => !prev)}
+                  className="px-2 sm:px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[10.5px] sm:text-[11px] font-bold text-slate-300 flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+                  title="Mostrar ou ocultar ferramentas"
+                  aria-label="Mostrar ou ocultar ferramentas"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                  <span className="hidden sm:inline">Ferramentas</span>
+                  {isSecondaryToolbarOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </main>
 
@@ -4967,6 +6652,46 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                     className="w-full bg-[#070D19] border border-white/20 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-400"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-200 mb-1">
+                  Seu Perfil e Função na Reunião:
+                </label>
+                <div className="grid grid-cols-5 gap-1">
+                  {(
+                    [
+                      'Moderador',
+                      'Co-moderador 1',
+                      'Co-moderador 2',
+                      'Secretário',
+                      'Participante',
+                    ] as MeetingUserProfileRole[]
+                  ).map((roleOption) => {
+                    const isCurrentRole = selectedUserRole === roleOption;
+                    const optCaps = getMeetingRoleCapabilities(roleOption);
+                    return (
+                      <button
+                        key={roleOption}
+                        type="button"
+                        onClick={() => setSelectedUserRole(roleOption)}
+                        className={`py-1.5 px-1 rounded-lg border text-[10px] font-extrabold transition-all cursor-pointer truncate ${
+                          isCurrentRole
+                            ? 'bg-[#EA580C] border-amber-300 text-white shadow'
+                            : 'bg-[#070D19] border-white/15 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {optCaps.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1 text-[10px] text-amber-300 font-semibold">
+                  {activeRoleCapabilities.functionTitle}:{' '}
+                  <span className="text-slate-300 font-normal">
+                    {activeRoleCapabilities.functionSummary}
+                  </span>
+                </p>
               </div>
 
               <div>

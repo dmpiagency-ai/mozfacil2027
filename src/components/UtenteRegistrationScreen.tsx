@@ -23,6 +23,7 @@ import {
   formatFirebasePhoneAuthError,
   googleProvider,
   OtpVerificationChannel,
+  toUserFriendlyError,
   validateMozambiquePhone,
 } from '../firebase';
 import {
@@ -521,7 +522,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
       }
 
       if (!recaptchaVerifierRef.current) {
-        throw new Error('Verificador reCAPTCHA não pôde ser inicializado.');
+        throw new Error('Verificador de segurança não pôde ser inicializado.');
       }
 
       // Single unified authentication flow:
@@ -677,7 +678,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
       }
     } catch (err) {
       setFormError(
-        err instanceof Error ? err.message : 'Não foi possível validar o código de convite.'
+        toUserFriendlyError(err, 'Não foi possível validar o código de convite.')
       );
     } finally {
       setIsResolvingManualToken(false);
@@ -860,7 +861,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
         setActiveSlide(3);
       } else {
         setFormError(
-          err instanceof Error ? err.message : 'Erro ao guardar o cadastro.'
+          toUserFriendlyError(err, 'Erro ao guardar o cadastro.')
         );
       }
     } finally {
@@ -1887,9 +1888,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                             }
                           } catch (err) {
                             setFormError(
-                              err instanceof Error
-                                ? err.message
-                                : 'Não foi possível ativar o pacote.'
+                              toUserFriendlyError(err, 'Não foi possível ativar o pacote.')
                             );
                           } finally {
                             setIsActivatingPkg(false);

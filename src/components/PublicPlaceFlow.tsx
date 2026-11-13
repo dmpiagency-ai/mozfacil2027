@@ -33,7 +33,7 @@ import {
   getNeighborhoodsByDistrict,
   getProvinces,
 } from '../data/mozambiqueLocations';
-import { auth } from '../firebase';
+import { auth, toUserFriendlyError } from '../firebase';
 import {
   submitPublicPlace,
   validatePublicPlaceBusinessRequirements,
@@ -251,7 +251,7 @@ export const PublicPlaceInstructionsScreen: React.FC<PublicPlaceInstructionsScre
   };
 
   return (
-    <div className="max-w-2xl mx-auto py-2 sm:py-4 px-2 sm:px-4 space-y-4">
+    <div className="max-w-2xl lg:max-w-4xl mx-auto py-2 sm:py-4 px-2 sm:px-4 space-y-4">
       {/* Top Navigation Back Button */}
       <div className="flex items-center justify-between gap-2">
         <button
@@ -944,7 +944,7 @@ export const PublicPlaceRegistrationScreen: React.FC<PublicPlaceRegistrationScre
       setPhotoFileSizeLabel(formatFileSizeLabel(file.size));
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Não foi possível processar a imagem selecionada.'
+        toUserFriendlyError(err, 'Não foi possível processar a imagem selecionada.')
       );
     } finally {
       setIsCompressingPhoto(false);
@@ -1068,11 +1068,9 @@ export const PublicPlaceRegistrationScreen: React.FC<PublicPlaceRegistrationScre
           onPlaceSubmitted(fallbackDraft);
         }
       } else {
-        const rawMsg =
-          err instanceof Error
-            ? err.message
-            : 'Não foi possível guardar o rascunho neste momento.';
-        setErrorMessage(rawMsg);
+        setErrorMessage(
+          toUserFriendlyError(err, 'Não foi possível guardar o rascunho neste momento.')
+        );
       }
     } finally {
       setIsSubmitting(false);
@@ -1227,11 +1225,9 @@ export const PublicPlaceRegistrationScreen: React.FC<PublicPlaceRegistrationScre
           onPlaceSubmitted(fallbackCreated);
         }
       } else {
-        const rawMsg =
-          err instanceof Error
-            ? err.message
-            : 'Não foi possível guardar o formulário neste momento.';
-        setErrorMessage(rawMsg);
+        setErrorMessage(
+          toUserFriendlyError(err, 'Não foi possível guardar o formulário neste momento.')
+        );
       }
     } finally {
       setIsSubmitting(false);
@@ -1281,7 +1277,7 @@ export const PublicPlaceRegistrationScreen: React.FC<PublicPlaceRegistrationScre
       : '';
 
   return (
-    <div className="max-w-lg mx-auto py-1 sm:py-3 px-1.5 sm:px-4">
+    <div className="max-w-lg sm:max-w-2xl lg:max-w-3xl mx-auto py-1 sm:py-3 px-1.5 sm:px-4">
       {/* Main Form Card matching the supplied visual reference */}
       <div className="bg-[#FBFBFD] rounded-[26px] border border-slate-200/95 shadow-[0_12px_36px_rgba(9,30,66,0.12)] overflow-hidden">
         {/* 1. Top Blue-to-Orange Brand Banner matching visual reference */}

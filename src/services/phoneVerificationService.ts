@@ -279,7 +279,7 @@ export async function requestWhatsAppVerification(params: {
   const cfg = getOtpEnvironmentConfig(params.envOverrides);
   if (!cfg.otpEnabled || !cfg.whatsappEnabled || cfg.whatsappProvider === 'disabled') {
     const msg =
-      'A verificação por WhatsApp aguarda configuração do fornecedor externo (Twilio Verify / WhatsApp Business). Por favor, selecione a opção SMS para verificar o seu número.';
+      'A verificação por WhatsApp está indisponível neste momento. Por favor, selecione a opção SMS para verificar o seu número.';
     return {
       accepted: false,
       challengeId: null,

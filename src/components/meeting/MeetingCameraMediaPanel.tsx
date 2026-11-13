@@ -11,14 +11,12 @@ import {
   Lock,
   ShieldCheck,
   Download,
-  FileText,
-  X,
   AlertCircle,
-  Sparkles,
   FolderOpen,
   Square,
   CircleDot,
 } from 'lucide-react';
+import { HorizontalSlideDeck } from './HorizontalSlideDeck';
 
 export interface FamilyGalleryPhoto {
   id: string;
@@ -38,6 +36,11 @@ interface MeetingCameraMediaPanelProps {
   onSaveProfilePhoto: (photoDataUrl: string) => void;
   onNotify: (message: string) => void;
   userId?: string;
+  onPrevTab?: () => void;
+  onNextTab?: () => void;
+  onReturnToFirstTab?: () => void;
+  prevTabLabel?: string;
+  nextTabLabel?: string;
 }
 
 const STORAGE_GALLERY_KEY = 'mozfacil_meeting_family_gallery_v1';
@@ -46,12 +49,17 @@ const STORAGE_GALLERY_AUTH_KEY = 'mozfacil_meeting_gallery_permission_v1';
 export const MeetingCameraMediaPanel: React.FC<MeetingCameraMediaPanelProps> = ({
   activeSection,
   onChangeSection,
-  onClose,
+  onClose: _onClose,
   currentParticipantName,
   currentAvatarUrl,
   onSaveProfilePhoto,
   onNotify,
   userId,
+  onPrevTab,
+  onNextTab,
+  onReturnToFirstTab,
+  prevTabLabel,
+  nextTabLabel,
 }) => {
   // Mode inside Camera tab: 'photo' (Fotografia de Perfil) or 'video' (Gravação de Conteúdo)
   const [cameraMode, setCameraMode] = useState<'photo' | 'video'>('photo');
@@ -380,7 +388,7 @@ export const MeetingCameraMediaPanel: React.FC<MeetingCameraMediaPanelProps> = (
       try {
         localStorage.setItem(STORAGE_GALLERY_KEY, JSON.stringify(updated));
       } catch {
-        setUploadError('A fotografia foi carregada na sessão, mas o armazenamento local está cheio.');
+        setUploadError('Não foi possível guardar a fotografia neste dispositivo. Escolha uma imagem mais pequena.');
       }
       onNotify('Fotografia adicionada à galeria.');
     };
@@ -414,561 +422,423 @@ export const MeetingCameraMediaPanel: React.FC<MeetingCameraMediaPanelProps> = (
   };
 
   return (
-    <div className="bg-[#111926] border border-white/15 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[82vh] w-full max-w-lg mx-auto text-white">
-      {/* Top Header with 3 Quick Section Pills: Câmara | Galeria | Documentos */}
-      <div className="px-4 py-3 bg-[#182234] border-b border-white/10 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 bg-[#0b111a] p-1 rounded-xl border border-white/10">
-          <button
-            type="button"
-            onClick={() => onChangeSection('camara')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
-              activeSection === 'camara'
-                ? 'bg-[#ea580c] text-white shadow'
-                : 'text-slate-300 hover:text-white hover:bg-white/5'
-            }`}
-          >
-            <Camera className="w-3.5 h-3.5" />
-            <span>Câmara</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              stopCameraStream();
-              onChangeSection('galeria');
-            }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
-              activeSection === 'galeria'
-                ? 'bg-[#ea580c] text-white shadow'
-                : 'text-slate-300 hover:text-white hover:bg-white/5'
-            }`}
-          >
-            <ImageIcon className="w-3.5 h-3.5" />
-            <span>Galeria</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              stopCameraStream();
-              onChangeSection('documentos');
-            }}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 text-slate-300 hover:text-white hover:bg-white/5 transition-colors"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>Documentos</span>
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            stopCameraStream();
-            onClose();
-          }}
-          className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-300 hover:text-white transition-colors"
-          title="Fechar painel"
+    <div className="w-full overflow-hidden text-white">
+      {activeSection === 'camara' ? (
+        <HorizontalSlideDeck
+          deckKey="camara"
+          onPrevTab={onPrevTab}
+          onNextTab={onNextTab}
+          onReturnToFirstTab={onReturnToFirstTab}
+          prevTabLabel={prevTabLabel}
+          nextTabLabel={nextTabLabel}
         >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
+          {/* CARTÃO ÚNICO DE CÂMARA: Visor 4:3 + Modo (Foto de Perfil ou Gravação Rápida) */}
+          <div className="snap-start shrink-0 w-full h-[178px] rounded-xl bg-[#111927] border border-white/10 p-2.5 flex items-center gap-3 overflow-hidden">
+            {/* Visor 4:3 Proporcional */}
+            <div className="relative h-full aspect-[4/3] shrink-0 rounded-lg overflow-hidden bg-[#06090f] border border-white/15 flex items-center justify-center">
+              {cameraMode === 'photo' && capturedPhotoUrl ? (
+                <img
+                  src={capturedPhotoUrl}
+                  alt="Pré-visualização da fotografia"
+                  className="w-full h-full object-cover"
+                />
+              ) : cameraMode === 'video' && recordedVideoUrl ? (
+                <video
+                  src={recordedVideoUrl}
+                  controls
+                  playsInline
+                  className="w-full h-full object-contain bg-black"
+                />
+              ) : (
+                <>
+                  <video
+                    ref={videoPreviewRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className={`w-full h-full object-cover ${
+                      facingMode === 'user' ? 'scale-x-[-1]' : ''
+                    } ${isStreamActive ? 'block' : 'hidden'}`}
+                  />
+                  {!isStreamActive && (
+                    <div className="text-center p-2 flex flex-col items-center gap-1.5">
+                      {currentAvatarUrl ? (
+                        <img
+                          src={currentAvatarUrl}
+                          alt={currentParticipantName}
+                          className="w-10 h-10 rounded-full object-cover border border-[#EA580C]"
+                        />
+                      ) : (
+                        <Camera className="w-6 h-6 text-[#ea580c] opacity-85" />
+                      )}
+                      <span className="text-[10px] font-semibold text-slate-300">
+                        {facingMode === 'user' ? 'Frontal' : 'Traseira'}
+                      </span>
+                    </div>
+                  )}
+                </>
+              )}
 
-      {/* Body Content */}
-      <div className="p-4 overflow-y-auto space-y-4 flex-1">
-        {activeSection === 'camara' ? (
-          <>
-            {/* Mode Selector: Fotografia de Perfil vs Gravação de Conteúdo */}
-            <div className="grid grid-cols-2 gap-2 bg-[#0b111a] p-1 rounded-xl border border-white/10">
-              <button
-                type="button"
-                onClick={() => {
-                  stopCameraStream();
-                  setCameraMode('photo');
-                }}
-                className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
-                  cameraMode === 'photo'
-                    ? 'bg-[#1e3a8a] text-white shadow'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Camera className="w-3.5 h-3.5" />
-                <span>Fotografia de Perfil</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  stopCameraStream();
-                  setCameraMode('video');
-                }}
-                className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
-                  cameraMode === 'video'
-                    ? 'bg-[#1e3a8a] text-white shadow'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Video className="w-3.5 h-3.5" />
-                <span>Gravação Rápida</span>
-              </button>
+              {isStreamActive && !capturedPhotoUrl && !recordedVideoUrl && !isRecordingClip && (
+                <button
+                  type="button"
+                  onClick={handleSwitchCamera}
+                  className="absolute top-1.5 right-1.5 p-1.5 rounded-lg bg-black/70 hover:bg-black/90 text-white border border-white/15 cursor-pointer"
+                  title="Alternar câmara frontal/traseira"
+                >
+                  <SwitchCamera className="w-3.5 h-3.5 text-[#ea580c]" />
+                </button>
+              )}
+
+              {isRecordingClip && (
+                <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-red-600/85 text-white text-[9px] font-bold flex items-center gap-1 animate-pulse">
+                  <CircleDot className="w-2.5 h-2.5" />
+                  <span>{formatClipDuration(recordingSeconds)}</span>
+                </span>
+              )}
             </div>
 
-            {cameraError && (
-              <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 flex items-start gap-2.5 text-xs text-red-200">
-                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                <div className="flex-1">
-                  <p className="font-semibold">{cameraError}</p>
-                  {permissionState === 'denied' && (
-                    <p className="text-[11px] text-red-300/90 mt-1">
-                      Verifique o ícone de cadeado na barra de endereço do navegador para permitir o uso da câmara.
-                    </p>
-                  )}
-                </div>
+            {/* Controlos à Direita (Sem Repetições) */}
+            <div className="flex-1 h-full flex flex-col justify-between min-w-0 py-0.5">
+              {/* Alternador limpo: Fotografia de Perfil | Gravação Rápida */}
+              <div className="grid grid-cols-2 gap-1 bg-[#0B1220] p-1 rounded-lg border border-white/10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopCameraStream();
+                    setCameraMode('photo');
+                  }}
+                  className={`py-1.5 px-1.5 rounded-md text-[10px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                    cameraMode === 'photo'
+                      ? 'bg-[#ea580c] text-white'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <Camera className="w-3 h-3 shrink-0" />
+                  <span className="truncate">Fotografia de Perfil</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopCameraStream();
+                    setCameraMode('video');
+                  }}
+                  className={`py-1.5 px-1.5 rounded-md text-[10px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                    cameraMode === 'video'
+                      ? 'bg-[#1e3a8a] text-white'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <Video className="w-3 h-3 shrink-0" />
+                  <span className="truncate">Gravação Rápida</span>
+                </button>
               </div>
-            )}
 
-            {cameraMode === 'photo' ? (
-              <div className="space-y-3">
-                {/* Current profile photo summary */}
-                <div className="flex items-center justify-between bg-white/5 border border-white/10 rounded-xl p-3">
-                  <div className="flex items-center gap-3">
-                    {currentAvatarUrl ? (
-                      <img
-                        src={currentAvatarUrl}
-                        alt={currentParticipantName}
-                        className="w-11 h-11 rounded-full object-cover border-2 border-[#ea580c]"
-                      />
-                    ) : (
-                      <div className="w-11 h-11 rounded-full bg-[#1e3a8a] border-2 border-[#ea580c] flex items-center justify-center font-bold text-sm">
-                        {(currentParticipantName || 'U').slice(0, 2).toUpperCase()}
-                      </div>
-                    )}
-                    <div>
-                      <p className="text-xs font-bold text-white">Fotografia de Perfil</p>
-                      <p className="text-[11px] text-slate-400">
-                        Capture uma nova fotografia com a câmara frontal ou traseira
-                      </p>
-                    </div>
-                  </div>
-                  <span className="text-[10px] font-bold px-2 py-1 rounded-md bg-white/10 text-slate-300">
-                    {facingMode === 'user' ? 'Frontal' : 'Traseira'}
-                  </span>
+              {cameraError ? (
+                <div className="px-2 py-1.5 rounded-lg bg-red-500/15 border border-red-500/30 flex items-center gap-1.5 text-[10px] text-red-200">
+                  <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                  <span className="line-clamp-2">{cameraError}</span>
                 </div>
+              ) : (
+                <p className="text-[10px] text-slate-400 line-clamp-2">
+                  {cameraMode === 'photo'
+                    ? 'Capte a sua fotografia de perfil diretamente no visor 4:3.'
+                    : 'Registe um clipe de vídeo rápido sem sair da sala.'}
+                </p>
+              )}
 
-                {/* Live camera or captured photo preview */}
-                <div className="relative aspect-[4/3] w-full rounded-2xl overflow-hidden bg-[#090d14] border border-white/15 flex items-center justify-center">
-                  {capturedPhotoUrl ? (
-                    <img
-                      src={capturedPhotoUrl}
-                      alt="Pré-visualização da fotografia"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <>
-                      <video
-                        ref={videoPreviewRef}
-                        autoPlay
-                        playsInline
-                        muted
-                        className={`w-full h-full object-cover ${
-                          facingMode === 'user' ? 'scale-x-[-1]' : ''
-                        } ${isStreamActive ? 'block' : 'hidden'}`}
-                      />
-                      {!isStreamActive && (
-                        <div className="text-center p-6 space-y-3">
-                          <div className="w-14 h-14 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mx-auto text-[#ea580c]">
-                            <Camera className="w-7 h-7" />
-                          </div>
-                          <div>
-                            <p className="text-sm font-bold text-white">Câmara pronta para captura</p>
-                            <p className="text-xs text-slate-400 mt-1 max-w-xs mx-auto">
-                              A câmara só é ativada quando tocar no botão abaixo.
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => startDedicatedCamera(facingMode, false)}
-                            className="px-4 py-2.5 rounded-xl bg-[#ea580c] hover:bg-[#d9460f] text-white text-xs font-bold shadow-lg transition-colors inline-flex items-center gap-2"
-                          >
-                            <Camera className="w-4 h-4" />
-                            <span>Ativar Câmara</span>
-                          </button>
-                        </div>
-                      )}
-                    </>
-                  )}
-
-                  {isStreamActive && !capturedPhotoUrl && (
+              {cameraMode === 'photo' ? (
+                capturedPhotoUrl ? (
+                  <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
-                      onClick={handleSwitchCamera}
-                      className="absolute top-3 right-3 px-3 py-1.5 rounded-xl bg-black/65 hover:bg-black/80 text-white text-xs font-bold border border-white/15 flex items-center gap-1.5 backdrop-blur-md"
-                      title="Alternar câmara frontal/traseira"
+                      disabled={isSavingPhoto}
+                      onClick={handleConfirmAndSaveProfilePhoto}
+                      className="py-1.5 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
                     >
-                      <SwitchCamera className="w-4 h-4 text-[#ea580c]" />
-                      <span>Alternar Câmara</span>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Guardar</span>
                     </button>
-                  )}
-                </div>
-
-                {/* Action buttons for photo capture / preview */}
-                {capturedPhotoUrl ? (
-                  <div className="grid grid-cols-2 gap-2.5">
                     <button
                       type="button"
                       onClick={() => {
                         setCapturedPhotoUrl(null);
                         startDedicatedCamera(facingMode, false);
                       }}
-                      className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                      className="py-1.5 px-2 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
                     >
-                      <RotateCcw className="w-4 h-4" />
-                      <span>Repetir Fotografia</span>
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Repetir</span>
+                    </button>
+                  </div>
+                ) : isStreamActive ? (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleCapturePhoto}
+                      className="py-1.5 px-2 rounded-lg bg-[#ea580c] hover:bg-[#d9460f] text-white text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>Captar</span>
                     </button>
                     <button
                       type="button"
-                      disabled={isSavingPhoto}
-                      onClick={handleConfirmAndSaveProfilePhoto}
-                      className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg transition-colors"
+                      onClick={stopCameraStream}
+                      className="py-1.5 px-2 rounded-lg bg-white/10 hover:bg-white/15 text-slate-300 text-[10px] font-bold cursor-pointer"
                     >
-                      <Check className="w-4 h-4" />
-                      <span>Guardar no Perfil</span>
+                      Desligar
                     </button>
                   </div>
                 ) : (
-                  isStreamActive && (
-                    <div className="flex items-center gap-2.5">
-                      <button
-                        type="button"
-                        onClick={handleCapturePhoto}
-                        className="flex-1 py-2.5 px-4 rounded-xl bg-[#ea580c] hover:bg-[#d9460f] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg transition-colors"
-                      >
-                        <Camera className="w-4 h-4" />
-                        <span>Capturar Fotografia</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={stopCameraStream}
-                        className="py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-bold transition-colors"
-                      >
-                        Desligar
-                      </button>
-                    </div>
-                  )
-                )}
-              </div>
-            ) : (
-              /* Quick Content Recording Mode */
-              <div className="space-y-3">
-                <div className="flex items-center justify-between bg-white/5 border border-white/10 rounded-xl p-3">
-                  <div>
-                    <p className="text-xs font-bold text-white">Gravação Rápida de Conteúdo</p>
-                    <p className="text-[11px] text-slate-400">
-                      Grave um vídeo curto de apresentação ou registo pessoal
-                    </p>
-                  </div>
-                  {isRecordingClip && (
-                    <span className="px-2.5 py-1 rounded-full bg-red-600/20 border border-red-500/40 text-red-300 text-xs font-bold flex items-center gap-1.5 animate-pulse">
-                      <CircleDot className="w-3.5 h-3.5 text-red-400" />
-                      <span>{formatClipDuration(recordingSeconds)}</span>
-                    </span>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => startDedicatedCamera(facingMode, false)}
+                    className="w-full py-2 px-2.5 rounded-lg bg-[#ea580c] hover:bg-[#d9460f] text-white text-[10px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Ligar Visor</span>
+                  </button>
+                )
+              ) : recordedVideoUrl ? (
+                <div className="grid grid-cols-3 gap-1">
+                  <button
+                    type="button"
+                    onClick={handleSaveRecordedVideo}
+                    className="col-span-1 py-1.5 px-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>Guardar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      URL.revokeObjectURL(recordedVideoUrl);
+                      setRecordedVideoUrl(null);
+                      startDedicatedCamera(facingMode, true);
+                    }}
+                    className="py-1.5 px-1.5 rounded-lg bg-white/10 text-white text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Novo</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      URL.revokeObjectURL(recordedVideoUrl);
+                      setRecordedVideoUrl(null);
+                    }}
+                    className="py-1.5 px-1.5 rounded-lg bg-red-600/20 text-red-200 text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Apagar</span>
+                  </button>
                 </div>
-
-                <div className="relative aspect-[4/3] w-full rounded-2xl overflow-hidden bg-[#090d14] border border-white/15 flex items-center justify-center">
-                  {recordedVideoUrl ? (
-                    <video
-                      src={recordedVideoUrl}
-                      controls
-                      playsInline
-                      className="w-full h-full object-contain bg-black"
-                    />
+              ) : isStreamActive ? (
+                <div className="grid grid-cols-2 gap-1.5">
+                  {!isRecordingClip ? (
+                    <button
+                      type="button"
+                      onClick={handleStartQuickRecording}
+                      className="py-1.5 px-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <CircleDot className="w-3.5 h-3.5" />
+                      <span>Iniciar</span>
+                    </button>
                   ) : (
-                    <>
-                      <video
-                        ref={videoPreviewRef}
-                        autoPlay
-                        playsInline
-                        muted
-                        className={`w-full h-full object-cover ${
-                          facingMode === 'user' ? 'scale-x-[-1]' : ''
-                        } ${isStreamActive ? 'block' : 'hidden'}`}
-                      />
-                      {!isStreamActive && (
-                        <div className="text-center p-6 space-y-3">
-                          <div className="w-14 h-14 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mx-auto text-[#ea580c]">
-                            <Video className="w-7 h-7" />
-                          </div>
-                          <div>
-                            <p className="text-sm font-bold text-white">Gravação de Vídeo Curto</p>
-                            <p className="text-xs text-slate-400 mt-1 max-w-xs mx-auto">
-                              Pré-visualize a câmara antes de iniciar a gravação.
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => startDedicatedCamera(facingMode, true)}
-                            className="px-4 py-2.5 rounded-xl bg-[#ea580c] hover:bg-[#d9460f] text-white text-xs font-bold shadow-lg transition-colors inline-flex items-center gap-2"
-                          >
-                            <Video className="w-4 h-4" />
-                            <span>Preparar Câmara</span>
-                          </button>
-                        </div>
-                      )}
-                    </>
-                  )}
-
-                  {isStreamActive && !isRecordingClip && !recordedVideoUrl && (
                     <button
                       type="button"
-                      onClick={handleSwitchCamera}
-                      className="absolute top-3 right-3 px-3 py-1.5 rounded-xl bg-black/65 hover:bg-black/80 text-white text-xs font-bold border border-white/15 flex items-center gap-1.5 backdrop-blur-md"
+                      onClick={handleStopQuickRecording}
+                      className="py-1.5 px-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
                     >
-                      <SwitchCamera className="w-4 h-4 text-[#ea580c]" />
-                      <span>Alternar Câmara</span>
+                      <Square className="w-3.5 h-3.5" />
+                      <span>Parar ({formatClipDuration(recordingSeconds)})</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={stopCameraStream}
+                    className="py-1.5 px-2 rounded-lg bg-white/10 text-slate-300 text-[10px] font-bold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
                 </div>
-
-                {recordedVideoUrl ? (
-                  <div className="grid grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        URL.revokeObjectURL(recordedVideoUrl);
-                        setRecordedVideoUrl(null);
-                        startDedicatedCamera(facingMode, true);
-                      }}
-                      className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold flex items-center justify-center gap-1.5"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Gravar Novo</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        URL.revokeObjectURL(recordedVideoUrl);
-                        setRecordedVideoUrl(null);
-                      }}
-                      className="py-2.5 px-3 rounded-xl bg-red-600/20 hover:bg-red-600/30 text-red-200 border border-red-500/30 text-xs font-bold flex items-center justify-center gap-1.5"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Descartar</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSaveRecordedVideo}
-                      className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Guardar</span>
-                    </button>
-                  </div>
-                ) : (
-                  isStreamActive && (
-                    <div className="flex items-center gap-2.5">
-                      {!isRecordingClip ? (
-                        <button
-                          type="button"
-                          onClick={handleStartQuickRecording}
-                          className="flex-1 py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg transition-colors"
-                        >
-                          <CircleDot className="w-4 h-4" />
-                          <span>Iniciar Gravação</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={handleStopQuickRecording}
-                          className="flex-1 py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg transition-colors"
-                        >
-                          <Square className="w-4 h-4" />
-                          <span>Concluir Gravação ({formatClipDuration(recordingSeconds)})</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={stopCameraStream}
-                        className="py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-bold"
-                      >
-                        Cancelar
-                      </button>
-                    </div>
-                  )
-                )}
-              </div>
-            )}
-          </>
-        ) : (
-          /* GALERIA SECTION (Family Photo Gallery & Authorized Media) */
-          <div className="space-y-4">
-            {!hasGalleryAuthorization ? (
-              <div className="p-5 rounded-2xl bg-[#0b111a] border border-white/10 text-center space-y-3">
-                <div className="w-12 h-12 rounded-full bg-amber-500/15 border border-amber-500/30 flex items-center justify-center mx-auto text-amber-400">
-                  <Lock className="w-6 h-6" />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => startDedicatedCamera(facingMode, true)}
+                  className="w-full py-2 px-2.5 rounded-lg bg-[#1e3a8a] hover:bg-blue-700 text-white text-[10px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Video className="w-3.5 h-3.5" />
+                  <span>Ligar Visor</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </HorizontalSlideDeck>
+      ) : (
+        /* GALERIA SECTION: Horizontal Slide Carousel (Galeria de Fotos da Família) */
+        <HorizontalSlideDeck
+          deckKey="galeria"
+          onPrevTab={onPrevTab}
+          onNextTab={onNextTab}
+          onReturnToFirstTab={onReturnToFirstTab}
+          prevTabLabel={prevTabLabel}
+          nextTabLabel={nextTabLabel}
+        >
+          {!hasGalleryAuthorization ? (
+            <div className="snap-start shrink-0 w-[86vw] sm:w-[340px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-3 flex flex-col justify-between">
+              <div className="flex items-start gap-2.5">
+                <div className="w-9 h-9 rounded-full bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+                  <Lock className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-white">Galeria de Fotos da Família e Perfil</h4>
-                  <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
+                  <h4 className="text-xs font-bold text-white">Galeria de Fotos da Família e Perfil</h4>
+                  <p className="text-[10px] text-slate-400 mt-0.5">
                     As suas fotografias privadas permanecem protegidas e acessíveis apenas com a sua permissão explícita.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleGrantGalleryPermission}
-                  className="px-4 py-2.5 rounded-xl bg-[#ea580c] hover:bg-[#d9460f] text-white text-xs font-bold shadow-lg inline-flex items-center gap-2 transition-colors"
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>Autorizar Acesso à Galeria</span>
-                </button>
               </div>
-            ) : (
-              <>
-                {/* Upload & Privacy Bar */}
-                <div className="p-3 rounded-xl bg-white/5 border border-white/10 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleGrantGalleryPermission}
+                className="w-full py-2 px-3 rounded-xl bg-[#ea580c] hover:bg-[#d9460f] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>Autorizar Acesso à Galeria</span>
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* SLIDE 1: Controlo de Álbuns & Carregar Foto */}
+              <div className="snap-start shrink-0 w-[80vw] sm:w-[275px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-3 flex flex-col justify-between">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <div>
-                      <p className="text-xs font-bold text-white">Galeria Privada Autorizada</p>
-                      <p className="text-[10px] text-slate-400">
-                        Visível apenas para a sua conta {userId ? 'autenticada' : 'atual'}
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white truncate">Galeria de Fotos da Família</p>
+                      <p className="text-[10px] text-slate-400 truncate tabular-nums">
+                        {filteredPhotos.length} foto(s) · {userId ? 'Conta autenticada' : 'Sessão atual'}
                       </p>
                     </div>
                   </div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleGalleryFileUpload}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#ea580c] hover:bg-[#d9460f] text-white text-[10px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <Upload className="w-3 h-3" />
+                    <span>Carregar Foto</span>
+                  </button>
+                </div>
 
-                  <div className="flex items-center gap-2">
+                {/* Album Filter Controls */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] text-slate-400">
+                    <span>Filtrar Álbum</span>
                     <select
                       value={uploadCategory}
                       onChange={(e) => setUploadCategory(e.target.value as any)}
-                      className="bg-[#0b111a] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#ea580c]"
+                      className="bg-[#0B1220] border border-white/15 rounded px-1.5 py-0.5 text-[10px] text-white focus:outline-none"
                     >
-                      <option value="Família">Álbum: Família</option>
-                      <option value="Perfil">Álbum: Perfil</option>
-                      <option value="Eventos">Álbum: Eventos</option>
+                      <option value="Família">Destino: Família</option>
+                      <option value="Perfil">Destino: Perfil</option>
+                      <option value="Eventos">Destino: Eventos</option>
                     </select>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={handleGalleryFileUpload}
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="px-3 py-1.5 rounded-lg bg-[#ea580c] hover:bg-[#d9460f] text-white text-xs font-bold flex items-center gap-1.5 shadow transition-colors"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>Carregar Foto</span>
-                    </button>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1 bg-[#0B1220] p-1 rounded-lg">
+                    {(['Todas', 'Família', 'Perfil', 'Eventos'] as const).map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setSelectedGalleryCategory(cat)}
+                        className={`py-1 px-1.5 rounded-md text-[10px] font-bold truncate transition-colors cursor-pointer ${
+                          selectedGalleryCategory === cat
+                            ? 'bg-[#1e3a8a] text-white'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
-                {uploadError && (
-                  <div className="p-2.5 rounded-xl bg-red-500/15 border border-red-500/30 text-xs text-red-200 flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
-                    <span>{uploadError}</span>
+                {uploadError ? (
+                  <p className="text-[10px] text-red-300 truncate">{uploadError}</p>
+                ) : (
+                  <div className="flex items-center justify-between pt-1.5 border-t border-white/10 text-[10px] text-slate-400">
+                    <span className="tabular-nums">{galleryPhotos.length} total</span>
+                    <span>Privado na conta</span>
                   </div>
                 )}
+              </div>
 
-                {/* Album Filter Tabs */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                  {(['Todas', 'Família', 'Perfil', 'Eventos'] as const).map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setSelectedGalleryCategory(cat)}
-                      className={`px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
-                        selectedGalleryCategory === cat
-                          ? 'bg-[#1e3a8a] text-white border border-blue-400/30'
-                          : 'bg-white/5 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {cat}
-                    </button>
-                  ))}
+              {/* SLIDES 2..N: Each Photo Card in the Horizontal Carousel */}
+              {filteredPhotos.length === 0 ? (
+                <div className="snap-start shrink-0 w-[78vw] sm:w-[250px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-3 flex flex-col items-center justify-center text-center gap-1.5">
+                  <FolderOpen className="w-6 h-6 text-slate-500" />
+                  <p className="text-xs font-bold text-slate-300">
+                    Nenhuma fotografia neste álbum
+                  </p>
+                  <p className="text-[10px] text-slate-500">
+                    Toque em «Carregar Foto» ou use a aba «Câmara».
+                  </p>
                 </div>
+              ) : (
+                filteredPhotos.map((photo) => (
+                  <div
+                    key={photo.id}
+                    className="snap-start shrink-0 w-[74vw] sm:w-[225px] h-[178px] rounded-xl bg-[#111927] border border-white/10 p-2 flex flex-col justify-between overflow-hidden"
+                  >
+                    <div className="relative h-[106px] w-full rounded-lg overflow-hidden bg-black">
+                      <img
+                        src={photo.dataUrl}
+                        alt={photo.title}
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteGalleryPhoto(photo.id)}
+                        className="absolute top-1.5 right-1.5 p-1 rounded bg-black/70 hover:bg-red-600/80 text-red-200 transition-colors cursor-pointer"
+                        title="Eliminar fotografia"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
 
-                {/* Selected Photo Preview Modal/Card */}
-                {previewGalleryPhoto && (
-                  <div className="p-3 rounded-xl bg-[#0b111a] border border-white/15 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-xs font-bold text-white">{previewGalleryPhoto.title}</p>
-                        <p className="text-[10px] text-slate-400">
-                          Álbum: {previewGalleryPhoto.category} • {previewGalleryPhoto.createdAt}
+                    <div className="flex items-center justify-between gap-1.5 pt-1">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-white truncate">{photo.title}</p>
+                        <p className="text-[9px] text-slate-400 truncate">
+                          {photo.category} · {photo.createdAt}
                         </p>
                       </div>
                       <button
                         type="button"
-                        onClick={() => setPreviewGalleryPhoto(null)}
-                        className="p-1 rounded-lg bg-white/10 text-slate-300 hover:text-white"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    <img
-                      src={previewGalleryPhoto.dataUrl}
-                      alt={previewGalleryPhoto.title}
-                      className="w-full max-h-56 object-contain rounded-lg bg-black"
-                    />
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
                         onClick={() => {
-                          onSaveProfilePhoto(previewGalleryPhoto.dataUrl);
+                          onSaveProfilePhoto(photo.dataUrl);
                           onNotify('Fotografia aplicada ao perfil da reunião.');
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5"
+                        className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
                       >
-                        <Sparkles className="w-3.5 h-3.5" />
+                        <Check className="w-3 h-3" />
                         <span>Usar no Perfil</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteGalleryPhoto(previewGalleryPhoto.id)}
-                        className="px-3 py-1.5 rounded-lg bg-red-600/20 hover:bg-red-600/30 text-red-200 border border-red-500/30 text-xs font-bold flex items-center gap-1.5"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Eliminar</span>
                       </button>
                     </div>
                   </div>
-                )}
-
-                {/* Gallery Grid */}
-                {filteredPhotos.length === 0 ? (
-                  <div className="py-8 px-4 rounded-xl bg-[#0b111a] border border-white/10 text-center space-y-2">
-                    <FolderOpen className="w-8 h-8 text-slate-500 mx-auto" />
-                    <p className="text-xs font-bold text-slate-300">
-                      Nenhuma fotografia guardada neste álbum
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      Utilize o botão «Carregar Foto» ou capture uma fotografia na secção «Câmara».
-                    </p>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-3 gap-2.5">
-                    {filteredPhotos.map((photo) => (
-                      <div
-                        key={photo.id}
-                        onClick={() => setPreviewGalleryPhoto(photo)}
-                        className="group relative aspect-square rounded-xl overflow-hidden bg-[#0b111a] border border-white/10 hover:border-[#ea580c] cursor-pointer transition-all"
-                      >
-                        <img
-                          src={photo.dataUrl}
-                          alt={photo.title}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                        />
-                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-1.5">
-                          <p className="text-[10px] font-bold text-white truncate">{photo.title}</p>
-                          <p className="text-[9px] text-slate-300">{photo.category}</p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
-      </div>
+                ))
+              )}
+            </>
+          )}
+        </HorizontalSlideDeck>
+      )}
     </div>
   );
 };

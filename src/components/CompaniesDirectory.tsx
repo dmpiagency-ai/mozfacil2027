@@ -135,9 +135,9 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
   };
 
   return (
-    <div className="h-full flex-1 min-h-0 flex flex-col gap-2 max-w-4xl lg:max-w-6xl xl:max-w-7xl w-full mx-auto overflow-hidden">
+    <div className="h-full flex-1 min-h-0 flex flex-col gap-2.5 max-w-4xl lg:max-w-6xl xl:max-w-7xl w-full mx-auto overflow-hidden">
       {/* Top Compact Header, Search & Quick Filter Control Bar (shrink-0) */}
-      <div className="shrink-0 bg-gradient-to-r from-[#071F4A] via-[#0D316E] to-[#1E4B9B] rounded-2xl p-2.5 sm:p-3.5 text-white shadow-md border border-[#1E4B9B]/80 space-y-2">
+      <div className="shrink-0 bg-gradient-to-r from-[#071F4A] via-[#0D316E] to-[#1E4B9B] rounded-2xl p-2.5 sm:p-4 text-white shadow-md border border-[#1E4B9B]/80 space-y-2 max-h-[55dvh] overflow-y-auto no-scrollbar">
         {/* Row 1: Title + Count + Quick Register CTA */}
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0 flex items-center gap-2">
@@ -328,7 +328,7 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
       </div>
 
       {/* Dynamic Self-Contained Results Viewport (flex-1 min-h-0 overflow-y-auto) */}
-      <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 pb-2 space-y-2.5">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5 pb-6 space-y-3">
         {myCompanies.length > 0 && (
           <div className="bg-white rounded-2xl border border-blue-200 p-3 sm:p-3.5 shadow-xs space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -412,7 +412,7 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
               return (
                 <div
                   key={c.id}
-                  className="bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-md transition-shadow p-3 sm:p-3.5 flex flex-col justify-between gap-2.5 relative overflow-hidden"
+                  className="bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-md transition-shadow p-3.5 sm:p-4 flex flex-col justify-between gap-3 relative overflow-hidden"
                 >
                   {/* Header Row: Logo/Avatar + Name + Status */}
                   <div className="flex items-start gap-3">
@@ -462,18 +462,20 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1 text-[11px]">
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-emerald-50 text-emerald-800 font-extrabold border border-emerald-200">
-                          <span>{c.primaryCategoryName}</span>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 font-extrabold border border-emerald-200">
+                          {c.primaryCategoryName}
                         </span>
 
-                        <span className="px-1.5 py-0.2 rounded-md bg-slate-100 text-slate-700 text-[10px] font-bold">
+                        <span className="text-slate-400">·</span>
+
+                        <span className="text-slate-600 font-semibold">
                           {entityTypeLabels[c.entityType]}
                         </span>
 
                         {c.videoUrl && (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-blue-50 text-blue-800 text-[10px] font-extrabold border border-blue-200">
-                            <Film className="w-2.5 h-2.5 text-blue-600" />
+                          <span className="inline-flex items-center gap-1 text-blue-700 font-extrabold">
+                            <Film className="w-3 h-3 text-blue-600 shrink-0" />
                             <span>Vídeo</span>
                           </span>
                         )}
@@ -497,12 +499,12 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
                   </div>
 
                   {/* Action Buttons: WhatsApp, Call, View Profile */}
-                  <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                  <div className="grid grid-cols-3 gap-2 pt-0.5">
                     <a
                       href={`https://wa.me/${cleanWhatsapp}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="h-8 sm:h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-1 transition-colors"
+                      className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-1 transition-colors"
                     >
                       <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                       <span>WhatsApp</span>
@@ -510,7 +512,7 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
 
                     <a
                       href={`tel:${cleanPhone}`}
-                      className="h-8 sm:h-9 rounded-xl bg-[#0D316E] hover:bg-[#092452] text-white font-extrabold text-xs flex items-center justify-center gap-1 transition-colors"
+                      className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-[#0D316E] hover:bg-[#092452] text-white font-extrabold text-xs flex items-center justify-center gap-1 transition-colors"
                     >
                       <Phone className="w-3.5 h-3.5 shrink-0" />
                       <span>Ligar</span>
@@ -519,7 +521,7 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
                     <button
                       type="button"
                       onClick={() => onSelectCompany(c)}
-                      className="h-8 sm:h-9 rounded-xl bg-white border border-[#0D316E] hover:bg-blue-50 text-[#0D316E] font-extrabold text-xs flex items-center justify-center gap-1 transition-colors"
+                      className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-white border border-[#0D316E] hover:bg-blue-50 text-[#0D316E] font-extrabold text-xs flex items-center justify-center gap-1 transition-colors"
                     >
                       <span>Perfil</span>
                       <ChevronRight className="w-3.5 h-3.5" />

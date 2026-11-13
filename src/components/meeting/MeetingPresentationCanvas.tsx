@@ -119,50 +119,62 @@ export const MeetingPresentationCanvas: React.FC<MeetingPresentationCanvasProps>
   return (
     <div
       ref={containerRef}
-      className="relative flex-1 min-h-[250px] sm:min-h-[320px] lg:min-h-[380px] bg-slate-950 rounded-2xl border-2 border-slate-700/80 overflow-hidden flex flex-col justify-between shadow-2xl group"
+      className="relative flex-1 min-h-[190px] sm:min-h-[280px] lg:min-h-[360px] bg-slate-950 rounded-2xl border-2 border-slate-700/80 overflow-hidden flex flex-col justify-between shadow-2xl group"
     >
       {/* 1. TOP HEADER OVERLAY (Stage Mode Switcher + File Upload + Fullscreen) */}
-      <div className="relative z-20 px-3 sm:px-4 py-2 bg-gradient-to-b from-black/95 via-black/80 to-transparent flex items-center justify-between gap-2 border-b border-white/10 shrink-0">
+      <div className="relative z-20 px-2.5 sm:px-4 py-1.5 sm:py-2 bg-gradient-to-b from-black/95 via-black/80 to-transparent flex items-center justify-between gap-2 border-b border-white/10 shrink-0">
         {/* Left: Stage Mode Selector */}
         <div className="flex items-center gap-1 bg-black/80 p-0.5 rounded-xl border border-white/15">
           <button
             type="button"
             onClick={() => onChangeStageMode('camera')}
-            className={`px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer ${
+            className={`px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               effectiveMode === 'camera'
                 ? 'bg-[#EA580C] text-white shadow-xs'
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            <Video className="w-3.5 h-3.5" />
+            <Video className="w-3.5 h-3.5 shrink-0" />
             <span>Vídeo Principal</span>
           </button>
 
           <button
             type="button"
             onClick={() => onChangeStageMode('slides')}
-            className={`px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer ${
+            className={`px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               effectiveMode === 'slides'
                 ? 'bg-[#EA580C] text-white shadow-xs'
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            <Presentation className="w-3.5 h-3.5" />
+            <Presentation className="w-3.5 h-3.5 shrink-0" />
             <span>
               Apresentação{slides.length > 0 ? ` (${currentSlideIndex + 1}/${slides.length})` : ''}
             </span>
           </button>
         </div>
 
-        {/* Right Action Buttons: Flip camera + Upload File + Fullscreen */}
+        {/* Right Action Buttons: Stop Screen Share + Flip camera + Upload File + Fullscreen */}
         <div className="flex items-center gap-1.5 shrink-0">
+          {isScreenSharing && (
+            <button
+              type="button"
+              onClick={onToggleScreenShare}
+              className="h-7 sm:h-8 px-2.5 sm:px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[10px] sm:text-xs font-extrabold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap shrink-0"
+              title="Parar partilha de ecrã"
+            >
+              <StopCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>Parar partilha</span>
+            </button>
+          )}
+
           {effectiveMode === 'camera' && onSwitchCameraFacing && (
             <button
               type="button"
               onClick={onSwitchCameraFacing}
               title="Alternar câmara frontal / traseira"
               aria-label="Alternar câmara"
-              className="h-7 sm:h-8 px-2 sm:px-2.5 rounded-lg bg-black/70 hover:bg-black/90 border border-orange-500/50 text-orange-300 hover:text-white text-[10px] sm:text-xs font-bold transition-all flex items-center gap-1 shadow-xs cursor-pointer"
+              className="h-7 sm:h-8 px-2 sm:px-2.5 rounded-lg bg-black/70 hover:bg-black/90 border border-orange-500/50 text-orange-300 hover:text-white text-[10px] sm:text-xs font-bold transition-all flex items-center gap-1 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
             >
               <Camera className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Inverter Câmara</span>
@@ -173,10 +185,10 @@ export const MeetingPresentationCanvas: React.FC<MeetingPresentationCanvasProps>
             type="button"
             onClick={() => fileInputRef.current?.click()}
             aria-label="Apresentar documento ou imagem"
-            className="h-7 sm:h-8 px-2.5 sm:px-3 rounded-lg bg-[#041638] hover:bg-[#07214E] border border-orange-500/60 text-white text-[10px] sm:text-xs font-extrabold transition-all flex items-center gap-1.5 shadow-xs cursor-pointer"
+            className="h-7 sm:h-8 px-2 sm:px-3 rounded-lg bg-[#041638] hover:bg-[#07214E] border border-orange-500/60 text-white text-[10px] sm:text-xs font-extrabold transition-all flex items-center gap-1.5 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
           >
             <Upload className="w-3.5 h-3.5 text-orange-400 shrink-0" />
-            <span>Apresentar Ficheiro</span>
+            <span className="hidden xs:inline">Apresentar Ficheiro</span>
           </button>
           <input
             ref={fileInputRef}
@@ -212,9 +224,19 @@ export const MeetingPresentationCanvas: React.FC<MeetingPresentationCanvasProps>
               muted
               className="w-full h-full object-contain"
             />
-            <div className="absolute bottom-3 left-3 px-3 py-1 rounded-lg bg-black/80 backdrop-blur-md border border-white/20 text-white text-xs font-bold flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-              <span>Partilha de Ecrã Ativa</span>
+            <div className="absolute bottom-2.5 inset-x-3 flex items-center justify-between gap-2 pointer-events-none">
+              <div className="px-2.5 py-1 rounded-lg bg-black/80 backdrop-blur-md border border-white/20 text-white text-[11px] font-bold flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                <span>Partilha de Ecrã Ativa</span>
+              </div>
+              <button
+                type="button"
+                onClick={onToggleScreenShare}
+                className="pointer-events-auto px-3 py-1 rounded-lg bg-red-600/95 hover:bg-red-500 text-white text-[11px] font-extrabold flex items-center gap-1.5 shadow-lg cursor-pointer"
+              >
+                <StopCircle className="w-3.5 h-3.5" />
+                <span>Parar partilha</span>
+              </button>
             </div>
           </div>
         ) : effectiveMode === 'camera' ? (

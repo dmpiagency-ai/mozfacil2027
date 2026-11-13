@@ -2369,6 +2369,76 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(minuteId);
     }
 
+    match /meeting_transcripts/{meetingId} {
+      allow get, list: if isValidId(meetingId);
+      allow create, update: if isValidId(meetingId) &&
+        incoming().meetingId == meetingId &&
+        incoming().status in ['inactive', 'active', 'paused', 'stopped'];
+      allow delete: if isAdmin() && isValidId(meetingId);
+
+      match /transcript_segments/{segmentId} {
+        allow get, list: if isValidId(meetingId) && isValidId(segmentId);
+        allow create, update: if isValidId(meetingId) &&
+          isValidId(segmentId) &&
+          incoming().id == segmentId &&
+          incoming().speakerName is string &&
+          incoming().speakerName.size() >= 1 &&
+          incoming().speakerName.size() <= 120 &&
+          incoming().text is string &&
+          incoming().text.size() >= 1 &&
+          incoming().text.size() <= 4000;
+        allow delete: if isAdmin() && isValidId(meetingId) && isValidId(segmentId);
+      }
+    }
+
+    match /transcript_segments/{segmentId} {
+      allow get, list: if isValidId(segmentId);
+      allow create, update: if isValidId(segmentId) &&
+        incoming().id == segmentId &&
+        incoming().speakerName is string &&
+        incoming().speakerName.size() >= 1 &&
+        incoming().speakerName.size() <= 120 &&
+        incoming().text is string &&
+        incoming().text.size() >= 1 &&
+        incoming().text.size() <= 4000;
+      allow delete: if isAdmin() && isValidId(segmentId);
+    }
+
+    match /meeting_summaries/{meetingId} {
+      allow get, list: if isValidId(meetingId);
+      allow create, update: if isValidId(meetingId) &&
+        incoming().meetingId == meetingId &&
+        incoming().objective is string &&
+        incoming().objective.size() <= 4000;
+      allow delete: if isAdmin() && isValidId(meetingId);
+    }
+
+    match /meeting_action_items/{itemId} {
+      allow get, list: if isValidId(itemId);
+      allow create, update: if isValidId(itemId) &&
+        incoming().id == itemId &&
+        incoming().description is string &&
+        incoming().description.size() >= 1 &&
+        incoming().description.size() <= 1000 &&
+        incoming().status in [
+          'awaiting_confirmation',
+          'confirmed',
+          'in_progress',
+          'completed',
+          'overdue'
+        ];
+      allow delete: if isValidId(itemId);
+    }
+
+    match /meeting_ai_settings/{meetingId} {
+      allow get, list: if isValidId(meetingId);
+      allow create, update: if isValidId(meetingId) &&
+        incoming().meetingId == meetingId &&
+        incoming().transcriptionActive is bool &&
+        incoming().consentConfirmed is bool;
+      allow delete: if isAdmin() && isValidId(meetingId);
+    }
+
     match /meeting_payments/{paymentId} {
       allow get, list: if isSignedIn() && isValidId(paymentId);
       allow create, update: if isSignedIn() && isValidId(paymentId);

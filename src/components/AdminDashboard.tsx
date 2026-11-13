@@ -17,7 +17,7 @@ import {
   Landmark,
   Star,
 } from 'lucide-react';
-import { db } from '../firebase';
+import { db, toUserFriendlyError } from '../firebase';
 import {
   AuditLog,
   CategoryReviewStatus,
@@ -202,9 +202,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         `Avaliação ${params.reviewId} atualizada para "${params.targetStatus}".`
       );
     } catch (err) {
-      setCatFeedback(
-        err instanceof Error ? err.message : 'Erro ao moderar avaliação.'
-      );
+      setCatFeedback(toUserFriendlyError(err, 'Erro ao moderar avaliação.'));
     } finally {
       setBusyModerationId(null);
     }
@@ -416,7 +414,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       );
     } catch (err) {
       setCatFeedback(
-        err instanceof Error ? err.message : 'Não foi possível alterar o estado do perfil.'
+        toUserFriendlyError(err, 'Não foi possível alterar o estado do perfil.')
       );
     } finally {
       setBusyProfileId(null);
@@ -464,7 +462,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       );
     } catch (err) {
       setCatFeedback(
-        err instanceof Error ? err.message : 'Erro ao atualizar estado da empresa.'
+        toUserFriendlyError(err, 'Erro ao atualizar estado da empresa.')
       );
     } finally {
       setBusyCompanyId(null);
@@ -502,7 +500,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       );
     } catch (err) {
       setCatFeedback(
-        err instanceof Error ? err.message : 'Não foi possível atualizar a verificação de contacto.'
+        toUserFriendlyError(err, 'Não foi possível atualizar a verificação de contacto.')
       );
     } finally {
       setBusyProfileId(null);
@@ -528,7 +526,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         `Categoria "${updatedName}" atualizada para "${CATEGORY_STATUS_LABELS[newStatus]}".`
       );
     } catch (err) {
-      setCatFeedback(err instanceof Error ? err.message : 'Erro ao atualizar categoria.');
+      setCatFeedback(toUserFriendlyError(err, 'Erro ao atualizar categoria.'));
     } finally {
       setIsBusyCat(false);
     }
@@ -559,7 +557,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       );
       setMergeSourceId('');
     } catch (err) {
-      setCatFeedback(err instanceof Error ? err.message : 'Erro ao fundir categorias.');
+      setCatFeedback(toUserFriendlyError(err, 'Erro ao fundir categorias.'));
     } finally {
       setIsBusyCat(false);
     }
@@ -580,7 +578,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setNewAdminCatName('');
       setCatFeedback(`Categoria oficial "${created.originalName}" registada e aprovada.`);
     } catch (err) {
-      setCatFeedback(err instanceof Error ? err.message : 'Erro ao criar categoria.');
+      setCatFeedback(toUserFriendlyError(err, 'Erro ao criar categoria.'));
     } finally {
       setIsBusyCat(false);
     }
@@ -603,7 +601,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       );
     } catch (err) {
       setCatFeedback(
-        err instanceof Error ? err.message : 'Erro ao criar categoria empresarial.'
+        toUserFriendlyError(err, 'Erro ao criar categoria empresarial.')
       );
     } finally {
       setIsBusyCat(false);
@@ -632,7 +630,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       );
     } catch (err) {
       setCatFeedback(
-        err instanceof Error ? err.message : 'Erro ao atualizar categoria empresarial.'
+        toUserFriendlyError(err, 'Erro ao atualizar categoria empresarial.')
       );
     } finally {
       setIsBusyCat(false);
@@ -659,7 +657,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         `Campos específicos para "${selectedConfigCat.originalName}" guardados com sucesso.`
       );
     } catch (err) {
-      setCatFeedback(err instanceof Error ? err.message : 'Erro ao guardar configuração.');
+      setCatFeedback(toUserFriendlyError(err, 'Erro ao guardar configuração.'));
     } finally {
       setIsBusyCat(false);
     }
@@ -722,7 +720,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setCatFeedback(`Instituição pública "${placeForm.placeName}" atualizada com sucesso.`);
     } catch (err) {
       setCatFeedback(
-        err instanceof Error ? err.message : 'Erro ao atualizar a instituição pública.'
+        toUserFriendlyError(err, 'Erro ao atualizar a instituição pública.')
       );
     } finally {
       setBusyPlaceId(null);
@@ -1976,7 +1974,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="text"
                     value={f1Placeholder}
                     onChange={(e) => setF1Placeholder(e.target.value)}
-                    placeholder="Texto de exemplo / ajuda"
+                    placeholder="Texto de ajuda para preenchimento"
                     className="w-full min-h-[48px] h-12 px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl"
                   />
                   <label className="flex items-center gap-2 text-xs text-slate-700">
@@ -2004,7 +2002,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="text"
                     value={f2Placeholder}
                     onChange={(e) => setF2Placeholder(e.target.value)}
-                    placeholder="Texto de exemplo / ajuda"
+                    placeholder="Texto de ajuda para preenchimento"
                     className="w-full min-h-[48px] h-12 px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl"
                   />
                   <label className="flex items-center gap-2 text-xs text-slate-700">

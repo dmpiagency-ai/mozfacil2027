@@ -53,17 +53,15 @@ import {
   Video,
 } from 'lucide-react';
 import {
-  activeFirebaseConfig,
   auth,
   db,
   formatFirebaseAuthError,
-  getCurrentHostDomain,
   googleProvider,
   handleFirestoreError,
   isTokenServiceDisabledError,
-  isUnauthorizedDomainError,
   onTokenServiceDisabled,
   OperationType,
+  toUserFriendlyError,
 } from './firebase';
 import {
   AuditLog,
@@ -184,7 +182,7 @@ const AnimatedFloatingMeetingButton: React.FC<{ onOpenMeeting: () => void }> = (
   onOpenMeeting,
 }) => {
   return (
-    <div className="fixed bottom-20 right-3 sm:bottom-24 sm:right-6 z-40 flex items-center gap-2">
+    <div className="fixed bottom-[86px] right-3 sm:bottom-[92px] sm:right-6 z-40 flex items-center gap-2">
 
       {/* Main Floating Icon Button */}
       <button
@@ -416,9 +414,6 @@ export default function App() {
   const [mozUser, setMozUser] = useState<MozUser | null>(null);
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [isDomainUnauthorized, setIsDomainUnauthorized] = useState(false);
-  const [isTokenServiceDisabled, setIsTokenServiceDisabled] = useState(false);
-  const [domainCopied, setDomainCopied] = useState(false);
 
   // Network Availability State
   const [isOnline, setIsOnline] = useState<boolean>(
@@ -767,7 +762,6 @@ export default function App() {
     const handleGlobalError = (event: ErrorEvent | PromiseRejectionEvent) => {
       const reason = 'reason' in event ? event.reason : event.error;
       if (isTokenServiceDisabledError(reason)) {
-        setIsTokenServiceDisabled(true);
         setAuthError(formatFirebaseAuthError(reason));
       }
     };
@@ -775,16 +769,11 @@ export default function App() {
     window.addEventListener('unhandledrejection', handleGlobalError);
 
     const unsubTokenService = onTokenServiceDisabled((err) => {
-      setIsTokenServiceDisabled(true);
       setAuthError(formatFirebaseAuthError(err));
     });
 
     getRedirectResult(auth).catch((err) => {
       if (err) {
-        setIsDomainUnauthorized(isUnauthorizedDomainError(err));
-        if (isTokenServiceDisabledError(err)) {
-          setIsTokenServiceDisabled(true);
-        }
         setAuthError(formatFirebaseAuthError(err));
       }
     });
@@ -793,8 +782,6 @@ export default function App() {
       setFirebaseUser(user);
       if (user) {
         setAuthError(null);
-        setIsDomainUnauthorized(false);
-        setIsTokenServiceDisabled(false);
         try {
           await user.getIdToken();
           const userDoc = await ensureUserDocument(user);
@@ -802,7 +789,6 @@ export default function App() {
         } catch (err: unknown) {
           console.error('Error ensuring user doc:', err);
           if (isTokenServiceDisabledError(err)) {
-            setIsTokenServiceDisabled(true);
             setAuthError(formatFirebaseAuthError(err));
           }
         }
@@ -1739,8 +1725,6 @@ export default function App() {
 
   const handleLogin = async () => {
     setAuthError(null);
-    setIsDomainUnauthorized(false);
-    setDomainCopied(false);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
@@ -1750,12 +1734,10 @@ export default function App() {
           await signInWithRedirect(auth, googleProvider);
           return;
         } catch (redirErr) {
-          setIsDomainUnauthorized(isUnauthorizedDomainError(redirErr));
           setAuthError(formatFirebaseAuthError(redirErr));
           return;
         }
       }
-      setIsDomainUnauthorized(isUnauthorizedDomainError(err));
       setAuthError(formatFirebaseAuthError(err));
     }
   };
@@ -1954,10 +1936,10 @@ export default function App() {
         );
       }
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : `Não foi possível concluir o débito de ${getConsultationCreditCostFormatted()} para esta consulta.`;
+      const msg = toUserFriendlyError(
+        err,
+        `Não foi possível concluir o débito de ${getConsultationCreditCostFormatted()} para esta consulta.`
+      );
       setConsultationNotice(msg);
       if (msg.includes('Termos e Condições') || msg.includes('Cadastro do Utente')) {
         setPendingIntendedAction({
@@ -2020,9 +2002,7 @@ export default function App() {
     [allKnownProfiles, recentProfileIds]
   );
 
-  const isSelfContainedCardView =
-    activeView === 'home' ||
-    activeView === 'explore' ||
+  const isSelfContainedScrollView =
     activeView === 'directory' ||
     activeView === 'companies_directory' ||
     activeView === 'register_edit' ||
@@ -2036,8 +2016,6 @@ export default function App() {
     <MozErrorBoundary>
       <div
         className={`flex flex-col transition-colors h-[100dvh] max-h-[100dvh] overflow-hidden ${
-          activeView === 'meeting' ? 'pb-0' : 'pb-[64px]'
-        } ${
           isExploreDarkTheme
             ? 'bg-gradient-to-b from-[#02102E] via-[#062054] to-[#031438]'
             : 'bg-[#F4F7FB]'
@@ -2047,8 +2025,8 @@ export default function App() {
         {/* TOP BRAND BAR MATCHING REFERENCE PRINT (MOZFÁCIL Conexões Rápidas) */}
         {/* ================================================================= */}
         {activeView !== 'meeting' && (
-          <header className="sticky top-0 z-30 pt-1.5 sm:pt-2 px-2 sm:px-4 shrink-0">
-            <div className="max-w-md mx-auto">
+          <header className="sticky top-0 z-30 pt-1.5 sm:pt-2.5 px-2 sm:px-5 lg:px-8 shrink-0">
+            <div className="max-w-md sm:max-w-3xl lg:max-w-6xl xl:max-w-7xl mx-auto">
             <div className="bg-gradient-to-b from-[#FFFFFF] via-[#F1F5F9] to-[#CBD5E1] rounded-2xl shadow-[0_4px_14px_rgba(0,0,0,0.25)] border border-white/90 px-3 sm:px-4 py-1.5 sm:py-2 flex items-center justify-between gap-2">
               {/* Left / Center: 3-Wing Swoosh + MOZFÁCIL + Conexões Rápidas */}
               <button
@@ -2158,61 +2136,12 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     setAuthError(null);
-                    setIsDomainUnauthorized(false);
-                    setIsTokenServiceDisabled(false);
                   }}
                   className="font-bold underline shrink-0"
                 >
                   Fechar
                 </button>
               </div>
-              {isTokenServiceDisabled && (
-                <div className="pt-2 border-t border-red-200/80 flex flex-wrap items-center gap-2">
-                  <a
-                    href="https://console.developers.google.com/apis/api/securetoken.googleapis.com/overview?project=701961670549"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-3 py-1.5 rounded-lg bg-[#E85B0D] hover:bg-[#c94d09] text-white font-extrabold text-xs transition-colors shadow-xs"
-                  >
-                    Ativar "Token Service API" no Google Cloud (1 clique)
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => window.location.reload()}
-                    className="px-2.5 py-1.5 rounded-lg bg-white border border-red-300 hover:bg-red-50 text-red-900 font-bold text-xs transition-colors"
-                  >
-                    Já ativei / Atualizar página
-                  </button>
-                </div>
-              )}
-              {isDomainUnauthorized && (
-                <div className="pt-1.5 border-t border-red-200/80 flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const host = getCurrentHostDomain();
-                      if (navigator.clipboard) {
-                        navigator.clipboard.writeText(host).then(() => {
-                          setDomainCopied(true);
-                        });
-                      }
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-white border border-red-300 hover:bg-red-100 text-red-900 font-bold text-[11px] transition-colors"
-                  >
-                    {domainCopied
-                      ? `Domínio copiado (${getCurrentHostDomain()})`
-                      : `Copiar domínio: ${getCurrentHostDomain()}`}
-                  </button>
-                  <a
-                    href={`https://console.firebase.google.com/project/${activeFirebaseConfig.projectId}/authentication/settings`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-2.5 py-1 rounded-lg bg-[#0D316E] hover:bg-[#092452] text-white font-bold text-[11px] transition-colors"
-                  >
-                    Abrir Domínios Autorizados no Firebase Console
-                  </a>
-                </div>
-              )}
             </div>
           </div>
         )}
@@ -2294,11 +2223,11 @@ export default function App() {
           className={`flex-1 w-full mx-auto ${
             activeView === 'meeting'
               ? 'p-0 max-w-none h-full min-h-0 flex flex-col overflow-hidden'
-              : activeView === 'home'
-                ? 'max-w-7xl min-h-0 flex flex-col overflow-hidden lg:overflow-y-auto px-1.5 sm:px-6 py-0.5'
-                : isSelfContainedCardView
-                  ? 'max-w-7xl min-h-0 flex flex-col overflow-hidden px-2 sm:px-6 py-1.5 sm:py-2.5'
-                  : 'max-w-7xl min-h-0 overflow-y-auto overscroll-contain px-2 sm:px-6 pt-1.5 pb-4 sm:py-3'
+              : activeView === 'home' || activeView === 'explore'
+                ? 'max-w-7xl min-h-0 overflow-y-auto overscroll-contain px-2 sm:px-5 lg:px-8 py-1.5 sm:py-3'
+                : isSelfContainedScrollView
+                  ? 'max-w-7xl min-h-0 flex flex-col overflow-hidden px-2 sm:px-5 lg:px-8 py-1.5 sm:py-2.5'
+                  : 'max-w-7xl min-h-0 overflow-y-auto overscroll-contain px-2 sm:px-5 lg:px-8 pt-2 pb-6 sm:py-4'
           }`}
         >
           {/* VIEW 0.1: HOME SCREEN ("Início" button in bottom bar matching reference print) */}
@@ -2393,9 +2322,9 @@ export default function App() {
 
           {/* VIEW 1: PUBLIC DIRECTORY & REAL-TIME SEARCH / FILTERS (MODULE 1 — DYNAMIC MOBILE VIEWPORT) */}
           {activeView === 'directory' && (
-            <div className="h-full flex-1 min-h-0 flex flex-col gap-2 max-w-4xl lg:max-w-6xl xl:max-w-7xl w-full mx-auto overflow-hidden">
+            <div className="h-full flex-1 min-h-0 flex flex-col gap-2.5 max-w-4xl lg:max-w-6xl xl:max-w-7xl w-full mx-auto overflow-hidden">
               {/* Top Compact Header, Search & Quick Filter Control Bar (shrink-0) */}
-              <div className="shrink-0 bg-gradient-to-r from-[#071F4A] via-[#0D316E] to-[#1E4B9B] rounded-2xl p-2.5 sm:p-3.5 text-white shadow-md border border-[#1E4B9B]/80 space-y-2">
+              <div className="shrink-0 bg-gradient-to-r from-[#071F4A] via-[#0D316E] to-[#1E4B9B] rounded-2xl p-2.5 sm:p-4 text-white shadow-md border border-[#1E4B9B]/80 space-y-2 max-h-[55dvh] overflow-y-auto no-scrollbar">
                 {/* Row 1: Title + Count + Quick Register CTA */}
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0 flex items-center gap-2">
@@ -2691,7 +2620,7 @@ export default function App() {
               </div>
 
               {/* Dynamic Self-Contained Results Viewport (flex-1 min-h-0 overflow-y-auto) */}
-              <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 pb-2 space-y-2.5">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5 pb-20 sm:pb-24 space-y-3">
                 {/* INTERFACE STATE 1: REQUEST FAILED */}
                 {requestError && (
                   <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-center space-y-2">
@@ -2843,7 +2772,7 @@ export default function App() {
                         return (
                           <article
                             key={prof.id}
-                            className="bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-md transition-shadow p-3 sm:p-3.5 flex flex-col justify-between gap-2.5"
+                            className="bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-md transition-shadow p-3.5 sm:p-4 flex flex-col justify-between gap-3"
                           >
                             {/* Card Top: Compact Avatar + Name + Category + Location + Status */}
                             <div className="flex items-start gap-3">
@@ -2950,12 +2879,12 @@ export default function App() {
 
                             {/* Compact Action Bar — Private contact gated until unlocked */}
                             {cardContactAccess.unlocked ? (
-                              <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                              <div className="grid grid-cols-3 gap-2 pt-0.5">
                                 <a
                                   href={`https://wa.me/${cleanWa}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="h-8 sm:h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-1 transition-colors"
+                                  className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-1 transition-colors"
                                 >
                                   <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                                   <span>WhatsApp</span>
@@ -2963,7 +2892,7 @@ export default function App() {
 
                                 <a
                                   href={`tel:${cleanTel}`}
-                                  className="h-8 sm:h-9 rounded-xl bg-[#0D316E] hover:bg-[#092452] text-white text-xs font-extrabold flex items-center justify-center gap-1 transition-colors"
+                                  className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-[#0D316E] hover:bg-[#092452] text-white text-xs font-extrabold flex items-center justify-center gap-1 transition-colors"
                                 >
                                   <Phone className="w-3.5 h-3.5 shrink-0" />
                                   <span>Ligar</span>
@@ -2972,18 +2901,18 @@ export default function App() {
                                 <button
                                   type="button"
                                   onClick={() => handleOpenPublicProfile(prof)}
-                                  className="h-8 sm:h-9 rounded-xl bg-white border border-[#0D316E] hover:bg-blue-50 text-[#0D316E] text-xs font-extrabold flex items-center justify-center transition-colors"
+                                  className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-white border border-[#0D316E] hover:bg-blue-50 text-[#0D316E] text-xs font-extrabold flex items-center justify-center transition-colors"
                                 >
                                   <span>Ver Perfil</span>
                                 </button>
                               </div>
                             ) : (
-                              <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                              <div className="grid grid-cols-3 gap-2 pt-0.5">
                                 <button
                                   type="button"
                                   disabled={isConsulting}
                                   onClick={() => handleConsultProfile(prof)}
-                                  className="col-span-2 h-8 sm:h-9 rounded-xl bg-[#E85B0D] hover:bg-[#D14E07] disabled:opacity-60 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors"
+                                  className="col-span-2 min-h-[38px] sm:min-h-[40px] rounded-xl bg-[#E85B0D] hover:bg-[#D14E07] disabled:opacity-60 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors px-2"
                                 >
                                   <Lock className="w-3.5 h-3.5 shrink-0" />
                                   <span className="truncate">
@@ -2994,7 +2923,7 @@ export default function App() {
                                 <button
                                   type="button"
                                   onClick={() => handleOpenPublicProfile(prof)}
-                                  className="h-8 sm:h-9 rounded-xl bg-white border border-[#0D316E] hover:bg-blue-50 text-[#0D316E] text-xs font-extrabold flex items-center justify-center transition-colors"
+                                  className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-white border border-[#0D316E] hover:bg-blue-50 text-[#0D316E] text-xs font-extrabold flex items-center justify-center transition-colors"
                                 >
                                   <span>Ver Perfil</span>
                                 </button>
@@ -3374,9 +3303,7 @@ export default function App() {
                                       );
                                     } catch (err) {
                                       setConsultationNotice(
-                                        err instanceof Error
-                                          ? err.message
-                                          : 'Erro ao desativar publicação.'
+                                        toUserFriendlyError(err, 'Erro ao desativar publicação.')
                                       );
                                     }
                                   }}
@@ -3738,9 +3665,9 @@ export default function App() {
         {activeView !== 'meeting' && (
           <nav
             aria-label="Navegação Inferior MozFácil"
-            className="fixed bottom-0 inset-x-0 z-30 px-2 sm:px-4 pb-2 pt-1 pointer-events-none"
+            className="shrink-0 z-30 px-2 sm:px-5 lg:px-8 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5"
           >
-          <div className="max-w-md mx-auto bg-gradient-to-b from-[#0A2E6E] to-[#04183D] text-white rounded-[20px] border border-[#1E4B9B]/90 shadow-[0_-4px_18px_rgba(0,0,0,0.4)] grid grid-cols-4 divide-x divide-white/15 pointer-events-auto overflow-hidden">
+          <div className="max-w-md sm:max-w-xl md:max-w-2xl mx-auto bg-gradient-to-b from-[#0A2E6E] to-[#04183D] text-white rounded-[20px] border border-[#1E4B9B]/90 shadow-[0_-4px_18px_rgba(0,0,0,0.35)] grid grid-cols-4 divide-x divide-white/15 overflow-hidden">
             {/* 1. Início */}
             <button
               type="button"

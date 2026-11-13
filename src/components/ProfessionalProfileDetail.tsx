@@ -32,7 +32,7 @@ import {
   Award,
   Video,
 } from 'lucide-react';
-import { db } from '../firebase';
+import { db, toUserFriendlyError } from '../firebase';
 import {
   AvailabilitySchedule,
   MozUser,
@@ -299,9 +299,10 @@ export const ProfessionalProfileDetail: React.FC<ProfessionalProfileDetailProps>
       }
     } catch (err) {
       setReferralShareError(
-        err instanceof Error
-          ? err.message
-          : 'Não foi possível gerar o link de convite de indicação.'
+        toUserFriendlyError(
+          err,
+          'Não foi possível gerar o link de convite de indicação.'
+        )
       );
     } finally {
       setIsGeneratingReferralLink(false);
@@ -329,9 +330,10 @@ export const ProfessionalProfileDetail: React.FC<ProfessionalProfileDetailProps>
       );
     } catch (err) {
       setReviewError(
-        err instanceof Error
-          ? err.message
-          : 'Não foi possível submeter a avaliação deste profissional.'
+        toUserFriendlyError(
+          err,
+          'Não foi possível submeter a avaliação deste profissional.'
+        )
       );
     } finally {
       setIsSubmittingReview(false);

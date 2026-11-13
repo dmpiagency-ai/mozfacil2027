@@ -68,6 +68,7 @@ import {
   formatFirebasePhoneAuthError,
   googleProvider,
   OtpVerificationChannel,
+  toUserFriendlyError,
   validateMozambiquePhone,
 } from '../firebase';
 import {
@@ -525,8 +526,8 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
       setSelectedCategoryId(cat.id);
       setIsProposingCategory(false);
       setNewCategoryName('');
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Erro ao criar categoria empresarial.');
+    } catch (err: unknown) {
+      setErrorMessage(toUserFriendlyError(err, 'Erro ao criar categoria empresarial.'));
     }
   };
 
@@ -728,7 +729,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
       const compressed = await compressImageFile(file, 420, 0.72, 240000);
       setLogoUrl(compressed);
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Erro ao processar imagem de logótipo.');
+      setErrorMessage(toUserFriendlyError(err, 'Erro ao processar imagem de logótipo.'));
     } finally {
       e.target.value = '';
     }
@@ -760,7 +761,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
       }
       setTempPhotoCaption('');
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Erro ao carregar imagem.');
+      setErrorMessage(toUserFriendlyError(err, 'Erro ao carregar imagem.'));
     } finally {
       e.target.value = '';
     }
@@ -818,7 +819,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
       setTempDocRef('');
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Erro ao carregar documento de verificação.'
+        toUserFriendlyError(err, 'Erro ao carregar documento de verificação.')
       );
     } finally {
       e.target.value = '';
@@ -1191,7 +1192,9 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
         setSuccessMessage('Rascunho guardado com sucesso!');
         onSaved(initialCompany?.id || `comp_${Date.now()}`);
       } else {
-        setErrorMessage(err.message || 'Erro ao processar dados no Firestore.');
+        setErrorMessage(
+          toUserFriendlyError(err, 'Não foi possível guardar os dados da empresa. Tente novamente.')
+        );
       }
     } finally {
       setIsSubmitting(false);
@@ -1247,7 +1250,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
   };
 
   return (
-    <div className="max-w-2xl w-full mx-auto h-full flex-1 min-h-0 bg-white rounded-3xl shadow-xl border border-slate-200/90 flex flex-col overflow-hidden">
+    <div className="max-w-2xl lg:max-w-4xl xl:max-w-5xl w-full mx-auto h-full flex-1 min-h-0 bg-white rounded-3xl shadow-xl border border-slate-200/90 flex flex-col overflow-hidden">
       {/* Hidden container for Firebase Invisible reCAPTCHA */}
       <div ref={recaptchaContainerRef} className="sr-only" />
 

@@ -6,6 +6,7 @@ import {
   normalizeCategoryName,
 } from '../utils/categoryNormalization';
 import { proposeOrSelectCategory } from '../services/mozfacilService';
+import { toUserFriendlyError } from '../firebase';
 
 interface DynamicCategorySelectorProps {
   categories: ProfessionalCategory[];
@@ -120,7 +121,7 @@ export const DynamicCategorySelector: React.FC<DynamicCategorySelectorProps> = (
       setIsDropdownOpen(false);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Erro ao registar categoria profissional.'
+        toUserFriendlyError(err, 'Erro ao registar categoria profissional.')
       );
     } finally {
       setIsCreatingProf(false);
@@ -177,7 +178,7 @@ export const DynamicCategorySelector: React.FC<DynamicCategorySelectorProps> = (
       setSpecSearch('');
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Erro ao propor especialidade.'
+        toUserFriendlyError(err, 'Erro ao propor especialidade.')
       );
     } finally {
       setIsCreatingSpec(false);
@@ -460,7 +461,7 @@ export const DynamicCategorySelector: React.FC<DynamicCategorySelectorProps> = (
                     setIsCustomSpecMode(false);
                   } catch (err) {
                     setErrorMsg(
-                      err instanceof Error ? err.message : 'Erro ao registar especialidade.'
+                      toUserFriendlyError(err, 'Erro ao registar especialidade.')
                     );
                   } finally {
                     setIsCreatingSpec(false);

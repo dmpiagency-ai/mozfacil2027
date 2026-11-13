@@ -684,7 +684,7 @@ async function runAuditAndLogicTests() {
 
   // Ensure all 4 contact verification states are explicitly distinguished in ProfessionalRegistrationForm
   assert(
-    regFormContent.includes('Estado: Contacto verificado pelo Firebase (SMS)') &&
+    regFormContent.includes('Estado: Contacto verificado por SMS') &&
       regFormContent.includes('Estado: Contacto verificado pela administração') &&
       regFormContent.includes('Estado: Verificação por SMS pendente') &&
       regFormContent.includes('Estado: Contacto não verificado'),
@@ -3351,7 +3351,8 @@ async function runAuditAndLogicTests() {
     'MeetingChatPanel deve disponibilizar a aba dedicada de Chat & Comentários e fixação direta na Acta'
   );
   assert(
-    meetingMinutesContent.includes('Resumo Inteligente (Voz &amp; Chat)') &&
+    (meetingMinutesContent.includes('Resumo Estruturado da Reunião') ||
+      meetingMinutesContent.includes('2. Resumo')) &&
       meetingServiceContent.includes('export function generateSmartSummaryAndDecisions'),
     'MeetingMinutesPanel e meetingService devem integrar o motor de Resumo Inteligente alimentado por voz e chat'
   );
@@ -4115,6 +4116,325 @@ async function runAuditAndLogicTests() {
 
   console.log(
     '✓ Câmara real, microfone real, WebRTC multi-participante e temporizador persistente em meetingRooms/{roomId} validados com sucesso.'
+  );
+
+  console.log(
+    '\n=== 20. TESTE DO ASSISTENTE INTELIGENTE DE REUNIÃO, TRANSCRIÇÃO REAL, RESUMO, ACTA AUTOMÁTICA E TAREFAS RASTREÁVEIS ==='
+  );
+
+  const {
+    MEETING_MINUTES_TEMPLATES,
+    buildIdempotentTranscriptSegmentId,
+    mergeAndDeduplicateTranscriptSegments,
+    buildLocalStructuredSummaryFallback,
+    extractLocalTraceableDecisionsAndTasks,
+    generateFormalMeetingMinutesDraft,
+    askMeetingTranscriptQuestion,
+    buildContractPrefillFromConfirmedDecisions,
+  } = await import('../src/services/meetingService');
+
+  // 1. Verify idempotent transcript segment ID generation & anti-duplication merge
+  const segIdA = buildIdempotentTranscriptSegmentId({
+    meetingId: 'MF-1001',
+    participantUid: 'uid_host_1',
+    speakerName: 'Moderador Local',
+    startTime: '00:01:12',
+    text: 'Aprovado o orçamento de logística para Maputo.',
+  });
+  const segIdADuplicate = buildIdempotentTranscriptSegmentId({
+    meetingId: 'MF-1001',
+    participantUid: 'uid_host_1',
+    speakerName: 'Moderador Local',
+    startTime: '00:01:12',
+    text: '  aprovado o orçamento de logística para maputo. ',
+  });
+  assert.strictEqual(
+    segIdA,
+    segIdADuplicate,
+    'buildIdempotentTranscriptSegmentId deve gerar o mesmo ID determinístico para o mesmo participante, tempo de início e texto normalizado'
+  );
+
+  const sampleSegments = [
+    {
+      id: segIdA,
+      meetingId: 'MF-1001',
+      participantUid: 'uid_host_1',
+      speakerId: 'uid_host_1',
+      speakerName: 'Moderador Local',
+      speakerRole: 'host' as const,
+      text: 'Aprovado o orçamento de 25000 MT para manutenção elétrica.',
+      timestamp: '10:05:12',
+      startTime: '00:01:12',
+      endTime: '00:01:18',
+      language: 'pt-MZ',
+      confidence: 0.94,
+      correctionStatus: 'original' as const,
+      isHighlightedDecision: true,
+      addedToMinutes: false,
+    },
+    {
+      id: buildIdempotentTranscriptSegmentId({
+        meetingId: 'MF-1001',
+        participantUid: 'uid_sec_2',
+        speakerName: 'Secretário Técnico',
+        startTime: '00:02:05',
+        text: 'Secretário vai enviar o relatório técnico até sexta-feira.',
+      }),
+      meetingId: 'MF-1001',
+      participantUid: 'uid_sec_2',
+      speakerId: 'uid_sec_2',
+      speakerName: 'Secretário Técnico',
+      speakerRole: 'secretary' as const,
+      text: 'Secretário vai enviar o relatório técnico até sexta-feira.',
+      timestamp: '10:06:05',
+      startTime: '00:02:05',
+      endTime: '00:02:11',
+      language: 'pt-MZ',
+      confidence: 0.92,
+      correctionStatus: 'original' as const,
+      isHighlightedDecision: false,
+      addedToMinutes: false,
+    },
+    {
+      id: buildIdempotentTranscriptSegmentId({
+        meetingId: 'MF-1001',
+        participantUid: 'uid_part_3',
+        speakerName: 'Participante Convidado',
+        startTime: '00:03:10',
+        text: 'Qual será a taxa de transporte para a Beira?',
+      }),
+      meetingId: 'MF-1001',
+      participantUid: 'uid_part_3',
+      speakerId: 'uid_part_3',
+      speakerName: 'Participante Convidado',
+      speakerRole: 'participant' as const,
+      text: 'Qual será a taxa de transporte para a Beira?',
+      timestamp: '10:07:10',
+      startTime: '00:03:10',
+      endTime: '00:03:15',
+      language: 'pt-MZ',
+      confidence: 0.91,
+      correctionStatus: 'original' as const,
+      isHighlightedDecision: false,
+      addedToMinutes: false,
+    },
+  ];
+
+  const incomingCorrectedSegments = [
+    {
+      ...sampleSegments[0],
+      text: 'Aprovado o orçamento de 25000 MT para manutenção elétrica (revisto).',
+      confidence: 0.98,
+      correctionStatus: 'corrected' as const,
+    },
+  ];
+
+  const deduplicatedSegments = mergeAndDeduplicateTranscriptSegments(
+    sampleSegments,
+    incomingCorrectedSegments
+  );
+  assert.strictEqual(
+    deduplicatedSegments.length,
+    3,
+    'mergeAndDeduplicateTranscriptSegments deve eliminar segmentos duplicados preservando a versão corrigida'
+  );
+  assert.strictEqual(
+    deduplicatedSegments[0].correctionStatus,
+    'corrected',
+    'A versão corrigida manualmente deve prevalecer sobre o segmento original com o mesmo ID'
+  );
+
+  // 2. Verify all 6 formal minutes templates exist with natural Portuguese labels
+  assert.strictEqual(
+    MEETING_MINUTES_TEMPLATES.length,
+    6,
+    'Devem existir exatamente os 6 modelos formais de acta'
+  );
+  const templateIds = MEETING_MINUTES_TEMPLATES.map((t) => t.id);
+  for (const expectedId of [
+    'coordenacao_projeto',
+    'reuniao_negocios',
+    'prestacao_servicos',
+    'reuniao_administrativa',
+    'reuniao_comunitaria',
+    'reuniao_geral',
+  ] as const) {
+    assert(
+      templateIds.includes(expectedId),
+      `Modelo de acta obrigatório ausente: ${expectedId}`
+    );
+  }
+
+  // 3. Verify traceable decisions & action items extraction (separates confirmed decisions, pending questions, and tasks without inventing deadlines)
+  const extractedResult = extractLocalTraceableDecisionsAndTasks({
+    meetingId: 'MF-1001',
+    segments: deduplicatedSegments,
+  });
+  assert(
+    extractedResult.traceableDecisions.some(
+      (d) => d.kind === 'confirmed' && d.segmentId === segIdA
+    ),
+    'A deliberação aprovada deve ser classificada como confirmed com referência rastreável ao segmento'
+  );
+  assert(
+    extractedResult.traceableDecisions.some((d) => d.kind === 'pending_question'),
+    'A pergunta aberta deve ser separada como pending_question e nunca confundida com uma decisão aprovada'
+  );
+  assert(
+    extractedResult.actionItems.length >= 1 &&
+      extractedResult.actionItems.every((item) => Boolean(item.sourceSegmentId)),
+    'Cada tarefa extraída deve conter sourceSegmentId e sourceTimestamp rastreáveis à transcrição'
+  );
+
+  // 4. Verify structured 7-part summary generation grounded strictly in real segments
+  const structuredSummary = buildLocalStructuredSummaryFallback({
+    meetingId: 'MF-1001',
+    title: 'Coordenação de Manutenção',
+    objective: 'Validar orçamento e prazos de manutenção elétrica.',
+    segments: deduplicatedSegments,
+  });
+  assert.strictEqual(
+    structuredSummary.meetingId,
+    'MF-1001',
+    'O resumo estruturado deve estar vinculado ao ID da reunião'
+  );
+  assert(
+    structuredSummary.objective.length > 0 &&
+      structuredSummary.mainTopics.length > 0 &&
+      structuredSummary.decisions.length > 0,
+    'O resumo estruturado deve preencher objetivo, pontos principais e decisões confirmadas com base nos dados reais'
+  );
+
+  // 5. Verify formal meeting minutes draft generation
+  const baseMinuteData = {
+    actaNumber: '01',
+    year: 2026,
+    title: 'Coordenação de Manutenção',
+    date: '13/11/2026',
+    startTime: '10:00',
+    endTime: '11:00',
+    duration: '60 min',
+    location: 'Maputo • Sala Virtual MozFácil',
+    moderatorName: 'Moderador Local',
+    moderatorRole: 'Moderador',
+    secretaryName: 'Secretário Técnico',
+    secretaryRole: 'Secretário',
+    secretaryAvatarUrl: '',
+    agendaObjective: 'Validar orçamento de manutenção elétrica.',
+    summaryText: '',
+    decisions: [],
+    actionTasks: [],
+    closingFormula: 'Nada mais havendo a tratar, encerrou-se a sessão.',
+    moderatorSigned: false,
+    secretarySigned: false,
+  };
+
+  const formalMinutesDraft = await generateFormalMeetingMinutesDraft({
+    meetingId: 'MF-1001',
+    templateId: 'prestacao_servicos',
+    minute: baseMinuteData,
+    segments: deduplicatedSegments,
+    presentParticipants: ['Moderador Local', 'Secretário Técnico'],
+    summary: structuredSummary,
+    traceableDecisions: extractedResult.traceableDecisions,
+    actionItems: extractedResult.actionItems,
+  });
+  assert.strictEqual(
+    formalMinutesDraft.status,
+    'draft',
+    'Toda a acta gerada pelo assistente deve iniciar obrigatoriamente em estado Rascunho (draft) para revisão humana'
+  );
+  assert.strictEqual(
+    formalMinutesDraft.templateId,
+    'prestacao_servicos',
+    'A acta deve preservar o modelo selecionado'
+  );
+
+  // 6. Verify grounded Q&A on meeting transcript (answers matching segment + refuses out-of-transcript speculation)
+  const qaFound = await askMeetingTranscriptQuestion({
+    meetingId: 'MF-1001',
+    question: 'O que ficou decidido sobre o orçamento?',
+    segments: deduplicatedSegments,
+    traceableDecisions: extractedResult.traceableDecisions,
+    actionItems: extractedResult.actionItems,
+  });
+  assert.strictEqual(
+    qaFound.canConfirm,
+    true,
+    'Pergunta sobre tema discutido na transcrição deve localizar os segmentos correspondentes'
+  );
+  assert(
+    qaFound.references.length >= 1 && qaFound.references[0].segmentId === segIdA,
+    'A resposta deve incluir citação rastreável com participante e carimbo de tempo'
+  );
+
+  const qaMissing = await askMeetingTranscriptQuestion({
+    meetingId: 'MF-1001',
+    question: 'Qual foi a exportação marítima para Nacala?',
+    segments: deduplicatedSegments,
+    traceableDecisions: extractedResult.traceableDecisions,
+    actionItems: extractedResult.actionItems,
+  });
+  assert.strictEqual(
+    qaMissing.canConfirm,
+    false,
+    'Quando o assunto não consta na transcrição, o assistente deve declarar que não foi confirmado sem inventar factos'
+  );
+  assert(
+    qaMissing.answer.includes('não foi confirmada na transcrição'),
+    'A resposta para factos ausentes na transcrição deve ser clara e sem alucinações'
+  );
+
+  // 7. Verify draft contract prefill from confirmed decisions (never auto-executes payment or signature)
+  const contractPrefill = buildContractPrefillFromConfirmedDecisions({
+    minute: baseMinuteData,
+    traceableDecisions: extractedResult.traceableDecisions,
+    actionItems: extractedResult.actionItems,
+  });
+  assert(
+    contractPrefill.serviceScopeDraft.includes('25000') &&
+      contractPrefill.requiresHumanReview === true,
+    'buildContractPrefillFromConfirmedDecisions deve pré-preencher a minuta de acordo com os termos confirmados na reunião exigindo revisão humana'
+  );
+  assert.strictEqual(
+    contractPrefill.detectedAmountMt,
+    25000,
+    'Deve detetar o valor em MT confirmado na deliberação para revisão humana no acordo'
+  );
+
+  // 8. Verify serverless endpoint /api/meeting-assistant.js, Firestore rules, and 4 internal sections in Notas
+  assert(
+    fs.existsSync(path.join(process.cwd(), 'api/meeting-assistant.js')),
+    'Deve existir o endpoint backend /api/meeting-assistant.js para processamento seguro com @google/genai'
+  );
+  const minutesPanelContent = fs.readFileSync(
+    path.join(process.cwd(), 'src/components/meeting/MeetingMinutesPanel.tsx'),
+    'utf-8'
+  );
+  assert(
+    minutesPanelContent.includes('1. Transcrição') &&
+      minutesPanelContent.includes('2. Resumo') &&
+      minutesPanelContent.includes('3. Acta') &&
+      minutesPanelContent.includes('4. Tarefas'),
+    'MeetingMinutesPanel deve organizar a secção Notas nas 4 secções internas: 1. Transcrição, 2. Resumo, 3. Acta e 4. Tarefas'
+  );
+  assert(
+    !minutesPanelContent.includes('GEMINI_API_KEY') &&
+      !minutesPanelContent.includes('RTCPeerConnection') &&
+      !minutesPanelContent.includes('meeting_transcripts'),
+    'MeetingMinutesPanel nunca deve expor nomes de chaves de API, objetos técnicos ou coleções da base de dados na interface'
+  );
+  assert(
+    rulesContent.includes('match /meeting_transcripts/{meetingId}') &&
+      rulesContent.includes('match /transcript_segments/{segmentId}') &&
+      rulesContent.includes('match /meeting_summaries/{meetingId}') &&
+      rulesContent.includes('match /meeting_action_items/{itemId}') &&
+      rulesContent.includes('match /meeting_ai_settings/{meetingId}'),
+    'firestore.rules deve proteger meeting_transcripts, transcript_segments, meeting_summaries, meeting_action_items e meeting_ai_settings'
+  );
+
+  console.log(
+    '✓ Assistente Inteligente de Reunião, transcrição real com consentimento, 4 secções em Notas, 6 modelos de acta, Q&A fundamentado e regras Firestore validados com sucesso.'
   );
 
   console.log(

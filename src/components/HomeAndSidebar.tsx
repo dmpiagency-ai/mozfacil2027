@@ -43,6 +43,7 @@ import {
   formatUserCreditBalance,
   getConsultationCreditCostFormatted,
 } from '../types/mozfacil';
+import { toUserFriendlyError } from '../firebase';
 
 interface HomeAdSlideItem {
   imageUrl: string;
@@ -404,11 +405,11 @@ export const MozfacilHomeScreen: React.FC<MozfacilHomeScreenProps> = ({
   const showTwoLinePlaceholder = !searchQuery && !isSearchFocused;
 
   return (
-    <div className="relative max-w-md w-full mx-auto h-full flex-1 min-h-0 flex flex-col justify-between px-2.5 sm:px-4 pt-1 pb-1.5 overflow-hidden select-none">
+    <div className="relative max-w-md md:max-w-3xl lg:max-w-6xl w-full mx-auto min-h-full flex flex-col justify-center px-2 sm:px-4 py-1.5 sm:py-3 select-none">
       {/* Top Curved Navy Dome Arch Backdrop matching reference print */}
       <svg
         viewBox="0 0 400 180"
-        className="pointer-events-none absolute -top-3 inset-x-0 w-full h-32 opacity-50"
+        className="pointer-events-none absolute -top-3 inset-x-0 w-full h-36 sm:h-44 opacity-50"
         preserveAspectRatio="none"
         aria-hidden="true"
       >
@@ -424,121 +425,124 @@ export const MozfacilHomeScreen: React.FC<MozfacilHomeScreenProps> = ({
         </defs>
       </svg>
 
-      {/* Main Content Stack fitted to 100% viewport with zero scroll as mobile web app */}
-      <div className="relative z-10 flex-1 min-h-0 flex flex-col items-center justify-between text-center gap-1 sm:gap-1.5 py-0.5">
-        {/* 1. Hero Headline Block matching reference print */}
-        <div className="space-y-0.5 w-full pt-0.5 shrink-0">
-          <h1 className="text-[23px] sm:text-[29px] font-black uppercase tracking-wide text-white leading-none drop-shadow-[0_2px_8px_rgba(0,0,0,0.45)]">
-            MOÇAMBIQUE
-          </h1>
-          <p className="text-[15px] sm:text-[18px] font-black uppercase tracking-tight text-[#F97316] leading-tight drop-shadow-[0_2px_6px_rgba(0,0,0,0.4)]">
-            NA PALMA DA SUA MÃO
-          </p>
+      {/* Main Responsive Content Grid: Clean vertical rhythm on mobile, balanced 2-column showcase on desktop */}
+      <div className="relative z-10 w-full grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 lg:gap-x-8 lg:gap-y-4 items-center">
+        {/* Column A (Top-Left on Desktop): Headline + Pill Search Bar + Serviços Card */}
+        <div className="lg:col-span-6 flex flex-col items-center lg:items-stretch text-center lg:text-left gap-3 sm:gap-3.5">
+          {/* 1. Hero Headline Block matching reference print */}
+          <div className="space-y-1 w-full pt-0.5 shrink-0">
+            <h1 className="text-[24px] sm:text-[32px] lg:text-[38px] font-black uppercase tracking-wide text-white leading-none drop-shadow-[0_2px_8px_rgba(0,0,0,0.45)]">
+              MOÇAMBIQUE
+            </h1>
+            <p className="text-[15px] sm:text-[19px] lg:text-[21px] font-black uppercase tracking-tight text-[#F97316] leading-tight drop-shadow-[0_2px_6px_rgba(0,0,0,0.4)]">
+              NA PALMA DA SUA MÃO
+            </p>
 
-          {/* Golden-Yellow Glowing Horizon Flare Divider */}
-          <div className="relative w-4/5 max-w-[260px] mx-auto pt-0.5 pb-0.5">
-            <div className="h-[2px] w-full bg-gradient-to-r from-transparent via-[#F59E0B] to-transparent" />
-            <div className="absolute inset-x-1/4 top-0.5 h-[3.5px] bg-gradient-to-r from-transparent via-[#FDE047] to-transparent blur-[1.5px]" />
+            {/* Golden-Yellow Glowing Horizon Flare Divider */}
+            <div className="relative w-4/5 max-w-[260px] mx-auto lg:mx-0 pt-0.5 pb-0.5">
+              <div className="h-[2px] w-full bg-gradient-to-r from-transparent via-[#F59E0B] to-transparent lg:from-[#F59E0B] lg:via-[#FDE047] lg:to-transparent" />
+              <div className="absolute inset-x-1/4 top-0.5 h-[3.5px] bg-gradient-to-r from-transparent via-[#FDE047] to-transparent blur-[1.5px]" />
+            </div>
           </div>
-        </div>
 
-        {/* 2. White Pill Search Bar ("Pesquise o que precisa / pela mensagem ou pela voz") */}
-        <form
-          onSubmit={handleFormSubmit}
-          className="w-full bg-gradient-to-b from-[#FFFFFF] via-[#F8FAFC] to-[#E2E8F0] rounded-full shadow-[0_5px_16px_rgba(0,0,0,0.38)] border border-white px-3.5 py-1.5 sm:py-2 flex items-center gap-2.5 shrink-0"
-        >
-          <button
-            type="submit"
-            aria-label="Pesquisar"
-            className="text-[#EA580C] hover:text-[#C2410C] transition-colors shrink-0 pl-0.5"
+          {/* 2. White Pill Search Bar ("Pesquise o que precisa / pela mensagem ou pela voz") */}
+          <form
+            onSubmit={handleFormSubmit}
+            className="w-full min-h-[50px] sm:min-h-[54px] bg-gradient-to-b from-[#FFFFFF] via-[#F8FAFC] to-[#E2E8F0] rounded-full shadow-[0_5px_16px_rgba(0,0,0,0.38)] border border-white px-3.5 sm:px-4 py-2 flex items-center gap-2.5 shrink-0"
           >
-            <Search className="w-5.5 h-5.5 sm:w-6 sm:h-6 stroke-[2.3]" />
-          </button>
+            <button
+              type="submit"
+              aria-label="Pesquisar"
+              className="text-[#EA580C] hover:text-[#C2410C] transition-colors shrink-0 pl-0.5 min-w-[32px] min-h-[32px] flex items-center justify-center"
+            >
+              <Search className="w-5.5 h-5.5 sm:w-6 sm:h-6 stroke-[2.3]" />
+            </button>
 
-          <div className="h-6 sm:h-7 w-[1px] bg-slate-300/90 shrink-0" aria-hidden="true" />
+            <div className="h-6 sm:h-7 w-[1px] bg-slate-300/90 shrink-0" aria-hidden="true" />
 
-          <div
-            className="relative flex-1 min-w-0 text-left cursor-text"
-            onClick={() => searchInputRef.current?.focus()}
-          >
-            {showTwoLinePlaceholder && (
-              <div className="pointer-events-none select-none leading-tight">
-                <div className="text-[13.5px] sm:text-[15px] font-extrabold text-[#07214E] truncate">
-                  Pesquise o que precisa
+            <div
+              className="relative flex-1 min-w-0 text-left cursor-text"
+              onClick={() => searchInputRef.current?.focus()}
+            >
+              {showTwoLinePlaceholder && (
+                <div className="pointer-events-none select-none leading-tight">
+                  <div className="text-[13.5px] sm:text-[15px] font-extrabold text-[#07214E] truncate">
+                    Pesquise o que precisa
+                  </div>
+                  <div className="text-[11px] sm:text-[12px] font-normal text-slate-500 truncate">
+                    pela mensagem ou pela voz
+                  </div>
                 </div>
-                <div className="text-[11px] sm:text-[12px] font-normal text-slate-500 truncate">
-                  pela mensagem ou pela voz
-                </div>
-              </div>
-            )}
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={searchQuery}
-              onFocus={() => setIsSearchFocused(true)}
-              onBlur={() => setIsSearchFocused(false)}
-              onChange={(e) => onSearchQueryChange(e.target.value)}
-              aria-label="Pesquise serviços, contactos e obtenha soluções"
-              placeholder={
-                showTwoLinePlaceholder
-                  ? ''
-                  : 'Pesquise o que precisa pela mensagem ou pela voz'
-              }
-              className={`w-full bg-transparent text-[#07214E] placeholder:text-slate-400 text-sm font-bold focus:outline-none min-w-0 ${
-                showTwoLinePlaceholder ? 'opacity-0 absolute inset-0' : 'py-0.5'
+              )}
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onFocus={() => setIsSearchFocused(true)}
+                onBlur={() => setIsSearchFocused(false)}
+                onChange={(e) => onSearchQueryChange(e.target.value)}
+                aria-label="Pesquise serviços, contactos e obtenha soluções"
+                placeholder={
+                  showTwoLinePlaceholder
+                    ? ''
+                    : 'Pesquise o que precisa pela mensagem ou pela voz'
+                }
+                className={`w-full bg-transparent text-[#07214E] placeholder:text-slate-400 text-sm font-bold focus:outline-none min-w-0 ${
+                  showTwoLinePlaceholder ? 'opacity-0 absolute inset-0' : 'py-1'
+                }`}
+              />
+            </div>
+
+            <div className="h-6 sm:h-7 w-[1px] bg-slate-300/90 shrink-0" aria-hidden="true" />
+
+            <button
+              type="button"
+              onClick={handleVoiceSearch}
+              aria-label="Pesquisa por voz"
+              title="Pesquisar por voz"
+              className={`shrink-0 pr-0.5 min-w-[32px] min-h-[32px] flex items-center justify-center transition-transform ${
+                isListeningVoice
+                  ? 'text-red-600 scale-110 animate-pulse'
+                  : 'text-[#EA580C] hover:text-[#C2410C]'
               }`}
-            />
-          </div>
+            >
+              <Mic className="w-5 h-5 sm:w-5.5 sm:h-5.5 stroke-[2.2]" />
+            </button>
+          </form>
 
-          <div className="h-6 sm:h-7 w-[1px] bg-slate-300/90 shrink-0" aria-hidden="true" />
-
+          {/* 3. "SERVIÇOS MOZFÁCIL & TERMOS DE USO" Pill Card */}
           <button
             type="button"
-            onClick={handleVoiceSearch}
-            aria-label="Pesquisa por voz"
-            title="Pesquisar por voz"
-            className={`shrink-0 pr-0.5 transition-transform ${
-              isListeningVoice
-                ? 'text-red-600 scale-110 animate-pulse'
-                : 'text-[#EA580C] hover:text-[#C2410C]'
-            }`}
+            onClick={() => (onOpenUserInfo ? onOpenUserInfo() : onOpenDirectContact())}
+            aria-label="Serviços MozFácil e Termos de Uso"
+            className="w-full min-h-[58px] rounded-[24px] bg-gradient-to-r from-[#031330]/95 via-[#061F4C]/95 to-[#031330]/95 border-[2px] border-[#EA580C] shadow-[0_0_16px_rgba(234,88,12,0.34)] hover:shadow-[0_0_22px_rgba(234,88,12,0.55)] px-3.5 sm:px-4 py-2.5 flex items-center gap-3 transition-all group shrink-0"
           >
-            <Mic className="w-5 h-5 sm:w-5.5 sm:h-5.5 stroke-[2.2]" />
+            {/* Left Thick Orange Circle with Bold White Gear/Cog Icon */}
+            <div className="shrink-0 flex items-center justify-center pl-0.5">
+              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full border-[3px] border-[#EA580C] flex items-center justify-center shadow-[0_0_10px_rgba(234,88,12,0.35)] bg-[#041638]">
+                <Settings className="w-5 h-5 sm:w-6 sm:h-6 text-white stroke-[2.4]" />
+              </div>
+            </div>
+
+            <div className="h-8 w-[1px] bg-white/30 shrink-0" aria-hidden="true" />
+
+            {/* Centered Bold White Uppercase Title */}
+            <div className="flex-1 min-w-0 text-center">
+              <div className="text-[13.5px] sm:text-[15.5px] font-black uppercase text-white tracking-wide leading-[1.2]">
+                SERVIÇOS MOZFÁCIL &amp;
+                <br />
+                TERMOS DE USO
+              </div>
+            </div>
+
+            <ChevronRight className="w-5 h-5 text-[#EA580C] group-hover:translate-x-0.5 transition-transform shrink-0 stroke-[2.8]" />
           </button>
-        </form>
+        </div>
 
-        {/* 3. "SERVIÇOS MOZFÁCIL & TERMOS DE USO" Pill Card */}
-        <button
-          type="button"
-          onClick={() => (onOpenUserInfo ? onOpenUserInfo() : onOpenDirectContact())}
-          aria-label="Serviços MozFácil e Termos de Uso"
-          className="w-full rounded-[24px] bg-gradient-to-r from-[#031330]/95 via-[#061F4C]/95 to-[#031330]/95 border-[2px] border-[#EA580C] shadow-[0_0_16px_rgba(234,88,12,0.34)] hover:shadow-[0_0_22px_rgba(234,88,12,0.55)] px-3 sm:px-3.5 py-2 flex items-center gap-2.5 sm:gap-3 transition-all group shrink-0"
-        >
-          {/* Left Thick Orange Circle with Bold White Gear/Cog Icon */}
-          <div className="shrink-0 flex items-center justify-center pl-0.5">
-            <div className="w-9.5 h-9.5 sm:w-11 sm:h-11 rounded-full border-[3px] border-[#EA580C] flex items-center justify-center shadow-[0_0_10px_rgba(234,88,12,0.35)] bg-[#041638]">
-              <Settings className="w-5 h-5 sm:w-6 sm:h-6 text-white stroke-[2.4]" />
-            </div>
-          </div>
-
-          <div className="h-8 w-[1px] bg-white/30 shrink-0" aria-hidden="true" />
-
-          {/* Centered Bold White Uppercase Title */}
-          <div className="flex-1 min-w-0 text-center">
-            <div className="text-[13.5px] sm:text-[15.5px] font-black uppercase text-white tracking-wide leading-[1.18]">
-              SERVIÇOS MOZFÁCIL &amp;
-              <br />
-              TERMOS DE USO
-            </div>
-          </div>
-
-          <ChevronRight className="w-5 h-5 text-[#EA580C] group-hover:translate-x-0.5 transition-transform shrink-0 stroke-[2.8]" />
-        </button>
-
-        {/* 4. Contacts + PUBLICIDADE Header Row & 3 Dynamic Silent Slide Ad Cards + Sweeping Orange Curve */}
-        <div className="relative w-full pb-2 shrink-0">
+        {/* Column B (Right Column on Desktop): Contacts + PUBLICIDADE Showcase + Proportional Ad Cards */}
+        <div className="lg:col-span-6 lg:col-start-7 lg:row-start-1 lg:row-span-2 relative w-full pb-2.5 lg:pb-3 lg:bg-[#041638]/55 lg:border lg:border-white/15 lg:rounded-3xl lg:p-5 lg:shadow-xl">
           {/* Header Row: Left WhatsApp Circle | Center PUBLICIDADE | Right Direct Phone Circle */}
-          <div className="flex items-center justify-between px-1 mb-1">
+          <div className="flex items-center justify-between px-1 mb-2 sm:mb-2.5">
             {/* Left Circular Button: Linha do Cliente (WhatsApp Orange Icon) */}
             <a
               href="https://wa.me/258843001234?text=Ol%C3%A1%20Linha%20do%20Cliente%20MozF%C3%A1cil%2C%20preciso%20de%20apoio."
@@ -556,11 +560,11 @@ export const MozfacilHomeScreen: React.FC<MozfacilHomeScreenProps> = ({
                   }
                 }
               }}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#04183D] shadow-[0_4px_12px_rgba(0,0,0,0.45)] flex items-center justify-center transition-transform hover:scale-105 active:scale-95"
+              className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#04183D] shadow-[0_4px_12px_rgba(0,0,0,0.45)] flex items-center justify-center transition-transform hover:scale-105 active:scale-95"
             >
               <svg
                 viewBox="0 0 44 44"
-                className="w-9 h-9 sm:w-10 sm:h-10"
+                className="w-10 h-10 sm:w-11 sm:h-11"
                 aria-hidden="true"
               >
                 <path
@@ -578,7 +582,7 @@ export const MozfacilHomeScreen: React.FC<MozfacilHomeScreenProps> = ({
             </a>
 
             {/* Center Label: PUBLICIDADE */}
-            <span className="text-[12px] sm:text-[13px] font-black uppercase tracking-wider text-[#F97316] drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]">
+            <span className="text-[12px] sm:text-sm font-black uppercase tracking-wider text-[#F97316] drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]">
               PUBLICIDADE
             </span>
 
@@ -588,14 +592,14 @@ export const MozfacilHomeScreen: React.FC<MozfacilHomeScreenProps> = ({
               onClick={onOpenDirectContact}
               title="Contacto Directo de Emergência"
               aria-label="Contacto Directo por Chamada"
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full border-[2.2px] border-[#EA580C] bg-[#04183D] shadow-[0_4px_12px_rgba(0,0,0,0.45)] flex items-center justify-center transition-transform hover:scale-105 active:scale-95"
+              className="w-10 h-10 sm:w-11 sm:h-11 rounded-full border-[2.2px] border-[#EA580C] bg-[#04183D] shadow-[0_4px_12px_rgba(0,0,0,0.45)] flex items-center justify-center transition-transform hover:scale-105 active:scale-95"
             >
               <Phone className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-[#EA580C] fill-[#EA580C]" />
             </button>
           </div>
 
-          {/* 3 Automatic Dynamic Visual Slide Ad Cards Grid (No Classic Play Button) */}
-          <div className="relative z-10 grid grid-cols-3 gap-2 w-full">
+          {/* 3 Automatic Dynamic Visual Slide Ad Cards Grid (Proportional Frames — No Squashing) */}
+          <div className="relative z-10 grid grid-cols-3 gap-2 sm:gap-3 w-full">
             {HOME_VIDEO_ADS.map((ad, idx) => {
               const totalSlides = ad.slides.length;
               const currentSlideIdx = slideTick % totalSlides;
@@ -607,10 +611,10 @@ export const MozfacilHomeScreen: React.FC<MozfacilHomeScreenProps> = ({
                   type="button"
                   onClick={() => handleOpenVideoAd(idx)}
                   aria-label={`Ver publicidade em destaque: ${ad.fullTitle}`}
-                  className="rounded-[13px] bg-gradient-to-b from-[#071D46] via-[#051636] to-[#030F26] border border-white/20 hover:border-[#F97316] p-1 shadow-[0_5px_14px_rgba(0,0,0,0.5)] flex flex-col justify-between text-center transition-all group active:scale-[0.98]"
+                  className="rounded-[14px] bg-gradient-to-b from-[#071D46] via-[#051636] to-[#030F26] border border-white/20 hover:border-[#F97316] p-1 sm:p-1.5 shadow-[0_5px_14px_rgba(0,0,0,0.5)] flex flex-col justify-between text-center transition-all group active:scale-[0.98]"
                 >
-                  {/* Automatic Silent Dynamic Slide Box (No Play Icon Clutter) */}
-                  <div className="relative w-full h-[68px] sm:h-[82px] rounded-[9px] overflow-hidden bg-[#020B1C]">
+                  {/* Proportional Automatic Silent Dynamic Slide Box */}
+                  <div className="relative w-full aspect-[4/3] sm:aspect-[16/10] rounded-[10px] overflow-hidden bg-[#020B1C]">
                     {ad.slides.map((slide, sIdx) => {
                       const isSlideActive = sIdx === currentSlideIdx;
                       return (
@@ -633,7 +637,7 @@ export const MozfacilHomeScreen: React.FC<MozfacilHomeScreenProps> = ({
 
                     {/* Dynamic Micro-Highlight Caption on Current Slide */}
                     <div className="absolute bottom-2 inset-x-1 flex items-center justify-center pointer-events-none">
-                      <span className="px-1.5 py-0.5 rounded bg-black/55 backdrop-blur-[2px] text-[8px] sm:text-[9px] font-extrabold text-amber-200 tracking-tight truncate max-w-full shadow-xs">
+                      <span className="px-1.5 py-0.5 rounded bg-black/55 backdrop-blur-[2px] text-[8.5px] sm:text-[10px] font-extrabold text-amber-200 tracking-tight truncate max-w-full shadow-xs">
                         {currentSlide.caption}
                       </span>
                     </div>
@@ -660,8 +664,8 @@ export const MozfacilHomeScreen: React.FC<MozfacilHomeScreenProps> = ({
                   </div>
 
                   {/* Card Advertiser Caption & Slide Counter/Duration */}
-                  <div className="pt-1 pb-0.5 px-0.5 flex-1 flex flex-col justify-between items-center">
-                    <div className="text-[9px] sm:text-[10px] font-bold text-white leading-[1.15] line-clamp-2">
+                  <div className="pt-1.5 pb-0.5 px-0.5 flex-1 flex flex-col justify-between items-center w-full">
+                    <div className="text-[9.5px] sm:text-[11px] font-bold text-white leading-[1.2] line-clamp-2">
                       {ad.titleLine1}
                       {ad.titleLine2 && (
                         <>
@@ -670,7 +674,7 @@ export const MozfacilHomeScreen: React.FC<MozfacilHomeScreenProps> = ({
                         </>
                       )}
                     </div>
-                    <span className="text-[9px] sm:text-[10px] font-extrabold text-[#F97316] mt-0.5 tabular-nums">
+                    <span className="text-[9.5px] sm:text-[10.5px] font-extrabold text-[#F97316] mt-0.5 tabular-nums">
                       {ad.durationLabel}
                     </span>
                   </div>
@@ -682,7 +686,7 @@ export const MozfacilHomeScreen: React.FC<MozfacilHomeScreenProps> = ({
           {/* Sweeping Glowing Orange/Gold Ribbon Waves right beneath the 3 Video Ad Cards */}
           <svg
             viewBox="0 0 400 56"
-            className="pointer-events-none absolute -bottom-2 -inset-x-4 w-[calc(100%+2rem)] h-7"
+            className="pointer-events-none absolute -bottom-2 -inset-x-4 lg:inset-x-2 w-[calc(100%+2rem)] lg:w-[calc(100%-1rem)] h-7"
             preserveAspectRatio="none"
             aria-hidden="true"
           >
@@ -713,101 +717,103 @@ export const MozfacilHomeScreen: React.FC<MozfacilHomeScreenProps> = ({
           </svg>
         </div>
 
-        {/* 5. "É moçambicano?" White/Cream Share & Community Card */}
-        <button
-          type="button"
-          onClick={() =>
-            onOpenShareMozfacil ? onOpenShareMozfacil() : onOpenDirectContact()
-          }
-          className="w-full rounded-[16px] bg-gradient-to-b from-[#FFFFFF] via-[#FFF9F2] to-[#FDEBD8] border-[2px] border-[#F97316]/85 shadow-[0_5px_16px_rgba(0,0,0,0.42)] px-3 sm:px-3.5 py-1.5 sm:py-2 flex items-center gap-2.5 text-left transition-all active:scale-[0.99] group shrink-0"
-        >
-          {/* Tilted Orange Megaphone Illustration */}
-          <div className="shrink-0 flex items-center justify-center pl-0.5">
-            <svg
-              viewBox="0 0 64 56"
-              className="w-11 h-9 sm:w-12 sm:h-10"
-              aria-hidden="true"
-            >
-              <g transform="rotate(-22 30 28)">
-                {/* Megaphone Cone */}
-                <path
-                  d="M16 22 L38 11 L38 39 L16 28 Z"
-                  fill="none"
-                  stroke="#EA580C"
-                  strokeWidth="3.5"
-                  strokeLinejoin="round"
-                />
-                {/* Megaphone Mouth Rim */}
-                <ellipse
-                  cx="38"
-                  cy="25"
-                  rx="3.5"
-                  ry="14"
-                  fill="#FFF7ED"
-                  stroke="#EA580C"
-                  strokeWidth="3.5"
-                />
-                {/* Megaphone Back Cap */}
-                <rect
-                  x="10"
-                  y="21"
-                  width="6"
-                  height="8"
-                  rx="2"
-                  fill="#EA580C"
-                />
-                {/* Megaphone Handle */}
-                <path
-                  d="M15 29 L19 41 C19.5 42.5 18 44 16.5 44 L14 44 C12.5 44 11.5 43 11 41.5 L8 29 Z"
-                  fill="#EA580C"
-                />
-                {/* Sound Waves */}
-                <line
-                  x1="46"
-                  y1="15"
-                  x2="53"
-                  y2="11"
-                  stroke="#EA580C"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                />
-                <line
-                  x1="47"
-                  y1="25"
-                  x2="55"
-                  y2="25"
-                  stroke="#EA580C"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                />
-                <line
-                  x1="46"
-                  y1="35"
-                  x2="53"
-                  y2="39"
-                  stroke="#EA580C"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                />
-              </g>
-            </svg>
-          </div>
-
-          <div className="h-10 w-[1px] bg-[#EA580C]/30 shrink-0" aria-hidden="true" />
-
-          <div className="flex-1 min-w-0">
-            <div className="text-[15.5px] sm:text-[18px] font-black text-[#07214E] leading-tight tracking-tight">
-              É Moçambicano?
+        {/* Column C (Bottom-Left on Desktop, Last on Mobile): "É moçambicano?" Share & Community Card */}
+        <div className="lg:col-span-6 lg:col-start-1">
+          <button
+            type="button"
+            onClick={() =>
+              onOpenShareMozfacil ? onOpenShareMozfacil() : onOpenDirectContact()
+            }
+            className="w-full min-h-[60px] rounded-[16px] bg-gradient-to-b from-[#FFFFFF] via-[#FFF9F2] to-[#FDEBD8] border-[2px] border-[#F97316]/85 shadow-[0_5px_16px_rgba(0,0,0,0.42)] px-3.5 sm:px-4 py-2 flex items-center gap-3 text-left transition-all active:scale-[0.99] group shrink-0"
+          >
+            {/* Tilted Orange Megaphone Illustration */}
+            <div className="shrink-0 flex items-center justify-center pl-0.5">
+              <svg
+                viewBox="0 0 64 56"
+                className="w-11 h-9 sm:w-12 sm:h-10"
+                aria-hidden="true"
+              >
+                <g transform="rotate(-22 30 28)">
+                  {/* Megaphone Cone */}
+                  <path
+                    d="M16 22 L38 11 L38 39 L16 28 Z"
+                    fill="none"
+                    stroke="#EA580C"
+                    strokeWidth="3.5"
+                    strokeLinejoin="round"
+                  />
+                  {/* Megaphone Mouth Rim */}
+                  <ellipse
+                    cx="38"
+                    cy="25"
+                    rx="3.5"
+                    ry="14"
+                    fill="#FFF7ED"
+                    stroke="#EA580C"
+                    strokeWidth="3.5"
+                  />
+                  {/* Megaphone Back Cap */}
+                  <rect
+                    x="10"
+                    y="21"
+                    width="6"
+                    height="8"
+                    rx="2"
+                    fill="#EA580C"
+                  />
+                  {/* Megaphone Handle */}
+                  <path
+                    d="M15 29 L19 41 C19.5 42.5 18 44 16.5 44 L14 44 C12.5 44 11.5 43 11 41.5 L8 29 Z"
+                    fill="#EA580C"
+                  />
+                  {/* Sound Waves */}
+                  <line
+                    x1="46"
+                    y1="15"
+                    x2="53"
+                    y2="11"
+                    stroke="#EA580C"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1="47"
+                    y1="25"
+                    x2="55"
+                    y2="25"
+                    stroke="#EA580C"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1="46"
+                    y1="35"
+                    x2="53"
+                    y2="39"
+                    stroke="#EA580C"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                  />
+                </g>
+              </svg>
             </div>
-            <p className="text-[11px] sm:text-[12px] font-extrabold text-[#EA580C] leading-[1.2] mt-0.5">
-              Ajude a colocar Moçambique
-              <br />
-              na palma da mão de cada moçambicano.
-            </p>
-          </div>
 
-          <ChevronRight className="w-5 h-5 text-[#EA580C] stroke-[2.5] group-hover:translate-x-0.5 transition-transform shrink-0" />
-        </button>
+            <div className="h-10 w-[1px] bg-[#EA580C]/30 shrink-0" aria-hidden="true" />
+
+            <div className="flex-1 min-w-0">
+              <div className="text-[15.5px] sm:text-[18px] font-black text-[#07214E] leading-tight tracking-tight">
+                É Moçambicano?
+              </div>
+              <p className="text-[11px] sm:text-[12px] font-extrabold text-[#EA580C] leading-[1.25] mt-0.5">
+                Ajude a colocar Moçambique
+                <br />
+                na palma da mão de cada moçambicano.
+              </p>
+            </div>
+
+            <ChevronRight className="w-5 h-5 text-[#EA580C] stroke-[2.5] group-hover:translate-x-0.5 transition-transform shrink-0" />
+          </button>
+        </div>
       </div>
 
       {/* ===================================================================== */}
@@ -1537,7 +1543,10 @@ export const MozfacilActionModals: React.FC<MozfacilActionModalsProps> = ({
       );
     } catch (err) {
       setPackError(
-        err instanceof Error ? err.message : 'Não foi possível registar o pedido do pacote selecionado.'
+        toUserFriendlyError(
+          err,
+          'Não foi possível registar o pedido do pacote selecionado.'
+        )
       );
     } finally {
       setIsActivatingPack(false);

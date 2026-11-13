@@ -30,7 +30,35 @@ import {
   MeetingSlide,
   MeetingStageMode,
   MeetingReactionEvent,
+  MeetingDocumentStatuses,
+  MeetingProfileRole,
+  MeetingAiSettings,
+  MeetingTranscriptMeta,
+  MeetingStructuredSummary,
+  MeetingMinutesTemplateId,
+  MeetingMinutesTemplateOption,
+  MeetingFormalMinutes,
+  MeetingTraceableDecision,
+  MeetingActionItem,
+  MeetingActionItemStatus,
+  MeetingTranscriptQaResponse,
+  getMeetingRoleCapabilities,
 } from '../types/meeting';
+
+export { getMeetingRoleCapabilities };
+export type {
+  MeetingProfileRole,
+  MeetingAiSettings,
+  MeetingTranscriptMeta,
+  MeetingStructuredSummary,
+  MeetingMinutesTemplateId,
+  MeetingMinutesTemplateOption,
+  MeetingFormalMinutes,
+  MeetingTraceableDecision,
+  MeetingActionItem,
+  MeetingActionItemStatus,
+  MeetingTranscriptQaResponse,
+};
 
 export interface TurnConfigDiagnostics {
   turnConfigured: boolean;
@@ -1160,6 +1188,9 @@ export async function getMeetingSessionFromFirestore(
   currentSlideIndex?: number;
   presentationMode?: MeetingStageMode;
   activeReactionEvent?: MeetingReactionEvent | null;
+  documentStatuses?: MeetingDocumentStatuses;
+  docRecipient?: string;
+  docBodyText?: string;
 } | null> {
   const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   if (!cleanCode) return null;
@@ -1184,6 +1215,9 @@ export async function getMeetingSessionFromFirestore(
           typeof raw.currentSlideIndex === 'number' ? raw.currentSlideIndex : undefined,
         presentationMode: raw.presentationMode as MeetingStageMode | undefined,
         activeReactionEvent: (raw.activeReactionEvent as MeetingReactionEvent | undefined) || null,
+        documentStatuses: raw.documentStatuses as MeetingDocumentStatuses | undefined,
+        docRecipient: typeof raw.docRecipient === 'string' ? raw.docRecipient : undefined,
+        docBodyText: typeof raw.docBodyText === 'string' ? raw.docBodyText : undefined,
       };
     }
   } catch {
@@ -1484,6 +1518,9 @@ export async function syncMeetingSessionToFirestore(payload: {
   currentSlideIndex?: number;
   presentationMode?: MeetingStageMode;
   activeReactionEvent?: MeetingReactionEvent | null;
+  documentStatuses?: MeetingDocumentStatuses;
+  docRecipient?: string;
+  docBodyText?: string;
 }): Promise<void> {
   const cleanCode = payload.roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   if (!cleanCode) return;
@@ -1513,6 +1550,30 @@ export async function syncMeetingSessionToFirestore(payload: {
   }
 }
 
+export async function syncUserMeetingAvatarToFirestore(
+  userId: string | null | undefined,
+  photoDataUrl: string
+): Promise<void> {
+  const cleanUid = (userId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanUid || cleanUid.startsWith('peer_') || !photoDataUrl) return;
+  try {
+    const utenteRef = doc(collection(db, 'utente_profiles'), cleanUid);
+    const snap = await getDoc(utenteRef);
+    if (snap.exists()) {
+      await setDoc(
+        utenteRef,
+        {
+          photoUrl: photoDataUrl,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+  } catch {
+    // Graceful fallback if user is a guest or lacks write rules for utente_profiles
+  }
+}
+
 export function subscribeToMeetingSession(
   roomCode: string,
   onUpdate: (data: {
@@ -1530,6 +1591,9 @@ export function subscribeToMeetingSession(
     currentSlideIndex?: number;
     presentationMode?: MeetingStageMode;
     activeReactionEvent?: MeetingReactionEvent | null;
+    documentStatuses?: MeetingDocumentStatuses;
+    docRecipient?: string;
+    docBodyText?: string;
   }) => void
 ): () => void {
   const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
@@ -1558,6 +1622,9 @@ export function subscribeToMeetingSession(
             presentationMode: raw.presentationMode as MeetingStageMode | undefined,
             activeReactionEvent:
               (raw.activeReactionEvent as MeetingReactionEvent | undefined) || null,
+            documentStatuses: raw.documentStatuses as MeetingDocumentStatuses | undefined,
+            docRecipient: typeof raw.docRecipient === 'string' ? raw.docRecipient : undefined,
+            docBodyText: typeof raw.docBodyText === 'string' ? raw.docBodyText : undefined,
           });
         }
       },
@@ -2150,6 +2217,7 @@ export interface MeetingAttendanceEntry {
   name: string;
   location: string;
   joinedAt: string;
+  role?: MeetingProfileRole;
 }
 
 export function exportAttendanceListAsPdf(params: {
@@ -2162,7 +2230,7 @@ export function exportAttendanceListAsPdf(params: {
       (item, idx) => `
       <tr>
         <td style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: center; font-weight: bold;">${idx + 1}</td>
-        <td style="padding: 8px 10px; border: 1px solid #cbd5e1;">${item.name}${item.location ? ` (${item.location})` : ''}</td>
+        <td style="padding: 8px 10px; border: 1px solid #cbd5e1;">${item.name}${item.location ? ` (${item.location})` : ''}${item.role ? ` — <strong>${item.role}</strong>` : ''}</td>
         <td style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: center; font-family: monospace;">${item.joinedAt}</td>
       </tr>`
     )
@@ -2191,7 +2259,7 @@ export function exportAttendanceListAsPdf(params: {
     <thead>
       <tr>
         <th style="width: 60px; text-align: center;">Nº</th>
-        <th>Participante</th>
+        <th>Participante e Perfil</th>
         <th style="width: 180px; text-align: center;">Hora de Subscrição</th>
       </tr>
     </thead>
@@ -2210,10 +2278,11 @@ export function exportAttendanceListAsExcelCsv(params: {
   roomCode: string;
   attendees: MeetingAttendanceEntry[];
 }): void {
-  const header = ['N.o', 'Participante', 'Localizacao', 'Hora de Subscricao'];
+  const header = ['N.o', 'Participante', 'Perfil', 'Localizacao', 'Hora de Subscricao'];
   const lines = params.attendees.map((a, idx) => [
     String(idx + 1),
     `"${(a.name || '').replace(/"/g, '""')}"`,
+    `"${(a.role || 'Participante').replace(/"/g, '""')}"`,
     `"${(a.location || '').replace(/"/g, '""')}"`,
     `"${a.joinedAt}"`,
   ]);
@@ -2304,4 +2373,960 @@ export function exportOfficialMeetingDocumentAsPdf(params: {
     `${params.docType.toUpperCase()}_MozFacil_${Date.now()}.html`
   );
 }
+
+// ============================================================================
+// INTELLIGENT MEETING ASSISTANT: TEMPLATES, TRANSCRIPTION, SUMMARY, MINUTES & TASKS
+// ============================================================================
+
+export const MEETING_MINUTES_TEMPLATES: MeetingMinutesTemplateOption[] = [
+  {
+    id: 'coordenacao_projeto',
+    label: 'Reunião de Coordenação de Projeto',
+    description: 'Acompanhamento de etapas, entregas técnicas, responsáveis e cronograma.',
+    defaultObjectivePrompt:
+      'Coordenação das atividades em curso, validação de entregas e distribuição de responsabilidades técnicas.',
+    defaultClosingFormula:
+      'Concluída a revisão dos pontos de coordenação do projeto, foi lavrada a presente acta para validação e assinatura dos intervenientes.',
+  },
+  {
+    id: 'reuniao_negocios',
+    label: 'Reunião de Negócios',
+    description: 'Negociação comercial, parcerias, propostas de valor e condições financeiras.',
+    defaultObjectivePrompt:
+      'Análise de proposta comercial, alinhamento de condições de parceria e deliberação sobre próximos passos.',
+    defaultClosingFormula:
+      'Estando registadas as propostas e deliberações comerciais, encerrou-se a sessão, lavrando-se a presente acta para confirmação das partes.',
+  },
+  {
+    id: 'prestacao_servicos',
+    label: 'Acordo de Prestação de Serviços',
+    description: 'Alinhamento de escopo de trabalho, orçamento em Meticais, prazos e garantias.',
+    defaultObjectivePrompt:
+      'Definição do escopo do serviço a prestar, condições de execução, valores e responsabilidades das partes.',
+    defaultClosingFormula:
+      'Registadas as condições técnicas e de execução do serviço, foi lavrada a presente acta que serve de base à revisão contratual.',
+  },
+  {
+    id: 'reuniao_administrativa',
+    label: 'Reunião Administrativa',
+    description: 'Deliberações internas, gestão operacional, normas e expediente institucional.',
+    defaultObjectivePrompt:
+      'Apreciação de assuntos administrativos, organização interna e deliberações de gestão.',
+    defaultClosingFormula:
+      'Nada mais havendo a tratar na ordem administrativa, deu-se por encerrada a sessão e lavrou-se a presente acta.',
+  },
+  {
+    id: 'reuniao_comunitaria',
+    label: 'Reunião Comunitária',
+    description: 'Encontros de bairro, associações, comissões de moradores e iniciativas locais.',
+    defaultObjectivePrompt:
+      'Auscultação dos participantes, análise das necessidades comunitárias e definição de ações conjuntas.',
+    defaultClosingFormula:
+      'Lida perante os participantes da comunidade e achada conforme, a presente acta segue para aprovação e registo.',
+  },
+  {
+    id: 'reuniao_geral',
+    label: 'Reunião Geral',
+    description: 'Modelo versátil para qualquer sessão de trabalho, consulta ou alinhamento.',
+    defaultObjectivePrompt:
+      'Análise dos assuntos agendados, registo das intervenções e consolidação das decisões tomadas.',
+    defaultClosingFormula:
+      'Não havendo mais nada a tratar, foi encerrada a sessão da qual se lavrou a presente acta que, após revisão, será aprovada pelos intervenientes.',
+  },
+];
+
+export function getMeetingMinutesTemplateById(
+  templateId?: MeetingMinutesTemplateId
+): MeetingMinutesTemplateOption {
+  return (
+    MEETING_MINUTES_TEMPLATES.find((t) => t.id === templateId) ||
+    MEETING_MINUTES_TEMPLATES[MEETING_MINUTES_TEMPLATES.length - 1]
+  );
+}
+
+/**
+ * Generates an idempotent segment ID so reconnections or duplicate broadcasts never create duplicate segments.
+ */
+export function buildIdempotentTranscriptSegmentId(params: {
+  meetingId: string;
+  participantUid?: string;
+  speakerName: string;
+  startTime: string;
+  text: string;
+}): string {
+  const cleanMeeting = (params.meetingId || 'room')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 24);
+  const cleanSpeaker = (params.participantUid || params.speakerName || 'part')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .slice(0, 20);
+  const cleanTime = (params.startTime || '0000')
+    .replace(/[^0-9]/g, '')
+    .slice(0, 8);
+  const normalizedText = (params.text || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\u00C0-\u017F]+/gi, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32);
+
+  let hash = 0;
+  const fullStr = `${cleanMeeting}_${cleanSpeaker}_${cleanTime}_${normalizedText}`;
+  for (let i = 0; i < fullStr.length; i++) {
+    hash = (hash * 31 + fullStr.charCodeAt(i)) >>> 0;
+  }
+  return `seg_${cleanMeeting}_${cleanSpeaker}_${cleanTime}_${hash.toString(36)}`.replace(
+    /[^a-zA-Z0-9_-]/g,
+    ''
+  );
+}
+
+/**
+ * Deduplicates and merges transcript segments preserving corrections and chronological order.
+ */
+export function mergeAndDeduplicateTranscriptSegments(
+  existing: MeetingTranscriptSegment[],
+  incoming: MeetingTranscriptSegment[]
+): MeetingTranscriptSegment[] {
+  const byId = new Map<string, MeetingTranscriptSegment>();
+  for (const seg of [...(existing || []), ...(incoming || [])]) {
+    if (!seg || !seg.text || !seg.text.trim()) continue;
+    const id =
+      seg.id ||
+      buildIdempotentTranscriptSegmentId({
+        meetingId: seg.meetingId || 'room',
+        participantUid: seg.participantUid,
+        speakerName: seg.speakerName,
+        startTime: seg.startTime || seg.timestamp,
+        text: seg.text,
+      });
+    const prev = byId.get(id);
+    if (!prev) {
+      byId.set(id, { ...seg, id });
+    } else if (seg.correctionStatus === 'corrected' && prev.correctionStatus !== 'corrected') {
+      byId.set(id, { ...prev, ...seg, id });
+    }
+  }
+  return Array.from(byId.values());
+}
+
+export async function saveMeetingAiSettingsToFirestore(
+  settings: MeetingAiSettings
+): Promise<void> {
+  const cleanId = (settings.meetingId || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!cleanId) return;
+  try {
+    await setDoc(
+      doc(db, 'meeting_ai_settings', cleanId),
+      {
+        ...settings,
+        meetingId: cleanId,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+  } catch {
+    // Graceful fallback when offline
+  }
+}
+
+export function subscribeToMeetingAiSettingsInFirestore(
+  meetingId: string,
+  onUpdate: (settings: MeetingAiSettings) => void
+): () => void {
+  const cleanId = (meetingId || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!cleanId) return () => {};
+  try {
+    return onSnapshot(
+      doc(db, 'meeting_ai_settings', cleanId),
+      (snap) => {
+        if (snap.exists()) {
+          onUpdate(snap.data() as MeetingAiSettings);
+        }
+      },
+      () => {}
+    );
+  } catch {
+    return () => {};
+  }
+}
+
+export async function saveTranscriptSegmentToFirestore(params: {
+  meetingId: string;
+  roomCode: string;
+  title: string;
+  language: string;
+  activatedByUid: string;
+  activatedByName: string;
+  segment: MeetingTranscriptSegment;
+  totalSegmentsCount: number;
+}): Promise<void> {
+  const cleanMeetingId = (params.meetingId || params.roomCode || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '');
+  const cleanSegId = (params.segment.id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanMeetingId || !cleanSegId) return;
+
+  const segRecord: MeetingTranscriptSegment = {
+    ...params.segment,
+    id: cleanSegId,
+    meetingId: cleanMeetingId,
+    startTime: params.segment.startTime || params.segment.timestamp,
+    endTime: params.segment.endTime || params.segment.timestamp,
+    language: params.segment.language || params.language || 'pt-MZ',
+    correctionStatus: params.segment.correctionStatus || 'original',
+  };
+
+  try {
+    await Promise.all([
+      setDoc(
+        doc(db, 'meeting_transcripts', cleanMeetingId),
+        {
+          meetingId: cleanMeetingId,
+          roomCode: cleanMeetingId,
+          title: params.title || 'Reunião MozFácil',
+          language: params.language || 'pt-MZ',
+          status: 'active',
+          activatedByUid: params.activatedByUid || '',
+          activatedByName: params.activatedByName || '',
+          segmentsCount: params.totalSegmentsCount,
+          lastUpdatedAt: new Date().toISOString(),
+        } satisfies MeetingTranscriptMeta,
+        { merge: true }
+      ),
+      setDoc(
+        doc(db, 'meeting_transcripts', cleanMeetingId, 'transcript_segments', cleanSegId),
+        segRecord,
+        { merge: true }
+      ),
+      setDoc(doc(db, 'transcript_segments', cleanSegId), segRecord, { merge: true }),
+    ]);
+  } catch {
+    // Graceful fallback on transient network drop
+  }
+}
+
+export async function saveMeetingStructuredSummaryToFirestore(
+  summary: MeetingStructuredSummary
+): Promise<void> {
+  const cleanId = (summary.meetingId || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!cleanId) return;
+  try {
+    await setDoc(
+      doc(db, 'meeting_summaries', cleanId),
+      {
+        ...summary,
+        meetingId: cleanId,
+      },
+      { merge: true }
+    );
+  } catch {
+    // Graceful fallback
+  }
+}
+
+export async function saveMeetingActionItemsToFirestore(
+  meetingId: string,
+  items: MeetingActionItem[]
+): Promise<void> {
+  const cleanId = (meetingId || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!cleanId) return;
+  try {
+    await Promise.all(
+      items.map((item) => {
+        const cleanItemId = (item.id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+        if (!cleanItemId) return Promise.resolve();
+        return setDoc(
+          doc(db, 'meeting_action_items', cleanItemId),
+          {
+            ...item,
+            id: cleanItemId,
+            meetingId: cleanId,
+          },
+          { merge: true }
+        );
+      })
+    );
+  } catch {
+    // Graceful fallback
+  }
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  if (typeof FileReader !== 'undefined') {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const res = typeof reader.result === 'string' ? reader.result : '';
+        const base64 = res.includes(',') ? res.split(',')[1] || '' : res;
+        resolve(base64);
+      };
+      reader.onerror = () => reject(new Error('Falha ao ler áudio'));
+      reader.readAsDataURL(blob);
+    });
+  }
+  const arrayBuffer = await blob.arrayBuffer();
+  return Buffer.from(arrayBuffer).toString('base64');
+}
+
+export async function transcribeAudioChunkViaServer(params: {
+  audioBlob: Blob;
+  speakerName: string;
+  participantUid: string;
+  meetingId: string;
+  startTime: string;
+  endTime: string;
+  language?: string;
+}): Promise<{
+  text: string;
+  confidence: number | null;
+  requiresBrowserSpeechFallback?: boolean;
+}> {
+  try {
+    if (!params.audioBlob || params.audioBlob.size < 256) {
+      return { text: '', confidence: null };
+    }
+    const audioBase64 = await blobToBase64(params.audioBlob);
+    if (!audioBase64 || audioBase64.length < 64) {
+      return { text: '', confidence: null };
+    }
+
+    const response = await fetch('/api/meeting-assistant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'transcribe_chunk',
+        audioBase64,
+        mimeType: params.audioBlob.type || 'audio/webm',
+        speakerName: params.speakerName,
+        participantUid: params.participantUid,
+        meetingId: params.meetingId,
+        startTime: params.startTime,
+        endTime: params.endTime,
+        language: params.language || 'pt-MZ',
+      }),
+    });
+
+    if (!response.ok) {
+      return { text: '', confidence: null, requiresBrowserSpeechFallback: true };
+    }
+
+    const data = await response.json();
+    return {
+      text: typeof data?.text === 'string' ? data.text.trim() : '',
+      confidence: typeof data?.confidence === 'number' ? data.confidence : null,
+      requiresBrowserSpeechFallback: Boolean(data?.requiresBrowserSpeechFallback),
+    };
+  } catch {
+    return { text: '', confidence: null, requiresBrowserSpeechFallback: true };
+  }
+}
+
+export function buildLocalStructuredSummaryFallback(params: {
+  meetingId: string;
+  title: string;
+  objective: string;
+  segments: MeetingTranscriptSegment[];
+}): MeetingStructuredSummary {
+  const nowStr = new Date().toLocaleTimeString('pt-MZ', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const segments = (params.segments || []).filter((s) => s && s.text && s.text.trim());
+
+  if (segments.length === 0) {
+    return {
+      meetingId: params.meetingId,
+      generatedAt: nowStr,
+      basedOnSegmentsCount: 0,
+      objective:
+        params.objective ||
+        (params.title ? `Reunião: ${params.title}` : 'Objetivo ainda por registar na sessão.'),
+      mainTopics: [],
+      importantInfo: [],
+      decisions: [],
+      agreements: [],
+      unresolvedIssues: [],
+      nextSteps: [],
+      uncertainties: [
+        'Ainda não existem falas transcritas suficientes para confirmar decisões ou acordos.',
+      ],
+    };
+  }
+
+  const mainTopics: string[] = [];
+  const importantInfo: string[] = [];
+  const decisions: string[] = [];
+  const agreements: string[] = [];
+  const unresolvedIssues: string[] = [];
+  const nextSteps: string[] = [];
+  const uncertainties: string[] = [];
+
+  for (const seg of segments) {
+    const t = seg.text.trim();
+    const low = t.toLowerCase();
+    const cited = `${seg.speakerName} (${seg.startTime || seg.timestamp}): "${t}"`;
+
+    if (/\b(decidido|aprovado|confirmado|deliberado|fica definido)\b/i.test(low)) {
+      decisions.push(cited);
+    } else if (/\b(acordado|acordo|combinado|aceite|fechado)\b/i.test(low)) {
+      agreements.push(cited);
+    } else if (/\?|\b(dúvida|pendente|ainda não|por confirmar|falta definir)\b/i.test(low)) {
+      unresolvedIssues.push(cited);
+    } else if (/\b(vou|irei|vamos|responsável|entregar|enviar|preparar|tarefa)\b/i.test(low)) {
+      nextSteps.push(cited);
+    }
+
+    if (/\b(\d+\s*(?:mt|mzn|meticais|dias|horas|%)|contrato|documento|orçamento|prazo)\b/i.test(low)) {
+      importantInfo.push(cited);
+    }
+    if (/\b(talvez|acho|parece|a confirmar|provisório)\b/i.test(low)) {
+      uncertainties.push(`Requer confirmação — ${cited}`);
+    }
+  }
+
+  const combined = segments.map((s) => s.text).join(' ');
+  if (/orçamento|valor|pagamento|mt|mzn|preço/i.test(combined)) {
+    mainTopics.push('Condições financeiras e valores mencionados');
+  }
+  if (/prazo|entrega|data|calendário|agenda|semana/i.test(combined)) {
+    mainTopics.push('Prazos de execução e planeamento');
+  }
+  if (/contrato|acordo|serviço|prestação|trabalho/i.test(combined)) {
+    mainTopics.push('Âmbito dos serviços e responsabilidades');
+  }
+  if (mainTopics.length === 0) {
+    mainTopics.push(
+      ...segments.slice(0, 3).map((s) => `Intervenção de ${s.speakerName} (${s.timestamp})`)
+    );
+  }
+  if (importantInfo.length === 0) {
+    importantInfo.push(
+      ...segments.slice(0, 3).map((s) => `${s.speakerName} (${s.timestamp}): "${s.text}"`)
+    );
+  }
+  if (uncertainties.length === 0 && decisions.length === 0 && agreements.length === 0) {
+    uncertainties.push(
+      'Os pontos discutidos aguardam confirmação final dos participantes para constarem como deliberações definitivas.'
+    );
+  }
+
+  return {
+    meetingId: params.meetingId,
+    generatedAt: nowStr,
+    basedOnSegmentsCount: segments.length,
+    objective:
+      params.objective ||
+      `${params.title || 'Reunião'} — resumo baseado em ${segments.length} intervenção(ões) transcritas.`,
+    mainTopics,
+    importantInfo,
+    decisions,
+    agreements,
+    unresolvedIssues,
+    nextSteps,
+    uncertainties,
+  };
+}
+
+export async function generateMeetingStructuredSummary(params: {
+  meetingId: string;
+  title: string;
+  objective: string;
+  segments: MeetingTranscriptSegment[];
+}): Promise<MeetingStructuredSummary> {
+  const fallback = buildLocalStructuredSummaryFallback(params);
+  if (typeof fetch !== 'function' || params.segments.length === 0) {
+    await saveMeetingStructuredSummaryToFirestore(fallback);
+    return fallback;
+  }
+
+  try {
+    const res = await fetch('/api/meeting-assistant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'generate_summary',
+        meetingId: params.meetingId,
+        title: params.title,
+        objective: params.objective,
+        segments: params.segments,
+      }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.summary) {
+        await saveMeetingStructuredSummaryToFirestore(data.summary);
+        return data.summary as MeetingStructuredSummary;
+      }
+    }
+  } catch {
+    // Use grounded fallback
+  }
+
+  await saveMeetingStructuredSummaryToFirestore(fallback);
+  return fallback;
+}
+
+export function extractLocalTraceableDecisionsAndTasks(params: {
+  meetingId: string;
+  segments: MeetingTranscriptSegment[];
+}): {
+  traceableDecisions: MeetingTraceableDecision[];
+  actionItems: MeetingActionItem[];
+} {
+  const traceableDecisions: MeetingTraceableDecision[] = [];
+  const actionItems: MeetingActionItem[] = [];
+  const nowIso = new Date().toISOString();
+
+  for (const seg of params.segments || []) {
+    if (!seg || !seg.text || !seg.text.trim()) continue;
+    const text = seg.text.trim();
+    const lower = text.toLowerCase();
+    const ts = seg.startTime || seg.timestamp || '--:--';
+
+    if (/\b(decidido|aprovado|confirmado|acordado|deliberado|fechado|fica definido)\b/i.test(lower)) {
+      traceableDecisions.push({
+        id: `tdec_${seg.id}`,
+        meetingId: params.meetingId,
+        kind: 'confirmed',
+        text,
+        speakerName: seg.speakerName,
+        participantUid: seg.participantUid,
+        timestamp: ts,
+        segmentId: seg.id,
+        transcriptExcerpt: text,
+        confirmedByHost: false,
+      });
+    } else if (/\b(proponho|proposta|sugiro|sugestão|podemos|seria bom)\b/i.test(lower)) {
+      traceableDecisions.push({
+        id: `tprop_${seg.id}`,
+        meetingId: params.meetingId,
+        kind: 'proposal',
+        text,
+        speakerName: seg.speakerName,
+        participantUid: seg.participantUid,
+        timestamp: ts,
+        segmentId: seg.id,
+        transcriptExcerpt: text,
+        confirmedByHost: false,
+      });
+    } else if (/\?|\b(dúvida|pendente|falta confirmar|como faremos)\b/i.test(lower)) {
+      traceableDecisions.push({
+        id: `tpend_${seg.id}`,
+        meetingId: params.meetingId,
+        kind: 'pending_question',
+        text,
+        speakerName: seg.speakerName,
+        participantUid: seg.participantUid,
+        timestamp: ts,
+        segmentId: seg.id,
+        transcriptExcerpt: text,
+        confirmedByHost: false,
+      });
+    }
+
+    if (
+      /\b(vou|irei|comprometo-me|fica responsável|responsável|entregar|enviar|preparar|elaborar|tarefa)\b/i.test(
+        lower
+      )
+    ) {
+      const explicitDeadlineMatch = text.match(
+        /\b(?:até|prazo(?:\s+de)?|dia|na|no)\s+([0-9]{1,2}\/[0-9]{1,2}(?:\/[0-9]{2,4})?|segunda(?:-feira)?|terça(?:-feira)?|quarta(?:-feira)?|quinta(?:-feira)?|sexta(?:-feira)?|sábado|domingo|amanhã|hoje|\d+\s+dias|\d{1,2}h\d{0,2})\b/i
+      );
+      actionItems.push({
+        id: `task_${seg.id}`,
+        meetingId: params.meetingId,
+        description: text,
+        responsibleName: seg.speakerName,
+        responsibleUid: seg.participantUid,
+        deadline: explicitDeadlineMatch ? explicitDeadlineMatch[0].trim() : '',
+        sourceTimestamp: ts,
+        sourceSegmentId: seg.id,
+        sourceSpeakerName: seg.speakerName,
+        transcriptExcerpt: text,
+        status: 'awaiting_confirmation',
+        confirmedByParticipant: false,
+        updatedAt: nowIso,
+      });
+    }
+  }
+
+  return { traceableDecisions, actionItems };
+}
+
+export async function extractTraceableDecisionsAndActionItems(params: {
+  meetingId: string;
+  segments: MeetingTranscriptSegment[];
+}): Promise<{
+  traceableDecisions: MeetingTraceableDecision[];
+  actionItems: MeetingActionItem[];
+}> {
+  const fallback = extractLocalTraceableDecisionsAndTasks(params);
+  if (typeof fetch !== 'function' || params.segments.length === 0) {
+    await saveMeetingActionItemsToFirestore(params.meetingId, fallback.actionItems);
+    return fallback;
+  }
+
+  try {
+    const res = await fetch('/api/meeting-assistant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'extract_decisions_and_tasks',
+        meetingId: params.meetingId,
+        segments: params.segments,
+      }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const result = {
+        traceableDecisions: Array.isArray(data?.traceableDecisions)
+          ? (data.traceableDecisions as MeetingTraceableDecision[])
+          : fallback.traceableDecisions,
+        actionItems: Array.isArray(data?.actionItems)
+          ? (data.actionItems as MeetingActionItem[])
+          : fallback.actionItems,
+      };
+      await saveMeetingActionItemsToFirestore(params.meetingId, result.actionItems);
+      return result;
+    }
+  } catch {
+    // Use grounded fallback
+  }
+
+  await saveMeetingActionItemsToFirestore(params.meetingId, fallback.actionItems);
+  return fallback;
+}
+
+export async function generateFormalMeetingMinutesDraft(params: {
+  meetingId: string;
+  templateId: MeetingMinutesTemplateId;
+  minute: MeetingMinuteData;
+  segments: MeetingTranscriptSegment[];
+  presentParticipants: string[];
+  summary?: MeetingStructuredSummary;
+  traceableDecisions?: MeetingTraceableDecision[];
+  actionItems?: MeetingActionItem[];
+}): Promise<MeetingFormalMinutes> {
+  const tpl = getMeetingMinutesTemplateById(params.templateId);
+  const summary =
+    params.summary ||
+    buildLocalStructuredSummaryFallback({
+      meetingId: params.meetingId,
+      title: params.minute.title,
+      objective: params.minute.agendaObjective || tpl.defaultObjectivePrompt,
+      segments: params.segments,
+    });
+  const extracted = extractLocalTraceableDecisionsAndTasks({
+    meetingId: params.meetingId,
+    segments: params.segments,
+  });
+  const decisions = params.traceableDecisions || extracted.traceableDecisions;
+  const tasks = params.actionItems || extracted.actionItems;
+
+  const fallbackFormal: MeetingFormalMinutes = {
+    meetingId: params.meetingId,
+    actaNumber: params.minute.actaNumber || '01',
+    year: params.minute.year || new Date().getFullYear(),
+    templateId: tpl.id,
+    status: 'draft',
+    title: params.minute.title || tpl.label,
+    date: params.minute.date,
+    startTime: params.minute.startTime,
+    endTime: params.minute.endTime,
+    duration: params.minute.duration,
+    location: params.minute.location,
+    moderatorName: params.minute.moderatorName || 'Moderador',
+    moderatorRole: params.minute.moderatorRole || 'Moderador da Reunião',
+    secretaryName: params.minute.secretaryName || 'Secretário(a)',
+    secretaryRole: params.minute.secretaryRole || 'Secretário(a) da Reunião',
+    presentParticipants:
+      params.presentParticipants.length > 0
+        ? params.presentParticipants
+        : [params.minute.moderatorName, params.minute.secretaryName].filter(Boolean),
+    agendaItems:
+      summary.mainTopics.length > 0
+        ? summary.mainTopics
+        : [params.minute.agendaObjective || tpl.defaultObjectivePrompt],
+    discussionByTopic:
+      params.segments.length > 0
+        ? params.segments
+            .map((s) => `[${s.startTime || s.timestamp}] ${s.speakerName}: ${s.text}`)
+            .join('\n')
+        : 'Sem intervenções transcritas registadas até ao momento.',
+    deliberations:
+      decisions.filter((d) => d.kind === 'confirmed').length > 0
+        ? decisions
+            .filter((d) => d.kind === 'confirmed')
+            .map((d) => `${d.text} (${d.speakerName}, ${d.timestamp})`)
+        : params.minute.decisions.map((d) => `${d.text} (${d.timestamp})`),
+    assignedTasksSummary: tasks.map(
+      (t) =>
+        `${t.description} — Responsável: ${t.responsibleName}${
+          t.deadline ? ` • Prazo: ${t.deadline}` : ' • Prazo: A confirmar'
+        } (${t.sourceTimestamp})`
+    ),
+    closingAndApproval: params.minute.closingFormula || tpl.defaultClosingFormula,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (typeof fetch === 'function' && params.segments.length > 0) {
+    try {
+      const res = await fetch('/api/meeting-assistant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'generate_minutes',
+          meetingId: params.meetingId,
+          templateId: tpl.id,
+          meta: {
+            ...params.minute,
+            presentParticipants: fallbackFormal.presentParticipants,
+            agendaItems: fallbackFormal.agendaItems,
+            closingFormula: fallbackFormal.closingAndApproval,
+          },
+          segments: params.segments,
+          summary,
+          traceableDecisions: decisions,
+          actionItems: tasks,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.formalMinutes) {
+          return {
+            ...fallbackFormal,
+            ...data.formalMinutes,
+            status: 'draft',
+          };
+        }
+      }
+    } catch {
+      // Fallback to local grounded minutes
+    }
+  }
+
+  return fallbackFormal;
+}
+
+export async function askMeetingTranscriptQuestion(params: {
+  meetingId: string;
+  question: string;
+  segments: MeetingTranscriptSegment[];
+  actionItems?: MeetingActionItem[];
+  traceableDecisions?: MeetingTraceableDecision[];
+}): Promise<MeetingTranscriptQaResponse> {
+  const q = (params.question || '').trim();
+  const nowStr = new Date().toLocaleTimeString('pt-MZ', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  if (typeof fetch === 'function' && q && params.segments.length > 0) {
+    try {
+      const res = await fetch('/api/meeting-assistant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'ask_question',
+          meetingId: params.meetingId,
+          question: q,
+          segments: params.segments,
+          actionItems: params.actionItems || [],
+          traceableDecisions: params.traceableDecisions || [],
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.qa) {
+          return data.qa as MeetingTranscriptQaResponse;
+        }
+      }
+    } catch {
+      // Use deterministic local grounded answer below
+    }
+  }
+
+  if (!q || params.segments.length === 0) {
+    return {
+      question: q,
+      answer:
+        'Esta informação não foi confirmada durante a reunião, pois não existem intervenções transcritas que a comprovem.',
+      canConfirm: false,
+      references: [],
+      answeredAt: nowStr,
+    };
+  }
+
+  const qLower = q.toLowerCase();
+  const extracted = extractLocalTraceableDecisionsAndTasks({
+    meetingId: params.meetingId,
+    segments: params.segments,
+  });
+  const decisions = params.traceableDecisions || extracted.traceableDecisions;
+  const tasks = params.actionItems || extracted.actionItems;
+
+  if (/\b(decidido|decisões|ficou decidido|deliberado|acordado)\b/i.test(qLower)) {
+    const confirmed = decisions.filter((d) => d.kind === 'confirmed');
+    if (confirmed.length > 0) {
+      return {
+        question: q,
+        answer: `Decisões confirmadas na transcrição: ${confirmed
+          .map((c) => `${c.speakerName} (${c.timestamp}): "${c.text}"`)
+          .join(' | ')}`,
+        canConfirm: true,
+        references: confirmed.map((c) => ({
+          segmentId: c.segmentId,
+          speakerName: c.speakerName,
+          timestamp: c.timestamp,
+          excerpt: c.transcriptExcerpt,
+        })),
+        answeredAt: nowStr,
+      };
+    }
+  }
+
+  if (/\b(tarefa|tarefas|responsável|responsabilidades)\b/i.test(qLower)) {
+    if (tasks.length > 0) {
+      return {
+        question: q,
+        answer: `Tarefas identificadas na transcrição: ${tasks
+          .map(
+            (t) =>
+              `${t.responsibleName} (${t.sourceTimestamp}): "${t.description}"${
+                t.deadline ? ` [Prazo: ${t.deadline}]` : ''
+              }`
+          )
+          .join(' | ')}`,
+        canConfirm: true,
+        references: tasks.map((t) => ({
+          segmentId: t.sourceSegmentId,
+          speakerName: t.sourceSpeakerName || t.responsibleName,
+          timestamp: t.sourceTimestamp,
+          excerpt: t.transcriptExcerpt,
+        })),
+        answeredAt: nowStr,
+      };
+    }
+  }
+
+  if (/\b(prazo|prazos|data|quando|entrega)\b/i.test(qLower)) {
+    const withDeadlines = tasks.filter((t) => t.deadline && t.deadline.trim());
+    if (withDeadlines.length > 0) {
+      return {
+        question: q,
+        answer: `Prazos referidos explicitamente: ${withDeadlines
+          .map((t) => `${t.responsibleName} (${t.sourceTimestamp}): ${t.deadline} — "${t.description}"`)
+          .join(' | ')}`,
+        canConfirm: true,
+        references: withDeadlines.map((t) => ({
+          segmentId: t.sourceSegmentId,
+          speakerName: t.sourceSpeakerName || t.responsibleName,
+          timestamp: t.sourceTimestamp,
+          excerpt: t.transcriptExcerpt,
+        })),
+        answeredAt: nowStr,
+      };
+    }
+  }
+
+  const keywords = qLower
+    .replace(/[?.,!;]/g, ' ')
+    .split(/\s+/)
+    .filter(
+      (w) =>
+        w.length >= 4 &&
+        !['oque', 'qual', 'quais', 'quem', 'onde', 'como', 'sobre', 'foram', 'ficou', 'disse', 'dito', 'para', 'esta', 'este', 'essa', 'esse'].includes(w)
+    );
+
+  const matches = params.segments.filter((seg) => {
+    const sLow = `${seg.speakerName} ${seg.text}`.toLowerCase();
+    return keywords.some((kw) => sLow.includes(kw));
+  });
+
+  if (matches.length > 0) {
+    return {
+      question: q,
+      answer: matches
+        .slice(0, 4)
+        .map((m) => `${m.speakerName} (${m.startTime || m.timestamp}): "${m.text}"`)
+        .join(' • '),
+      canConfirm: true,
+      references: matches.slice(0, 4).map((m) => ({
+        segmentId: m.id,
+        speakerName: m.speakerName,
+        timestamp: m.startTime || m.timestamp,
+        excerpt: m.text,
+      })),
+      answeredAt: nowStr,
+    };
+  }
+
+  return {
+    question: q,
+    answer:
+      'Essa informação não foi confirmada na transcrição da reunião até ao momento.',
+    canConfirm: false,
+    references: [],
+    answeredAt: nowStr,
+  };
+}
+
+/**
+ * Prefills a draft service agreement from confirmed decisions and tasks without marking it as signed.
+ */
+export function buildContractPrefillFromConfirmedDecisions(params: {
+  minute: MeetingMinuteData;
+  traceableDecisions: MeetingTraceableDecision[];
+  actionItems: MeetingActionItem[];
+}): {
+  serviceScopeDraft: string;
+  detectedAmountMt: number | null;
+  detectedDeadlineLabel: string;
+  requiresHumanReview: true;
+} {
+  const confirmed = (params.traceableDecisions || []).filter((d) => d.kind === 'confirmed');
+  const confirmedTasks = (params.actionItems || []).filter(
+    (t) => t.status === 'confirmed' || t.status === 'in_progress' || t.status === 'completed'
+  );
+
+  const scopeParts: string[] = [];
+  if (confirmed.length > 0) {
+    scopeParts.push(
+      `Deliberações confirmadas: ${confirmed.map((c) => `${c.text} (${c.speakerName}, ${c.timestamp})`).join('; ')}.`
+    );
+  }
+  if (confirmedTasks.length > 0) {
+    scopeParts.push(
+      `Tarefas acordadas: ${confirmedTasks.map((t) => `${t.description} (${t.responsibleName})`).join('; ')}.`
+    );
+  }
+  if (scopeParts.length === 0 && params.minute.decisions.length > 0) {
+    scopeParts.push(
+      `Deliberações registadas: ${params.minute.decisions.map((d) => d.text).join('; ')}.`
+    );
+  }
+
+  const combinedText = scopeParts.join(' ');
+  const amountMatch = combinedText.match(/\b(\d{1,3}(?:[.\s]\d{3})*|\d+)\s*(?:MT|MZN|Meticais)\b/i);
+  const parsedAmount = amountMatch
+    ? Number(amountMatch[1].replace(/[.\s]/g, ''))
+    : null;
+
+  const taskWithDeadline = (params.actionItems || []).find((t) => t.deadline && t.deadline.trim());
+
+  return {
+    serviceScopeDraft:
+      scopeParts.join(' ') || params.minute.agendaObjective || '',
+    detectedAmountMt: parsedAmount && Number.isFinite(parsedAmount) ? parsedAmount : null,
+    detectedDeadlineLabel: taskWithDeadline?.deadline || '',
+    requiresHumanReview: true,
+  };
+}
+
 

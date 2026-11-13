@@ -33,7 +33,7 @@ import {
   UserPlus,
   Award,
 } from 'lucide-react';
-import { db } from '../firebase';
+import { db, toUserFriendlyError } from '../firebase';
 import {
   CompanyDocument,
   CompanyEntityType,
@@ -260,9 +260,10 @@ export const CompanyProfileDetail: React.FC<CompanyProfileDetailProps> = ({
       }
     } catch (err) {
       setCompanyReferralShareError(
-        err instanceof Error
-          ? err.message
-          : 'Não foi possível gerar o link de convite de indicação para esta empresa.'
+        toUserFriendlyError(
+          err,
+          'Não foi possível gerar o link de convite de indicação para esta empresa.'
+        )
       );
     } finally {
       setIsGeneratingCompanyReferralLink(false);
@@ -335,7 +336,7 @@ export const CompanyProfileDetail: React.FC<CompanyProfileDetailProps> = ({
   const visiblePhotos = showAllPhotos ? media : media.slice(0, 2);
 
   return (
-    <div className="max-w-2xl w-full mx-auto h-full flex-1 min-h-0 bg-white rounded-2xl shadow-lg border border-slate-200 flex flex-col overflow-hidden">
+    <div className="max-w-2xl lg:max-w-4xl xl:max-w-5xl w-full mx-auto h-full flex-1 min-h-0 bg-white rounded-2xl shadow-lg border border-slate-200 flex flex-col overflow-hidden">
       {/* Structured Mobile Top App Bar (SHRINK-0) */}
       <div className="shrink-0 bg-gradient-to-r from-[#071F4A] via-[#0D316E] to-[#1E4B9B] text-white px-3.5 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2.5 border-b border-blue-900 shadow-xs">
         <button
