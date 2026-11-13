@@ -54,6 +54,7 @@ export const HorizontalSlideDeck: React.FC<HorizontalSlideDeckProps> = ({
   } | null>(null);
 
   const suppressClickRef = useRef(false);
+  const scrollRafRef = useRef<number | null>(null);
 
   const updateScrollState = useCallback(() => {
     const el = trackRef.current;
@@ -64,41 +65,58 @@ export const HorizontalSlideDeck: React.FC<HorizontalSlideDeckProps> = ({
     const atStart = left <= 6;
     const atEnd = maxScroll <= 6 || left >= maxScroll - 6;
 
-    setCanScrollLeft(!atStart);
-    setCanScrollRight(!atEnd);
+    setCanScrollLeft((prev) => (prev !== !atStart ? !atStart : prev));
+    setCanScrollRight((prev) => (prev !== !atEnd ? !atEnd : prev));
 
     const childrenEls = Array.from(el.children) as HTMLElement[];
-    setSlideCount(childrenEls.length);
+    setSlideCount((prev) => (prev !== childrenEls.length ? childrenEls.length : prev));
 
     if (childrenEls.length <= 1) {
-      setActiveIndex(0);
+      setActiveIndex((prev) => (prev !== 0 ? 0 : prev));
       return;
     }
 
     if (atEnd) {
-      setActiveIndex(childrenEls.length - 1);
+      const lastIdx = childrenEls.length - 1;
+      setActiveIndex((prev) => (prev !== lastIdx ? lastIdx : prev));
       return;
     }
 
     if (atStart) {
-      setActiveIndex(0);
+      setActiveIndex((prev) => (prev !== 0 ? 0 : prev));
       return;
     }
 
-    const trackPaddingLeft = parseFloat(window.getComputedStyle(el).paddingLeft || '0') || 0;
-    const targetX = left + trackPaddingLeft + el.clientWidth * 0.2;
+    const firstChildLeft = childrenEls[0]?.offsetLeft ?? 36;
+    const targetX = left + firstChildLeft + el.clientWidth * 0.2;
     let closestIdx = 0;
     let minDistance = Number.POSITIVE_INFINITY;
 
-    childrenEls.forEach((child, idx) => {
-      const dist = Math.abs(child.offsetLeft - targetX);
+    for (let idx = 0; idx < childrenEls.length; idx++) {
+      const dist = Math.abs(childrenEls[idx].offsetLeft - targetX);
       if (dist < minDistance) {
         minDistance = dist;
         closestIdx = idx;
       }
-    });
+    }
 
-    setActiveIndex(closestIdx);
+    setActiveIndex((prev) => (prev !== closestIdx ? closestIdx : prev));
+  }, []);
+
+  const handleScroll = useCallback(() => {
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      updateScrollState();
+    });
+  }, [updateScrollState]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+      }
+    };
   }, []);
 
   // Reset scroll to first slide when switching tool tab
@@ -124,19 +142,18 @@ export const HorizontalSlideDeck: React.FC<HorizontalSlideDeckProps> = ({
     const ro =
       typeof ResizeObserver !== 'undefined'
         ? new ResizeObserver(() => {
-            updateScrollState();
+            handleScroll();
           })
         : null;
 
     if (ro) {
       ro.observe(el);
-      Array.from(el.children).forEach((child) => ro.observe(child));
     }
 
     return () => {
       ro?.disconnect();
     };
-  }, [children, updateScrollState]);
+  }, [children, updateScrollState, handleScroll]);
 
   const scrollByStep = (direction: 'left' | 'right') => {
     const el = trackRef.current;
@@ -153,7 +170,8 @@ export const HorizontalSlideDeck: React.FC<HorizontalSlideDeckProps> = ({
     if (!el) return;
     const targetChild = el.children[index] as HTMLElement | undefined;
     if (!targetChild) return;
-    const padLeft = parseFloat(window.getComputedStyle(el).paddingLeft || '0') || 0;
+    const firstChild = el.children[0] as HTMLElement | undefined;
+    const padLeft = firstChild ? firstChild.offsetLeft : 36;
     el.scrollTo({
       left: Math.max(0, targetChild.offsetLeft - padLeft),
       behavior: 'smooth',
@@ -381,7 +399,7 @@ export const HorizontalSlideDeck: React.FC<HorizontalSlideDeckProps> = ({
       {/* Horizontal Scroll & Drag Track */}
       <div
         ref={trackRef}
-        onScroll={updateScrollState}
+        onScroll={handleScroll}
         onWheel={(e) => {
           if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
             e.currentTarget.scrollLeft += e.deltaY;
@@ -399,7 +417,7 @@ export const HorizontalSlideDeck: React.FC<HorizontalSlideDeckProps> = ({
             e.stopPropagation();
           }
         }}
-        className={`flex items-stretch gap-2.5 px-9 scroll-px-9 overflow-x-auto overflow-y-hidden snap-x snap-mandatory no-scrollbar ${
+        className={`flex items-stretch gap-2.5 px-9 scroll-px-9 overflow-x-auto overflow-y-hidden snap-x snap-mandatory touch-pan-x no-scrollbar ${
           isDraggingMouse ? 'cursor-grabbing select-none' : 'cursor-grab'
         }`}
       >

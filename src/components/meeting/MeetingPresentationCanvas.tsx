@@ -168,7 +168,7 @@ export const MeetingPresentationCanvas: React.FC<MeetingPresentationCanvasProps>
             </button>
           )}
 
-          {effectiveMode === 'camera' && onSwitchCameraFacing && (
+          {effectiveMode === 'camera' && activeCameraStream && onSwitchCameraFacing && (
             <button
               type="button"
               onClick={onSwitchCameraFacing}
@@ -177,7 +177,9 @@ export const MeetingPresentationCanvas: React.FC<MeetingPresentationCanvasProps>
               className="h-7 sm:h-8 px-2 sm:px-2.5 rounded-lg bg-black/70 hover:bg-black/90 border border-orange-500/50 text-orange-300 hover:text-white text-[10px] sm:text-xs font-bold transition-all flex items-center gap-1 shadow-xs cursor-pointer whitespace-nowrap shrink-0"
             >
               <Camera className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Inverter Câmara</span>
+              <span className="hidden sm:inline">
+                Inverter ({cameraFacingMode === 'user' ? 'Frontal' : 'Traseira'})
+              </span>
             </button>
           )}
 
@@ -224,58 +226,38 @@ export const MeetingPresentationCanvas: React.FC<MeetingPresentationCanvasProps>
               muted
               className="w-full h-full object-contain"
             />
-            <div className="absolute bottom-2.5 inset-x-3 flex items-center justify-between gap-2 pointer-events-none">
-              <div className="px-2.5 py-1 rounded-lg bg-black/80 backdrop-blur-md border border-white/20 text-white text-[11px] font-bold flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+            <div className="absolute bottom-2.5 left-3 pointer-events-none">
+              <div className="px-2.5 py-1 rounded-lg bg-black/85 border border-white/20 text-white text-[11px] font-bold flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-emerald-400" />
                 <span>Partilha de Ecrã Ativa</span>
               </div>
-              <button
-                type="button"
-                onClick={onToggleScreenShare}
-                className="pointer-events-auto px-3 py-1 rounded-lg bg-red-600/95 hover:bg-red-500 text-white text-[11px] font-extrabold flex items-center gap-1.5 shadow-lg cursor-pointer"
-              >
-                <StopCircle className="w-3.5 h-3.5" />
-                <span>Parar partilha</span>
-              </button>
             </div>
           </div>
         ) : effectiveMode === 'camera' ? (
           <div className="relative w-full h-full flex items-center justify-center bg-[#030D22] rounded-xl overflow-hidden border border-orange-500/40">
             {activeCameraStream ? (
-              <video
-                ref={cameraStageVideoRef}
-                autoPlay
-                playsInline
-                muted
-                className={`w-full h-full object-cover rounded-xl ${
-                  cameraFacingMode === 'user' ? 'scale-x-[-1]' : ''
-                }`}
-              />
+              <>
+                <video
+                  ref={cameraStageVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className={`w-full h-full object-cover rounded-xl ${
+                    cameraFacingMode === 'user' ? 'scale-x-[-1]' : ''
+                  }`}
+                />
+                <div className="absolute bottom-3 left-3 px-3 py-1 rounded-lg bg-black/85 border border-white/20 text-white text-xs font-bold flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                  <span>{activeCameraLabel}</span>
+                </div>
+              </>
             ) : (
-              <div className="text-center p-6 space-y-2">
-                <Video className="w-10 h-10 text-orange-400 mx-auto" />
-                <p className="text-xs sm:text-sm font-bold text-white">
-                  Câmara em Espera ou Desativada
-                </p>
-                <p className="text-[11px] text-slate-400 max-w-sm">
-                  Ative o botão &quot;Câmara&quot; na barra inferior ou permita o acesso à câmara no seu navegador para transmitir vídeo em ecrã principal.
+              <div className="text-center p-4 space-y-1.5">
+                <Video className="w-8 h-8 text-orange-400 mx-auto" />
+                <p className="text-xs font-bold text-slate-300">
+                  Câmara desativada
                 </p>
               </div>
-            )}
-            <div className="absolute bottom-3 left-3 px-3 py-1 rounded-lg bg-black/80 backdrop-blur-md border border-white/20 text-white text-xs font-bold flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>{activeCameraLabel}</span>
-            </div>
-            {onSwitchCameraFacing && (
-              <button
-                type="button"
-                onClick={onSwitchCameraFacing}
-                className="absolute top-3 right-3 px-3 py-1.5 rounded-xl bg-black/80 hover:bg-black/95 backdrop-blur-md border border-white/20 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg active:scale-95 transition-all"
-                title="Inverter câmara frontal ou traseira"
-              >
-                <Camera className="w-3.5 h-3.5 text-amber-400" />
-                <span>Inverter ({cameraFacingMode === 'user' ? 'Frontal' : 'Traseira'})</span>
-              </button>
             )}
           </div>
         ) : activeSlide?.imageUrl ? (
@@ -287,7 +269,7 @@ export const MeetingPresentationCanvas: React.FC<MeetingPresentationCanvasProps>
             />
             {activeSlide.title && (
               <div className="absolute bottom-2 inset-x-3 flex justify-center pointer-events-none">
-                <div className="px-3.5 py-1.5 rounded-xl bg-black/85 backdrop-blur-md text-white text-xs font-bold text-center max-w-lg border border-white/15 shadow-lg">
+                <div className="px-3.5 py-1.5 rounded-xl bg-black/90 text-white text-xs font-bold text-center max-w-lg border border-white/15 shadow-lg">
                   {activeSlide.title}
                 </div>
               </div>
@@ -361,13 +343,10 @@ export const MeetingPresentationCanvas: React.FC<MeetingPresentationCanvasProps>
             </div>
           </div>
         ) : (
-          <div className="text-center p-6 space-y-3">
-            <FileText className="w-11 h-11 text-orange-400/80 mx-auto" />
-            <p className="text-xs sm:text-sm font-bold text-white">
+          <div className="text-center p-4 space-y-2">
+            <FileText className="w-9 h-9 text-orange-400/80 mx-auto" />
+            <p className="text-xs font-bold text-slate-300">
               Nenhum ficheiro em apresentação
-            </p>
-            <p className="text-xs text-slate-400 max-w-sm mx-auto">
-              Clique em &quot;Apresentar Ficheiro&quot; acima para mostrar imagens ou documentos na reunião.
             </p>
           </div>
         )}

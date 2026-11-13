@@ -521,9 +521,6 @@ export const MeetingMinutesPanel: React.FC<MeetingMinutesPanelProps> = ({
                   <h4 className="text-xs font-black text-[#07214E] uppercase tracking-wider">
                     Transcrição de Voz da Reunião
                   </h4>
-                  <p className="text-[11px] text-slate-600">
-                    Converte as intervenções de voz em texto atribuído a cada participante. Independente da gravação de vídeo da sessão.
-                  </p>
                 </div>
                 <select
                   value={transcriptionLanguage}
@@ -840,7 +837,7 @@ export const MeetingMinutesPanel: React.FC<MeetingMinutesPanelProps> = ({
                 {structuredSummary
                   ? `Gerado às ${structuredSummary.generatedAt} com base em ${structuredSummary.basedOnSegmentsCount} intervenção(ões) reais.`
                   : minute.smartSummary?.executiveSummary ||
-                    'Gere o resumo para organizar automaticamente o objetivo, tópicos discutidos, decisões, acordos, pendências e próximos passos a partir da transcrição.'}
+                    'Gere o resumo estruturado com base nas intervenções transcritas.'}
               </p>
             </div>
 

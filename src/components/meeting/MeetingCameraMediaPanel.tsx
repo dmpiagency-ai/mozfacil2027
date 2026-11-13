@@ -161,11 +161,15 @@ export const MeetingCameraMediaPanel: React.FC<MeetingCameraMediaPanelProps> = (
       }
 
       try {
+        const isLowEndDevice =
+          typeof navigator !== 'undefined' &&
+          ((navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
+            ((navigator as any).deviceMemory && (navigator as any).deviceMemory <= 2));
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: targetFacingMode },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
+            width: { ideal: isLowEndDevice ? 640 : 1280 },
+            height: { ideal: isLowEndDevice ? 480 : 720 },
           },
           audio: includeAudio,
         });
@@ -534,17 +538,11 @@ export const MeetingCameraMediaPanel: React.FC<MeetingCameraMediaPanelProps> = (
                 </button>
               </div>
 
-              {cameraError ? (
+              {cameraError && (
                 <div className="px-2 py-1.5 rounded-lg bg-red-500/15 border border-red-500/30 flex items-center gap-1.5 text-[10px] text-red-200">
                   <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0" />
                   <span className="line-clamp-2">{cameraError}</span>
                 </div>
-              ) : (
-                <p className="text-[10px] text-slate-400 line-clamp-2">
-                  {cameraMode === 'photo'
-                    ? 'Capte a sua fotografia de perfil diretamente no visor 4:3.'
-                    : 'Registe um clipe de vídeo rápido sem sair da sala.'}
-                </p>
               )}
 
               {cameraMode === 'photo' ? (
@@ -694,7 +692,7 @@ export const MeetingCameraMediaPanel: React.FC<MeetingCameraMediaPanelProps> = (
                 <div>
                   <h4 className="text-xs font-bold text-white">Galeria de Fotos da Família e Perfil</h4>
                   <p className="text-[10px] text-slate-400 mt-0.5">
-                    As suas fotografias privadas permanecem protegidas e acessíveis apenas com a sua permissão explícita.
+                    Autorize o acesso às fotografias da sua conta.
                   </p>
                 </div>
               </div>
@@ -786,9 +784,6 @@ export const MeetingCameraMediaPanel: React.FC<MeetingCameraMediaPanelProps> = (
                   <FolderOpen className="w-6 h-6 text-slate-500" />
                   <p className="text-xs font-bold text-slate-300">
                     Nenhuma fotografia neste álbum
-                  </p>
-                  <p className="text-[10px] text-slate-500">
-                    Toque em «Carregar Foto» ou use a aba «Câmara».
                   </p>
                 </div>
               ) : (

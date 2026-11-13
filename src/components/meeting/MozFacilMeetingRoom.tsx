@@ -277,7 +277,7 @@ interface RemoteParticipantCardItemProps {
   onVideoRef: (node: HTMLVideoElement | null) => void;
 }
 
-const RemoteParticipantCardItem: React.FC<RemoteParticipantCardItemProps> = ({
+const RemoteParticipantCardItem: React.FC<RemoteParticipantCardItemProps> = React.memo(({
   peerCard,
   idx,
   trackTick,
@@ -517,7 +517,7 @@ const RemoteParticipantCardItem: React.FC<RemoteParticipantCardItemProps> = ({
           isCompact
             ? 'bottom-1.5 inset-x-1.5 px-1.5 py-0.5 rounded-lg'
             : 'bottom-2.5 left-2.5 right-2.5 sm:right-auto sm:max-w-[70%] px-3 py-1.5 rounded-xl'
-        } bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1.5 pointer-events-none`}
+        } bg-black/85 border border-white/10 flex items-center justify-between gap-1.5 pointer-events-none`}
       >
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
@@ -549,7 +549,7 @@ const RemoteParticipantCardItem: React.FC<RemoteParticipantCardItemProps> = ({
       </div>
     </div>
   );
-};
+});
 
 export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   onBackToApp,
@@ -1800,9 +1800,13 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           return false;
         }
 
-        const widthIdeal = txovaLowData ? 320 : 640;
-        const heightIdeal = txovaLowData ? 180 : 360;
-        const frameRateIdeal = txovaLowData ? 15 : 24;
+        const isLowEndDevice =
+          typeof navigator !== 'undefined' &&
+          ((navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
+            ((navigator as any).deviceMemory && (navigator as any).deviceMemory <= 2));
+        const widthIdeal = txovaLowData ? 320 : isLowEndDevice ? 480 : 640;
+        const heightIdeal = txovaLowData ? 180 : isLowEndDevice ? 360 : 360;
+        const frameRateIdeal = txovaLowData ? 15 : isLowEndDevice ? 18 : 24;
 
         let videoPartStream: MediaStream;
         try {
@@ -1943,7 +1947,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   // =========================================================================
   useEffect(() => {
     if (!localStream || isMicMuted) {
-      setMicVolumeLevel(0);
+      setMicVolumeLevel((prev) => (prev !== 0 ? 0 : prev));
       return;
     }
 
@@ -1951,11 +1955,11 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       .getAudioTracks()
       .filter((t) => t.readyState === 'live' && t.enabled);
     if (audioTracks.length === 0) {
-      setMicVolumeLevel(0);
+      setMicVolumeLevel((prev) => (prev !== 0 ? 0 : prev));
       return;
     }
 
-    let animFrameId = 0;
+    let meterIntervalId = 0;
     let audioCtx: AudioContext | null = null;
 
     try {
@@ -1977,17 +1981,21 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           }
           const avg = sum / dataArray.length;
           const normalized = Math.min(100, Math.round((avg / 128) * 100));
-          setMicVolumeLevel(normalized);
-          animFrameId = window.requestAnimationFrame(updateMeter);
+          const quantizedLevel = normalized > 15 ? 25 : 0;
+          setMicVolumeLevel((prev) => {
+            const prevActive = prev > 15;
+            const nextActive = quantizedLevel > 15;
+            return prevActive === nextActive ? prev : quantizedLevel;
+          });
         };
-        animFrameId = window.requestAnimationFrame(updateMeter);
+        meterIntervalId = window.setInterval(updateMeter, 300);
       }
     } catch {
       // AudioContext restricted until user gesture
     }
 
     return () => {
-      if (animFrameId) window.cancelAnimationFrame(animFrameId);
+      if (meterIntervalId) window.clearInterval(meterIntervalId);
       if (audioCtx && audioCtx.state !== 'closed') {
         audioCtx.close().catch(() => {});
       }
@@ -2616,6 +2624,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   // 4. REAL NETWORK TELEMETRY POLLING (RTCPeerConnection.getStats)
   // =========================================================================
   useEffect(() => {
+    if (!hasCompletedMeetingRegistration) return;
     const interval = window.setInterval(async () => {
       const conn = (navigator as any).connection;
       const baseRtt = typeof conn?.rtt === 'number' && conn.rtt > 0 ? conn.rtt : 24;
@@ -2644,23 +2653,9 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           stats.forEach((report) => {
             if (report.type === 'outbound-rtp' && typeof report.packetsSent === 'number') {
               packetsSent += report.packetsSent;
-              if (import.meta.env.DEV && report.kind === 'video') {
-                console.debug('[MozFácil WebRTC Outbound Video RTP]', {
-                  bytesSent: report.bytesSent,
-                  packetsSent: report.packetsSent,
-                  framesEncoded: report.framesEncoded,
-                });
-              }
             }
             if (report.type === 'inbound-rtp' && typeof report.packetsReceived === 'number') {
               packetsReceived += report.packetsReceived;
-              if (import.meta.env.DEV && report.kind === 'video') {
-                console.debug('[MozFácil WebRTC Inbound Video RTP]', {
-                  bytesReceived: report.bytesReceived,
-                  packetsReceived: report.packetsReceived,
-                  framesDecoded: report.framesDecoded,
-                });
-              }
             }
           });
         } catch {}
@@ -2677,27 +2672,44 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         } catch {}
       }
 
-      setNetworkStats((prev) => ({
-        status: isLoopbackCallActive
+      setNetworkStats((prev) => {
+        const nextStatus = isLoopbackCallActive
           ? 'loopback_test'
           : isWebRtcConnected
             ? 'connected_p2p'
             : meeting.isTxovaMode
               ? 'low_data_txova'
-              : 'ready',
-        rttMs: liveRtt,
-        downlinkMbps: baseDownlink,
-        effectiveType,
-        packetsSent: packetsSent || prev.packetsSent + (localStream ? 18 : 0),
-        packetsReceived:
-          packetsReceived || prev.packetsReceived + (isWebRtcConnected ? 18 : 0),
-        videoResolution: meeting.isTxovaMode ? '320x180' : '640x360',
-        activePeersCount: attendanceList.length,
-      }));
-    }, 2000);
+              : 'ready';
+        const nextVideoRes = meeting.isTxovaMode ? '320x180' : '640x360';
+        const nextActivePeers = attendanceList.length;
+
+        if (
+          prev.status === nextStatus &&
+          prev.videoResolution === nextVideoRes &&
+          prev.activePeersCount === nextActivePeers &&
+          prev.rttMs === liveRtt &&
+          packetsSent === 0 &&
+          packetsReceived === 0
+        ) {
+          return prev;
+        }
+
+        return {
+          status: nextStatus,
+          rttMs: liveRtt,
+          downlinkMbps: baseDownlink,
+          effectiveType,
+          packetsSent: packetsSent || prev.packetsSent,
+          packetsReceived: packetsReceived || prev.packetsReceived,
+          videoResolution: nextVideoRes,
+          activePeersCount: nextActivePeers,
+        };
+      });
+    }, 6000);
 
     return () => window.clearInterval(interval);
   }, [
+    hasCompletedMeetingRegistration,
     isWebRtcConnected,
     isLoopbackCallActive,
     meeting.isTxovaMode,
@@ -3128,17 +3140,22 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   // 5B. REAL PERSISTED MEETING ELAPSED TIMER (Calculated from startedAt / endedAt)
   // =========================================================================
   useEffect(() => {
+    if (!hasCompletedMeetingRegistration) return;
     const updateClockAndTimer = () => {
-      setElapsedSeconds(calculateMeetingElapsedSeconds(startedAtMs, endedAtMs, Date.now()));
-      setCurrentTimeStr(
-        new Date().toLocaleTimeString('pt-MZ', { hour: '2-digit', minute: '2-digit' })
-      );
+      const nextElapsed = calculateMeetingElapsedSeconds(startedAtMs, endedAtMs, Date.now());
+      setElapsedSeconds((prev) => (prev !== nextElapsed ? nextElapsed : prev));
+      const nextTimeStr = new Date().toLocaleTimeString('pt-MZ', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      setCurrentTimeStr((prev) => (prev !== nextTimeStr ? nextTimeStr : prev));
     };
 
     updateClockAndTimer();
+    if (meetingStatus === 'ended') return;
     const timer = window.setInterval(updateClockAndTimer, 1000);
     return () => window.clearInterval(timer);
-  }, [startedAtMs, endedAtMs]);
+  }, [hasCompletedMeetingRegistration, startedAtMs, endedAtMs, meetingStatus]);
 
   const formattedMeetingTimer = formatMeetingElapsedClock(elapsedSeconds, meetingStatus);
 
@@ -4702,7 +4719,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
 
       {/* Subtle Non-Blocking Notification Toast (Bottom-Right above toolbar, never covering participants) */}
       {notificationMessage && (
-        <div className="fixed bottom-20 right-3 z-40 px-3.5 py-2 rounded-xl bg-[#111927]/95 text-white text-xs font-medium shadow-xl flex items-center gap-2 border border-white/15 max-w-xs backdrop-blur-md">
+        <div className="fixed bottom-20 right-3 z-40 px-3.5 py-2 rounded-xl bg-[#111927] text-white text-xs font-medium shadow-xl flex items-center gap-2 border border-white/15 max-w-xs">
           <FileCheck className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
           <span className="truncate">{notificationMessage}</span>
           <button
@@ -4807,7 +4824,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                       onClick={() => {
                         setIsGridViewMode((prev) => !prev);
                       }}
-                      className="px-2.5 py-1.5 rounded-xl bg-black/70 hover:bg-black/85 backdrop-blur-md border border-white/20 text-white text-[11px] font-bold flex items-center gap-1.5 shadow-lg cursor-pointer transition-all"
+                      className="px-2.5 py-1.5 rounded-xl bg-black/85 hover:bg-black/95 border border-white/20 text-white text-[11px] font-bold flex items-center gap-1.5 shadow-lg cursor-pointer transition-all"
                       title={
                         isGridViewMode
                           ? 'Mudar para Vista em Destaque com Miniaturas Flutuantes'
@@ -4988,7 +5005,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                       isLargePip
                         ? 'bottom-2 inset-x-2 px-2.5 py-1 rounded-xl'
                         : 'bottom-1.5 inset-x-1.5 px-2 py-0.5 rounded-lg'
-                    } z-20 bg-black/75 backdrop-blur-sm border border-white/10 flex items-center justify-between gap-1 pointer-events-none`}
+                    } z-20 bg-black/85 border border-white/10 flex items-center justify-between gap-1 pointer-events-none`}
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
@@ -5635,17 +5652,8 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                       </div>
                     </div>
 
-                    {/* Slides 2..5: Documentos Oficiais */}
+                    {/* Slides 2..3: Declaração e Requerimento Oficiais */}
                     {[
-                      {
-                        key: 'acta' as const,
-                        title: `Acta da Reunião (${meeting.minute.actaNumber})`,
-                        desc: 'Deliberações, presenças e resumo inteligente sincronizados na sala.',
-                        onOpen: () => {
-                          setBoardOverlay('acta');
-                          setActiveContextualPanel(null);
-                        },
-                      },
                       {
                         key: 'declaracao' as const,
                         title: 'Declaração',
@@ -5686,7 +5694,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[10px] font-medium text-slate-400 tabular-nums">
-                              Documento {idx + 1} / 3
+                              Documento {idx + 1} / 2
                             </span>
                             <button
                               type="button"
@@ -5928,7 +5936,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                           Legendas bilingues em direto · Português ↔ Inglês
                         </p>
                         <p className="text-[10px] text-amber-300 italic truncate pt-1">
-                          {liveTranslatedSubtitle || 'Toque abaixo para iniciar legendas em tempo real.'}
+                          {liveTranslatedSubtitle || 'Legendas em tempo real desativadas.'}
                         </p>
                       </div>
 
@@ -6004,7 +6012,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                               <p className="text-[10px] text-slate-400 line-clamp-2 leading-relaxed">
                                 {meeting.transcriptSegments.length > 0
                                   ? `${meeting.transcriptSegments[meeting.transcriptSegments.length - 1].speakerName}: "${meeting.transcriptSegments[meeting.transcriptSegments.length - 1].text}"`
-                                  : 'Transcrição de voz por participante com horários, correção de palavras e perguntas sobre a reunião.'}
+                                  : 'Sem intervenções transcritas.'}
                               </p>
                               {canControlSessionLifecycle && !isAiTranscriptionActive && (
                                 <label className="flex items-center gap-1.5 text-[10px] text-slate-300 cursor-pointer pt-0.5">
@@ -6063,7 +6071,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                               <p className="text-[10px] text-slate-400 line-clamp-3 leading-relaxed">
                                 {meeting.minute.structuredSummary?.objective ||
                                   meeting.minute.smartSummary?.executiveSummary ||
-                                  'Objetivo da reunião, principais tópicos, decisões, acordos, questões pendentes e próximos passos.'}
+                                  'Sem resumo gerado.'}
                               </p>
                             </div>
 
@@ -6101,7 +6109,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                                 </span>
                               </div>
                               <p className="text-[10px] text-slate-400 line-clamp-3 leading-relaxed">
-                                6 modelos oficiais (Coordenação, Negócios, Prestação de Serviços, Administrativa, Comunitária e Geral) para revisão e exportação em PDF.
+                                Modelo formal pronto para revisão e exportação em PDF.
                               </p>
                             </div>
 
@@ -6141,7 +6149,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                                 </span>
                               </div>
                               <p className="text-[10px] text-slate-400 line-clamp-3 leading-relaxed">
-                                Decisões confirmadas, propostas em análise e tarefas com responsável, hora e ligação direta à fala na transcrição.
+                                {`${meeting.minute.decisions.length} decisão(ões) e ${(meeting.minute.actionItems || []).length} tarefa(s) registadas.`}
                               </p>
                             </div>
 
@@ -6358,8 +6366,8 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                     <span className="hidden sm:inline">Gravar Sessão</span>
                   </button>
 
-                  {/* Contextual Logical Role Function Shortcut */}
-                  {selectedUserRole === 'Secretário' ? (
+                  {/* Contextual Logical Role Function Shortcut (hidden when Ferramentas grid is already showing Notas) */}
+                  {!isSecondaryToolbarOpen && selectedUserRole === 'Secretário' ? (
                     <button
                       type="button"
                       onClick={() =>
@@ -6376,7 +6384,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                       <span className="sm:hidden">Acta</span>
                       <span className="hidden sm:inline">Secretariado: Acta</span>
                     </button>
-                  ) : activeRoleCapabilities.canManageMinutesAndDocs ? (
+                  ) : !isSecondaryToolbarOpen && activeRoleCapabilities.canManageMinutesAndDocs ? (
                     <button
                       type="button"
                       onClick={() =>
@@ -6393,7 +6401,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                       <span className="min-[350px]:hidden">Acta</span>
                       <span className="hidden min-[350px]:inline">Acta Oficial</span>
                     </button>
-                  ) : (
+                  ) : !activeRoleCapabilities.canManageMinutesAndDocs ? (
                     <button
                       type="button"
                       onClick={handleToggleHandRaise}
@@ -6410,7 +6418,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                         {isHandRaised ? 'Mão Levantada' : 'Pedir Palavra'}
                       </span>
                     </button>
-                  )}
+                  ) : null}
                 </div>
 
                 <button
@@ -6577,7 +6585,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Convidar para a Reunião"
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
           <div className="bg-[#0B1528] border border-white/15 rounded-2xl max-w-md w-full p-5 text-white shadow-2xl space-y-4 my-auto">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
