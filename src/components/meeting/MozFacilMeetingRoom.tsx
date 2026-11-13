@@ -249,6 +249,7 @@ interface RemoteParticipantCardItemProps {
     isHandRaised: boolean;
   };
   idx: number;
+  trackTick: number;
   onAudioRef: (peerId: string, node: HTMLAudioElement | null) => void;
   onVideoRef: (node: HTMLVideoElement | null) => void;
 }
@@ -256,32 +257,37 @@ interface RemoteParticipantCardItemProps {
 const RemoteParticipantCardItem: React.FC<RemoteParticipantCardItemProps> = ({
   peerCard,
   idx,
+  trackTick,
   onAudioRef,
   onVideoRef,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const hasLiveVideoTrack = Boolean(
-    peerCard.stream &&
-      peerCard.stream.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled)
-  );
+  const liveVideoTracks = peerCard.stream
+    ? peerCard.stream.getVideoTracks().filter((t) => t.readyState === 'live')
+    : [];
+  const hasLiveVideoTrack = liveVideoTracks.length > 0;
   const showLiveVideo = Boolean(
     peerCard.stream && (hasLiveVideoTrack || peerCard.isVideoEnabled)
   );
 
+  // Dedicated continuous audio playback for remote participant
   useEffect(() => {
     const audioNode = audioRef.current;
     if (audioNode && peerCard.stream) {
-      audioNode.muted = false;
-      audioNode.volume = 1;
       if (audioNode.srcObject !== peerCard.stream) {
         audioNode.srcObject = peerCard.stream;
       }
-      audioNode.play().catch(() => {});
+      audioNode.muted = false;
+      audioNode.volume = 1;
+      if (audioNode.paused) {
+        audioNode.play().catch(() => {});
+      }
     }
-  }, [peerCard.stream, peerCard.isAudioEnabled]);
+  }, [peerCard.stream, peerCard.isAudioEnabled, trackTick]);
 
+  // Dedicated continuous video playback and decoder binding
   useEffect(() => {
     const videoNode = videoRef.current;
     if (!videoNode || !peerCard.stream) return;
@@ -296,7 +302,7 @@ const RemoteParticipantCardItem: React.FC<RemoteParticipantCardItemProps> = ({
     videoNode.setAttribute('webkit-playsinline', 'true');
 
     const tryPlayVideo = () => {
-      if (videoNode) {
+      if (videoNode && videoNode.paused) {
         videoNode.muted = true;
         videoNode.play().catch(() => {});
       }
@@ -304,6 +310,7 @@ const RemoteParticipantCardItem: React.FC<RemoteParticipantCardItemProps> = ({
 
     tryPlayVideo();
     videoNode.addEventListener('loadedmetadata', tryPlayVideo);
+    videoNode.addEventListener('canplay', tryPlayVideo);
 
     const videoTracks = peerCard.stream.getVideoTracks();
     videoTracks.forEach((vt) => {
@@ -313,12 +320,13 @@ const RemoteParticipantCardItem: React.FC<RemoteParticipantCardItemProps> = ({
 
     return () => {
       videoNode.removeEventListener('loadedmetadata', tryPlayVideo);
+      videoNode.removeEventListener('canplay', tryPlayVideo);
       videoTracks.forEach((vt) => {
         vt.removeEventListener('unmute', tryPlayVideo);
         vt.removeEventListener('ended', tryPlayVideo);
       });
     };
-  }, [peerCard.stream, showLiveVideo, hasLiveVideoTrack]);
+  }, [peerCard.stream, showLiveVideo, hasLiveVideoTrack, trackTick]);
 
   return (
     <div
@@ -328,30 +336,33 @@ const RemoteParticipantCardItem: React.FC<RemoteParticipantCardItemProps> = ({
           : 'border-white/15'
       }`}
     >
-      {peerCard.stream && (
-        <audio
-          ref={(node) => {
-            audioRef.current = node;
-            onAudioRef(peerCard.peerId, node);
-          }}
-          autoPlay
-          playsInline
-          className="sr-only pointer-events-none"
-        />
-      )}
+      {/* Dedicated Audio Element - Permanently Mounted */}
+      <audio
+        ref={(node) => {
+          audioRef.current = node;
+          onAudioRef(peerCard.peerId, node);
+        }}
+        autoPlay
+        playsInline
+        className="sr-only pointer-events-none"
+      />
 
-      {showLiveVideo ? (
-        <video
-          ref={(node) => {
-            videoRef.current = node;
-            if (idx === 0) onVideoRef(node);
-          }}
-          autoPlay
-          playsInline
-          muted
-          className="w-full h-full object-cover"
-        />
-      ) : (
+      {/* Dedicated Video Element - Permanently Mounted to retain media decoder and RTP buffers */}
+      <video
+        ref={(node) => {
+          videoRef.current = node;
+          if (idx === 0) onVideoRef(node);
+        }}
+        autoPlay
+        playsInline
+        muted
+        className={`w-full h-full object-cover ${
+          showLiveVideo ? 'block' : 'hidden'
+        }`}
+      />
+
+      {/* Fallback Avatar Placeholder Overlay - Visible when camera video is not live */}
+      {!showLiveVideo && (
         <div className="w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-b from-[#17233B] to-[#0E1626]">
           <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#1E3A8A] border-2 border-white/60 flex items-center justify-center text-white font-black text-base sm:text-lg shadow-md">
             {peerCard.name.slice(0, 2).toUpperCase()}
@@ -605,6 +616,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const peerConnectionsMapRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const remotePeerTracksMapRef = useRef<Map<string, Set<MediaStreamTrack>>>(new Map());
+  const remotePeerMediaStreamsMapRef = useRef<Map<string, MediaStream>>(new Map());
   const remoteAudioElementsMapRef = useRef<Map<string, HTMLAudioElement | null>>(new Map());
   const pendingIceCandidatesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const remotePeerScreenStreamsMapRef = useRef<Map<string, MediaStream>>(new Map());
@@ -1180,10 +1192,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         }
         try {
           makingOfferRef.current.set(targetPeerId, true);
-          const offer = await pc.createOffer({
-            offerToReceiveAudio: true,
-            offerToReceiveVideo: true,
-          });
+          const offer = await pc.createOffer();
           await pc.setLocalDescription(offer);
           sendWebRtcSignalViaFirestore(meeting.roomCode, {
             roomCode: meeting.roomCode,
@@ -1215,68 +1224,75 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         targetPeerId?: string
       ) => {
         if (pc.connectionState === 'closed' || pc.signalingState === 'closed') return;
+        const currentSenders = pc.getSenders();
         const transceivers = typeof pc.getTransceivers === 'function' ? pc.getTransceivers() : [];
         let needsRenegotiation = false;
 
-        // 1. Audio Transceiver
+        // 1. Audio Track Transmission
+        const audioSender = currentSenders.find(
+          (s) => s.track?.kind === 'audio' || (s as any)._kind === 'audio'
+        );
         const audioTransceiver = transceivers.find(
-          (tr) => tr.sender.track?.kind === 'audio' || tr.receiver.track?.kind === 'audio'
+          (tr) => tr.sender === audioSender || tr.receiver.track?.kind === 'audio'
         );
-        if (audioTransceiver?.sender) {
-          const hadAudioBefore = Boolean(audioTransceiver.sender.track);
-          await audioTransceiver.sender.replaceTrack(audioTrack).catch(() => {});
-          if (
-            audioTrack &&
-            (!hadAudioBefore ||
-              audioTransceiver.currentDirection !== 'sendrecv' ||
-              audioTransceiver.direction === 'recvonly' ||
-              audioTransceiver.direction === 'inactive')
-          ) {
-            audioTransceiver.direction = 'sendrecv';
+
+        if (audioSender) {
+          const hadAudio = Boolean(audioSender.track);
+          await audioSender.replaceTrack(audioTrack).catch(() => {});
+          if (audioTrack && (!hadAudio || (audioTransceiver && audioTransceiver.direction !== 'sendrecv'))) {
+            if (audioTransceiver) audioTransceiver.direction = 'sendrecv';
             needsRenegotiation = true;
           }
-        }
-
-        // 2. Video Transceivers: index 0 is camera, index 1 is screen share
-        const videoTransceivers = transceivers.filter(
-          (tr) => tr.sender.track?.kind === 'video' || tr.receiver.track?.kind === 'video'
-        );
-        const cameraTransceiver = videoTransceivers[0];
-        const screenTransceiver = videoTransceivers[1];
-
-        // Update Camera Video Sender (Never overwrites screen track)
-        if (cameraTransceiver?.sender) {
-          const hadCameraBefore = Boolean(cameraTransceiver.sender.track);
-          await cameraTransceiver.sender.replaceTrack(cameraVideoTrack).catch(() => {});
-          if (
-            cameraVideoTrack &&
-            (!hadCameraBefore ||
-              cameraTransceiver.currentDirection !== 'sendrecv' ||
-              cameraTransceiver.direction === 'recvonly' ||
-              cameraTransceiver.direction === 'inactive')
-          ) {
-            cameraTransceiver.direction = 'sendrecv';
-            needsRenegotiation = true;
-          }
-        } else if (cameraVideoTrack) {
+        } else if (audioTrack && stream) {
           try {
-            const camStream = stream || new MediaStream([cameraVideoTrack]);
-            pc.addTrack(cameraVideoTrack, camStream);
+            pc.addTrack(audioTrack, stream);
             needsRenegotiation = true;
           } catch {}
         }
 
-        // Update Screen Share Video Sender (Never overwrites camera track)
-        if (screenTransceiver?.sender) {
-          await screenTransceiver.sender.replaceTrack(screenVideoTrack).catch(() => {});
-          if (screenVideoTrack && screenTransceiver.direction !== 'sendrecv') {
+        // 2. Camera Video Track Transmission
+        const videoSenders = currentSenders.filter((s) => {
+          const tr = transceivers.find((t) => t.sender === s);
+          return s.track?.kind === 'video' || tr?.receiver.track?.kind === 'video';
+        });
+        const cameraSender = videoSenders[0] || null;
+        const cameraTransceiver = cameraSender
+          ? transceivers.find((t) => t.sender === cameraSender) || null
+          : transceivers.find((t) => t.receiver.track?.kind === 'video') || null;
+
+        if (cameraSender) {
+          const hadCamera = Boolean(cameraSender.track);
+          await cameraSender.replaceTrack(cameraVideoTrack).catch(() => {});
+          if (cameraVideoTrack) {
+            if (cameraTransceiver && cameraTransceiver.direction !== 'sendrecv') {
+              cameraTransceiver.direction = 'sendrecv';
+              needsRenegotiation = true;
+            } else if (!hadCamera || (cameraTransceiver && cameraTransceiver.currentDirection !== 'sendrecv')) {
+              needsRenegotiation = true;
+            }
+          }
+        } else if (cameraVideoTrack && stream) {
+          try {
+            pc.addTrack(cameraVideoTrack, stream);
+            needsRenegotiation = true;
+          } catch {}
+        }
+
+        // 3. Screen Share Video Track Transmission
+        const screenSender = videoSenders.length > 1 ? videoSenders[1] : null;
+        const screenTransceiver = screenSender
+          ? transceivers.find((t) => t.sender === screenSender) || null
+          : null;
+
+        if (screenSender) {
+          await screenSender.replaceTrack(screenVideoTrack).catch(() => {});
+          if (screenVideoTrack && screenTransceiver && screenTransceiver.direction !== 'sendrecv') {
             screenTransceiver.direction = 'sendrecv';
             needsRenegotiation = true;
           }
-        } else if (screenVideoTrack) {
+        } else if (screenVideoTrack && effectiveScreenStream) {
           try {
-            const scrStream = effectiveScreenStream || new MediaStream([screenVideoTrack]);
-            pc.addTrack(screenVideoTrack, scrStream);
+            pc.addTrack(screenVideoTrack, effectiveScreenStream);
             needsRenegotiation = true;
           } catch {}
         }
@@ -1563,34 +1579,32 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       peerConnectionsMapRef.current.set(remotePeerId, pc);
       peerConnectionRef.current = pc;
 
-      // Always configure 3 transceivers upfront:
+      // Configure primary bidirectional transceivers:
       // Transceiver 0: Audio (sendrecv)
       // Transceiver 1: Camera Video (sendrecv)
-      // Transceiver 2: Screen Sharing Video (sendrecv)
       let audioTr: RTCRtpTransceiver | null = null;
       let cameraTr: RTCRtpTransceiver | null = null;
-      let screenTr: RTCRtpTransceiver | null = null;
 
       try {
         audioTr = pc.addTransceiver('audio', { direction: 'sendrecv' });
         cameraTr = pc.addTransceiver('video', { direction: 'sendrecv' });
-        screenTr = pc.addTransceiver('video', { direction: 'sendrecv' });
       } catch {}
 
-      // Attach current live local tracks if available
+      // Attach current live local tracks if available with proper MediaStream association
       const activeStream = localStreamRef.current;
       const camTrack = activeStream?.getVideoTracks().find((t) => t.readyState === 'live') || null;
       const micTrack = activeStream?.getAudioTracks().find((t) => t.readyState === 'live') || null;
-      const scrTrack = screenStream?.getVideoTracks().find((t) => t.readyState === 'live') || null;
 
       if (micTrack && audioTr?.sender) {
         audioTr.sender.replaceTrack(micTrack).catch(() => {});
+      } else if (micTrack && activeStream) {
+        try { pc.addTrack(micTrack, activeStream); } catch {}
       }
+
       if (camTrack && cameraTr?.sender) {
         cameraTr.sender.replaceTrack(camTrack).catch(() => {});
-      }
-      if (scrTrack && screenTr?.sender) {
-        screenTr.sender.replaceTrack(scrTrack).catch(() => {});
+      } else if (camTrack && activeStream) {
+        try { pc.addTrack(camTrack, activeStream); } catch {}
       }
 
       pc.onicecandidate = (event) => {
@@ -1607,53 +1621,49 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         const incomingTrack = event.track;
         if (!incomingTrack) return;
 
-        const transceivers = pc.getTransceivers();
-        const videoTransceivers = transceivers.filter(
-          (tr) => tr.receiver.track?.kind === 'video' || tr.sender.track?.kind === 'video'
-        );
+        // Retrieve or create the STABLE MediaStream instance for this remote peer
+        let remoteStream = remotePeerMediaStreamsMapRef.current.get(remotePeerId);
+        if (!remoteStream) {
+          remoteStream = (event.streams && event.streams[0]) ? event.streams[0] : new MediaStream();
+          remotePeerMediaStreamsMapRef.current.set(remotePeerId, remoteStream);
+        }
 
-        // Track classification: Camera vs Screen Sharing
-        const isSecondVideoTransceiver =
-          videoTransceivers.length > 1 && event.transceiver === videoTransceivers[1];
+        // Screen sharing vs camera classification (by explicit stream id or track label)
         const streamId = event.streams?.[0]?.id || '';
         const isScreenStreamId = streamId.toLowerCase().includes('screen');
         const isScreenLabel = /screen|window|display|monitor|tab/i.test(incomingTrack.label || '');
-        const isScreen =
-          incomingTrack.kind === 'video' &&
-          (isSecondVideoTransceiver || isScreenStreamId || isScreenLabel);
+        const isScreen = incomingTrack.kind === 'video' && (isScreenStreamId || isScreenLabel);
 
         if (isScreen) {
-          const screenStreamObj = new MediaStream([incomingTrack]);
-          remotePeerScreenStreamsMapRef.current.set(remotePeerId, screenStreamObj);
+          let screenStreamObj = remotePeerScreenStreamsMapRef.current.get(remotePeerId);
+          if (!screenStreamObj) {
+            screenStreamObj = new MediaStream([incomingTrack]);
+            remotePeerScreenStreamsMapRef.current.set(remotePeerId, screenStreamObj);
+          } else if (!screenStreamObj.getTracks().some((t) => t.id === incomingTrack.id)) {
+            screenStreamObj.addTrack(incomingTrack);
+          }
         } else {
-          const peerTrackSet =
-            remotePeerTracksMapRef.current.get(remotePeerId) || new Set<MediaStreamTrack>();
-          remotePeerTracksMapRef.current.set(remotePeerId, peerTrackSet);
-
-          // Update active tracks without dropping live tracks of the same peer
-          Array.from(peerTrackSet).forEach((oldTrack) => {
-            if (
-              oldTrack.id === incomingTrack.id ||
-              oldTrack.readyState === 'ended' ||
-              oldTrack.kind === incomingTrack.kind
-            ) {
-              peerTrackSet.delete(oldTrack);
+          // Dedicated camera & audio stream - retain live tracks without constantly instantiating new streams
+          const sameKindTracks = remoteStream.getTracks().filter((t) => t.kind === incomingTrack.kind);
+          sameKindTracks.forEach((oldTrack) => {
+            if (oldTrack.id !== incomingTrack.id || oldTrack.readyState === 'ended') {
+              remoteStream.removeTrack(oldTrack);
             }
           });
-          peerTrackSet.add(incomingTrack);
+          if (!remoteStream.getTracks().some((t) => t.id === incomingTrack.id)) {
+            remoteStream.addTrack(incomingTrack);
+          }
         }
-
-        const peerTracks = remotePeerTracksMapRef.current.get(remotePeerId) || new Set();
-        const activeTracks = Array.from(peerTracks).filter((t) => t.readyState !== 'ended');
-        const combinedPeerStream = new MediaStream(activeTracks);
-        const peerScreenStream = remotePeerScreenStreamsMapRef.current.get(remotePeerId) || null;
 
         const triggerTrackRefresh = () => {
           setRemoteTrackUpdateTick((t) => t + 1);
           const audioEl = remoteAudioElementsMapRef.current.get(remotePeerId);
-          if (audioEl) {
+          if (audioEl && remoteStream.getAudioTracks().length > 0) {
             audioEl.muted = false;
             audioEl.volume = 1;
+            if (audioEl.srcObject !== remoteStream) {
+              audioEl.srcObject = remoteStream;
+            }
             audioEl.play().catch(() => {});
           }
         };
@@ -1663,6 +1673,8 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
         incomingTrack.onended = () => {
           if (isScreen) {
             remotePeerScreenStreamsMapRef.current.delete(remotePeerId);
+          } else {
+            remoteStream.removeTrack(incomingTrack);
           }
           triggerTrackRefresh();
         };
@@ -1671,7 +1683,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           ? `${remoteName} • ${remoteLocation}`
           : remoteName;
 
-        setRemotePeerStream(combinedPeerStream);
+        setRemotePeerStream(remoteStream);
         setRemotePeerName(formattedLabel);
         setIsWebRtcConnected(true);
         setConnectionState((prev) => (prev === 'ended' ? 'ended' : 'connected'));
@@ -1684,11 +1696,12 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
               peerId: remotePeerId,
               name: remoteName,
               location: remoteLocation,
-              stream: combinedPeerStream,
-              screenStream: peerScreenStream,
+              stream: remoteStream,
+              screenStream: remotePeerScreenStreamsMapRef.current.get(remotePeerId) || null,
             },
           ];
         });
+
         triggerTrackRefresh();
       };
 
@@ -2066,10 +2079,25 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
             if (pc.signalingState === 'stable') {
               makingOfferRef.current.set(presence.peerId, true);
               try {
-                const offer = await pc.createOffer({
-                  offerToReceiveAudio: true,
-                  offerToReceiveVideo: true,
-                });
+                // Ensure senders are synced with current local tracks before generating offer
+                const activeStream = localStreamRef.current;
+                const camTrack = activeStream?.getVideoTracks().find((t) => t.readyState === 'live') || null;
+                const micTrack = activeStream?.getAudioTracks().find((t) => t.readyState === 'live') || null;
+                const trs = typeof pc.getTransceivers === 'function' ? pc.getTransceivers() : [];
+                const audTr = trs.find((tr) => tr.sender.track?.kind === 'audio' || tr.receiver.track?.kind === 'audio');
+                const vidTrs = trs.filter((tr) => tr.sender.track?.kind === 'video' || tr.receiver.track?.kind === 'video');
+                const camTr = vidTrs[0];
+
+                if (micTrack && audTr?.sender) {
+                  await audTr.sender.replaceTrack(micTrack).catch(() => {});
+                  audTr.direction = 'sendrecv';
+                }
+                if (camTrack && camTr?.sender) {
+                  await camTr.sender.replaceTrack(camTrack).catch(() => {});
+                  camTr.direction = 'sendrecv';
+                }
+
+                const offer = await pc.createOffer();
                 await pc.setLocalDescription(offer);
                 emitWebRtcSignal({
                   type: 'webrtc_offer',
@@ -2137,9 +2165,23 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           stats.forEach((report) => {
             if (report.type === 'outbound-rtp' && typeof report.packetsSent === 'number') {
               packetsSent += report.packetsSent;
+              if (import.meta.env.DEV && report.kind === 'video') {
+                console.debug('[MozFácil WebRTC Outbound Video RTP]', {
+                  bytesSent: report.bytesSent,
+                  packetsSent: report.packetsSent,
+                  framesEncoded: report.framesEncoded,
+                });
+              }
             }
             if (report.type === 'inbound-rtp' && typeof report.packetsReceived === 'number') {
               packetsReceived += report.packetsReceived;
+              if (import.meta.env.DEV && report.kind === 'video') {
+                console.debug('[MozFácil WebRTC Inbound Video RTP]', {
+                  bytesReceived: report.bytesReceived,
+                  packetsReceived: report.packetsReceived,
+                  framesDecoded: report.framesDecoded,
+                });
+              }
             }
           });
         } catch {}
@@ -3871,6 +3913,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                 key={peerCard.peerId}
                 peerCard={peerCard}
                 idx={idx}
+                trackTick={remoteTrackUpdateTick}
                 onAudioRef={(peerId, audioNode) => {
                   remoteAudioElementsMapRef.current.set(peerId, audioNode);
                 }}
