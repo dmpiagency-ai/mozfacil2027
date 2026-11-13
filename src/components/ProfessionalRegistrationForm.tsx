@@ -390,9 +390,11 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
   const [neighborhood, setNeighborhood] = useState(
     isInitNeighCustom
       ? 'Outro'
-      : (initNeigh || (availableNeighborhoods[0] || 'Matola A'))
+      : (initNeigh || (availableNeighborhoods[0] || ''))
   );
   const [customNeighborhood, setCustomNeighborhood] = useState(isInitNeighCustom ? initNeigh : '');
+  const effectiveNeighborhood =
+    neighborhood === 'Outro' ? customNeighborhood.trim() : neighborhood.trim();
   const [streetOrReference, setStreetOrReference] = useState(
     existingProfile?.streetOrReference || ''
   );
@@ -1815,17 +1817,22 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
                 <option value="Titular / Profissional">Titular / Profissional Independente</option>
                 <option value="Responsável Técnico">Responsável Técnico</option>
                 <option value="Vendedor Móvel">Vendedor Ambulante / Móvel</option>
-                <option value="Outro">Outro</option>
+                <option value="Outro">Outro (Digitar função)</option>
               </select>
               {responsibleRole === 'Outro' && (
-                <input
-                  type="text"
-                  required
-                  value={customResponsibleRole}
-                  onChange={(e) => setCustomResponsibleRole(e.target.value)}
-                  placeholder="Indique a função / cargo"
-                  className="w-full min-h-[48px] h-12 px-4 py-2.5 mt-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#EA580C]"
-                />
+                <div className="mt-2 p-2.5 rounded-xl bg-orange-50/70 border border-orange-200 space-y-1">
+                  <span className="block text-[11px] font-extrabold text-[#0D316E]">
+                    Nome da Função *
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    value={customResponsibleRole}
+                    onChange={(e) => setCustomResponsibleRole(e.target.value)}
+                    placeholder="Indique a função / cargo"
+                    className="w-full min-h-[44px] h-11 px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#EA580C]"
+                  />
+                </div>
               )}
             </div>
           </div>
@@ -2095,10 +2102,10 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
                   setDistrict(firstDist);
                   setCustomDistrict('');
                   const locs = firstDist !== 'Outro' ? getLocalitiesByDistrict(nextProv, firstDist) : [];
-                  setLocality(locs[0] || 'Outro');
+                  setLocality(locs[0] || '');
                   setCustomLocality('');
                   const neighs = firstDist !== 'Outro' ? getNeighborhoodsByDistrict(nextProv, firstDist) : [];
-                  setNeighborhood(neighs[0] || 'Outro');
+                  setNeighborhood(neighs[0] || (firstDist === 'Outro' ? 'Outro' : ''));
                   setCustomNeighborhood('');
                 }}
                 className="w-full min-h-[48px] h-12 px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#EA580C]"
@@ -2123,14 +2130,16 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
                   if (nextDist !== 'Outro') {
                     setCustomDistrict('');
                     const locs = getLocalitiesByDistrict(province, nextDist);
-                    setLocality(locs[0] || 'Outro');
+                    setLocality(locs[0] || '');
                     setCustomLocality('');
                     const neighs = getNeighborhoodsByDistrict(province, nextDist);
-                    setNeighborhood(neighs[0] || 'Outro');
+                    setNeighborhood(neighs[0] || '');
                     setCustomNeighborhood('');
                   } else {
                     setLocality('Outro');
+                    setCustomLocality('');
                     setNeighborhood('Outro');
+                    setCustomNeighborhood('');
                   }
                 }}
                 className="w-full min-h-[48px] h-12 px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#EA580C]"
@@ -2140,17 +2149,22 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
                     {dist}
                   </option>
                 ))}
-                <option value="Outro">Outro</option>
+                <option value="Outro">Outro (Digitar distrito)</option>
               </select>
               {district === 'Outro' && (
-                <input
-                  type="text"
-                  required
-                  value={customDistrict}
-                  onChange={(e) => setCustomDistrict(e.target.value)}
-                  placeholder="Indique o distrito (ex: Matutuíne)"
-                  className="w-full min-h-[48px] h-12 px-3.5 py-2.5 mt-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#EA580C]"
-                />
+                <div className="mt-2 p-2.5 rounded-xl bg-orange-50/70 border border-orange-200 space-y-1">
+                  <span className="block text-[11px] font-extrabold text-[#0D316E]">
+                    Nome do Distrito *
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    value={customDistrict}
+                    onChange={(e) => setCustomDistrict(e.target.value)}
+                    placeholder="Indique o distrito (ex: Matutuíne)"
+                    className="w-full min-h-[44px] h-11 px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#EA580C]"
+                  />
+                </div>
               )}
             </div>
           </div>
@@ -2161,34 +2175,53 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
               <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                 Localidade
               </label>
-              <select
-                value={locality}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setLocality(val);
-                  if (val !== 'Outro') {
-                    setCustomLocality('');
-                  }
-                }}
-                className="w-full min-h-[48px] h-12 px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#EA580C]"
-              >
-                <option value="">Selecione a localidade</option>
-                {availableLocalities.map((loc) => (
-                  <option key={loc} value={loc}>
-                    {loc}
-                  </option>
-                ))}
-                <option value="Outro">Outro</option>
-              </select>
-              {locality === 'Outro' && (
+              {district === 'Outro' || availableLocalities.length === 0 ? (
                 <input
                   type="text"
-                  required
                   value={customLocality}
-                  onChange={(e) => setCustomLocality(e.target.value)}
-                  placeholder="Indique a localidade"
-                  className="w-full min-h-[48px] h-12 px-3.5 py-2.5 mt-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#EA580C]"
+                  onChange={(e) => {
+                    setLocality('Outro');
+                    setCustomLocality(e.target.value);
+                  }}
+                  placeholder="Indique a localidade (opcional)"
+                  className="w-full min-h-[48px] h-12 px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#EA580C]"
                 />
+              ) : (
+                <>
+                  <select
+                    value={locality}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setLocality(val);
+                      if (val !== 'Outro') {
+                        setCustomLocality('');
+                      }
+                    }}
+                    className="w-full min-h-[48px] h-12 px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#EA580C]"
+                  >
+                    <option value="">Selecione a localidade</option>
+                    {availableLocalities.map((loc) => (
+                      <option key={loc} value={loc}>
+                        {loc}
+                      </option>
+                    ))}
+                    <option value="Outro">Outro (Digitar localidade)</option>
+                  </select>
+                  {locality === 'Outro' && (
+                    <div className="mt-2 p-2.5 rounded-xl bg-orange-50/70 border border-orange-200 space-y-1">
+                      <span className="block text-[11px] font-extrabold text-[#0D316E]">
+                        Nome da Localidade
+                      </span>
+                      <input
+                        type="text"
+                        value={customLocality}
+                        onChange={(e) => setCustomLocality(e.target.value)}
+                        placeholder="Indique a localidade (opcional)"
+                        className="w-full min-h-[44px] h-11 px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#EA580C]"
+                      />
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -2196,34 +2229,55 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
               <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                 Bairro <span className="text-red-500">*</span>
               </label>
-              <select
-                value={neighborhood}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setNeighborhood(val);
-                  if (val !== 'Outro') {
-                    setCustomNeighborhood('');
-                  }
-                }}
-                className="w-full min-h-[48px] h-12 px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#EA580C]"
-              >
-                <option value="">Selecione o bairro</option>
-                {availableNeighborhoods.map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-                <option value="Outro">Outro</option>
-              </select>
-              {neighborhood === 'Outro' && (
+              {district === 'Outro' || availableNeighborhoods.length === 0 ? (
                 <input
                   type="text"
                   required
                   value={customNeighborhood}
-                  onChange={(e) => setCustomNeighborhood(e.target.value)}
-                  placeholder="Indique o bairro (ex: Parque Navais)"
-                  className="w-full min-h-[48px] h-12 px-3.5 py-2.5 mt-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#EA580C]"
+                  onChange={(e) => {
+                    setNeighborhood('Outro');
+                    setCustomNeighborhood(e.target.value);
+                  }}
+                  placeholder="Escreva o nome do bairro (ex: Ndlavela)"
+                  className="w-full min-h-[48px] h-12 px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#EA580C]"
                 />
+              ) : (
+                <>
+                  <select
+                    value={neighborhood}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNeighborhood(val);
+                      if (val !== 'Outro') {
+                        setCustomNeighborhood('');
+                      }
+                    }}
+                    className="w-full min-h-[48px] h-12 px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#EA580C]"
+                  >
+                    <option value="">Selecione o bairro</option>
+                    {availableNeighborhoods.map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                    <option value="Outro">Outro (Digitar bairro)</option>
+                  </select>
+                  {neighborhood === 'Outro' && (
+                    <div className="mt-2 p-2.5 rounded-xl bg-orange-50/70 border border-orange-200 space-y-1">
+                      <span className="block text-[11px] font-extrabold text-[#0D316E]">
+                        Nome do Bairro *
+                      </span>
+                      <input
+                        type="text"
+                        required
+                        value={customNeighborhood}
+                        onChange={(e) => setCustomNeighborhood(e.target.value)}
+                        placeholder="Indique o bairro (ex: Ndlavela)"
+                        className="w-full min-h-[44px] h-11 px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#EA580C]"
+                      />
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -2267,7 +2321,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
                 className="w-full min-h-[48px] h-12 px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#EA580C]"
               >
                 <option value="neighborhood">Apenas no Meu Bairro</option>
-                <option value="district">Todo o Distrito ({district})</option>
+                <option value="district">Todo o Distrito ({effectiveDistrict || 'Distrito'})</option>
                 <option value="province">Toda a Província ({province})</option>
                 <option value="national">Todo o País (Moçambique)</option>
                 <option value="selected_locations">Bairros / Zonas Selecionadas</option>
@@ -2300,7 +2354,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
                 type="text"
                 value={coverageLocations}
                 onChange={(e) => setCoverageLocations(e.target.value)}
-                placeholder={`Ex: ${neighborhood || 'Bairro'}, ${district} e arredores`}
+                placeholder={`Ex: ${effectiveNeighborhood || 'Bairro'}, ${effectiveDistrict || 'Distrito'} e arredores`}
                 className="w-full min-h-[48px] h-12 px-4 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#EA580C]"
               />
             </div>

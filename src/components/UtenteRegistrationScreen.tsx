@@ -404,11 +404,15 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
 
   const handleDistrictChange = (newDist: string) => {
     setDistrict(newDist);
-    if (newDist !== 'Outro') {
+    if (newDist === 'Outro') {
+      // Custom district has no predefined neighborhoods — switch neighborhood directly to custom input mode
+      setNeighborhood('Outro');
+      setCustomNeighborhood('');
+    } else {
       setCustomDistrict('');
+      setNeighborhood('');
+      setCustomNeighborhood('');
     }
-    setNeighborhood('');
-    setCustomNeighborhood('');
   };
 
   const handleNeighborhoodChange = (newNeigh: string) => {
@@ -768,7 +772,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
     }
 
     const finalNeighborhood = neighborhood === 'Outro' ? customNeighborhood.trim() : neighborhood.trim();
-    if (neighborhood === 'Outro' && !finalNeighborhood) {
+    if (neighborhood === 'Outro' && district !== 'Outro' && !finalNeighborhood) {
       setFormError('Por favor, indique o nome do bairro.');
       return;
     }
@@ -1398,30 +1402,38 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
               </div>
 
               {/* 3. Localização (opcional) */}
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <label className="block text-xs sm:text-sm font-extrabold text-[#0D316E]">
                   3. Localização (opcional)
                 </label>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <div className="relative">
-                    <select
-                      aria-label="Província"
-                      value={province}
-                      onChange={(e) => handleProvinceChange(e.target.value)}
-                      className="w-full min-h-[46px] h-11 pl-3 pr-8 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-800 appearance-none focus:outline-none focus:ring-2 focus:ring-[#E85B0D]"
-                    >
-                      <option value="">Província</option>
-                      {provinces.map((prov) => (
-                        <option key={prov} value={prov}>
-                          {prov}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                  <div className="space-y-1">
+                    <span className="block text-[11px] font-bold text-slate-600 px-0.5">
+                      Província
+                    </span>
+                    <div className="relative">
+                      <select
+                        aria-label="Província"
+                        value={province}
+                        onChange={(e) => handleProvinceChange(e.target.value)}
+                        className="w-full min-h-[46px] h-11 pl-3 pr-8 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-800 appearance-none focus:outline-none focus:ring-2 focus:ring-[#E85B0D]"
+                      >
+                        <option value="">Selecionar Província</option>
+                        {provinces.map((prov) => (
+                          <option key={prov} value={prov}>
+                            {prov}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                    </div>
                   </div>
 
                   <div className="space-y-1.5">
+                    <span className="block text-[11px] font-bold text-slate-600 px-0.5">
+                      Distrito
+                    </span>
                     <div className="relative">
                       <select
                         aria-label="Distrito"
@@ -1430,60 +1442,89 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                         onChange={(e) => handleDistrictChange(e.target.value)}
                         className="w-full min-h-[46px] h-11 pl-3 pr-8 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-800 appearance-none focus:outline-none focus:ring-2 focus:ring-[#E85B0D] disabled:bg-slate-100 disabled:text-slate-400"
                       >
-                        <option value="">Distrito</option>
+                        <option value="">Selecionar Distrito</option>
                         {districts.map((dist) => (
                           <option key={dist} value={dist}>
                             {dist}
                           </option>
                         ))}
-                        {province && <option value="Outro">Outro</option>}
+                        {province && <option value="Outro">Outro (Digitar distrito)</option>}
                       </select>
                       <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
                     </div>
                     {district === 'Outro' && (
-                      <input
-                        type="text"
-                        required
-                        aria-label="Outro Distrito"
-                        value={customDistrict}
-                        onChange={(e) => setCustomDistrict(e.target.value)}
-                        placeholder="Indique o distrito"
-                        className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-800"
-                      />
+                      <div className="p-2 rounded-xl bg-orange-50/70 border border-orange-200 space-y-1">
+                        <span className="block text-[10px] font-extrabold text-[#0D316E]">
+                          Nome do Distrito *
+                        </span>
+                        <input
+                          type="text"
+                          required
+                          aria-label="Outro Distrito"
+                          value={customDistrict}
+                          onChange={(e) => setCustomDistrict(e.target.value)}
+                          placeholder="Escreva o distrito (ex: Matutuíne)"
+                          className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#E85B0D]"
+                        />
+                      </div>
                     )}
                   </div>
 
                   <div className="space-y-1.5">
-                    <div className="relative">
-                      <select
-                        aria-label="Bairro"
-                        value={neighborhood}
-                        disabled={!district || (district === 'Outro' && !customDistrict.trim())}
-                        onChange={(e) => handleNeighborhoodChange(e.target.value)}
-                        className="w-full min-h-[46px] h-11 pl-3 pr-8 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-800 appearance-none focus:outline-none focus:ring-2 focus:ring-[#E85B0D] disabled:bg-slate-100 disabled:text-slate-400"
-                      >
-                        <option value="">Bairro</option>
-                        {neighborhoods.map((b) => (
-                          <option key={b} value={b}>
-                            {b}
-                          </option>
-                        ))}
-                        {district && (district !== 'Outro' || customDistrict.trim()) && (
-                          <option value="Outro">Outro</option>
-                        )}
-                      </select>
-                      <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
-                    </div>
-                    {neighborhood === 'Outro' && (
+                    <span className="block text-[11px] font-bold text-slate-600 px-0.5">
+                      Bairro
+                    </span>
+                    {district === 'Outro' || (district && neighborhoods.length === 0) ? (
                       <input
                         type="text"
-                        required
                         aria-label="Outro Bairro"
                         value={customNeighborhood}
-                        onChange={(e) => setCustomNeighborhood(e.target.value)}
-                        placeholder="Indique o bairro"
-                        className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-800"
+                        onChange={(e) => {
+                          setNeighborhood('Outro');
+                          setCustomNeighborhood(e.target.value);
+                        }}
+                        placeholder="Escreva o nome do bairro (opcional)"
+                        className="w-full min-h-[46px] h-11 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#E85B0D]"
                       />
+                    ) : (
+                      <>
+                        <div className="relative">
+                          <select
+                            aria-label="Bairro"
+                            value={neighborhood}
+                            disabled={!district}
+                            onChange={(e) => handleNeighborhoodChange(e.target.value)}
+                            className="w-full min-h-[46px] h-11 pl-3 pr-8 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-800 appearance-none focus:outline-none focus:ring-2 focus:ring-[#E85B0D] disabled:bg-slate-100 disabled:text-slate-400"
+                          >
+                            <option value="">Selecionar Bairro</option>
+                            {neighborhoods.map((b) => (
+                              <option key={b} value={b}>
+                                {b}
+                              </option>
+                            ))}
+                            {district && (
+                              <option value="Outro">Outro (Digitar bairro)</option>
+                            )}
+                          </select>
+                          <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                        </div>
+                        {neighborhood === 'Outro' && (
+                          <div className="p-2 rounded-xl bg-orange-50/70 border border-orange-200 space-y-1">
+                            <span className="block text-[10px] font-extrabold text-[#0D316E]">
+                              Nome do Bairro *
+                            </span>
+                            <input
+                              type="text"
+                              required
+                              aria-label="Outro Bairro"
+                              value={customNeighborhood}
+                              onChange={(e) => setCustomNeighborhood(e.target.value)}
+                              placeholder="Escreva o bairro (ex: Ndlavela)"
+                              className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#E85B0D]"
+                            />
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>

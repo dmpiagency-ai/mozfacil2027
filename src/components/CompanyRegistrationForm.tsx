@@ -1889,10 +1889,11 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                     if (val !== 'Outro') {
                       setCustomDistrict('');
                       const neighs = getNeighborhoodsByDistrict(province, val);
-                      setNeighborhood(neighs[0] || 'Outro');
+                      setNeighborhood(neighs[0] || '');
                       setCustomNeighborhood('');
                     } else {
                       setNeighborhood('Outro');
+                      setCustomNeighborhood('');
                     }
                   }}
                   className="w-full min-h-[48px] h-12 px-4 py-2.5 text-sm rounded-full border border-slate-300 bg-white focus:ring-2 focus:ring-[#0D316E] focus:outline-hidden"
@@ -1905,14 +1906,19 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                   <option value="Outro">Outro (Digitar distrito ou município)</option>
                 </select>
                 {district === 'Outro' && (
-                  <input
-                    type="text"
-                    required
-                    value={customDistrict}
-                    onChange={(e) => setCustomDistrict(e.target.value)}
-                    placeholder="Distrito ou município"
-                    className="w-full min-h-[48px] h-12 px-4 py-2.5 mt-2 text-sm rounded-full border border-slate-300 focus:ring-2 focus:ring-[#0D316E] focus:outline-hidden"
-                  />
+                  <div className="mt-2 p-2.5 rounded-2xl bg-orange-50/70 border border-orange-200 space-y-1">
+                    <span className="block text-[11px] font-bold text-[#0D316E] px-1">
+                      Nome do Distrito / Município *
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      value={customDistrict}
+                      onChange={(e) => setCustomDistrict(e.target.value)}
+                      placeholder="Escreva o distrito ou município"
+                      className="w-full min-h-[46px] h-11 px-4 py-2 text-sm rounded-full border border-slate-300 bg-white focus:ring-2 focus:ring-[#0D316E] focus:outline-hidden"
+                    />
+                  </div>
                 )}
               </div>
 
@@ -1920,34 +1926,55 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                 <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                   Bairro <span className="text-red-600">*</span>
                 </label>
-                <select
-                  value={neighborhood}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setNeighborhood(val);
-                    if (val !== 'Outro') {
-                      setCustomNeighborhood('');
-                    }
-                  }}
-                  className="w-full min-h-[48px] h-12 px-4 py-2.5 text-sm rounded-full border border-slate-300 bg-white focus:ring-2 focus:ring-[#0D316E] focus:outline-hidden"
-                >
-                  <option value="">Nome do bairro</option>
-                  {availableNeighborhoods.map((n: string) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                  <option value="Outro">Outro (Digitar nome do bairro)</option>
-                </select>
-                {neighborhood === 'Outro' && (
+                {district === 'Outro' || availableNeighborhoods.length === 0 ? (
                   <input
                     type="text"
                     required
                     value={customNeighborhood}
-                    onChange={(e) => setCustomNeighborhood(e.target.value)}
-                    placeholder="Nome do bairro"
-                    className="w-full min-h-[48px] h-12 px-4 py-2.5 mt-2 text-sm rounded-full border border-slate-300 focus:ring-2 focus:ring-[#0D316E] focus:outline-hidden"
+                    onChange={(e) => {
+                      setNeighborhood('Outro');
+                      setCustomNeighborhood(e.target.value);
+                    }}
+                    placeholder="Escreva o nome do bairro (ex: Ndlavela)"
+                    className="w-full min-h-[48px] h-12 px-4 py-2.5 text-sm rounded-full border border-slate-300 bg-white focus:ring-2 focus:ring-[#0D316E] focus:outline-hidden"
                   />
+                ) : (
+                  <>
+                    <select
+                      value={neighborhood}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setNeighborhood(val);
+                        if (val !== 'Outro') {
+                          setCustomNeighborhood('');
+                        }
+                      }}
+                      className="w-full min-h-[48px] h-12 px-4 py-2.5 text-sm rounded-full border border-slate-300 bg-white focus:ring-2 focus:ring-[#0D316E] focus:outline-hidden"
+                    >
+                      <option value="">Nome do bairro</option>
+                      {availableNeighborhoods.map((n: string) => (
+                        <option key={n} value={n}>
+                          {n}
+                        </option>
+                      ))}
+                      <option value="Outro">Outro (Digitar nome do bairro)</option>
+                    </select>
+                    {neighborhood === 'Outro' && (
+                      <div className="mt-2 p-2.5 rounded-2xl bg-orange-50/70 border border-orange-200 space-y-1">
+                        <span className="block text-[11px] font-bold text-[#0D316E] px-1">
+                          Nome do Bairro *
+                        </span>
+                        <input
+                          type="text"
+                          required
+                          value={customNeighborhood}
+                          onChange={(e) => setCustomNeighborhood(e.target.value)}
+                          placeholder="Escreva o nome do bairro"
+                          className="w-full min-h-[46px] h-11 px-4 py-2 text-sm rounded-full border border-slate-300 bg-white focus:ring-2 focus:ring-[#0D316E] focus:outline-hidden"
+                        />
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
 

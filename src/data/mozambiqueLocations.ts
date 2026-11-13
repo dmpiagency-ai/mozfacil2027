@@ -18,6 +18,12 @@ export const MOZAMBIQUE_LOCATIONS: ProvinceLocationData[] = [
         localities: ['Matola Sede', 'Machava', 'Infulene'],
         neighborhoods: [
           'T3',
+          'Ndlavela',
+          'Infulene',
+          'Singathela',
+          'Nkobe',
+          'Malhampsene',
+          'Bunhiça',
           'Bagamoyo',
           'Fomento',
           'Liberdade',
