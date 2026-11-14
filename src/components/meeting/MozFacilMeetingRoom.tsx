@@ -1074,6 +1074,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   const makingOfferRef = useRef<Map<string, boolean>>(new Map());
   const ignoreOfferRef = useRef<Map<string, boolean>>(new Map());
   const iceRestartAttemptedRef = useRef<Map<string, boolean>>(new Map());
+  const failedCleanupTimersRef = useRef<Map<string, number>>(new Map());
   const loopbackReceiverPcRef = useRef<RTCPeerConnection | null>(null);
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
   const speechRecognitionRef = useRef<any>(null);
@@ -1138,10 +1139,14 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     };
     window.addEventListener('pointerdown', unlockRemoteAudio, { passive: true });
     window.addEventListener('touchstart', unlockRemoteAudio, { passive: true });
+    window.addEventListener('touchend', unlockRemoteAudio, { passive: true });
+    window.addEventListener('click', unlockRemoteAudio, { passive: true });
     window.addEventListener('keydown', unlockRemoteAudio, { passive: true });
     return () => {
       window.removeEventListener('pointerdown', unlockRemoteAudio);
       window.removeEventListener('touchstart', unlockRemoteAudio);
+      window.removeEventListener('touchend', unlockRemoteAudio);
+      window.removeEventListener('click', unlockRemoteAudio);
       window.removeEventListener('keydown', unlockRemoteAudio);
     };
   }, []);
@@ -1164,26 +1169,37 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
 
         peerConnectionsMapRef.current.forEach((pc, peerId) => {
           if (pc.connectionState !== 'closed' && typeof pc.setConfiguration === 'function') {
+            const sendLateIceRestartOffer = (attempt = 0) => {
+              if (cancelled || pc.connectionState === 'closed' || pc.connectionState === 'connected') {
+                return;
+              }
+              if (pc.signalingState !== 'stable') {
+                if (attempt < 4) {
+                  window.setTimeout(() => sendLateIceRestartOffer(attempt + 1), 650);
+                }
+                return;
+              }
+              if (makingOfferRef.current.get(peerId)) return;
+              makingOfferRef.current.set(peerId, true);
+              pc.createOffer({ iceRestart: true })
+                .then(async (offer) => {
+                  await pc.setLocalDescription(offer);
+                  emitWebRtcSignalRef.current({
+                    type: 'webrtc_offer',
+                    targetPeerId: peerId,
+                    sdp: offer,
+                  });
+                })
+                .catch(() => {})
+                .finally(() => {
+                  makingOfferRef.current.set(peerId, false);
+                });
+            };
             try {
               pc.setConfiguration(rtcConfig);
               if (diagnostics.turnConfigured && typeof pc.restartIce === 'function') {
                 pc.restartIce();
-                if (pc.signalingState === 'stable') {
-                  makingOfferRef.current.set(peerId, true);
-                  pc.createOffer({ iceRestart: true })
-                    .then(async (offer) => {
-                      await pc.setLocalDescription(offer);
-                      emitWebRtcSignalRef.current({
-                        type: 'webrtc_offer',
-                        targetPeerId: peerId,
-                        sdp: offer,
-                      });
-                    })
-                    .catch(() => {})
-                    .finally(() => {
-                      makingOfferRef.current.set(peerId, false);
-                    });
-                }
+                sendLateIceRestartOffer(0);
               }
             } catch {}
           }
@@ -1224,11 +1240,11 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       })
       .catch(() => {});
 
-    // Bound initial wait to 2.5s so peers never stall if runtime endpoint is slow
+    // Allow up to 4.5s on slower mobile data (3G/4G) so TURN relay servers arrive before initial offers
     rtcConfigReadyPromiseRef.current = Promise.race([
       fetchPromise,
       new Promise<void>((resolve) => {
-        window.setTimeout(resolve, 2500);
+        window.setTimeout(resolve, 4500);
       }),
     ]);
 
@@ -1760,10 +1776,15 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       ) => {
         if (pc.connectionState === 'closed' || pc.signalingState === 'closed') return;
         const currentSenders = pc.getSenders();
-        const transceivers = typeof pc.getTransceivers === 'function' ? pc.getTransceivers() : [];
+        const rawTransceivers = typeof pc.getTransceivers === 'function' ? pc.getTransceivers() : [];
+        const activeTransceivers = rawTransceivers.filter((tr) => !(tr as any).stopped);
+        const transceivers = [
+          ...activeTransceivers.filter((tr) => tr.mid !== null),
+          ...activeTransceivers.filter((tr) => tr.mid === null),
+        ];
         let needsRenegotiation = false;
 
-        // 1. Audio Track Transmission (match pre-created audio transceiver even when sender.track is null)
+        // 1. Audio Track Transmission (prefer negotiated transceiver with mid !== null)
         const audioTransceiver =
           transceivers.find(
             (tr) => tr.sender.track?.kind === 'audio' || tr.receiver.track?.kind === 'audio'
@@ -1798,11 +1819,14 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           } catch {}
         }
 
-        // 2. Camera Video Track Transmission
-        const videoSenders = currentSenders.filter((s) => {
-          const tr = transceivers.find((t) => t.sender === s);
-          return s.track?.kind === 'video' || tr?.receiver.track?.kind === 'video';
-        });
+        // 2. Camera Video Track Transmission (prefer negotiated transceivers first)
+        const orderedVideoSenders = transceivers
+          .filter((tr) => tr.sender.track?.kind === 'video' || tr.receiver.track?.kind === 'video')
+          .map((tr) => tr.sender);
+        const videoSenders =
+          orderedVideoSenders.length > 0
+            ? orderedVideoSenders
+            : currentSenders.filter((s) => s.track?.kind === 'video');
         const cameraSender = videoSenders[0] || null;
         const cameraTransceiver = cameraSender
           ? transceivers.find((t) => t.sender === cameraSender) || null
@@ -1874,7 +1898,16 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
 
       try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          pushSubtleNotification('Não foi encontrada uma câmara disponível.');
+          const isInAppWebView =
+            typeof navigator !== 'undefined' &&
+            /WhatsApp|FBAN|FBAV|Instagram|Line|MicroMessenger/i.test(navigator.userAgent || '');
+          const msg =
+            typeof window !== 'undefined' && window.isSecureContext === false
+              ? mapMediaDeviceErrorToPortuguese(new Error('insecure'), 'camera')
+              : isInAppWebView
+                ? 'Abra este link no navegador Chrome ou Safari para usar a câmara e o microfone.'
+                : 'Não foi encontrada uma câmara disponível.';
+          pushSubtleNotification(msg);
           setIsVideoEnabled(false);
           return false;
         }
@@ -2123,7 +2156,12 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   }, [emitWebRtcSignal]);
 
   const getOrCreatePeerConnection = useCallback(
-    (remotePeerId: string, remoteName: string, remoteLocation: string): RTCPeerConnection => {
+    (
+      remotePeerId: string,
+      remoteName: string,
+      remoteLocation: string,
+      skipDefaultTransceivers = false
+    ): RTCPeerConnection => {
       const existingPc = peerConnectionsMapRef.current.get(remotePeerId);
       if (
         existingPc &&
@@ -2150,27 +2188,28 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       peerConnectionRef.current = pc;
       iceRestartAttemptedRef.current.delete(remotePeerId);
 
-      // Configure primary bidirectional transceivers:
-      // Transceiver 0: Audio (sendrecv)
-      // Transceiver 1: Camera Video (sendrecv)
+      // Configure primary bidirectional transceivers when initiating locally;
+      // skip when answering an incoming remote offer so setRemoteDescription creates exact matching mids.
       let audioTr: RTCRtpTransceiver | null = null;
       let cameraTr: RTCRtpTransceiver | null = null;
       const activeStream = localStreamRef.current;
 
-      try {
-        audioTr = pc.addTransceiver(
-          'audio',
-          activeStream ? { direction: 'sendrecv', streams: [activeStream] } : { direction: 'sendrecv' }
-        );
-        cameraTr = pc.addTransceiver(
-          'video',
-          activeStream ? { direction: 'sendrecv', streams: [activeStream] } : { direction: 'sendrecv' }
-        );
-      } catch {
+      if (!skipDefaultTransceivers) {
         try {
-          audioTr = pc.addTransceiver('audio', { direction: 'sendrecv' });
-          cameraTr = pc.addTransceiver('video', { direction: 'sendrecv' });
-        } catch {}
+          audioTr = pc.addTransceiver(
+            'audio',
+            activeStream ? { direction: 'sendrecv', streams: [activeStream] } : { direction: 'sendrecv' }
+          );
+          cameraTr = pc.addTransceiver(
+            'video',
+            activeStream ? { direction: 'sendrecv', streams: [activeStream] } : { direction: 'sendrecv' }
+          );
+        } catch {
+          try {
+            audioTr = pc.addTransceiver('audio', { direction: 'sendrecv' });
+            cameraTr = pc.addTransceiver('video', { direction: 'sendrecv' });
+          } catch {}
+        }
       }
 
       // Attach current live local tracks if available with proper MediaStream association
@@ -2347,18 +2386,13 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
 
       pc.onconnectionstatechange = () => {
         const state = pc.connectionState;
-        if (state === 'connected') {
-          setIsWebRtcConnected(true);
-          setConnectionState((prev) => (prev === 'ended' ? 'ended' : 'connected'));
-          const audioEl = remoteAudioElementsMapRef.current.get(remotePeerId);
-          if (audioEl) {
-            audioEl.muted = false;
-            audioEl.play().catch(() => {});
+        const pendingCleanupTimer = failedCleanupTimersRef.current.get(remotePeerId);
+
+        const cleanupFailedPeer = () => {
+          failedCleanupTimersRef.current.delete(remotePeerId);
+          if (peerConnectionsMapRef.current.get(remotePeerId) === pc) {
+            peerConnectionsMapRef.current.delete(remotePeerId);
           }
-        } else if (state === 'disconnected') {
-          setConnectionState((prev) => (prev === 'ended' ? 'ended' : 'reconnecting'));
-        } else if (state === 'failed' || state === 'closed') {
-          peerConnectionsMapRef.current.delete(remotePeerId);
           remotePeerTracksMapRef.current.delete(remotePeerId);
           remotePeerMediaStreamsMapRef.current.delete(remotePeerId);
           remotePeerScreenStreamsMapRef.current.delete(remotePeerId);
@@ -2373,6 +2407,66 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
             }
             return next;
           });
+        };
+
+        if (state === 'connected' || state === 'connecting') {
+          if (pendingCleanupTimer) {
+            window.clearTimeout(pendingCleanupTimer);
+            failedCleanupTimersRef.current.delete(remotePeerId);
+          }
+          if (state === 'connected') {
+            setIsWebRtcConnected(true);
+            setConnectionState((prev) => (prev === 'ended' ? 'ended' : 'connected'));
+            const audioEl = remoteAudioElementsMapRef.current.get(remotePeerId);
+            if (audioEl) {
+              audioEl.muted = false;
+              audioEl.play().catch(() => {});
+            }
+          }
+        } else if (state === 'disconnected') {
+          setConnectionState((prev) => (prev === 'ended' ? 'ended' : 'reconnecting'));
+        } else if (state === 'failed') {
+          // Give cellular/CGNAT networks a 7s grace window for ICE restart instead of destroying pc immediately
+          setConnectionState((prev) => (prev === 'ended' ? 'ended' : 'reconnecting'));
+          if (!iceRestartAttemptedRef.current.get(remotePeerId)) {
+            iceRestartAttemptedRef.current.set(remotePeerId, true);
+            try {
+              if (typeof pc.restartIce === 'function') {
+                pc.restartIce();
+              }
+              if (pc.signalingState === 'stable' && !makingOfferRef.current.get(remotePeerId)) {
+                makingOfferRef.current.set(remotePeerId, true);
+                pc.createOffer({ iceRestart: true })
+                  .then(async (offer) => {
+                    await pc.setLocalDescription(offer);
+                    emitWebRtcSignal({
+                      type: 'webrtc_offer',
+                      targetPeerId: remotePeerId,
+                      sdp: offer,
+                    });
+                  })
+                  .catch(() => {})
+                  .finally(() => {
+                    makingOfferRef.current.set(remotePeerId, false);
+                  });
+              }
+            } catch {}
+          }
+          if (!pendingCleanupTimer) {
+            const timerId = window.setTimeout(() => {
+              if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+                cleanupFailedPeer();
+              } else {
+                failedCleanupTimersRef.current.delete(remotePeerId);
+              }
+            }, 7000);
+            failedCleanupTimersRef.current.set(remotePeerId, timerId);
+          }
+        } else if (state === 'closed') {
+          if (pendingCleanupTimer) {
+            window.clearTimeout(pendingCleanupTimer);
+          }
+          cleanupFailedPeer();
         }
       };
 
@@ -2434,12 +2528,14 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
             return nextList;
           });
 
+          if (makingOfferRef.current.get(peerId)) return;
           await rtcConfigReadyPromiseRef.current.catch(() => {});
+          if (makingOfferRef.current.get(peerId)) return;
           const pc = getOrCreatePeerConnection(peerId, joinedName, joinedCity);
           const isPrimaryInitiator = localPeerIdRef.current > peerId;
 
           // Only the primary initiator immediately sends the offer to avoid glare collision
-          if (isPrimaryInitiator && pc.signalingState === 'stable') {
+          if (isPrimaryInitiator && pc.signalingState === 'stable' && !makingOfferRef.current.get(peerId)) {
             makingOfferRef.current.set(peerId, true);
             try {
               const offer = await pc.createOffer({
@@ -2477,7 +2573,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
           });
 
           await rtcConfigReadyPromiseRef.current.catch(() => {});
-          const pc = getOrCreatePeerConnection(peerId, joinedName, joinedCity);
+          const pc = getOrCreatePeerConnection(peerId, joinedName, joinedCity, true);
           const isPolite = localPeerIdRef.current < peerId;
           const isMakingOffer = makingOfferRef.current.get(peerId) || false;
           const offerCollision = isMakingOffer || pc.signalingState !== 'stable';
@@ -2501,21 +2597,46 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
             await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
           }
 
-          // Ensure active local camera and microphone tracks are attached before creating answer
+          // Ensure active local camera and microphone tracks attach to the negotiated (mid !== null) transceivers
           const activeStream = localStreamRef.current;
           const camTrack = activeStream?.getVideoTracks().find((t) => t.readyState === 'live') || null;
           const micTrack = activeStream?.getAudioTracks().find((t) => t.readyState === 'live') || null;
-          const trs = typeof pc.getTransceivers === 'function' ? pc.getTransceivers() : [];
+          const rawTrs = typeof pc.getTransceivers === 'function' ? pc.getTransceivers() : [];
+          const hasNegotiatedTrs = rawTrs.some((tr) => tr.mid !== null);
+          if (hasNegotiatedTrs) {
+            rawTrs.forEach((tr) => {
+              if (tr.mid === null && typeof (tr as any).stop === 'function') {
+                try {
+                  (tr as any).stop();
+                } catch {}
+              }
+            });
+          }
+          const activeTrs = rawTrs.filter((tr) => !(tr as any).stopped);
+          const trs = [
+            ...activeTrs.filter((tr) => tr.mid !== null),
+            ...activeTrs.filter((tr) => tr.mid === null),
+          ];
           const audTr = trs.find((tr) => tr.sender.track?.kind === 'audio' || tr.receiver.track?.kind === 'audio');
           const vidTrs = trs.filter((tr) => tr.sender.track?.kind === 'video' || tr.receiver.track?.kind === 'video');
           const camTr = vidTrs[0];
 
           if (micTrack && audTr?.sender) {
             await audTr.sender.replaceTrack(micTrack).catch(() => {});
+            if (activeStream && typeof (audTr.sender as any).setStreams === 'function') {
+              try {
+                (audTr.sender as any).setStreams(activeStream);
+              } catch {}
+            }
             audTr.direction = 'sendrecv';
           }
           if (camTrack && camTr?.sender) {
             await camTr.sender.replaceTrack(camTrack).catch(() => {});
+            if (activeStream && typeof (camTr.sender as any).setStreams === 'function') {
+              try {
+                (camTr.sender as any).setStreams(activeStream);
+              } catch {}
+            }
             camTr.direction = 'sendrecv';
           }
 
@@ -2553,6 +2674,11 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
             }
           }
         } else if (signal.type === 'peer_leave') {
+          const pendingTimer = failedCleanupTimersRef.current.get(peerId);
+          if (pendingTimer) {
+            window.clearTimeout(pendingTimer);
+            failedCleanupTimersRef.current.delete(peerId);
+          }
           const pc = peerConnectionsMapRef.current.get(peerId);
           if (pc) {
             try {
@@ -2708,7 +2834,9 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
 
         const runOffer = async () => {
           try {
+            if (makingOfferRef.current.get(presence.peerId)) return;
             await rtcConfigReadyPromiseRef.current.catch(() => {});
+            if (makingOfferRef.current.get(presence.peerId)) return;
             const currentPc = peerConnectionsMapRef.current.get(presence.peerId);
             if (
               currentPc &&
@@ -2723,14 +2851,19 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
               presence.name || 'Participante',
               presence.location || 'Moçambique'
             );
-            if (pc.signalingState === 'stable') {
+            if (pc.signalingState === 'stable' && !makingOfferRef.current.get(presence.peerId)) {
               makingOfferRef.current.set(presence.peerId, true);
               try {
                 // Ensure senders are synced with current local tracks before generating offer
                 const activeStream = localStreamRef.current;
                 const camTrack = activeStream?.getVideoTracks().find((t) => t.readyState === 'live') || null;
                 const micTrack = activeStream?.getAudioTracks().find((t) => t.readyState === 'live') || null;
-                const trs = typeof pc.getTransceivers === 'function' ? pc.getTransceivers() : [];
+                const rawTrs = typeof pc.getTransceivers === 'function' ? pc.getTransceivers() : [];
+                const activeTrs = rawTrs.filter((tr) => !(tr as any).stopped);
+                const trs = [
+                  ...activeTrs.filter((tr) => tr.mid !== null),
+                  ...activeTrs.filter((tr) => tr.mid === null),
+                ];
                 const audTr = trs.find((tr) => tr.sender.track?.kind === 'audio' || tr.receiver.track?.kind === 'audio');
                 const vidTrs = trs.filter((tr) => tr.sender.track?.kind === 'video' || tr.receiver.track?.kind === 'video');
                 const camTr = vidTrs[0];
@@ -3380,6 +3513,8 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
       } catch {}
       peerConnectionRef.current = null;
     }
+    failedCleanupTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    failedCleanupTimersRef.current.clear();
     peerConnectionsMapRef.current.forEach((pc) => {
       try {
         pc.close();
@@ -3436,7 +3571,16 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     // Case 2: No live audio track yet -> request real microphone via getUserMedia
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setIsMicMuted(true);
-      pushSubtleNotification('Não foi encontrado um microfone disponível.');
+      const isInAppWebView =
+        typeof navigator !== 'undefined' &&
+        /WhatsApp|FBAN|FBAV|Instagram|Line|MicroMessenger/i.test(navigator.userAgent || '');
+      const msg =
+        typeof window !== 'undefined' && window.isSecureContext === false
+          ? mapMediaDeviceErrorToPortuguese(new Error('insecure'), 'microphone')
+          : isInAppWebView
+            ? 'Abra este link no navegador Chrome ou Safari para usar a câmara e o microfone.'
+            : 'Não foi encontrado um microfone disponível.';
+      pushSubtleNotification(msg);
       return;
     }
 

@@ -333,6 +333,10 @@ export function inspectTurnConfigurationDiagnostics(
  * If running in development without Vercel production credentials, reports that production TURN configuration
  * cannot be accessed from this environment without inventing fake credentials.
  */
+const TURN_CLIENT_CACHE_TTL_MS = 4 * 60 * 1000;
+let cachedRuntimeIceServers: RTCIceServer[] | null = null;
+let cachedRuntimeIceExpiresAt = 0;
+
 export async function fetchRuntimeRtcConfiguration(options?: {
   forceRelayOnly?: boolean;
 }): Promise<{
@@ -346,12 +350,28 @@ export async function fetchRuntimeRtcConfiguration(options?: {
     return { rtcConfig: localConfig, diagnostics: localDiag };
   }
 
+  if (
+    !options?.forceRelayOnly &&
+    cachedRuntimeIceServers &&
+    cachedRuntimeIceServers.length > 0 &&
+    Date.now() < cachedRuntimeIceExpiresAt
+  ) {
+    const cachedConfig = buildRtcConfiguration({
+      forceRelayOnly: options?.forceRelayOnly,
+      customIceServers: cachedRuntimeIceServers,
+    });
+    const cachedDiag = inspectTurnConfigurationDiagnostics(cachedConfig, 'vercel_api');
+    if (cachedDiag.turnConfigured) {
+      return { rtcConfig: cachedConfig, diagnostics: cachedDiag };
+    }
+  }
+
   const endpointsToTry = ['/api/turn-ice-servers', '/api/turn-credentials'];
   let upstreamWarning: string | null = null;
   for (const endpoint of endpointsToTry) {
     try {
       const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 5000);
+      const timer = window.setTimeout(() => controller.abort(), 7500);
       const response = await fetch(endpoint, {
         method: 'GET',
         headers: { Accept: 'application/json' },
@@ -376,6 +396,8 @@ export async function fetchRuntimeRtcConfiguration(options?: {
             });
             const runtimeDiag = inspectTurnConfigurationDiagnostics(runtimeConfig, 'vercel_api');
             if (runtimeDiag.turnConfigured) {
+              cachedRuntimeIceServers = rawServers;
+              cachedRuntimeIceExpiresAt = Date.now() + TURN_CLIENT_CACHE_TTL_MS;
               return { rtcConfig: runtimeConfig, diagnostics: runtimeDiag };
             }
           }
