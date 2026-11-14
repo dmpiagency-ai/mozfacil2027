@@ -121,26 +121,50 @@ export default async function handler(req, res) {
 
   if (meteredDomain && meteredSecretKey && typeof fetch === 'function') {
     try {
-      const endpoint = `https://${meteredDomain.replace(/^https?:\/\//, '')}/api/v1/turn/credentials?apiKey=${encodeURIComponent(meteredSecretKey)}`;
-      const response = await fetch(endpoint, { method: 'GET' });
+      const cleanDomain = meteredDomain.replace(/^https?:\/\//, '').replace(/\/+$/, '');
+      const endpoint = `https://${cleanDomain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(meteredSecretKey)}`;
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 3500) : null;
+      const response = await fetch(endpoint, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      if (timer) clearTimeout(timer);
       if (response.ok) {
         const dynamicServers = await response.json();
         if (Array.isArray(dynamicServers) && dynamicServers.length > 0) {
-          const merged = [...DEFAULT_STUN_SERVERS, ...dynamicServers];
+          const merged = [...DEFAULT_STUN_SERVERS];
+          for (const srv of dynamicServers) {
+            if (!srv || !srv.urls) continue;
+            const urls = Array.isArray(srv.urls) ? srv.urls : [srv.urls];
+            const isDuplicateStun =
+              urls.length === 1 &&
+              typeof urls[0] === 'string' &&
+              /^stuns?:/i.test(urls[0]) &&
+              merged.some((m) => m.urls === urls[0]);
+            if (!isDuplicateStun) {
+              merged.push(srv);
+            }
+          }
           const turnCount = merged.filter((s) =>
-            typeof s.urls === 'string' ? /^turns?:/i.test(s.urls) : false
+            typeof s.urls === 'string'
+              ? /^turns?:/i.test(s.urls)
+              : Array.isArray(s.urls) && s.urls.some((u) => /^turns?:/i.test(String(u)))
           ).length;
-          return res.status(200).json({
-            iceServers: merged,
-            diagnostics: {
-              turnConfigured: turnCount > 0,
-              totalIceUrlCount: merged.length,
-              turnUrlCount: turnCount,
-              hasCredentials: true,
-              vercelEnv: env.VERCEL_ENV || env.NODE_ENV || 'production',
-              credentialMode: 'ephemeral_rest_api',
-            },
-          });
+          if (turnCount > 0) {
+            return res.status(200).json({
+              iceServers: merged,
+              diagnostics: {
+                turnConfigured: true,
+                totalIceUrlCount: merged.length,
+                turnUrlCount: turnCount,
+                hasCredentials: true,
+                vercelEnv: env.VERCEL_ENV || env.NODE_ENV || 'production',
+                credentialMode: 'ephemeral_rest_api',
+              },
+            });
+          }
         }
       }
     } catch {

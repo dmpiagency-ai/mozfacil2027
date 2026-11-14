@@ -347,6 +347,7 @@ export async function fetchRuntimeRtcConfiguration(options?: {
   }
 
   const endpointsToTry = ['/api/turn-ice-servers', '/api/turn-credentials'];
+  let upstreamWarning: string | null = null;
   for (const endpoint of endpointsToTry) {
     try {
       const controller = new AbortController();
@@ -382,17 +383,21 @@ export async function fetchRuntimeRtcConfiguration(options?: {
       } else {
         try {
           const errData = await response.json();
-          if (errData && errData.error) {
-            localDiag = {
-              ...localDiag,
-              configurationWarning: `[${errData.code || 'METERED_INFO'}] ${errData.error}`,
-            };
+          if (errData && errData.error && !upstreamWarning) {
+            upstreamWarning = `[${errData.code || `HTTP_${response.status}`}] ${errData.error}`;
           }
         } catch {}
       }
     } catch {
       // Continue to next endpoint or return localDiag
     }
+  }
+
+  if (upstreamWarning && !localDiag.turnConfigured) {
+    localDiag = {
+      ...localDiag,
+      configurationWarning: upstreamWarning,
+    };
   }
 
   return { rtcConfig: localConfig, diagnostics: localDiag };
@@ -1818,27 +1823,49 @@ export function subscribeToWebRtcSignalsInFirestore(
   const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   if (!cleanCode) return () => {};
   const processedSignalIds = new Set<string>();
-  const mountedAtMs = Date.now() - 90_000;
+  const initialCutoffMs = Date.now() - 5 * 60_000;
+  let initialSnapshotHandled = false;
 
   try {
     const colRef = collection(db, 'meetingRooms', cleanCode, 'signals');
     return onSnapshot(
       colRef,
       (snap) => {
+        const isLiveUpdate = initialSnapshotHandled;
+        initialSnapshotHandled = true;
+
         snap.docChanges().forEach((change) => {
           if (change.type !== 'added') return;
           const data = change.doc.data() as MeetingWebRtcSignal;
           if (!data || !data.id || processedSignalIds.has(data.id)) return;
           if (data.senderPeerId === localPeerId) return;
-          if (data.targetPeerId && data.targetPeerId !== '*' && data.targetPeerId !== localPeerId) {
-            return;
-          }
+
           const createdMs = extractTimestampMillis(data.createdAt);
-          if (createdMs !== null && createdMs < mountedAtMs) {
+          if (data.targetPeerId && data.targetPeerId !== '*' && data.targetPeerId !== localPeerId) {
+            // Opportunistically clean up very old targeted signals (>10 min) for others
+            if (!isLiveUpdate && createdMs !== null && createdMs < Date.now() - 10 * 60_000) {
+              deleteDoc(change.doc.ref).catch(() => {});
+            }
             return;
           }
+
+          // Only apply age cutoff on initial backlog; never drop live signals arrived after mount (avoids mobile clock skew drops)
+          if (!isLiveUpdate && createdMs !== null && createdMs < initialCutoffMs) {
+            if (data.targetPeerId === localPeerId) {
+              deleteDoc(change.doc.ref).catch(() => {});
+            }
+            return;
+          }
+
           processedSignalIds.add(data.id);
           onSignal(data);
+
+          // Clean up targeted signal after delivery so Firestore signals collection stays lean
+          if (data.targetPeerId === localPeerId) {
+            window.setTimeout(() => {
+              deleteDoc(change.doc.ref).catch(() => {});
+            }, 8000);
+          }
         });
       },
       () => {}

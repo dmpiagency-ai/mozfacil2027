@@ -56,16 +56,28 @@ export const MeetingPresentationCanvas: React.FC<MeetingPresentationCanvasProps>
   const activeSlide = slides[currentSlideIndex] || slides[0];
 
   useEffect(() => {
-    if (screenVideoRef.current && screenStream) {
-      screenVideoRef.current.srcObject = screenStream;
-      screenVideoRef.current.play().catch(() => {});
+    const videoEl = screenVideoRef.current;
+    if (!videoEl) return;
+    if (screenStream) {
+      if (videoEl.srcObject !== screenStream) {
+        videoEl.srcObject = screenStream;
+      }
+      videoEl.play().catch(() => {});
+    } else if (videoEl.srcObject !== null) {
+      videoEl.srcObject = null;
     }
   }, [screenStream, isScreenSharing, stageMode]);
 
   useEffect(() => {
-    if (cameraStageVideoRef.current && activeCameraStream) {
-      cameraStageVideoRef.current.srcObject = activeCameraStream;
-      cameraStageVideoRef.current.play().catch(() => {});
+    const videoEl = cameraStageVideoRef.current;
+    if (!videoEl) return;
+    if (activeCameraStream) {
+      if (videoEl.srcObject !== activeCameraStream) {
+        videoEl.srcObject = activeCameraStream;
+      }
+      videoEl.play().catch(() => {});
+    } else if (videoEl.srcObject !== null) {
+      videoEl.srcObject = null;
     }
   }, [activeCameraStream, stageMode, cameraFacingMode]);
 
