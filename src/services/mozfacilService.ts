@@ -3265,6 +3265,205 @@ export async function updateSingleCompanyServiceAvailability(params: {
 }
 
 /**
+ * Parses a comma, semicolon, or line-separated list of product/service names
+ * entered in the OFF (unavailable products) field (e.g., "Gasolina, Gasóleo").
+ */
+export function parseUnavailableProductNames(rawInput: string): string[] {
+  if (!rawInput || typeof rawInput !== 'string') return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const part of rawInput.split(/[,;\n]+/)) {
+    const cleaned = part.trim();
+    if (cleaned.length >= 2) {
+      const norm = cleaned
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      if (!seen.has(norm)) {
+        seen.add(norm);
+        result.push(cleaned);
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Saves or updates one or more products as OFF ('unavailable') in `company_services`
+ * for an existing company so that intelligent search does not present those products
+ * to researchers.
+ */
+export async function saveCompanyCatalogOffProducts(params: {
+  companyId: string;
+  ownerId: string;
+  publicationStatus: PublicationStatus;
+  productNamesRaw: string;
+  reasonNote?: string;
+  existingServices?: CompanyService[];
+}): Promise<number> {
+  const names = parseUnavailableProductNames(params.productNamesRaw);
+  if (names.length === 0) return 0;
+
+  const compId = sanitizeId(params.companyId);
+  const existingList = params.existingServices || [];
+  const batch = writeBatch(db);
+  const reasonDesc = clampStr(
+    params.reasonNote?.trim() || 'Produto indisponível / sem stock na loja (OFF)',
+    VALIDATION_LIMITS.SERVICE_DESC_MAX,
+    'Produto indisponível / sem stock na loja (OFF)'
+  );
+
+  names.forEach((productName, idx) => {
+    const normTarget = productName
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+    const matchedExisting = existingList.find((srv) => {
+      const srvName = (srv.serviceName || srv.name || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+      return srvName === normTarget;
+    });
+
+    if (matchedExisting) {
+      const srvRef = doc(db, 'company_services', sanitizeId(matchedExisting.id));
+      batch.update(srvRef, {
+        availabilityStatus: 'unavailable',
+        description: params.reasonNote?.trim()
+          ? reasonDesc
+          : clampStr(
+              matchedExisting.description || reasonDesc,
+              VALIDATION_LIMITS.SERVICE_DESC_MAX,
+              reasonDesc
+            ),
+        conditions: 'OFF - Produto indisponível na loja',
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const srvId = sanitizeId(`csrv_${compId}_off_${Date.now()}_${idx}`);
+      const srvRef = doc(db, 'company_services', srvId);
+      batch.set(srvRef, {
+        id: srvId,
+        companyId: compId,
+        ownerId: sanitizeId(params.ownerId),
+        serviceName: clampStr(productName, VALIDATION_LIMITS.SERVICE_NAME_MAX, productName),
+        description: reasonDesc,
+        conditions: 'OFF - Produto indisponível na loja',
+        price: 0,
+        hasFixedPrice: false,
+        deliveryMethod: 'both',
+        availabilityStatus: 'unavailable',
+        publicationStatus: params.publicationStatus,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  });
+
+  await batch.commit();
+  return names.length;
+}
+
+/**
+ * Evaluates whether a company matches a researcher's search query while respecting
+ * ON ('available') and OFF ('unavailable') product catalog entries.
+ * - If the search query matches a product marked OFF ('unavailable') at this company
+ *   (e.g., a gas station marked "Gasolina" as OFF), the company is EXCLUDED from results
+ *   so the platform/AI never presents unavailable products to the researcher.
+ * - If the search query matches a product marked ON ('available') at this company,
+ *   the company is INCLUDED even if the product name is not in the company tradeName.
+ */
+export function evaluateCompanySearchWithProductAvailability(params: {
+  company: CompanyProfile;
+  companyServices: CompanyService[];
+  searchQuery: string;
+}): boolean {
+  const rawQuery = (params.searchQuery || '').trim();
+  if (!rawQuery) return true;
+
+  const normalizeText = (val: string) =>
+    (val || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+
+  const queryNorm = normalizeText(rawQuery);
+  if (!queryNorm) return true;
+
+  const queryTokens = queryNorm.split(/\s+/).filter((t) => t.length >= 2);
+  const servicesForCompany = (params.companyServices || []).filter(
+    (s) => s.companyId === params.company.id
+  );
+
+  const availableServices = servicesForCompany.filter(
+    (s) => s.availabilityStatus === 'available'
+  );
+  const unavailableServices = servicesForCompany.filter(
+    (s) => s.availabilityStatus === 'unavailable'
+  );
+
+  // 1. Check if the researcher is searching for a product that this company explicitly marked as OFF ('unavailable')
+  const matchesUnavailableProduct = unavailableServices.some((srv) => {
+    const srvNameNorm = normalizeText(srv.serviceName || srv.name || '');
+    if (!srvNameNorm) return false;
+    if (srvNameNorm.includes(queryNorm) || queryNorm.includes(srvNameNorm)) {
+      return true;
+    }
+    return queryTokens.some(
+      (tok) => tok.length >= 3 && srvNameNorm.split(/\s+/).some((w) => w.includes(tok) || tok.includes(w))
+    );
+  });
+
+  const matchesAvailableProduct = availableServices.some((srv) => {
+    const srvNameNorm = normalizeText(srv.serviceName || srv.name || '');
+    const srvDescNorm = normalizeText(srv.description || '');
+    if (!srvNameNorm) return false;
+    if (
+      srvNameNorm.includes(queryNorm) ||
+      queryNorm.includes(srvNameNorm) ||
+      (srvDescNorm && srvDescNorm.includes(queryNorm))
+    ) {
+      return true;
+    }
+    return queryTokens.some(
+      (tok) => tok.length >= 3 && srvNameNorm.split(/\s+/).some((w) => w.includes(tok) || tok.includes(w))
+    );
+  });
+
+  // If the searched product is marked OFF (unavailable) and not superseded by an available entry, hide this company for this query
+  if (matchesUnavailableProduct && !matchesAvailableProduct) {
+    return false;
+  }
+
+  // If an ON (available) product matches the search query, present this company to the researcher
+  if (matchesAvailableProduct) {
+    return true;
+  }
+
+  // Standard company metadata matching
+  const c = params.company;
+  const nameA = normalizeText(c.tradeName || c.displayName || '');
+  const nameB = normalizeText(c.legalName || c.officialName || '');
+  const categoryNorm = normalizeText(c.primaryCategoryName || '');
+  const locationNorm = normalizeText(
+    `${c.province || ''} ${c.district || ''} ${c.neighborhood || ''}`
+  );
+  const nuitStr = (c.nuit || '').toLowerCase();
+
+  return (
+    nameA.includes(queryNorm) ||
+    nameB.includes(queryNorm) ||
+    categoryNorm.includes(queryNorm) ||
+    locationNorm.includes(queryNorm) ||
+    nuitStr.includes(queryNorm)
+  );
+}
+
+
+/**
  * Administrator company publication moderation: approve, reject, suspend, reactivate.
  */
 export async function adminSetCompanyPublicationStatus(params: {

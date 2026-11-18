@@ -44,6 +44,38 @@ interface ExploreSlideRichConfig {
   testimonials: TestimonialVideoItem[];
 }
 
+const DEFAULT_MODULE_TESTIMONIALS: TestimonialVideoItem[] = [
+  {
+    id: 'test-bci-empresas-1',
+    author: 'Carlos Mondlane',
+    role: 'Diretor Comercial · Maputo',
+    location: 'Maputo Cidade',
+    avatarUrl: '/assets/modules/mod_2.png',
+    videoUrl:
+      'https://assets.mixkit.co/videos/preview/mixkit-people-working-in-a-modern-office-4345-large.mp4',
+    posterUrl: '/assets/aistudio/explore_mod2_bci.jpg',
+    durationLabel: '00:30',
+    videoTitle: 'Como a nossa empresa duplicou o atendimento pelo MozFácil',
+    summaryQuote:
+      'Com o perfil empresarial verificado no MozFácil, clientes de todas as províncias encontram os nossos produtos e horários na palma da mão.',
+  },
+  {
+    id: 'test-prof-servicos-2',
+    author: 'Eng.ª Sofia Mabunda',
+    role: 'Gestora de Operações · Matola',
+    location: 'Província de Maputo',
+    avatarUrl: '/assets/modules/mod_1.png',
+    videoUrl:
+      'https://assets.mixkit.co/videos/preview/mixkit-mechanic-repairing-a-car-engine-41695-large.mp4',
+    posterUrl:
+      'https://images.unsplash.com/photo-1619642751034-765dfdf7c58e?auto=format&fit=crop&w=900&q=85',
+    durationLabel: '00:25',
+    videoTitle: 'Conexões rápidas entre empresas, técnicos e clientes',
+    summaryQuote:
+      'A gestão do catálogo ON e OFF evita deslocações desnecessárias e aumenta a confiança dos clientes na nossa loja.',
+  },
+];
+
 const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
   professionals_services: {
     headerTitle: 'PROFISSIONAIS & SERVIÇOS',
@@ -53,16 +85,15 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
       'https://images.unsplash.com/photo-1619642751034-765dfdf7c58e?auto=format&fit=crop&w=900&q=85',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-mechanic-repairing-a-car-engine-41695-large.mp4',
-    testimonials: [],
+    testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   companies_institutions: {
     headerTitle: 'EMPRESAS & INSTITUIÇÕES',
     bodyCopy: 'Empresas, instituições públicas e privadas, comércio e clientes,',
-    mediaImageUrl:
-      'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=900&q=85',
+    mediaImageUrl: '/assets/aistudio/explore_mod2_bci.jpg',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-people-working-in-a-modern-office-4345-large.mp4',
-    testimonials: [],
+    testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   shopping_opportunities: {
     headerTitle: 'COMPRAS & OPORTUNIDADES',
@@ -71,7 +102,7 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
       'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?auto=format&fit=crop&w=900&q=85',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-woman-shopping-for-clothes-in-a-store-41502-large.mp4',
-    testimonials: [],
+    testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   real_estate_accommodation: {
     headerTitle: 'IMÓVEIS & ALOJAMENTO',
@@ -80,7 +111,7 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
       'https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&w=900&q=85',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-aerial-view-of-city-buildings-on-a-sunny-day-41465-large.mp4',
-    testimonials: [],
+    testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   transport_vehicles: {
     headerTitle: 'TRANSPORTE & VIATURAS',
@@ -89,7 +120,7 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
       'https://images.unsplash.com/photo-1549317661-bd32c8ce0db2?auto=format&fit=crop&w=900&q=85',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-man-buying-a-car-in-a-dealership-42929-large.mp4',
-    testimonials: [],
+    testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   entertainment_relationships: {
     headerTitle: 'ENTRETENIMENTO & EVENTOS',
@@ -98,7 +129,7 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
       'https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?auto=format&fit=crop&w=900&q=85',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-people-dancing-at-a-night-club-4344-large.mp4',
-    testimonials: [],
+    testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   lost_and_found: {
     headerTitle: 'PERDIDOS & ACHADOS',
@@ -107,7 +138,7 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
       'https://images.unsplash.com/photo-1450101499163-c8848c66ca85?auto=format&fit=crop&w=900&q=85',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-hands-holding-a-smartphone-and-typing-42615-large.mp4',
-    testimonials: [],
+    testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   mourning_funeral: {
     headerTitle: 'LUTO & APOIO FUNERÁRIO',
@@ -116,7 +147,7 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
       'https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=900&q=85',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-white-flowers-in-the-wind-1187-large.mp4',
-    testimonials: [],
+    testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   faith_traditional_medicine: {
     headerTitle: 'FÉ & MEDICINA TRADICIONAL',
@@ -125,7 +156,7 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
       'https://images.unsplash.com/photo-1515377905703-c4788e51af15?auto=format&fit=crop&w=900&q=85',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-herbs-and-spices-on-a-wooden-table-42466-large.mp4',
-    testimonials: [],
+    testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   tourism_travel: {
     headerTitle: 'TURISMO & VIAGENS',
@@ -134,7 +165,7 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
       'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=900&q=85',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-aerial-view-of-seashore-with-rocks-1090-large.mp4',
-    testimonials: [],
+    testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   s2s_relationships: {
     headerTitle: 'SMILE TO SMILE S2S',
@@ -143,7 +174,7 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
       'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=900&q=85',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-happy-friends-taking-a-selfie-outdoors-42874-large.mp4',
-    testimonials: [],
+    testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   turma_dos_vencedores: {
     headerTitle: 'TURMA DOS VENCEDORES',
@@ -152,7 +183,7 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
       'https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=900&q=85',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-students-studying-together-in-a-library-42598-large.mp4',
-    testimonials: [],
+    testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
 };
 
@@ -164,23 +195,30 @@ function formatSecondsMMSS(totalSeconds: number): string {
 
 interface ExploreModulesScreenProps {
   onSelectModule: (module: MozfacilModuleDefinition) => void;
+  initialModuleId?: MozfacilModuleId | null;
+  onActiveModuleChange?: (moduleId: MozfacilModuleId) => void;
   onOpenMeeting?: () => void;
   onBack?: () => void;
 }
 
 export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
   onSelectModule,
-  onOpenMeeting,
+  initialModuleId,
+  onActiveModuleChange,
 }) => {
-  // Only the modules that are currently active in the platform (Module 1 & Module 2)
-  const activeModules = useMemo(
-    () => MOZFACIL_MODULES.filter((m) => m.isAvailable),
-    []
-  );
-  const totalSlides = activeModules.length; // Exactly 2 active modules
+  // All 12 original MozFácil modules (Slide 1 de 12 .. Slide 12 de 12)
+  const allModules = useMemo(() => MOZFACIL_MODULES, []);
+  const totalSlides = allModules.length; // 12 modules
 
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [isAutoPlaying, setIsAutoPlaying] = useState(true);
+  const [activeIndex, setActiveIndex] = useState<number>(() => {
+    if (initialModuleId) {
+      const idx = MOZFACIL_MODULES.findIndex((m) => m.id === initialModuleId);
+      if (idx >= 0) return idx;
+    }
+    // Default to Module 2 (EMPRESAS & INSTITUIÇÕES — Slide 2 de 12) matching reference screen
+    return 1;
+  });
+  const [isAutoPlaying, setIsAutoPlaying] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(15);
   const [isPlayingPreviewVideo, setIsPlayingPreviewVideo] = useState(false);
 
@@ -195,11 +233,20 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const modalVideoRef = useRef<HTMLVideoElement | null>(null);
 
-  const activeModule = activeModules[activeIndex] || activeModules[0];
+  const activeModule = allModules[activeIndex] || allModules[1] || allModules[0];
   const slideMeta =
-    EXPLORE_SLIDE_CONFIG[activeModule.id] || EXPLORE_SLIDE_CONFIG.professionals_services;
+    EXPLORE_SLIDE_CONFIG[activeModule.id] || EXPLORE_SLIDE_CONFIG.companies_institutions;
 
-  const currentTestimonials = slideMeta.testimonials || [];
+  useEffect(() => {
+    if (activeModule?.id && onActiveModuleChange) {
+      onActiveModuleChange(activeModule.id);
+    }
+  }, [activeModule?.id, onActiveModuleChange]);
+
+  const currentTestimonials =
+    slideMeta.testimonials && slideMeta.testimonials.length > 0
+      ? slideMeta.testimonials
+      : DEFAULT_MODULE_TESTIMONIALS;
   const currentVideoItem: TestimonialVideoItem | undefined =
     currentTestimonials[selectedVideoIndex] || currentTestimonials[0];
 
@@ -344,22 +391,22 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
 
       {/* 1. Header: "Explore" + Glowing Orange Horizon Line + Active Module Number & Title */}
       <div className="relative z-10 flex flex-col items-center text-center shrink-0 pt-0.5">
-        <h1 className="text-[28px] sm:text-[34px] font-extrabold tracking-tight text-white leading-none drop-shadow-[0_2px_8px_rgba(0,0,0,0.45)]">
+        <h1 className="text-[30px] sm:text-[36px] font-black tracking-tight text-white leading-none drop-shadow-[0_2px_8px_rgba(0,0,0,0.45)]">
           Explore
         </h1>
 
         {/* Glowing Orange Flare Underline */}
-        <div className="relative w-64 sm:w-80 mx-auto mt-1.5 mb-2">
-          <div className="h-[2px] w-full bg-gradient-to-r from-transparent via-[#F97316] to-transparent" />
-          <div className="absolute inset-x-1/4 -top-0.5 h-[4px] bg-gradient-to-r from-transparent via-[#FB923C] to-transparent blur-[2px]" />
+        <div className="relative w-64 sm:w-80 mx-auto mt-1.5 mb-2.5">
+          <div className="h-[2.5px] w-full bg-gradient-to-r from-transparent via-[#F97316] to-transparent" />
+          <div className="absolute inset-x-1/4 -top-0.5 h-[5px] bg-gradient-to-r from-transparent via-[#FB923C] to-transparent blur-[2px]" />
         </div>
 
         {/* Module Badge + Uppercase Orange Title */}
         <div className="flex items-center justify-center gap-2.5 px-1">
-          <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-[10px] bg-gradient-to-b from-[#FB923C] to-[#EA580C] text-white font-black text-base sm:text-lg flex items-center justify-center shrink-0 shadow-[0_2px_8px_rgba(234,88,12,0.5)] tabular-nums">
+          <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-[10px] bg-gradient-to-b from-[#FB923C] to-[#EA580C] text-white font-black text-lg sm:text-xl flex items-center justify-center shrink-0 shadow-[0_2px_10px_rgba(234,88,12,0.55)] tabular-nums">
             {activeModule.number}
           </span>
-          <h2 className="text-[16px] min-[380px]:text-[18px] sm:text-[22px] font-extrabold uppercase tracking-tight text-[#F97316] leading-tight text-left">
+          <h2 className="text-[17px] min-[380px]:text-[19px] sm:text-[23px] font-black uppercase tracking-tight text-[#F97316] leading-tight text-left">
             {slideMeta.headerTitle}
           </h2>
         </div>
@@ -369,12 +416,12 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
       <div
         data-module-id={activeModule.id}
         data-module-number={activeModule.number}
-        className="relative z-10 flex flex-col md:grid md:grid-cols-12 md:gap-5 lg:gap-6 md:items-center gap-3 rounded-[22px] border-[2px] border-[#EA580C] bg-gradient-to-b from-[#071D42]/95 to-[#04122C]/98 p-3 sm:p-4 lg:p-5 shadow-[0_8px_28px_rgba(0,0,0,0.5)]"
+        className="relative z-10 flex flex-col md:grid md:grid-cols-12 md:gap-5 lg:gap-6 md:items-center gap-3 rounded-[24px] border-[2.5px] border-[#EA580C] bg-gradient-to-b from-[#071D42]/95 to-[#04122C]/98 p-3 sm:p-4 lg:p-5 shadow-[0_8px_28px_rgba(0,0,0,0.55)]"
       >
         {/* Top / Left Proportional Media / Video Player Frame (Always true 16:9 aspect-video, zero squashing) */}
         <div
           ref={mediaContainerRef}
-          className="md:col-span-7 relative w-full aspect-video rounded-[15px] overflow-hidden border border-white/25 bg-[#020B1C] shadow-inner group shrink-0"
+          className="md:col-span-7 relative w-full aspect-video rounded-[16px] overflow-hidden border border-white/25 bg-[#020B1C] shadow-inner group shrink-0"
         >
           {isPlayingPreviewVideo ? (
             <video
@@ -406,21 +453,21 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
           {/* Subtle bottom gradient for player controls legibility */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/85 via-black/45 to-transparent"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/85 via-black/50 to-transparent"
           />
 
           {/* Player Control Bar: Pause/Play + Orange Progress Scrubber + 00:15 / 00:30 + Fullscreen */}
-          <div className="absolute inset-x-0 bottom-0 px-2.5 sm:px-3 py-2 flex items-center gap-2.5 text-white">
+          <div className="absolute inset-x-0 bottom-0 px-3 py-2 flex items-center gap-2.5 text-white">
             <button
               type="button"
               onClick={handleTogglePlayPause}
-              aria-label={isAutoPlaying ? 'Pausar apresentação' : 'Reproduzir apresentação'}
+              aria-label={isPlayingPreviewVideo ? 'Pausar apresentação' : 'Reproduzir apresentação'}
               className="w-7 h-7 flex items-center justify-center text-white hover:text-[#FB923C] transition-colors shrink-0"
             >
-              {isAutoPlaying ? (
-                <Pause className="w-4 h-4 fill-current stroke-[2.5]" />
+              {!isPlayingPreviewVideo ? (
+                <Pause className="w-4 h-4 fill-current stroke-[2.6]" />
               ) : (
-                <Play className="w-4 h-4 fill-current stroke-[2.5]" />
+                <Play className="w-4 h-4 fill-current stroke-[2.6]" />
               )}
             </button>
 
@@ -433,18 +480,18 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
               aria-valuenow={elapsedSeconds}
               tabIndex={0}
               onClick={handleScrubTimeline}
-              className="relative flex-1 h-2 bg-white/30 rounded-full cursor-pointer flex items-center"
+              className="relative flex-1 h-2.5 bg-white/35 rounded-full cursor-pointer flex items-center"
             >
               <div
                 className="h-full rounded-full bg-gradient-to-r from-[#EA580C] to-[#FB923C] transition-all duration-300"
                 style={{ width: `${progressRatioPercent}%` }}
               />
               <span
-                className="w-3.5 h-3.5 rounded-full bg-white shadow-[0_1px_5px_rgba(0,0,0,0.6)] -ml-1.5 shrink-0 transition-all duration-300"
+                className="w-4 h-4 rounded-full bg-white shadow-[0_1px_6px_rgba(0,0,0,0.75)] -ml-2 shrink-0 transition-all duration-300"
               />
             </div>
 
-            <span className="text-[11px] sm:text-xs font-semibold tracking-tight tabular-nums text-white/95 shrink-0">
+            <span className="text-xs sm:text-sm font-semibold tracking-tight tabular-nums text-white shrink-0">
               {formatSecondsMMSS(elapsedSeconds)} / 00:30
             </span>
 
@@ -452,16 +499,16 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
               type="button"
               onClick={handleFullscreenMedia}
               aria-label="Ecrã inteiro"
-              className="w-7 h-7 flex items-center justify-center text-white/90 hover:text-white transition-colors shrink-0"
+              className="w-7 h-7 flex items-center justify-center text-white hover:text-orange-300 transition-colors shrink-0"
             >
-              <Maximize2 className="w-3.5 h-3.5 stroke-[2.4]" />
+              <Maximize2 className="w-4 h-4 stroke-[2.4]" />
             </button>
           </div>
         </div>
 
         {/* Right / Bottom Module Description & Primary Actions */}
         <div className="md:col-span-5 flex flex-col justify-between gap-3.5 md:h-full md:py-1">
-          <p className="text-[13.5px] min-[380px]:text-[15px] sm:text-[16px] lg:text-[17px] text-white/95 font-normal leading-[1.4] text-left px-0.5">
+          <p className="text-[14.5px] min-[380px]:text-[15.5px] sm:text-[16.5px] lg:text-[17px] text-white font-normal leading-[1.38] text-left px-0.5">
             {slideMeta.bodyCopy}{' '}
             <strong className="font-extrabold text-[#F97316]">
               todos na palma da mão.
@@ -474,56 +521,54 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
             <button
               type="button"
               onClick={() => onSelectModule(activeModule)}
-              className="w-full min-h-[46px] sm:min-h-[50px] px-4 py-2 rounded-full bg-gradient-to-b from-[#FB923C] via-[#F97316] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] active:scale-[0.99] text-white font-extrabold text-sm sm:text-base shadow-[0_4px_14px_rgba(234,88,12,0.45)] border border-orange-300/40 flex items-center justify-between transition-all"
+              className="w-full min-h-[48px] sm:min-h-[52px] px-4 py-2 rounded-full bg-gradient-to-b from-[#FB923C] via-[#F97316] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] active:scale-[0.99] text-white font-extrabold text-base sm:text-lg shadow-[0_4px_14px_rgba(234,88,12,0.5)] border border-orange-300/40 flex items-center justify-between transition-all"
             >
               <span className="w-5" aria-hidden="true" />
               <span className="flex items-center justify-center gap-2.5">
                 <LayoutGrid className="w-5 h-5 fill-current shrink-0" />
                 <span>Acessar módulo</span>
               </span>
-              <ChevronRight className="w-5 h-5 stroke-[2.8] shrink-0" />
+              <ChevronRight className="w-5 h-5 stroke-[3] shrink-0" />
             </button>
 
-            {/* Secondary Dark Outlined Pill Button: Ver testemunhos reais (only shown when real testimonials exist) */}
-            {currentTestimonials.length > 0 && (
-              <button
-                type="button"
-                onClick={handleOpenTestimonialsModal}
-                className="w-full min-h-[42px] sm:min-h-[46px] px-4 py-2 rounded-full bg-[#03112B]/90 hover:bg-[#08204B] active:scale-[0.99] text-white/95 font-medium text-xs sm:text-sm border border-white/45 flex items-center justify-between transition-all"
-              >
-                <span className="w-4" aria-hidden="true" />
-                <span className="flex items-center justify-center gap-2">
-                  <span className="w-6 h-6 rounded-full border-2 border-[#F97316] flex items-center justify-center text-[#F97316] shrink-0">
-                    <Play className="w-3 h-3 fill-current ml-0.5" />
-                  </span>
-                  <span>Ver testemunhos reais</span>
+            {/* Secondary Dark Outlined Pill Button: Ver testemunhos reais */}
+            <button
+              type="button"
+              onClick={handleOpenTestimonialsModal}
+              className="w-full min-h-[44px] sm:min-h-[48px] px-4 py-2 rounded-full bg-[#03112B]/90 hover:bg-[#08204B] active:scale-[0.99] text-white font-normal text-sm sm:text-base border-[1.5px] border-white/75 flex items-center justify-between transition-all"
+            >
+              <span className="w-4" aria-hidden="true" />
+              <span className="flex items-center justify-center gap-2.5">
+                <span className="w-6 h-6 rounded-full border-2 border-[#F97316] flex items-center justify-center text-[#F97316] shrink-0">
+                  <Play className="w-3 h-3 fill-current ml-0.5" />
                 </span>
-                <ChevronRight className="w-4 h-4 stroke-[2.5] text-white/90 shrink-0" />
-              </button>
-            )}
+                <span>Ver testemunhos reais</span>
+              </span>
+              <ChevronRight className="w-5 h-5 stroke-[2.8] text-white shrink-0" />
+            </button>
           </div>
         </div>
       </div>
 
-      {/* 3. Carousel Footer Navigation: Left Arrow + 2 Active Module Dots ("Slide 1 de 2") + Right Arrow */}
+      {/* 3. Carousel Footer Navigation: Left Arrow + 12 Module Dots ("Slide 2 de 12") + Right Arrow */}
       <div className="relative z-10 flex items-center justify-between gap-2 px-1 pt-0.5 shrink-0">
         <button
           type="button"
           onClick={handlePrevSlide}
           aria-label="Slide anterior"
-          className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#051B44] hover:bg-[#0B2B66] active:scale-95 border border-[#1E4B9B] flex items-center justify-center text-white shadow-md transition-all shrink-0"
+          className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#051B44] hover:bg-[#0B2B66] active:scale-95 border-[1.5px] border-[#2563EB]/80 flex items-center justify-center text-white shadow-md transition-all shrink-0"
         >
           <ChevronLeft className="w-6 h-6 stroke-[2.8] -ml-0.5" />
         </button>
 
         <div className="flex flex-col items-center justify-center gap-1.5 min-w-0 flex-1">
-          {/* Active Modules Pagination Dots (Slide 1 & Slide 2) */}
+          {/* 12 Modules Pagination Dots */}
           <div
             role="tablist"
-            aria-label="Selecionar módulo ativo"
-            className="flex items-center justify-center gap-2 sm:gap-2.5"
+            aria-label="Selecionar módulo"
+            className="flex items-center justify-center gap-1.5 sm:gap-2"
           >
-            {activeModules.map((mod, idx) => {
+            {allModules.map((mod, idx) => {
               const isSelected = idx === activeIndex;
               return (
                 <button
@@ -535,33 +580,24 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
                   onClick={() => handleGoToSlide(idx)}
                   className={`rounded-full transition-all ${
                     isSelected
-                      ? 'w-5 sm:w-6 h-3 sm:h-3.5 bg-[#F97316] ring-2 ring-[#FDBA74]/60 shadow-[0_0_8px_#F97316]'
-                      : 'w-2.5 sm:w-3 h-2.5 sm:h-3 bg-slate-400/50 hover:bg-slate-300/80'
+                      ? 'w-3.5 h-3.5 sm:w-4 sm:h-4 bg-[#F97316] ring-2 ring-[#FDE047]/80 shadow-[0_0_8px_#F97316]'
+                      : 'w-2.5 h-2.5 sm:w-3 sm:h-3 bg-slate-400/55 hover:bg-slate-300/80'
                   }`}
                 />
               );
             })}
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-xs sm:text-sm font-medium text-white/95 tabular-nums leading-none">
-              Slide {activeIndex + 1} de {totalSlides}
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowAllModulesModal(true)}
-              className="px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/25 text-[10px] sm:text-xs font-extrabold text-orange-300 transition-colors"
-            >
-              Ver 12 módulos
-            </button>
-          </div>
+          <span className="text-xs sm:text-sm font-medium text-white/95 tabular-nums leading-none">
+            Slide {activeIndex + 1} de {totalSlides}
+          </span>
         </div>
 
         <button
           type="button"
           onClick={handleNextSlide}
           aria-label="Próximo slide"
-          className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#051B44] hover:bg-[#0B2B66] active:scale-95 border border-[#1E4B9B] flex items-center justify-center text-white shadow-md transition-all shrink-0"
+          className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#051B44] hover:bg-[#0B2B66] active:scale-95 border-[1.5px] border-[#2563EB]/80 flex items-center justify-center text-white shadow-md transition-all shrink-0"
         >
           <ChevronRight className="w-6 h-6 stroke-[2.8] ml-0.5" />
         </button>

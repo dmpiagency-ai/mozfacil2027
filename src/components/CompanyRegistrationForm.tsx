@@ -55,7 +55,9 @@ import {
 } from '../data/mozambiqueLocations';
 import {
   SaveCompanyPayload,
+  parseUnavailableProductNames,
   proposeOrSelectCompanyCategory,
+  saveCompanyCatalogOffProducts,
   saveCompanyProfileComplete,
 } from '../services/mozfacilService';
 import {
@@ -484,6 +486,10 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
   const [tempServiceName, setTempServiceName] = useState('');
   const [tempServiceDesc, setTempServiceDesc] = useState('');
   const [tempServicePrice, setTempServicePrice] = useState('');
+  const [unavailableProductsInput, setUnavailableProductsInput] = useState('');
+  const [unavailableReasonInput, setUnavailableReasonInput] = useState('');
+  const [offProductsSavedFeedback, setOffProductsSavedFeedback] = useState<string | null>(null);
+  const [isSavingOffProducts, setIsSavingOffProducts] = useState<boolean>(false);
 
   // Section 7: Assinatura declarativa do responsável
   const [responsibleSignature, setResponsibleSignature] = useState(
@@ -847,6 +853,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
   // Services List handlers with individual ON/OFF availability toggle
   const handleAddService = () => {
     if (!tempServiceName.trim()) return;
+    setOffProductsSavedFeedback(null);
     setServicesList((prev) => [
       ...prev,
       {
@@ -862,7 +869,83 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
     setTempServicePrice('');
   };
 
+  const handleSaveUnavailableProducts = async () => {
+    setErrorMessage(null);
+    setOffProductsSavedFeedback(null);
+    const parsedNames = parseUnavailableProductNames(unavailableProductsInput);
+    if (parsedNames.length === 0) {
+      setErrorMessage(
+        'Descreva pelo menos um produto que não existe ou está indisponível na loja (ex: Gasolina).'
+      );
+      return;
+    }
+
+    const reasonText =
+      unavailableReasonInput.trim() || 'Produto indisponível / sem stock na loja (OFF)';
+
+    setServicesList((prev) => {
+      const next = [...prev];
+      parsedNames.forEach((prodName) => {
+        const normTarget = prodName
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase();
+        const existingIdx = next.findIndex(
+          (item) =>
+            item.name
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .toLowerCase()
+              .trim() === normTarget
+        );
+        if (existingIdx >= 0) {
+          next[existingIdx] = {
+            ...next[existingIdx],
+            availabilityStatus: 'unavailable',
+            description: unavailableReasonInput.trim()
+              ? reasonText
+              : next[existingIdx].description || reasonText,
+          };
+        } else {
+          next.push({
+            name: prodName,
+            description: reasonText,
+            basePrice: 0,
+            availabilityStatus: 'unavailable',
+            displayOrder: next.length + 1,
+          });
+        }
+      });
+      return next;
+    });
+
+    if (initialCompany?.id) {
+      setIsSavingOffProducts(true);
+      try {
+        await saveCompanyCatalogOffProducts({
+          companyId: initialCompany.id,
+          ownerId: initialCompany.ownerId || currentUserId,
+          publicationStatus: initialCompany.publicationStatus || 'draft',
+          productNamesRaw: unavailableProductsInput,
+          reasonNote: unavailableReasonInput,
+          existingServices: initialServices,
+        });
+      } catch (err) {
+        console.warn('Aviso ao sincronizar produtos OFF imediatamente:', err);
+      } finally {
+        setIsSavingOffProducts(false);
+      }
+    }
+
+    setUnavailableProductsInput('');
+    setUnavailableReasonInput('');
+    setOffProductsSavedFeedback(
+      `Informação OFF guardada (${parsedNames.join(', ')}). Estes produtos ficam marcados como indisponíveis e não serão apresentados ao pesquisador.`
+    );
+  };
+
   const handleToggleServiceAvailability = (index: number) => {
+    setOffProductsSavedFeedback(null);
     setServicesList((prev) =>
       prev.map((item, idx) =>
         idx === index
@@ -1105,6 +1188,53 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
           ? `Mediante agendamento (${workingDaysSummary.trim() || 'Segunda a Sábado'})`
           : workingDaysSummary.trim() || 'Segunda-feira a Sábado';
 
+      const mergedServicesForSave = [...servicesList];
+      if (tempServiceName.trim()) {
+        mergedServicesForSave.push({
+          name: tempServiceName.trim(),
+          description: tempServiceDesc.trim() || undefined,
+          basePrice: tempServicePrice ? Number(tempServicePrice) : undefined,
+          availabilityStatus: 'available',
+          displayOrder: mergedServicesForSave.length + 1,
+        });
+      }
+      const pendingOffNames = parseUnavailableProductNames(unavailableProductsInput);
+      if (pendingOffNames.length > 0) {
+        const pendingReason =
+          unavailableReasonInput.trim() || 'Produto indisponível / sem stock na loja (OFF)';
+        pendingOffNames.forEach((offName) => {
+          const normTarget = offName
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase();
+          const existingIdx = mergedServicesForSave.findIndex(
+            (item) =>
+              item.name
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toLowerCase()
+                .trim() === normTarget
+          );
+          if (existingIdx >= 0) {
+            mergedServicesForSave[existingIdx] = {
+              ...mergedServicesForSave[existingIdx],
+              availabilityStatus: 'unavailable',
+              description: unavailableReasonInput.trim()
+                ? pendingReason
+                : mergedServicesForSave[existingIdx].description || pendingReason,
+            };
+          } else {
+            mergedServicesForSave.push({
+              name: offName,
+              description: pendingReason,
+              basePrice: 0,
+              availabilityStatus: 'unavailable',
+              displayOrder: mergedServicesForSave.length + 1,
+            });
+          }
+        });
+      }
+
       const payload: SaveCompanyPayload = {
         companyId: initialCompany?.id,
         ownerId: activeOwnerId,
@@ -1140,22 +1270,27 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
         hasGps,
         latitude: latitude ? parseFloat(latitude) : 0,
         longitude: longitude ? parseFloat(longitude) : 0,
-        operationalState: catalogEnabled ? operationalState : 'off',
+        operationalState,
         workingDaysSummary: resolvedWorkingSummary,
         openingTime: resolvedOpeningTime,
         closingTime: resolvedClosingTime,
         publicationStatus: effectiveTargetStatus,
-        services: catalogEnabled
-          ? servicesList.map((s) => ({
-              serviceName: s.name,
-              description: s.description || '',
-              conditions: '',
-              price: s.basePrice || 0,
-              hasFixedPrice: Boolean(s.basePrice),
-              deliveryMethod: 'both' as const,
-              availabilityStatus: s.availabilityStatus,
-            }))
-          : [],
+        services: mergedServicesForSave.map((s) => ({
+          serviceName: s.name,
+          description:
+            s.description ||
+            (s.availabilityStatus === 'unavailable'
+              ? 'Produto indisponível / sem stock na loja (OFF)'
+              : ''),
+          conditions:
+            s.availabilityStatus === 'unavailable'
+              ? 'OFF - Produto indisponível na loja'
+              : '',
+          price: s.basePrice || 0,
+          hasFixedPrice: Boolean(s.basePrice),
+          deliveryMethod: 'both' as const,
+          availabilityStatus: s.availabilityStatus,
+        })),
         schedules: schedules.map((sch) => ({
           dayOfWeek: sch.dayOfWeek,
           dayLabel: sch.dayLabel,
@@ -2253,10 +2388,13 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                 <div className="inline-flex items-center p-1 rounded-full bg-slate-100 border border-slate-200">
                   <button
                     type="button"
-                    onClick={() => setCatalogEnabled(true)}
+                    onClick={() => {
+                      setCatalogEnabled(true);
+                      setOffProductsSavedFeedback(null);
+                    }}
                     className={`min-h-[36px] px-4 py-1 rounded-full text-xs font-extrabold transition-all ${
                       catalogEnabled
-                        ? 'bg-white text-slate-900 shadow-xs'
+                        ? 'bg-emerald-600 text-white shadow-xs'
                         : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
@@ -2264,10 +2402,13 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                   </button>
                   <button
                     type="button"
-                    onClick={() => setCatalogEnabled(false)}
+                    onClick={() => {
+                      setCatalogEnabled(false);
+                      setOffProductsSavedFeedback(null);
+                    }}
                     className={`min-h-[36px] px-4 py-1 rounded-full text-xs font-extrabold transition-all ${
                       !catalogEnabled
-                        ? 'bg-white text-slate-900 shadow-xs'
+                        ? 'bg-[#EA580C] text-white shadow-xs'
                         : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
@@ -2276,15 +2417,18 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                 </div>
               </div>
 
-              {catalogEnabled && (
+              {catalogEnabled ? (
                 <div className="space-y-3">
-                  <div>
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-block px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold">
                       Catálogo activo
                     </span>
+                    <span className="text-xs text-slate-500 font-medium">
+                      Registe os produtos e serviços disponíveis na loja (ON)
+                    </span>
                   </div>
 
-                  {/* Add Product / Service to Catalog */}
+                  {/* Add Available (ON) Product / Service to Catalog */}
                   <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       <input
@@ -2319,60 +2463,154 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                         </button>
                       </div>
                     </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-block px-3 py-1 rounded-full bg-orange-100 text-[#C2410C] border border-orange-200 text-xs font-extrabold">
+                      OFF — Produtos em falta ou indisponíveis na loja
+                    </span>
+                  </div>
 
-                    {servicesList.length > 0 && (
-                      <div className="space-y-2 pt-2">
-                        {servicesList.map((srv, idx) => {
-                          const isItemOn = srv.availabilityStatus === 'available';
-                          return (
-                            <div
-                              key={idx}
-                              className="p-3 rounded-2xl bg-white border border-slate-200 flex items-center justify-between gap-2"
-                            >
-                              <div className="min-w-0 flex-1">
-                                <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                                  <Package className="w-3.5 h-3.5 text-[#0D316E] shrink-0" />
-                                  <span className="truncate">{srv.name}</span>
-                                </div>
-                                {srv.description && (
-                                  <div className="text-slate-500 text-[11px] truncate">
-                                    {srv.description}
-                                  </div>
-                                )}
-                                {srv.basePrice != null && srv.basePrice > 0 && (
-                                  <div className="text-emerald-700 font-bold text-[11px]">
-                                    {srv.basePrice} MT
-                                  </div>
-                                )}
-                              </div>
+                  {/* Describe Unavailable (OFF) Products so Search/AI does not show them */}
+                  <div className="p-3.5 sm:p-4 rounded-2xl bg-orange-50/70 border border-orange-200 space-y-3 text-xs">
+                    <p className="text-slate-700 leading-relaxed font-medium">
+                      Descreva abaixo os produtos que <strong>não existem ou estão sem stock na loja</strong> no momento (por exemplo, numa bomba de combustível coloque <strong>Gasolina</strong>). Ao salvar esta informação em <strong>OFF</strong>, o sistema e a pesquisa inteligente não apresentam esses produtos ao pesquisador.
+                    </p>
 
-                              <div className="flex items-center gap-2 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleServiceAvailability(idx)}
-                                  className={`px-3 py-1 rounded-full text-[11px] font-extrabold transition-all ${
-                                    isItemOn
-                                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                      : 'bg-slate-200 text-slate-600'
-                                  }`}
-                                >
-                                  {isItemOn ? 'ON' : 'OFF'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveService(idx)}
-                                  className="text-red-600 hover:text-red-800 p-1"
-                                  aria-label="Remover item"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        value={unavailableProductsInput}
+                        onChange={(e) => setUnavailableProductsInput(e.target.value)}
+                        placeholder="Produto(s) que não existem na loja (ex: Gasolina)"
+                        className="w-full min-h-[44px] px-3.5 py-2 text-xs sm:text-sm rounded-full border border-orange-300 bg-white text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#EA580C]"
+                      />
+                      <input
+                        type="text"
+                        value={unavailableReasonInput}
+                        onChange={(e) => setUnavailableReasonInput(e.target.value)}
+                        placeholder="Observação opcional (ex: Esgotado hoje / Em reposição)"
+                        className="w-full min-h-[44px] px-3.5 py-2 text-xs sm:text-sm rounded-full border border-orange-200 bg-white text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#EA580C]"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-500">
+                        Pode separar vários produtos por vírgula (ex: Gasolina, Gasóleo).
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isSavingOffProducts}
+                        onClick={handleSaveUnavailableProducts}
+                        className="min-h-[42px] px-5 py-2 bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-60 text-white rounded-full font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        <span>
+                          {isSavingOffProducts
+                            ? 'A salvar informação OFF...'
+                            : 'Salvar informação OFF'}
+                        </span>
+                      </button>
+                    </div>
+
+                    {offProductsSavedFeedback && (
+                      <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>{offProductsSavedFeedback}</span>
                       </div>
                     )}
                   </div>
+                </div>
+              )}
+
+              {/* Unified Catalog Items List (Visible in both ON and OFF modes) */}
+              {servicesList.length > 0 && (
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                  <div className="flex items-center justify-between text-[11px] font-extrabold text-slate-600 px-1">
+                    <span>
+                      Produtos e serviços registados ({servicesList.length})
+                    </span>
+                    <span>
+                      Disponíveis (ON):{' '}
+                      {servicesList.filter((s) => s.availabilityStatus === 'available').length} · Indisponíveis (OFF):{' '}
+                      {servicesList.filter((s) => s.availabilityStatus === 'unavailable').length}
+                    </span>
+                  </div>
+
+                  {servicesList.map((srv, idx) => {
+                    const isItemOn = srv.availabilityStatus === 'available';
+                    return (
+                      <div
+                        key={idx}
+                        className={`p-3 rounded-2xl border flex items-center justify-between gap-2 transition-colors ${
+                          isItemOn
+                            ? 'bg-white border-slate-200'
+                            : 'bg-orange-50/60 border-orange-200'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                            <Package
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isItemOn ? 'text-[#0D316E]' : 'text-[#EA580C]'
+                              }`}
+                            />
+                            <span className="truncate">{srv.name}</span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                isItemOn
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-orange-100 text-[#C2410C]'
+                              }`}
+                            >
+                              {isItemOn
+                                ? 'Disponível na loja'
+                                : 'OFF · Indisponível (Oculto na pesquisa)'}
+                            </span>
+                          </div>
+                          {srv.description && (
+                            <div className="text-slate-500 text-[11px] truncate mt-0.5">
+                              {srv.description}
+                            </div>
+                          )}
+                          {isItemOn && srv.basePrice != null && srv.basePrice > 0 && (
+                            <div className="text-emerald-700 font-bold text-[11px]">
+                              {srv.basePrice} MT
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleServiceAvailability(idx)}
+                            title={
+                              isItemOn
+                                ? 'Clique para marcar como OFF (indisponível na loja)'
+                                : 'Clique para marcar como ON (disponível na loja)'
+                            }
+                            className={`px-3 py-1 rounded-full text-[11px] font-extrabold transition-all ${
+                              isItemOn
+                                ? 'bg-emerald-600 text-white shadow-xs'
+                                : 'bg-[#EA580C] text-white shadow-xs'
+                            }`}
+                          >
+                            {isItemOn ? 'ON' : 'OFF'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveService(idx)}
+                            className="text-red-600 hover:text-red-800 p-1"
+                            aria-label="Remover item"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

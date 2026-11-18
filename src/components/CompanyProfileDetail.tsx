@@ -51,6 +51,7 @@ import {
 import {
   createOrGetReferralLink,
   recordVideoView,
+  saveCompanyCatalogOffProducts,
   updateCompanyOperationalState,
   updateSingleCompanyServiceAvailability,
 } from '../services/mozfacilService';
@@ -102,6 +103,11 @@ export const CompanyProfileDetail: React.FC<CompanyProfileDetailProps> = ({
   const [showAllDetailsExpanded, setShowAllDetailsExpanded] = useState(false);
   const [isUpdatingState, setIsUpdatingState] = useState(false);
   const [updatingServiceId, setUpdatingServiceId] = useState<string | null>(null);
+  const [catalogQuickMode, setCatalogQuickMode] = useState<'on' | 'off'>('on');
+  const [quickOffProductsText, setQuickOffProductsText] = useState('');
+  const [quickOffReasonText, setQuickOffReasonText] = useState('');
+  const [isSavingQuickOff, setIsSavingQuickOff] = useState(false);
+  const [quickOffSavedNotice, setQuickOffSavedNotice] = useState<string | null>(null);
   const [companyRatingSummary, setCompanyRatingSummary] =
     useState<EntityRatingSummary | null>(null);
 
@@ -304,6 +310,32 @@ export const CompanyProfileDetail: React.FC<CompanyProfileDetailProps> = ({
       });
     } finally {
       setUpdatingServiceId(null);
+    }
+  };
+
+  const handleSaveQuickOffProducts = async () => {
+    if (!canManage || isSavingQuickOff) return;
+    setQuickOffSavedNotice(null);
+    if (!quickOffProductsText.trim()) return;
+    setIsSavingQuickOff(true);
+    try {
+      const count = await saveCompanyCatalogOffProducts({
+        companyId: company.id,
+        ownerId: company.ownerId,
+        publicationStatus: company.publicationStatus,
+        productNamesRaw: quickOffProductsText,
+        reasonNote: quickOffReasonText,
+        existingServices: services,
+      });
+      if (count > 0) {
+        setQuickOffProductsText('');
+        setQuickOffReasonText('');
+        setQuickOffSavedNotice(
+          'Informação OFF guardada com sucesso! Estes produtos em falta não serão apresentados nas pesquisas.'
+        );
+      }
+    } finally {
+      setIsSavingQuickOff(false);
     }
   };
 
@@ -808,65 +840,164 @@ export const CompanyProfileDetail: React.FC<CompanyProfileDetailProps> = ({
           </div>
         </div>
 
-        {/* Services / Departments Section */}
+        {/* Services / Departments & Product Availability (ON / OFF) Section */}
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs divide-y divide-slate-200 overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setShowServicesDetail((prev) => !prev)}
-            className="w-full p-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 transition-colors"
-          >
-            <div className="flex items-center gap-2">
+          <div className="p-3.5 flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setShowServicesDetail((prev) => !prev)}
+              className="flex items-center gap-2 text-left hover:opacity-90 transition-opacity"
+            >
               <Briefcase className="w-5 h-5 text-[#1E4B9B]" />
               <span className="font-extrabold text-[#0D316E] text-xs sm:text-sm">
-                Serviços e Departamentos ({services.length})
+                Serviços e Produtos da Loja ({services.length})
               </span>
-            </div>
-            {showServicesDetail ? (
-              <ChevronDown className="w-4 h-4 text-slate-400" />
-            ) : (
-              <ChevronRight className="w-4 h-4 text-slate-400" />
+              {showServicesDetail ? (
+                <ChevronDown className="w-4 h-4 text-slate-400" />
+              ) : (
+                <ChevronRight className="w-4 h-4 text-slate-400" />
+              )}
+            </button>
+
+            {canManage && (
+              <div className="inline-flex items-center p-0.5 rounded-full bg-slate-100 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCatalogQuickMode('on');
+                    setShowServicesDetail(true);
+                    setQuickOffSavedNotice(null);
+                  }}
+                  className={`px-3 py-1 rounded-full text-[11px] font-extrabold transition-all ${
+                    catalogQuickMode === 'on'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  ON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCatalogQuickMode('off');
+                    setShowServicesDetail(true);
+                    setQuickOffSavedNotice(null);
+                  }}
+                  className={`px-3 py-1 rounded-full text-[11px] font-extrabold transition-all ${
+                    catalogQuickMode === 'off'
+                      ? 'bg-[#EA580C] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  OFF
+                </button>
+              </div>
             )}
-          </button>
+          </div>
 
           {showServicesDetail && (
-            <div className="p-3.5 space-y-2 bg-slate-50/50">
-              {services.length > 0 ? (
-                services.map((srv) => (
-                  <div
-                    key={srv.id}
-                    className="p-3 rounded-xl bg-white border border-slate-200 shadow-xs flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <h4 className="font-extrabold text-[#0D316E] text-xs sm:text-sm">
-                        {srv.name || srv.serviceName}
-                      </h4>
-                      {srv.description && (
-                        <p className="text-xs text-slate-600 line-clamp-1">{srv.description}</p>
-                      )}
-                      {(srv.basePrice || srv.price) ? (
-                        <span className="text-[11px] font-bold text-emerald-700 mt-0.5 inline-block">
-                          {srv.basePrice || srv.price} MT
-                        </span>
-                      ) : null}
-                    </div>
-
+            <div className="p-3.5 space-y-3 bg-slate-50/50">
+              {canManage && catalogQuickMode === 'off' && (
+                <div className="p-3 rounded-xl bg-orange-50/80 border border-orange-200 space-y-2.5 text-xs">
+                  <div className="font-extrabold text-[#C2410C]">
+                    OFF — Indicar produtos que não existem ou estão sem stock na loja
+                  </div>
+                  <p className="text-slate-700 leading-relaxed">
+                    Descreva os produtos em falta na loja (ex: <strong>Gasolina</strong>) e salve para que a pesquisa inteligente não apresente esses produtos ao pesquisador.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={quickOffProductsText}
+                      onChange={(e) => setQuickOffProductsText(e.target.value)}
+                      placeholder="Produto(s) em falta na loja (ex: Gasolina)"
+                      className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-orange-300 bg-white text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#EA580C]"
+                    />
+                    <input
+                      type="text"
+                      value={quickOffReasonText}
+                      onChange={(e) => setQuickOffReasonText(e.target.value)}
+                      placeholder="Observação opcional (ex: Esgotado no momento)"
+                      className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-orange-200 bg-white text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#EA580C]"
+                    />
+                  </div>
+                  <div className="flex justify-end">
                     <button
                       type="button"
-                      disabled={!canManage || updatingServiceId === srv.id}
-                      onClick={() => handleToggleService(srv)}
-                      className={`px-2.5 py-1 rounded-md text-[11px] font-extrabold shrink-0 transition-opacity ${
-                        srv.availabilityStatus === 'available'
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-slate-400 text-white'
-                      } ${canManage ? 'cursor-pointer hover:opacity-90' : 'cursor-default'}`}
+                      disabled={isSavingQuickOff || !quickOffProductsText.trim()}
+                      onClick={handleSaveQuickOffProducts}
+                      className="min-h-[36px] px-4 py-1.5 rounded-lg bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-60 text-white font-extrabold text-xs transition-colors"
                     >
-                      {srv.availabilityStatus === 'available' ? 'ON' : 'OFF'}
+                      {isSavingQuickOff ? 'A salvar...' : 'Salvar informação OFF'}
                     </button>
                   </div>
-                ))
+                  {quickOffSavedNotice && (
+                    <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold text-[11px]">
+                      {quickOffSavedNotice}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {services.length > 0 ? (
+                services.map((srv) => {
+                  const isSrvAvailable = srv.availabilityStatus === 'available';
+                  return (
+                    <div
+                      key={srv.id}
+                      className={`p-3 rounded-xl border shadow-xs flex items-center justify-between gap-3 ${
+                        isSrvAvailable
+                          ? 'bg-white border-slate-200'
+                          : 'bg-orange-50/50 border-orange-200'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <h4 className="font-extrabold text-[#0D316E] text-xs sm:text-sm">
+                            {srv.name || srv.serviceName}
+                          </h4>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                              isSrvAvailable
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-orange-100 text-[#C2410C]'
+                            }`}
+                          >
+                            {isSrvAvailable
+                              ? 'Disponível na loja'
+                              : 'Indisponível na loja (OFF)'}
+                          </span>
+                        </div>
+                        {srv.description && (
+                          <p className="text-xs text-slate-600 line-clamp-1 mt-0.5">
+                            {srv.description}
+                          </p>
+                        )}
+                        {isSrvAvailable && (srv.basePrice || srv.price) ? (
+                          <span className="text-[11px] font-bold text-emerald-700 mt-0.5 inline-block">
+                            {srv.basePrice || srv.price} MT
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!canManage || updatingServiceId === srv.id}
+                        onClick={() => handleToggleService(srv)}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-extrabold shrink-0 transition-opacity ${
+                          isSrvAvailable
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-[#EA580C] text-white'
+                        } ${canManage ? 'cursor-pointer hover:opacity-90' : 'cursor-default'}`}
+                      >
+                        {isSrvAvailable ? 'ON' : 'OFF'}
+                      </button>
+                    </div>
+                  );
+                })
               ) : (
                 <div className="text-xs text-slate-500 py-2">
-                  Nenhum serviço ou departamento individual registado neste perfil.
+                  Nenhum produto ou serviço individual registado neste perfil.
                 </div>
               )}
             </div>

@@ -629,6 +629,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
   const [pipWidth, setPipWidth] = useState<number>(108);
   const [isPipDragging, setIsPipDragging] = useState(false);
   const [isPipResizing, setIsPipResizing] = useState(false);
+  const [isLocalPipVisible, setIsLocalPipVisible] = useState(true);
   const [focusedPeerId, setFocusedPeerId] = useState<string | null>(null);
   const [isGridViewMode, setIsGridViewMode] = useState(false);
   const [remoteCardWidths, setRemoteCardWidths] = useState<Record<string, number>>({});
@@ -3669,6 +3670,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     }
 
     // Turn camera ON -> request real camera stream and update UI only if successful
+    setIsLocalPipVisible(true);
     await initOrUpdateCamera(cameraFacingMode, meeting.isTxovaMode);
   };
 
@@ -5160,197 +5162,232 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
 
                 {/* ========================================================= */}
                 {/* QUADRADINHO MÓVEL E REDIMENSIONÁVEL PROPORCIONALMENTE     */}
-                {/* (VOCÊ / INUX - Proporção 3:4 fixa para nunca achatar!)    */}
+                {/* (VOCÊ / INUX - Com botão X para fechar e botão para       */}
+                {/* habilitar de novo a qualquer momento)                     */}
                 {/* ========================================================= */}
-                <div
-                  ref={pipCardRef}
-                  onPointerDown={handlePipPointerDown}
-                  onPointerMove={handlePipPointerMove}
-                  onPointerUp={handlePipPointerUpOrCancel}
-                  onPointerCancel={handlePipPointerUpOrCancel}
-                  style={{
-                    width: `${pipWidth}px`,
-                    height: `${pipHeight}px`,
-                    aspectRatio: '3 / 4',
-                    ...(pipPosition
-                      ? {
-                          left: `${pipPosition.x}px`,
-                          top: `${pipPosition.y}px`,
-                        }
-                      : {
-                          right: '10px',
-                          top: '10px',
-                        }),
-                  }}
-                  className={`absolute z-30 touch-none rounded-2xl ${
-                    isPipDragging
-                      ? 'cursor-grabbing scale-[1.02] shadow-[0_14px_34px_rgba(0,0,0,0.65)]'
-                      : isPipResizing
-                        ? 'shadow-[0_14px_34px_rgba(249,115,22,0.45)]'
-                        : 'cursor-grab transition-[box-shadow,transform] duration-150'
-                  } overflow-hidden bg-[#0E1626]/95 border-2 shadow-2xl flex flex-col justify-between ${
-                    micVolumeLevel > 15
-                      ? 'border-emerald-400 shadow-[0_0_16px_rgba(16,185,129,0.45)]'
-                      : isVideoEnabled || isPipResizing
-                        ? 'border-[#F97316]'
-                        : 'border-white/30'
-                  }`}
-                >
-                  {/* Tracinho de cima interativo: Arraste ou toque para redimensionar proporcionalmente (3:4) */}
+                {isLocalPipVisible ? (
                   <div
-                    role="button"
-                    tabIndex={0}
-                    data-no-drag="true"
-                    onClick={(ev) => ev.stopPropagation()}
-                    onPointerDown={handlePipResizePointerDown}
-                    onPointerMove={handlePipResizePointerMove}
-                    onPointerUp={(ev) => handlePipResizePointerUpOrCancel(ev, true)}
-                    onPointerCancel={(ev) => handlePipResizePointerUpOrCancel(ev, false)}
-                    title="Arraste ou toque no tracinho para ajustar proporcionalmente o tamanho sem achatar o vídeo"
-                    className="absolute top-0 inset-x-0 z-30 pt-1.5 pb-2.5 flex flex-col items-center justify-center group cursor-ns-resize touch-none select-none focus:outline-none"
+                    ref={pipCardRef}
+                    onPointerDown={handlePipPointerDown}
+                    onPointerMove={handlePipPointerMove}
+                    onPointerUp={handlePipPointerUpOrCancel}
+                    onPointerCancel={handlePipPointerUpOrCancel}
+                    style={{
+                      width: `${pipWidth}px`,
+                      height: `${pipHeight}px`,
+                      aspectRatio: '3 / 4',
+                      ...(pipPosition
+                        ? {
+                            left: `${pipPosition.x}px`,
+                            top: `${pipPosition.y}px`,
+                          }
+                        : {
+                            right: '10px',
+                            top: '10px',
+                          }),
+                    }}
+                    className={`absolute z-30 touch-none rounded-2xl ${
+                      isPipDragging
+                        ? 'cursor-grabbing scale-[1.02] shadow-[0_14px_34px_rgba(0,0,0,0.65)]'
+                        : isPipResizing
+                          ? 'shadow-[0_14px_34px_rgba(249,115,22,0.45)]'
+                          : 'cursor-grab transition-[box-shadow,transform] duration-150'
+                    } overflow-hidden bg-[#0E1626]/95 border-2 shadow-2xl flex flex-col justify-between ${
+                      micVolumeLevel > 15
+                        ? 'border-emerald-400 shadow-[0_0_16px_rgba(16,185,129,0.45)]'
+                        : isVideoEnabled || isPipResizing
+                          ? 'border-[#F97316]'
+                          : 'border-white/30'
+                    }`}
                   >
-                    <span
-                      className={`${
-                        isPipResizing || isLargePip
-                          ? 'w-10 h-1.5 bg-[#F97316]'
-                          : 'w-7 h-1.5 bg-white/70 group-hover:bg-[#F97316]'
-                      } rounded-full shadow-md transition-all group-hover:scale-110`}
-                    />
-                  </div>
-
-                  {/* Canto inferior de redimensionamento proporcional (3:4) */}
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    data-no-drag="true"
-                    onClick={(ev) => ev.stopPropagation()}
-                    onPointerDown={handlePipResizePointerDown}
-                    onPointerMove={handlePipResizePointerMove}
-                    onPointerUp={(ev) => handlePipResizePointerUpOrCancel(ev, false)}
-                    onPointerCancel={(ev) => handlePipResizePointerUpOrCancel(ev, false)}
-                    title="Arraste para redimensionar proporcionalmente (3:4)"
-                    className="absolute bottom-0 right-0 z-30 w-6 h-6 flex items-end justify-end p-1 cursor-nwse-resize touch-none select-none group"
-                  >
-                    <span className="w-2.5 h-2.5 border-r-2 border-b-2 border-white/60 group-hover:border-[#F97316] rounded-br-sm transition-colors" />
-                  </div>
-
-                  {isVideoEnabled && localStream ? (
-                    <video
-                      ref={bindLocalVideoPreview}
-                      autoPlay
-                      playsInline
-                      muted
-                      onClick={() => {
-                        if (pipDragRef.current.moved || pipResizeRef.current.moved) return;
-                        if (remoteParticipantCards.length > 0) {
-                          setIsGridViewMode(false);
-                          setFocusedPeerId((prev) =>
-                            prev === '__local__'
-                              ? remoteParticipantCards[0]?.peerId || null
-                              : '__local__'
-                          );
-                        }
-                      }}
-                      className={`w-full h-full object-cover ${
-                        cameraFacingMode === 'user' ? 'scale-x-[-1]' : ''
-                      }`}
-                    />
-                  ) : (
+                    {/* Tracinho de cima interativo: Arraste ou toque para redimensionar proporcionalmente (3:4) */}
                     <div
-                      onClick={() => {
-                        if (pipDragRef.current.moved || pipResizeRef.current.moved) return;
-                        handleToggleVideo();
-                      }}
-                      title="Arraste o cartão para mover, use o tracinho superior para redimensionar proporcionalmente, ou toque para ativar a câmara"
-                      className="w-full h-full flex flex-col items-center justify-center p-2 bg-gradient-to-b from-[#17233B] to-[#0E1626] hover:from-[#1E2E4D] transition-colors gap-1.5"
+                      role="button"
+                      tabIndex={0}
+                      data-no-drag="true"
+                      onClick={(ev) => ev.stopPropagation()}
+                      onPointerDown={handlePipResizePointerDown}
+                      onPointerMove={handlePipResizePointerMove}
+                      onPointerUp={(ev) => handlePipResizePointerUpOrCancel(ev, true)}
+                      onPointerCancel={(ev) => handlePipResizePointerUpOrCancel(ev, false)}
+                      title="Arraste ou toque no tracinho para ajustar proporcionalmente o tamanho sem achatar o vídeo"
+                      className="absolute top-0 inset-x-7 z-30 pt-1.5 pb-2.5 flex flex-col items-center justify-center group cursor-ns-resize touch-none select-none focus:outline-none"
                     >
-                      {localProfilePhotoUrl ? (
-                        <img
-                          src={localProfilePhotoUrl}
-                          alt={localSlot.name}
-                          className={`${
-                            isLargePip ? 'w-16 h-16' : 'w-10 h-10 sm:w-12 sm:h-12'
-                          } rounded-full object-cover border-2 border-[#F97316] shadow-md pointer-events-none transition-all`}
-                        />
-                      ) : (
-                        <div
-                          className={`${
-                            isLargePip
-                              ? 'w-16 h-16 text-base sm:text-lg'
-                              : 'w-10 h-10 sm:w-12 sm:h-12 text-xs sm:text-sm'
-                          } rounded-full bg-gradient-to-br from-[#EA580C] to-[#F97316] border border-white/80 flex items-center justify-center text-white font-black shadow-md pointer-events-none transition-all`}
-                        >
-                          {localSlot.name.slice(0, 2).toUpperCase()}
-                        </div>
-                      )}
                       <span
                         className={`${
-                          isLargePip ? 'text-xs' : 'text-[9px]'
-                        } font-bold text-slate-300 leading-tight text-center pointer-events-none`}
-                      >
-                        {isLargePip ? `${localSlot.name} (Você)` : 'Você'}
-                      </span>
+                          isPipResizing || isLargePip
+                            ? 'w-10 h-1.5 bg-[#F97316]'
+                            : 'w-7 h-1.5 bg-white/70 group-hover:bg-[#F97316]'
+                        } rounded-full shadow-md transition-all group-hover:scale-110`}
+                      />
                     </div>
-                  )}
 
-                  {/* Top badges inside local PiP: Hand Raised or Switch Camera */}
-                  <div className="absolute top-3.5 inset-x-2 z-20 flex items-center justify-between pointer-events-none">
-                    {isHandRaised ? (
-                      <span className="px-1.5 py-0.5 rounded-md bg-[#F97316] text-white text-[9px] font-bold flex items-center gap-0.5 shadow">
-                        <Hand className="w-2.5 h-2.5" />
-                      </span>
+                    {/* Canto inferior de redimensionamento proporcional (3:4) */}
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      data-no-drag="true"
+                      onClick={(ev) => ev.stopPropagation()}
+                      onPointerDown={handlePipResizePointerDown}
+                      onPointerMove={handlePipResizePointerMove}
+                      onPointerUp={(ev) => handlePipResizePointerUpOrCancel(ev, false)}
+                      onPointerCancel={(ev) => handlePipResizePointerUpOrCancel(ev, false)}
+                      title="Arraste para redimensionar proporcionalmente (3:4)"
+                      className="absolute bottom-0 right-0 z-30 w-6 h-6 flex items-end justify-end p-1 cursor-nwse-resize touch-none select-none group"
+                    >
+                      <span className="w-2.5 h-2.5 border-r-2 border-b-2 border-white/60 group-hover:border-[#F97316] rounded-br-sm transition-colors" />
+                    </div>
+
+                    {isVideoEnabled && localStream ? (
+                      <video
+                        ref={bindLocalVideoPreview}
+                        autoPlay
+                        playsInline
+                        muted
+                        onClick={() => {
+                          if (pipDragRef.current.moved || pipResizeRef.current.moved) return;
+                          if (remoteParticipantCards.length > 0) {
+                            setIsGridViewMode(false);
+                            setFocusedPeerId((prev) =>
+                              prev === '__local__'
+                                ? remoteParticipantCards[0]?.peerId || null
+                                : '__local__'
+                            );
+                          }
+                        }}
+                        className={`w-full h-full object-cover ${
+                          cameraFacingMode === 'user' ? 'scale-x-[-1]' : ''
+                        }`}
+                      />
                     ) : (
-                      <span />
+                      <div
+                        onClick={() => {
+                          if (pipDragRef.current.moved || pipResizeRef.current.moved) return;
+                          handleToggleVideo();
+                        }}
+                        title="Arraste o cartão para mover, use o tracinho superior para redimensionar proporcionalmente, ou toque para ativar a câmara"
+                        className="w-full h-full flex flex-col items-center justify-center p-2 bg-gradient-to-b from-[#17233B] to-[#0E1626] hover:from-[#1E2E4D] transition-colors gap-1.5"
+                      >
+                        {localProfilePhotoUrl ? (
+                          <img
+                            src={localProfilePhotoUrl}
+                            alt={localSlot.name}
+                            className={`${
+                              isLargePip ? 'w-16 h-16' : 'w-10 h-10 sm:w-12 sm:h-12'
+                            } rounded-full object-cover border-2 border-[#F97316] shadow-md pointer-events-none transition-all`}
+                          />
+                        ) : (
+                          <div
+                            className={`${
+                              isLargePip
+                                ? 'w-16 h-16 text-base sm:text-lg'
+                                : 'w-10 h-10 sm:w-12 sm:h-12 text-xs sm:text-sm'
+                            } rounded-full bg-gradient-to-br from-[#EA580C] to-[#F97316] border border-white/80 flex items-center justify-center text-white font-black shadow-md pointer-events-none transition-all`}
+                          >
+                            {localSlot.name.slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                        <span
+                          className={`${
+                            isLargePip ? 'text-xs' : 'text-[9px]'
+                          } font-bold text-slate-300 leading-tight text-center pointer-events-none`}
+                        >
+                          {isLargePip ? `${localSlot.name} (Você)` : 'Você'}
+                        </span>
+                      </div>
                     )}
-                    <div className="flex items-center gap-1.5 pointer-events-auto">
-                      {isVideoEnabled && (
+
+                    {/* Top badges inside local PiP: Hand Raised, Switch Camera & Close (X) Button */}
+                    <div className="absolute top-1.5 inset-x-1.5 z-30 flex items-center justify-between pointer-events-none">
+                      {isHandRaised ? (
+                        <span className="px-1.5 py-0.5 rounded-md bg-[#F97316] text-white text-[9px] font-bold flex items-center gap-0.5 shadow">
+                          <Hand className="w-2.5 h-2.5" />
+                        </span>
+                      ) : (
+                        <span />
+                      )}
+                      <div className="flex items-center gap-1 pointer-events-auto">
+                        {isVideoEnabled && (
+                          <button
+                            type="button"
+                            data-no-drag="true"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              handleSwitchCameraFacing();
+                            }}
+                            className="w-6 h-6 rounded-full bg-black/70 hover:bg-black/90 text-white border border-white/20 flex items-center justify-center cursor-pointer transition-colors"
+                            title="Alternar câmara"
+                            aria-label="Alternar câmara"
+                          >
+                            <SwitchCamera className="w-3 h-3" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           data-no-drag="true"
                           onClick={(ev) => {
                             ev.stopPropagation();
-                            handleSwitchCameraFacing();
+                            setIsLocalPipVisible(false);
                           }}
-                          className="p-1.5 rounded-lg bg-black/65 hover:bg-black/85 text-white border border-white/15 cursor-pointer"
-                          title="Alternar câmara"
+                          className="w-6 h-6 rounded-full bg-black/75 hover:bg-red-600/90 text-white border border-white/25 flex items-center justify-center cursor-pointer shadow-md transition-colors"
+                          title="Fechar cartão da sua câmara"
+                          aria-label="Fechar cartão da sua câmara"
                         >
-                          <SwitchCamera className="w-3.5 h-3.5" />
+                          <X className="w-3.5 h-3.5 stroke-[2.5]" />
                         </button>
+                      </div>
+                    </div>
+
+                    {/* Bottom Name & Mic Status inside local PiP */}
+                    <div
+                      className={`absolute ${
+                        isLargePip
+                          ? 'bottom-2 inset-x-2 px-2.5 py-1 rounded-xl'
+                          : 'bottom-1.5 inset-x-1.5 px-2 py-0.5 rounded-lg'
+                      } z-20 bg-black/85 border border-white/10 flex items-center justify-between gap-1 pointer-events-none`}
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                        <span
+                          className={`${
+                            isLargePip ? 'text-[11px] sm:text-xs' : 'text-[9px] sm:text-[10px]'
+                          } font-bold text-white truncate`}
+                        >
+                          {isLargePip
+                            ? `${localSlot.name} (${selectedUserRole})`
+                            : `${localSlot.name.split(' ')[0] || 'Você'} · ${activeRoleCapabilities.shortLabel}`}
+                        </span>
+                      </div>
+                      {isMicMuted ? (
+                        <MicOff className="w-3 h-3 text-red-400 shrink-0" />
+                      ) : (
+                        <Mic
+                          className={`w-3 h-3 shrink-0 ${
+                            micVolumeLevel > 15 ? 'text-emerald-400' : 'text-slate-300'
+                          }`}
+                        />
                       )}
                     </div>
                   </div>
-
-                  {/* Bottom Name & Mic Status inside local PiP */}
-                  <div
-                    className={`absolute ${
-                      isLargePip
-                        ? 'bottom-2 inset-x-2 px-2.5 py-1 rounded-xl'
-                        : 'bottom-1.5 inset-x-1.5 px-2 py-0.5 rounded-lg'
-                    } z-20 bg-black/85 border border-white/10 flex items-center justify-between gap-1 pointer-events-none`}
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsLocalPipVisible(true)}
+                    className="absolute top-2.5 right-2.5 z-30 px-2.5 py-1.5 rounded-full bg-[#0E1626]/95 hover:bg-[#17233B] border border-[#F97316]/80 text-white text-[11px] font-extrabold shadow-xl flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
+                    title="Mostrar novamente o cartão da sua câmara"
+                    aria-label="Mostrar cartão da sua câmara"
                   >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-                      <span
-                        className={`${
-                          isLargePip ? 'text-[11px] sm:text-xs' : 'text-[9px] sm:text-[10px]'
-                        } font-bold text-white truncate`}
-                      >
-                        {isLargePip
-                          ? `${localSlot.name} (${selectedUserRole})`
-                          : `${localSlot.name.split(' ')[0] || 'Você'} · ${activeRoleCapabilities.shortLabel}`}
-                      </span>
-                    </div>
-                    {isMicMuted ? (
-                      <MicOff className="w-3 h-3 text-red-400 shrink-0" />
-                    ) : (
-                      <Mic
-                        className={`w-3 h-3 shrink-0 ${
-                          micVolumeLevel > 15 ? 'text-emerald-400' : 'text-slate-300'
-                        }`}
-                      />
-                    )}
-                  </div>
-                </div>
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        isVideoEnabled || !isMicMuted ? 'bg-emerald-400' : 'bg-[#F97316]'
+                      }`}
+                    />
+                    <Video className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                    <span className="truncate max-w-[96px]">
+                      {localSlot.name.split(' ')[0] || 'Você'}
+                    </span>
+                  </button>
+                )}
 
                 {/* ========================================================= */}
                 {/* CAMADA DE INTERLOCUTORES (PERMANENTEMENTE MONTADA NO DOM) */}

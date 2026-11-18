@@ -1131,27 +1131,25 @@ export const MozfacilSidebarDrawer: React.FC<MozfacilSidebarDrawerProps> = ({
 
           {/* Centered MOZFÁCIL Logo */}
           <div className="flex flex-col items-center text-center mt-1">
-            <div className="flex items-center gap-2">
-              <svg viewBox="0 0 60 50" className="w-12 h-10 shrink-0" aria-hidden="true">
-                <path d="M18 14 L56 2 L44 16 L8 20 Z" fill="#EA580C" />
-                <path d="M4 28 L52 17 L41 31 L2 33 Z" fill="#FFFFFF" />
-                <path d="M12 42 L48 32 L38 46 L6 45 Z" fill="#EA580C" />
-              </svg>
+            <div className="flex items-center gap-2.5">
+              <div className="w-14 h-10 rounded-xl bg-white px-1.5 py-1 flex items-center justify-center shadow-md border border-white/80 shrink-0">
+                <img
+                  src="/assets/aistudio/image_8b1dbfae.png"
+                  alt="MozFácil"
+                  className="w-full h-full object-contain"
+                />
+              </div>
+
+              <div className="h-8 w-[1.5px] bg-white/45 shrink-0" aria-hidden="true" />
 
               <div className="flex flex-col items-center leading-none">
                 <div className="text-[26px] font-black italic tracking-tight flex items-center">
                   <span className="text-white">MOZ</span>
                   <span className="text-[#F97316]">FÁCIL</span>
                 </div>
-                <span className="text-xs font-extrabold italic text-white -mt-0.5">
+                <span className="text-xs font-extrabold italic text-white -mt-0.5 tracking-tight">
                   Conexões Rápidas
                 </span>
-                <svg viewBox="0 0 180 10" className="w-40 h-2 -mt-0.5" aria-hidden="true">
-                  <path
-                    d="M 2 8 Q 90 1 178 4 Q 95 4 2 8 Z"
-                    fill="#EA580C"
-                  />
-                </svg>
               </div>
             </div>
 

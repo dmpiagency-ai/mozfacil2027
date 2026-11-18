@@ -19,13 +19,16 @@ import {
   CompanyCategory,
   CompanyEntityType,
   CompanyProfile,
+  CompanyService,
   OperationalState,
 } from '../types/mozfacil';
 import { getProvinces } from '../data/mozambiqueLocations';
+import { evaluateCompanySearchWithProductAvailability } from '../services/mozfacilService';
 
 interface CompaniesDirectoryProps {
   companies: CompanyProfile[];
   myCompanies?: CompanyProfile[];
+  companyServices?: CompanyService[];
   categories: CompanyCategory[];
   onSelectCompany: (company: CompanyProfile) => void;
   onRegisterCompany: () => void;
@@ -36,6 +39,7 @@ interface CompaniesDirectoryProps {
 export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
   companies,
   myCompanies = [],
+  companyServices = [],
   categories,
   onSelectCompany,
   onRegisterCompany,
@@ -74,19 +78,14 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
       // Must be published in public directory
       if (c.publicationStatus !== 'published') return false;
 
-      // Text search
+      // Smart product-aware text search (excludes companies where searched product is marked OFF / unavailable)
       if (searchTerm.trim()) {
-        const query = searchTerm.toLowerCase();
-        const nameA = (c.tradeName || c.displayName || '').toLowerCase();
-        const nameB = (c.legalName || c.officialName || '').toLowerCase();
-        const matchesName = nameA.includes(query) || nameB.includes(query);
-        const matchesCategory = (c.primaryCategoryName || '').toLowerCase().includes(query);
-        const matchesLocation =
-          (c.province || '').toLowerCase().includes(query) ||
-          (c.district || '').toLowerCase().includes(query) ||
-          (c.neighborhood || '').toLowerCase().includes(query);
-        const matchesNuit = (c.nuit || '').includes(query);
-        if (!matchesName && !matchesCategory && !matchesLocation && !matchesNuit) return false;
+        const matchesSearch = evaluateCompanySearchWithProductAvailability({
+          company: c,
+          companyServices,
+          searchQuery: searchTerm,
+        });
+        if (!matchesSearch) return false;
       }
 
       // Category filter
@@ -117,7 +116,7 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
 
       return true;
     });
-  }, [companies, visibleCategories, searchTerm, selectedCategory, selectedEntityType, selectedProvince, operationalFilter]);
+  }, [companies, companyServices, visibleCategories, searchTerm, selectedCategory, selectedEntityType, selectedProvince, operationalFilter]);
 
   const hasActiveFilters =
     selectedCategory !== 'all' ||

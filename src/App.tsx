@@ -444,6 +444,7 @@ export default function App() {
   const [adminAllCompanies, setAdminAllCompanies] = useState<CompanyProfile[]>([]);
   const [publicCompanyCategories, setPublicCompanyCategories] = useState<CompanyCategory[]>([]);
   const [adminCompanyCategories, setAdminCompanyCategories] = useState<CompanyCategory[]>([]);
+  const [publishedCompanyServices, setPublishedCompanyServices] = useState<CompanyService[]>([]);
   const [selectedCompanyServices, setSelectedCompanyServices] = useState<CompanyService[]>([]);
   const [selectedCompanySchedules, setSelectedCompanySchedules] = useState<CompanySchedule[]>([]);
   const [selectedCompanyMedia, setSelectedCompanyMedia] = useState<CompanyMedia[]>([]);
@@ -910,6 +911,21 @@ export default function App() {
       }
     );
 
+    const pubCompSrvQuery = query(
+      collection(db, 'company_services'),
+      where('publicationStatus', '==', 'published'),
+      limit(200)
+    );
+    const unsubPubCompSrv = onSnapshot(
+      pubCompSrvQuery,
+      (snap) => {
+        setPublishedCompanyServices(snap.docs.map((d) => d.data() as CompanyService));
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'company_services');
+      }
+    );
+
     const pubPlacesQuery = query(
       collection(db, 'public_places'),
       where('publicationStatus', '==', 'published'),
@@ -931,6 +947,7 @@ export default function App() {
       unsubPubSrv();
       unsubComp();
       unsubCompCat();
+      unsubPubCompSrv();
       unsubPubPlaces();
     };
   }, []);
@@ -2028,38 +2045,32 @@ export default function App() {
           <header className="sticky top-0 z-30 pt-1.5 sm:pt-2.5 px-2 sm:px-5 lg:px-8 shrink-0">
             <div className="max-w-md sm:max-w-3xl lg:max-w-6xl xl:max-w-7xl mx-auto">
             <div className="bg-gradient-to-b from-[#FFFFFF] via-[#F1F5F9] to-[#CBD5E1] rounded-2xl shadow-[0_4px_14px_rgba(0,0,0,0.25)] border border-white/90 px-3 sm:px-4 py-1.5 sm:py-2 flex items-center justify-between gap-2">
-              {/* Left / Center: 3-Wing Swoosh + MOZFÁCIL + Conexões Rápidas */}
+              {/* Left / Center: Official MozFácil Logo (MF.) + Vertical Divider + MOZFÁCIL Conexões Rápidas */}
               <button
                 type="button"
                 onClick={() => navigateTo('home', { moduleId: null })}
-                className="flex items-center gap-2 sm:gap-3 focus:outline-none group text-left"
+                className="flex items-center gap-2 sm:gap-2.5 focus:outline-none group text-left"
               >
-                {/* 3-Wing Swoosh Emblem (Orange, Navy, Orange) */}
-                <svg viewBox="0 0 60 50" className="w-10 h-8 sm:w-13 sm:h-11 shrink-0" aria-hidden="true">
-                  <path d="M18 14 L56 2 L44 16 L8 20 Z" fill="#EA580C" />
-                  <path d="M4 28 L52 17 L41 31 L2 33 Z" fill="#07214E" />
-                  <path d="M12 42 L48 32 L38 46 L6 45 Z" fill="#EA580C" />
-                </svg>
+                <img
+                  src="/assets/aistudio/image_8b1dbfae.png"
+                  alt="MozFácil"
+                  className="w-13 h-9 sm:w-16 sm:h-11 object-contain shrink-0 group-hover:scale-105 transition-transform"
+                />
+
+                <div className="h-7 sm:h-8 w-[1.5px] bg-[#07214E]/45 shrink-0" aria-hidden="true" />
 
                 <div className="flex flex-col items-center leading-none">
                   <div className="text-[20px] sm:text-[28px] font-black italic tracking-tight flex items-center">
                     <span className="text-[#07214E]">MOZ</span>
-                    <span className="text-[#D9530F]">FÁCIL</span>
+                    <span className="text-[#EA580C]">FÁCIL</span>
                   </div>
-                  <span className="text-[10px] sm:text-xs font-extrabold italic text-[#07214E] -mt-0.5">
+                  <span className="text-[11px] sm:text-xs font-extrabold italic text-[#07214E] -mt-0.5 tracking-tight">
                     Conexões Rápidas
                   </span>
-                  {/* Tapered orange swoosh underline */}
-                  <svg viewBox="0 0 180 10" className="w-32 sm:w-44 h-1.5 sm:h-2 -mt-0.5" aria-hidden="true">
-                    <path
-                      d="M 2 8 Q 90 1 178 4 Q 95 4 2 8 Z"
-                      fill="#EA580C"
-                    />
-                  </svg>
                 </div>
               </button>
 
-              {/* Right: EyeOff Counter + Divider + UserPlus Register Icon + Divider + Orange Menu Button */}
+              {/* Right: Orange Eye Counter + Divider + UserPlus Register Icon + Divider + Orange Menu Button */}
               <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                 <button
                   type="button"
@@ -2067,11 +2078,22 @@ export default function App() {
                   className="flex items-center gap-1 text-[#07214E] font-extrabold text-xs sm:text-sm tabular-nums hover:opacity-80 transition-opacity"
                   title="Serviços MozFácil e Créditos"
                 >
-                  <EyeOff className="w-4 h-4 sm:w-5 sm:h-5 text-[#D9530F] shrink-0" />
+                  <svg
+                    viewBox="0 0 24 16"
+                    className="w-5 h-4 sm:w-6 sm:h-4.5 shrink-0"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M12 1C6.5 1 2 5.2 0.5 8C2 10.8 6.5 15 12 15C17.5 15 22 10.8 23.5 8C22 5.2 17.5 1 12 1Z"
+                      fill="#EA580C"
+                    />
+                    <circle cx="12" cy="8" r="3.8" fill="#FFFFFF" />
+                    <circle cx="12" cy="8" r="1.8" fill="#EA580C" />
+                  </svg>
                   <span>{mozUser ? mozUser.creditsBalance : 0}</span>
                 </button>
 
-                <div className="h-5 sm:h-6 w-[1px] bg-slate-400/70" aria-hidden="true" />
+                <div className="h-5 sm:h-6 w-[1.5px] bg-[#07214E]/40" aria-hidden="true" />
 
                 <button
                   type="button"
@@ -2099,12 +2121,10 @@ export default function App() {
                   </svg>
                 </button>
 
-                <div className="h-5 sm:h-6 w-[1px] bg-slate-400/70" aria-hidden="true" />
-
                 <button
                   type="button"
                   onClick={() => setShowTopMenu((prev) => !prev)}
-                  className="p-1 sm:p-1.5 rounded-lg hover:bg-slate-200/70 text-[#D9530F] transition-colors"
+                  className="p-1 sm:p-1.5 rounded-lg hover:bg-slate-200/70 text-[#EA580C] transition-colors"
                   aria-label="Abrir menu lateral"
                   aria-expanded={showTopMenu}
                 >
@@ -2301,6 +2321,8 @@ export default function App() {
           {/* VIEW 0.2: EXPLORE SCREEN (ALL 12 ORIGINAL MODULES MATCHING PRINT) */}
           {activeView === 'explore' && (
             <ExploreModulesScreen
+              initialModuleId={selectedModuleId}
+              onActiveModuleChange={setSelectedModuleId}
               onSelectModule={handleSelectExploreModule}
               onOpenMeeting={() => navigateTo('meeting')}
               onBack={() => navigateTo('home', { moduleId: null })}
@@ -3451,6 +3473,7 @@ export default function App() {
             <CompaniesDirectory
               companies={companies}
               myCompanies={myCompanies}
+              companyServices={publishedCompanyServices}
               categories={companyCategories}
               onSelectCompany={(comp) => navigateTo('company_detail', { companyId: comp.id })}
               onRegisterCompany={() => handleStartCreateCompany(null)}
@@ -3698,6 +3721,7 @@ export default function App() {
                 activeView === 'companies_directory' ||
                 activeView === 'company_registration' ||
                 activeView === 'company_detail' ||
+                (activeView === 'explore' && selectedModuleId === 'companies_institutions') ||
                 (activeView === 'module_info' && selectedModuleId === 'companies_institutions')
                   ? 'text-[#F97316]'
                   : 'text-white hover:text-orange-200'
@@ -3708,6 +3732,7 @@ export default function App() {
               {(activeView === 'companies_directory' ||
                 activeView === 'company_registration' ||
                 activeView === 'company_detail' ||
+                (activeView === 'explore' && selectedModuleId === 'companies_institutions') ||
                 (activeView === 'module_info' && selectedModuleId === 'companies_institutions')) && (
                   <span
                     aria-hidden="true"
@@ -3726,7 +3751,8 @@ export default function App() {
                 activeView === 'directory' ||
                 activeView === 'detail' ||
                 activeView === 'my_profiles' ||
-                activeView === 'register_edit'
+                activeView === 'register_edit' ||
+                (activeView === 'explore' && selectedModuleId === 'professionals_services')
                   ? 'text-[#F97316]'
                   : 'text-white hover:text-orange-200'
               }`}
@@ -3736,7 +3762,8 @@ export default function App() {
               {(activeView === 'directory' ||
                 activeView === 'detail' ||
                 activeView === 'my_profiles' ||
-                activeView === 'register_edit') && (
+                activeView === 'register_edit' ||
+                (activeView === 'explore' && selectedModuleId === 'professionals_services')) && (
                 <span
                   aria-hidden="true"
                   className="absolute bottom-1 inset-x-4 h-1 rounded-full bg-[#F97316]"
@@ -3747,21 +3774,25 @@ export default function App() {
             {/* 4. Mais (Explore 12 Modules) */}
             <button
               type="button"
-              onClick={() => navigateTo('explore')}
+              onClick={() => navigateTo('explore', { moduleId: 'companies_institutions' })}
               className={`relative py-2.5 px-1 flex flex-col items-center justify-center gap-1 text-xs font-bold transition-colors ${
-                activeView === 'explore'
+                activeView === 'explore' &&
+                selectedModuleId !== 'companies_institutions' &&
+                selectedModuleId !== 'professionals_services'
                   ? 'text-[#F97316]'
                   : 'text-white hover:text-orange-200'
               }`}
             >
               <LayoutGrid className="w-6 h-6 shrink-0 fill-current" />
               <span className="truncate">Mais</span>
-              {activeView === 'explore' && (
-                <span
-                  aria-hidden="true"
-                  className="absolute bottom-1 inset-x-4 h-1 rounded-full bg-[#F97316]"
-                />
-              )}
+              {activeView === 'explore' &&
+                selectedModuleId !== 'companies_institutions' &&
+                selectedModuleId !== 'professionals_services' && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-1 inset-x-4 h-1 rounded-full bg-[#F97316]"
+                  />
+                )}
             </button>
           </div>
         </nav>

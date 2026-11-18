@@ -24,6 +24,26 @@
   </head>
   <body class="bg-[#07214E] text-slate-900 antialiased overscroll-none">
     <div id="root"></div>
+    <script>
+      window.addEventListener(
+        'unhandledrejection',
+        function (event) {
+          var reason = event && event.reason;
+          var msg = reason && (reason.message || String(reason));
+          var stack = reason && reason.stack ? String(reason.stack) : '';
+          if (
+            typeof msg === 'string' &&
+            (msg.indexOf('WebSocket closed without opened') !== -1 ||
+              msg.indexOf('failed to connect to websocket') !== -1 ||
+              stack.indexOf('@vite/client') !== -1)
+          ) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        },
+        true
+      );
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
