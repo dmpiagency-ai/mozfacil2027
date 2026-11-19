@@ -18,6 +18,8 @@ import {
   limit,
   onSnapshot,
   query,
+  serverTimestamp,
+  setDoc,
   where,
 } from 'firebase/firestore';
 import {
@@ -100,8 +102,11 @@ import {
   MOZFACIL_MODULES,
   MozfacilModuleDefinition,
   MozfacilModuleId,
+  DEFAULT_MODULE_EXTERNAL_URLS,
   getModuleById,
   getModuleByRoutePath,
+  normalizeExternalModuleUrl,
+  resolveModuleExternalUrl,
 } from './data/mozfacilModules';
 import {
   activateCreditPackage,
@@ -413,6 +418,9 @@ export default function App() {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [mozUser, setMozUser] = useState<MozUser | null>(null);
   const [isAuthReady, setIsAuthReady] = useState(false);
+  const [moduleExternalUrls, setModuleExternalUrls] = useState<
+    Partial<Record<MozfacilModuleId, string>>
+  >(() => ({ ...DEFAULT_MODULE_EXTERNAL_URLS }));
   const [authError, setAuthError] = useState<string | null>(null);
 
   // Network Availability State
@@ -718,6 +726,30 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [initialNav, processIncomingUrlParams]);
 
+  const handleSaveModuleExternalUrl = useCallback(
+    async (moduleId: MozfacilModuleId, rawUrl: string) => {
+      const normalized = rawUrl.trim() ? normalizeExternalModuleUrl(rawUrl) : '';
+      if (rawUrl.trim() && !normalized) {
+        throw new Error('Endereço URL inválido.');
+      }
+      await setDoc(
+        doc(db, 'module_external_links', moduleId),
+        {
+          id: moduleId,
+          moduleId,
+          externalUrl: normalized || '',
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      setModuleExternalUrls((prev) => ({
+        ...prev,
+        [moduleId]: normalized || '',
+      }));
+    },
+    []
+  );
+
   const handleSelectExploreModule = useCallback(
     (module: MozfacilModuleDefinition) => {
       if (module.id === 'companies_institutions') {
@@ -725,10 +757,15 @@ export default function App() {
       } else if (module.id === 'professionals_services' || module.isAvailable) {
         navigateTo('directory', { moduleId: 'professionals_services' });
       } else {
+        const externalUrl = resolveModuleExternalUrl(module.id, moduleExternalUrls);
+        if (externalUrl) {
+          window.location.assign(externalUrl);
+          return;
+        }
         navigateTo('module_info', { moduleId: module.id });
       }
     },
-    [navigateTo]
+    [navigateTo, moduleExternalUrls]
   );
 
   const isAdmin = useMemo(() => {
@@ -941,6 +978,25 @@ export default function App() {
       }
     );
 
+    const unsubModuleLinks = onSnapshot(
+      query(collection(db, 'module_external_links'), limit(24)),
+      (snap) => {
+        const nextMap: Partial<Record<MozfacilModuleId, string>> = {
+          ...DEFAULT_MODULE_EXTERNAL_URLS,
+        };
+        snap.docs.forEach((d) => {
+          const data = d.data() as { moduleId?: MozfacilModuleId; externalUrl?: string };
+          if (data?.moduleId && typeof data.externalUrl === 'string') {
+            nextMap[data.moduleId] = data.externalUrl;
+          }
+        });
+        setModuleExternalUrls(nextMap);
+      },
+      () => {
+        // Keep central code map fallback if listener is offline
+      }
+    );
+
     return () => {
       unsubPubProf();
       unsubCat();
@@ -949,6 +1005,7 @@ export default function App() {
       unsubCompCat();
       unsubPubCompSrv();
       unsubPubPlaces();
+      unsubModuleLinks();
     };
   }, []);
 
@@ -2323,18 +2380,22 @@ export default function App() {
             <ExploreModulesScreen
               initialModuleId={selectedModuleId}
               onActiveModuleChange={setSelectedModuleId}
+              moduleExternalUrls={moduleExternalUrls}
               onSelectModule={handleSelectExploreModule}
               onOpenMeeting={() => navigateTo('meeting')}
               onBack={() => navigateTo('home', { moduleId: null })}
             />
           )}
 
-          {/* VIEW 0.5: INFORMATIVE DESTINATION FOR MODULES 2-12 */}
+          {/* VIEW 0.5: INFORMATIVE DESTINATION FOR MODULES 3-12 */}
           {activeView === 'module_info' && (
             <div className="pt-2">
               <ModuleDestinationUnavailable
                 module={selectedModule}
-                onBackToExplore={() => navigateTo('explore')}
+                externalUrl={resolveModuleExternalUrl(selectedModule.id, moduleExternalUrls)}
+                isAdmin={isAdmin}
+                onSaveExternalUrl={handleSaveModuleExternalUrl}
+                onBackToExplore={() => navigateTo('explore', { moduleId: selectedModule.id })}
                 onOpenProfessionalsModule={() =>
                   navigateTo('directory', { moduleId: 'professionals_services' })
                 }
@@ -3464,6 +3525,8 @@ export default function App() {
                 adminName={mozUser?.displayName || firebaseUser.email || 'Admin'}
                 onInspectProfile={(profId) => navigateTo('detail', { profileId: profId })}
                 onInspectCompany={(compId) => navigateTo('company_detail', { companyId: compId })}
+                moduleExternalUrls={moduleExternalUrls}
+                onSaveModuleExternalUrl={handleSaveModuleExternalUrl}
               />
             </div>
           )}

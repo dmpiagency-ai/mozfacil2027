@@ -16,7 +16,16 @@ import {
   Building2,
   Landmark,
   Star,
+  Link2,
+  ExternalLink,
+  Save,
 } from 'lucide-react';
+import {
+  getExploreCarouselModules,
+  MozfacilModuleId,
+  normalizeExternalModuleUrl,
+  resolveModuleExternalUrl,
+} from '../data/mozfacilModules';
 import { db, toUserFriendlyError } from '../firebase';
 import {
   AuditLog,
@@ -63,6 +72,8 @@ interface AdminDashboardProps {
   adminName: string;
   onInspectProfile: (profileId: string) => void;
   onInspectCompany?: (companyId: string) => void;
+  moduleExternalUrls?: Partial<Record<MozfacilModuleId, string>>;
+  onSaveModuleExternalUrl?: (moduleId: MozfacilModuleId, url: string) => Promise<void>;
 }
 
 const PUBLICATION_STATUS_LABELS: Record<PublicationStatus, string> = {
@@ -131,6 +142,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   adminName,
   onInspectProfile,
   onInspectCompany,
+  moduleExternalUrls = {},
+  onSaveModuleExternalUrl,
 }) => {
   const [activeTab, setActiveTab] = useState<
     | 'profiles'
@@ -139,8 +152,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     | 'reviews'
     | 'categories'
     | 'custom_fields'
+    | 'module_links'
     | 'audit_logs'
   >('profiles');
+
+  const externalCarouselModules = useMemo(
+    () => getExploreCarouselModules().filter((m) => !m.isAvailable),
+    []
+  );
+  const [editingModuleUrls, setEditingModuleUrls] = useState<
+    Partial<Record<MozfacilModuleId, string>>
+  >({});
+  const [busyModuleLinkId, setBusyModuleLinkId] = useState<MozfacilModuleId | null>(null);
+  const [moduleLinkFeedback, setModuleLinkFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    setEditingModuleUrls((prev) => {
+      const merged: Partial<Record<MozfacilModuleId, string>> = { ...prev };
+      externalCarouselModules.forEach((mod) => {
+        if (merged[mod.id] === undefined) {
+          merged[mod.id] = resolveModuleExternalUrl(mod.id, moduleExternalUrls) || '';
+        }
+      });
+      return merged;
+    });
+  }, [externalCarouselModules, moduleExternalUrls]);
 
   // Phase 3: Real-time subscriptions for administrative review moderation
   const [adminProfReviews, setAdminProfReviews] = useState<ProfessionalReview[]>([]);
@@ -819,6 +855,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             >
               <Settings2 className="w-3.5 h-3.5" />
               <span>Campos por Atividade</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('module_links')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'module_links'
+                  ? 'bg-[#F97316] text-white'
+                  : 'text-blue-100 hover:text-white'
+              }`}
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              <span>Links Módulos (3–12)</span>
             </button>
             <button
               type="button"
@@ -2330,6 +2378,137 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   Nenhum registo de atividade encontrado para o filtro selecionado.
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 5: LINKS URL EXTERNOS DOS MÓDULOS (MÓDULOS 3 A 12)            */}
+        {/* ================================================================= */}
+        {activeTab === 'module_links' && (
+          <div className="space-y-4">
+            <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-1">
+              <h3 className="text-sm font-extrabold text-[#092452] flex items-center gap-2">
+                <Link2 className="w-4 h-4 text-[#F97316]" />
+                <span>Links URL Externos dos Módulos (Projetos Conectados)</span>
+              </h3>
+              <p className="text-xs text-slate-600">
+                Configure aqui o endereço URL de cada módulo desenvolvido noutros projetos (incluindo o{' '}
+                <strong>Módulo 5 — Heart Link · Relacionamentos</strong>). Quando um módulo tem URL ativo,
+                clicar em <strong>&quot;Acessar módulo&quot;</strong> no carrossel Explore abre diretamente esse endereço na mesma aba.
+              </p>
+              {moduleLinkFeedback && (
+                <p className="text-xs font-bold text-emerald-700 pt-1">{moduleLinkFeedback}</p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3">
+              {externalCarouselModules.map((mod) => {
+                const currentSavedUrl = resolveModuleExternalUrl(mod.id, moduleExternalUrls) || '';
+                const inputVal = editingModuleUrls[mod.id] ?? currentSavedUrl;
+                const displayTitle =
+                  mod.id === 's2s_relationships'
+                    ? 'Heart Link — Relacionamentos'
+                    : mod.title;
+
+                return (
+                  <div
+                    key={mod.id}
+                    className="p-3.5 rounded-xl bg-white border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-8 h-8 rounded-lg bg-gradient-to-b from-[#FB923C] to-[#EA580C] text-white font-black text-sm flex items-center justify-center shrink-0 tabular-nums">
+                        {mod.number}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs sm:text-sm font-extrabold text-[#092452]">
+                            {displayTitle}
+                          </span>
+                          {currentSavedUrl ? (
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                              URL Ativo
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                              Aguardando URL
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-500 truncate">{mod.description}</p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:min-w-[380px] lg:min-w-[460px]">
+                      <input
+                        type="url"
+                        value={inputVal}
+                        onChange={(e) =>
+                          setEditingModuleUrls((prev) => ({
+                            ...prev,
+                            [mod.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="https://projeto-modulo.vercel.app"
+                        className="flex-1 min-h-[40px] px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:bg-white focus:border-[#F97316]"
+                      />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={busyModuleLinkId === mod.id || !onSaveModuleExternalUrl}
+                          onClick={async () => {
+                            if (!onSaveModuleExternalUrl) return;
+                            const raw = (editingModuleUrls[mod.id] ?? '').trim();
+                            const normalized = raw ? normalizeExternalModuleUrl(raw) : '';
+                            if (raw && !normalized) {
+                              setModuleLinkFeedback(
+                                `URL inválido para o Módulo ${mod.number} (${displayTitle}).`
+                              );
+                              return;
+                            }
+                            setBusyModuleLinkId(mod.id);
+                            setModuleLinkFeedback(null);
+                            try {
+                              await onSaveModuleExternalUrl(mod.id, normalized || '');
+                              setEditingModuleUrls((prev) => ({
+                                ...prev,
+                                [mod.id]: normalized || '',
+                              }));
+                              setModuleLinkFeedback(
+                                normalized
+                                  ? `Link do Módulo ${mod.number} (${displayTitle}) guardado com sucesso!`
+                                  : `Link do Módulo ${mod.number} removido.`
+                              );
+                            } catch (err) {
+                              setModuleLinkFeedback(
+                                toUserFriendlyError(err, 'Não foi possível guardar o URL do módulo.')
+                              );
+                            } finally {
+                              setBusyModuleLinkId(null);
+                            }
+                          }}
+                          className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#092452] hover:bg-[#0D316E] disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
+                        >
+                          <Save className="w-3.5 h-3.5 text-[#F97316]" />
+                          <span>{busyModuleLinkId === mod.id ? 'A guardar...' : 'Guardar'}</span>
+                        </button>
+
+                        {currentSavedUrl && (
+                          <button
+                            type="button"
+                            onClick={() => window.location.assign(currentSavedUrl)}
+                            title={`Abrir ${currentSavedUrl}`}
+                            className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-[#EA580C] border border-orange-200 text-xs font-bold flex items-center gap-1 transition-colors"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>Abrir</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

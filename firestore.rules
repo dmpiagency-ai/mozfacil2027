@@ -2492,5 +2492,16 @@ service cloud.firestore {
       allow get, list: if isAdmin();
       allow create, update, delete: if false;
     }
+
+    // External project URLs for MozFácil Modules 3–12: publicly readable, admin-writable
+    match /module_external_links/{moduleId} {
+      allow get, list: if isValidId(moduleId);
+      allow create, update: if isAdmin() &&
+        isValidId(moduleId) &&
+        incoming().moduleId == moduleId &&
+        incoming().externalUrl is string &&
+        incoming().externalUrl.size() <= 1000;
+      allow delete: if isAdmin() && isValidId(moduleId);
+    }
   }
 }

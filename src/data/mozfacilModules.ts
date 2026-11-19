@@ -190,3 +190,76 @@ export function getModuleByRoutePath(pathname: string): MozfacilModuleDefinition
   const clean = pathname.replace(/\/+$/, '') || '/';
   return MOZFACIL_MODULES.find((m) => m.routePath === clean);
 }
+
+/**
+ * Ordem oficial do carrossel Explore (12 Slides), posicionando o Módulo Heart Link
+ * (Relacionamentos — s2s_relationships) no Slide 5 (Crachá 5).
+ */
+export const EXPLORE_CAROUSEL_MODULE_IDS: readonly MozfacilModuleId[] = [
+  'professionals_services',     // Slide 1
+  'companies_institutions',     // Slide 2
+  'shopping_opportunities',     // Slide 3
+  'real_estate_accommodation',  // Slide 4
+  's2s_relationships',          // Slide 5 — Heart Link (RELACIONAMENTOS)
+  'transport_vehicles',         // Slide 6
+  'entertainment_relationships',// Slide 7
+  'lost_and_found',             // Slide 8
+  'mourning_funeral',           // Slide 9
+  'faith_traditional_medicine', // Slide 10
+  'tourism_travel',             // Slide 11
+  'turma_dos_vencedores',       // Slide 12
+] as const;
+
+export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
+  return EXPLORE_CAROUSEL_MODULE_IDS.map((id, idx) => {
+    const base = MOZFACIL_MODULES.find((m) => m.id === id) || MOZFACIL_MODULES[idx];
+    return {
+      ...base,
+      number: idx + 1,
+    };
+  });
+}
+
+/**
+ * Mapa central no código para os links URL externos dos módulos desenvolvidos noutros projetos.
+ * Sempre que novos URLs forem fornecidos para os módulos 3 a 12, ficam registados aqui e
+ * também podem ser configurados ou atualizados diretamente no Painel Administrativo.
+ */
+export const DEFAULT_MODULE_EXTERNAL_URLS: Partial<Record<MozfacilModuleId, string>> = {
+  shopping_opportunities: '',
+  real_estate_accommodation: '',
+  s2s_relationships: '',
+  transport_vehicles: '',
+  entertainment_relationships: '',
+  lost_and_found: '',
+  mourning_funeral: '',
+  faith_traditional_medicine: '',
+  tourism_travel: '',
+  turma_dos_vencedores: '',
+};
+
+export function normalizeExternalModuleUrl(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withProtocol);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveModuleExternalUrl(
+  moduleId: MozfacilModuleId,
+  customUrls?: Partial<Record<MozfacilModuleId, string>> | null
+): string | null {
+  const fromCustom = normalizeExternalModuleUrl(customUrls?.[moduleId]);
+  if (fromCustom) return fromCustom;
+  return normalizeExternalModuleUrl(DEFAULT_MODULE_EXTERNAL_URLS[moduleId]);
+}
+

@@ -16,11 +16,16 @@ import {
   Film,
   UserCheck,
   Video,
+  ExternalLink,
+  Link2,
+  Save,
 } from 'lucide-react';
 import {
   MOZFACIL_MODULES,
   MozfacilModuleDefinition,
   MozfacilModuleId,
+  getExploreCarouselModules,
+  normalizeExternalModuleUrl,
 } from '../data/mozfacilModules';
 
 export interface TestimonialVideoItem {
@@ -38,9 +43,13 @@ export interface TestimonialVideoItem {
 
 interface ExploreSlideRichConfig {
   headerTitle: string;
+  headerVariant?: 'standard' | 'heart_link';
+  headerBadgeText?: string;
   bodyCopy: string;
   mediaImageUrl: string;
   videoUrl: string;
+  primaryCtaLabel?: string;
+  secondaryCtaLabel?: string;
   testimonials: TestimonialVideoItem[];
 }
 
@@ -168,12 +177,15 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
     testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   s2s_relationships: {
-    headerTitle: 'SMILE TO SMILE S2S',
-    bodyCopy: 'Amizades sinceras, conexões sociais, afinidades, encontros seguros e pessoas,',
-    mediaImageUrl:
-      'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=900&q=85',
+    headerTitle: 'Heart Link',
+    headerVariant: 'heart_link',
+    headerBadgeText: 'RELACIONAMENTOS',
+    bodyCopy: 'Amizades, namoros e casamentos',
+    mediaImageUrl: '/assets/aistudio/explore_mod5_heartlink.jpg',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-happy-friends-taking-a-selfie-outdoors-42874-large.mp4',
+    primaryCtaLabel: 'Acessar módulo Heart Link',
+    secondaryCtaLabel: 'Veja testemunhos reais',
     testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   turma_dos_vencedores: {
@@ -197,6 +209,7 @@ interface ExploreModulesScreenProps {
   onSelectModule: (module: MozfacilModuleDefinition) => void;
   initialModuleId?: MozfacilModuleId | null;
   onActiveModuleChange?: (moduleId: MozfacilModuleId) => void;
+  moduleExternalUrls?: Partial<Record<MozfacilModuleId, string>>;
   onOpenMeeting?: () => void;
   onBack?: () => void;
 }
@@ -206,13 +219,13 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
   initialModuleId,
   onActiveModuleChange,
 }) => {
-  // All 12 original MozFácil modules (Slide 1 de 12 .. Slide 12 de 12)
-  const allModules = useMemo(() => MOZFACIL_MODULES, []);
+  // All 12 MozFácil modules ordered for the Explore carousel (with Heart Link at Slide 5)
+  const allModules = useMemo(() => getExploreCarouselModules(), []);
   const totalSlides = allModules.length; // 12 modules
 
   const [activeIndex, setActiveIndex] = useState<number>(() => {
     if (initialModuleId) {
-      const idx = MOZFACIL_MODULES.findIndex((m) => m.id === initialModuleId);
+      const idx = allModules.findIndex((m) => m.id === initialModuleId);
       if (idx >= 0) return idx;
     }
     // Default to Module 2 (EMPRESAS & INSTITUIÇÕES — Slide 2 de 12) matching reference screen
@@ -401,15 +414,100 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
           <div className="absolute inset-x-1/4 -top-0.5 h-[5px] bg-gradient-to-r from-transparent via-[#FB923C] to-transparent blur-[2px]" />
         </div>
 
-        {/* Module Badge + Uppercase Orange Title */}
-        <div className="flex items-center justify-center gap-2.5 px-1">
-          <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-[10px] bg-gradient-to-b from-[#FB923C] to-[#EA580C] text-white font-black text-lg sm:text-xl flex items-center justify-center shrink-0 shadow-[0_2px_10px_rgba(234,88,12,0.55)] tabular-nums">
-            {activeModule.number}
-          </span>
-          <h2 className="text-[17px] min-[380px]:text-[19px] sm:text-[23px] font-black uppercase tracking-tight text-[#F97316] leading-tight text-left">
-            {slideMeta.headerTitle}
-          </h2>
-        </div>
+        {/* Module Badge + Title (Neon Heart Link variant for Module 5 or Standard Orange Uppercase) */}
+        {slideMeta.headerVariant === 'heart_link' ? (
+          <div className="relative flex flex-col items-center justify-center w-full -mt-1 mb-0.5">
+            <div className="flex items-center justify-center gap-1.5 sm:gap-2 px-1">
+              {/* Badge 5 */}
+              <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-[12px] bg-gradient-to-b from-[#FB923C] to-[#EA580C] text-white font-black text-xl sm:text-2xl flex items-center justify-center shrink-0 shadow-[0_3px_12px_rgba(234,88,12,0.65)] tabular-nums -mt-3">
+                {activeModule.number}
+              </span>
+
+              {/* Small Left Neon Heart */}
+              <svg
+                viewBox="0 0 36 34"
+                className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 drop-shadow-[0_0_8px_#FF2E93] -mr-1 mt-1"
+                aria-hidden="true"
+              >
+                <path
+                  d="M18 30 C18 30 4 20 4 11 C4 6 8 3 12.5 3 C15.4 3 17.3 4.6 18 6.8 C18.7 4.6 20.6 3 23.5 3 C28 3 32 6 32 11 C32 20 18 30 18 30 Z"
+                  fill="none"
+                  stroke="#FF4D94"
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+
+              {/* Center Neon Heart Frame + "Heart Link" + "RELACIONAMENTOS" Pill */}
+              <div className="relative flex flex-col items-center justify-center px-4 sm:px-6 pt-2 pb-4">
+                {/* Neon Heart Outline Backdrop SVG */}
+                <svg
+                  viewBox="0 0 280 120"
+                  className="pointer-events-none absolute inset-0 w-full h-full overflow-visible drop-shadow-[0_0_12px_rgba(255,46,147,0.85)]"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <linearGradient id="heartLinkNeonGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#FF3B9A" />
+                      <stop offset="45%" stopColor="#FB923C" />
+                      <stop offset="100%" stopColor="#FF2E93" />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    d="M 140 112 C 95 92, 12 64, 12 30 C 12 9, 44 4, 82 10 C 112 15, 132 26, 140 36 C 148 26, 168 15, 198 10 C 236 4, 268 9, 268 30 C 268 64, 185 92, 140 112 Z"
+                    fill="rgba(73, 10, 42, 0.38)"
+                    stroke="url(#heartLinkNeonGrad)"
+                    strokeWidth="4.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+
+                {/* "Heart Link" Italic Neon Wordmark */}
+                <h2 className="relative z-10 text-[28px] min-[380px]:text-[32px] sm:text-[38px] font-black italic tracking-tight leading-none flex items-center gap-1.5 drop-shadow-[0_2px_10px_rgba(255,46,147,0.65)]">
+                  <span className="text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.6)]">
+                    Heart
+                  </span>
+                  <span className="text-[#FB923C] underline decoration-[#EA580C]/80 decoration-2 underline-offset-4 drop-shadow-[0_0_10px_rgba(249,115,22,0.85)]">
+                    Link
+                  </span>
+                </h2>
+
+                {/* Crimson Capsule Badge: RELACIONAMENTOS */}
+                <span className="relative z-10 mt-2 px-4 sm:px-5 py-0.5 rounded-full bg-gradient-to-r from-[#E11D48] via-[#F43F5E] to-[#E11D48] text-white font-extrabold text-[11px] sm:text-xs uppercase tracking-wider shadow-[0_2px_12px_rgba(225,29,72,0.85)] border border-pink-300/40">
+                  {slideMeta.headerBadgeText || 'RELACIONAMENTOS'}
+                </span>
+              </div>
+
+              {/* Small Right Neon Heart */}
+              <svg
+                viewBox="0 0 36 34"
+                className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 drop-shadow-[0_0_8px_#FF2E93] -ml-1 -mt-1"
+                aria-hidden="true"
+              >
+                <path
+                  d="M18 30 C18 30 4 20 4 11 C4 6 8 3 12.5 3 C15.4 3 17.3 4.6 18 6.8 C18.7 4.6 20.6 3 23.5 3 C28 3 32 6 32 11 C32 20 18 30 18 30 Z"
+                  fill="none"
+                  stroke="#FF4D94"
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center justify-center gap-2.5 px-1">
+            <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-[10px] bg-gradient-to-b from-[#FB923C] to-[#EA580C] text-white font-black text-lg sm:text-xl flex items-center justify-center shrink-0 shadow-[0_2px_10px_rgba(234,88,12,0.55)] tabular-nums">
+              {activeModule.number}
+            </span>
+            <h2 className="text-[17px] min-[380px]:text-[19px] sm:text-[23px] font-black uppercase tracking-tight text-[#F97316] leading-tight text-left">
+              {slideMeta.headerTitle}
+            </h2>
+          </div>
+        )}
       </div>
 
       {/* 2. Main Featured Card with Orange Frame Border (Stacked on mobile, 2-column showcase on tablet/desktop) */}
@@ -517,7 +615,7 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
 
           {/* Action Buttons Stack */}
           <div className="space-y-2.5 shrink-0">
-            {/* Primary Orange Pill Button: Acessar módulo */}
+            {/* Primary Orange Pill Button: Acessar módulo / Acessar módulo Heart Link */}
             <button
               type="button"
               onClick={() => onSelectModule(activeModule)}
@@ -526,12 +624,12 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
               <span className="w-5" aria-hidden="true" />
               <span className="flex items-center justify-center gap-2.5">
                 <LayoutGrid className="w-5 h-5 fill-current shrink-0" />
-                <span>Acessar módulo</span>
+                <span>{slideMeta.primaryCtaLabel || 'Acessar módulo'}</span>
               </span>
               <ChevronRight className="w-5 h-5 stroke-[3] shrink-0" />
             </button>
 
-            {/* Secondary Dark Outlined Pill Button: Ver testemunhos reais */}
+            {/* Secondary Dark Outlined Pill Button: Ver testemunhos reais / Veja testemunhos reais */}
             <button
               type="button"
               onClick={handleOpenTestimonialsModal}
@@ -542,7 +640,7 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
                 <span className="w-6 h-6 rounded-full border-2 border-[#F97316] flex items-center justify-center text-[#F97316] shrink-0">
                   <Play className="w-3 h-3 fill-current ml-0.5" />
                 </span>
-                <span>Ver testemunhos reais</span>
+                <span>{slideMeta.secondaryCtaLabel || 'Ver testemunhos reais'}</span>
               </span>
               <ChevronRight className="w-5 h-5 stroke-[2.8] text-white shrink-0" />
             </button>
@@ -872,15 +970,55 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
 
 interface ModuleDestinationUnavailableProps {
   module: MozfacilModuleDefinition;
+  externalUrl?: string | null;
+  isAdmin?: boolean;
+  onSaveExternalUrl?: (moduleId: MozfacilModuleId, url: string) => Promise<void>;
   onBackToExplore: () => void;
   onOpenProfessionalsModule: () => void;
 }
 
 export const ModuleDestinationUnavailable: React.FC<ModuleDestinationUnavailableProps> = ({
   module,
+  externalUrl,
+  isAdmin = false,
+  onSaveExternalUrl,
   onBackToExplore,
   onOpenProfessionalsModule,
 }) => {
+  const [urlInput, setUrlInput] = useState(externalUrl || '');
+  const [isSavingUrl, setIsSavingUrl] = useState(false);
+  const [urlFeedback, setUrlFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    setUrlInput(externalUrl || '');
+  }, [externalUrl, module.id]);
+
+  const validExternalUrl = normalizeExternalModuleUrl(externalUrl);
+
+  const handleSaveLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSaveExternalUrl) return;
+    const normalized = urlInput.trim() ? normalizeExternalModuleUrl(urlInput) : '';
+    if (urlInput.trim() && !normalized) {
+      setUrlFeedback('Introduza um endereço URL válido (ex.: https://heartlink.vercel.app).');
+      return;
+    }
+    setIsSavingUrl(true);
+    setUrlFeedback(null);
+    try {
+      await onSaveExternalUrl(module.id, normalized || '');
+      setUrlFeedback(
+        normalized
+          ? 'Link externo do módulo guardado com sucesso!'
+          : 'Link externo removido.'
+      );
+    } catch {
+      setUrlFeedback('Não foi possível guardar o link do módulo.');
+    } finally {
+      setIsSavingUrl(false);
+    }
+  };
+
   return (
     <div className="max-w-xl md:max-w-2xl mx-auto bg-white rounded-2xl border border-slate-200 shadow-md overflow-hidden mb-4">
       <div className="bg-gradient-to-r from-[#061A3E] to-[#0D316E] text-white p-4 sm:p-5 flex items-center gap-3">
@@ -922,11 +1060,56 @@ export const ModuleDestinationUnavailable: React.FC<ModuleDestinationUnavailable
           <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
             {module.description}
           </p>
-          <p className="text-xs text-slate-500 pt-1">
-            Este módulo da plataforma MozFácil encontra-se atualmente em fase de disponibilização.
-            Os módulos <strong>1. Profissionais e Serviços</strong> e <strong>2. Empresas e Instituições</strong> já estão ativos para consultas e registos.
-          </p>
+          {validExternalUrl ? (
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => window.location.assign(validExternalUrl)}
+                className="w-full sm:w-auto min-h-[46px] px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#F97316] to-[#EA580C] hover:from-[#EA580C] hover:to-[#C2410C] text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors shadow-md"
+              >
+                <ExternalLink className="w-4 h-4" />
+                <span>Entrar no Módulo ({module.title})</span>
+              </button>
+            </div>
+          ) : (
+            <p className="text-xs text-slate-500 pt-1">
+              Este módulo da plataforma MozFácil está pronto para conexão por link externo (URL).
+              Assim que o link do projeto for configurado, clicar no módulo abrirá diretamente a respetiva tela.
+            </p>
+          )}
         </div>
+
+        {isAdmin && onSaveExternalUrl && (
+          <form
+            onSubmit={handleSaveLink}
+            className="mt-4 p-4 rounded-xl bg-slate-50 border border-slate-200 text-left space-y-2.5"
+          >
+            <div className="flex items-center gap-2 text-xs font-extrabold text-[#092452]">
+              <Link2 className="w-4 h-4 text-[#F97316]" />
+              <span>Configurar Link URL Externo deste Módulo (Admin)</span>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="url"
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                placeholder="https://seu-modulo-mozfacil.vercel.app"
+                className="flex-1 min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#F97316]"
+              />
+              <button
+                type="submit"
+                disabled={isSavingUrl}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-[#092452] hover:bg-[#0D316E] disabled:opacity-50 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+              >
+                <Save className="w-4 h-4 text-[#F97316]" />
+                <span>{isSavingUrl ? 'A guardar...' : 'Guardar URL'}</span>
+              </button>
+            </div>
+            {urlFeedback && (
+              <p className="text-xs font-bold text-emerald-700">{urlFeedback}</p>
+            )}
+          </form>
+        )}
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
           <button
