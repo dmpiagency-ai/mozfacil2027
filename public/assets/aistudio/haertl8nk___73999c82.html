@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="pt-MZ">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HeartLink Moçambique — Módulo Standalone</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @keyframes floatUp {
+      0% { transform: translateY(0) scale(0.8); opacity: 0; }
+      40% { opacity: 0.85; }
+      100% { transform: translateY(-90px) scale(1.15); opacity: 0; }
+    }
+    .floating-heart {
+      animation: floatUp 3.4s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="bg-rose-50/40 text-neutral-900 min-h-screen font-sans pb-16">
+
+  <!-- TOP HEADER -->
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-rose-100 px-4 py-3">
+    <div class="max-w-5xl mx-auto flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-rose-600 to-pink-600 flex items-center justify-center text-white shadow-md">
+          <span class="text-lg">♥️</span>
+        </div>
+        <div>
+          <div class="flex items-center gap-1.5">
+            <h1 class="font-black text-base sm:text-lg tracking-tight text-neutral-900">HeartLink</h1>
+            <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">Moçambique</span>
+          </div>
+          <p class="text-[11px] text-neutral-500">Amizades Sinceras & Matrimónio Verificado</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <div id="activePlanBadge" class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold">
+          <span>🔒 Modo Visitante</span>
+        </div>
+        <button onclick="openPlansModal('monthly_100mt')" class="px-3.5 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-black shadow-sm cursor-pointer">
+          Planos & Passes
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 pt-4 space-y-5">
+
+    <!-- HERO BANNER + P2P CAPSULES -->
+    <section class="relative overflow-hidden rounded-3xl bg-gradient-to-r from-rose-900 via-rose-800 to-pink-900 text-white p-5 sm:p-6 shadow-xl">
+      <div class="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div class="space-y-1.5 max-w-xl">
+          <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 text-[11px] font-bold">
+            <span>🛡️ Perfis com Verificação de BI + Reconhecimento Facial</span>
+          </div>
+          <h2 class="text-xl sm:text-2xl font-black leading-tight">
+            Conexões Reais, Amizade & Matrimónio em Moçambique
+          </h2>
+          <p class="text-xs text-rose-100/90 leading-relaxed">
+            Explore perfis gratuitamente. Desbloqueie um contacto específico por 20 MT, acesso 24h por 50 MT ou junte-se às salas P2P exclusivas.
+          </p>
+        </div>
+
+        <!-- P2P CAPSULE (3 TIERS) -->
+        <div class="bg-black/25 backdrop-blur-md p-3 rounded-2xl border border-white/15 flex items-center gap-2 self-start md:self-center">
+          <button onclick="openP2PRoom('heart')" class="px-3 py-2 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-white text-xs font-black flex flex-col items-center min-w-[78px] cursor-pointer transition">
+            <span class="text-base">♥️</span>
+            <span>Coração</span>
+            <span class="text-[10px] opacity-80">100 MT</span>
+          </button>
+          <button onclick="openP2PRoom('diamond')" class="px-3 py-2 rounded-xl bg-sky-600/80 hover:bg-sky-600 text-white text-xs font-black flex flex-col items-center min-w-[78px] cursor-pointer transition">
+            <span class="text-base">💎</span>
+            <span>Diamante</span>
+            <span class="text-[10px] opacity-80">250 MT</span>
+          </button>
+          <button onclick="openP2PRoom('king')" class="px-3 py-2 rounded-xl bg-amber-500/90 hover:bg-amber-500 text-neutral-950 text-xs font-black flex flex-col items-center min-w-[78px] cursor-pointer transition">
+            <span class="text-base">👑</span>
+            <span>VIP</span>
+            <span class="text-[10px] opacity-85">1.000 MT</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SUB-TABS & COUNTERS -->
+    <div class="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-2xl border border-rose-100 shadow-2xs">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button onclick="setSubTab('pessoas')" id="tab_pessoas" class="px-3.5 py-2 rounded-xl text-xs font-black bg-rose-600 text-white cursor-pointer">
+          Explorar Perfis
+        </button>
+        <button onclick="setSubTab('amizades')" id="tab_amizades" class="px-3.5 py-2 rounded-xl text-xs font-bold text-neutral-600 hover:bg-neutral-100 cursor-pointer">
+          🤝 Amizade
+        </button>
+        <button onclick="setSubTab('namoros')" id="tab_namoros" class="px-3.5 py-2 rounded-xl text-xs font-bold text-neutral-600 hover:bg-neutral-100 cursor-pointer">
+          💍 Matrimónio
+        </button>
+        <button onclick="setSubTab('confirmados')" id="tab_confirmados" class="px-3.5 py-2 rounded-xl text-xs font-bold text-neutral-600 hover:bg-neutral-100 cursor-pointer">
+          ✨ Vínculos Confirmados
+        </button>
+      </div>
+
+      <!-- FILTERS -->
+      <div class="flex items-center gap-2">
+        <select id="provinceFilter" onchange="renderProfiles()" class="h-9 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-bold">
+          <option value="all">Todas as Províncias</option>
+          <option value="Maputo Cidade">Maputo Cidade</option>
+          <option value="Inhambane">Inhambane</option>
+          <option value="Sofala">Sofala</option>
+          <option value="Nampula">Nampula</option>
+        </select>
+        <select id="genderFilter" onchange="renderProfiles()" class="h-9 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-bold">
+          <option value="all">Todos os Géneros</option>
+          <option value="feminino">Feminino</option>
+          <option value="masculino">Masculino</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- PROFILES GRID -->
+    <section id="profilesSection" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></section>
+
+    <!-- CONFIRMED BONDS SECTION -->
+    <section id="confirmedSection" class="hidden space-y-4">
+      <div class="bg-white p-5 rounded-3xl border border-rose-100 shadow-xs space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="font-black text-base text-neutral-900">💍 Matrimónios & 🤝 Amizades Confirmadas</h3>
+            <p class="text-xs text-neutral-500">Vínculos validados por confirmação bilateral entre os dois membros.</p>
+          </div>
+          <button onclick="simulateNewBond()" class="px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-black cursor-pointer">
+            + Confirmar Novo Vínculo
+          </button>
+        </div>
+        <div id="bondsList" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- MODAL: DESBLOQUEIO DE CONTACTO & PLANOS (M-PESA / E-MOLA) -->
+  <div id="paymentModal" class="fixed inset-0 z-50 hidden bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl border border-neutral-100">
+      <div class="flex items-center justify-between border-b pb-3">
+        <div>
+          <h3 class="font-black text-base text-neutral-900">Desbloquear Contacto / Plano P2P</h3>
+          <p id="paymentTargetLabel" class="text-xs text-neutral-500">Escolha a modalidade de acesso</p>
+        </div>
+        <button onclick="closePaymentModal()" class="w-8 h-8 rounded-full bg-neutral-100 text-neutral-700 font-bold cursor-pointer">✕</button>
+      </div>
+
+      <!-- PLAN OPTIONS -->
+      <div class="space-y-2" id="planOptionsList"></div>
+
+      <!-- MOBILE MONEY INPUT -->
+      <div class="p-3.5 bg-neutral-50 rounded-2xl border border-neutral-200 space-y-2.5">
+        <label class="text-xs font-black text-neutral-800 block">Método de Pagamento Móvel</label>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="selectPayMethod('mpesa')" id="btn_mpesa" class="py-2 rounded-xl bg-red-600 text-white text-xs font-black cursor-pointer">M-Pesa</button>
+          <button type="button" onclick="selectPayMethod('emola')" id="btn_emola" class="py-2 rounded-xl bg-neutral-200 text-neutral-800 text-xs font-black cursor-pointer">e-Mola</button>
+        </div>
+        <input id="payPhoneInput" type="tel" placeholder="84 / 85 / 86 / 87 123 4567" class="w-full h-11 px-3.5 rounded-xl bg-white border border-neutral-300 text-sm font-bold outline-none" />
+      </div>
+
+      <div id="paymentFeedback" class="hidden p-3 rounded-xl text-xs font-bold"></div>
+
+      <button onclick="confirmPaymentAction()" class="w-full h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm shadow-md cursor-pointer">
+        Confirmar Pagamento e Libertar Acesso
+      </button>
+    </div>
+  </div>
+
+  <!-- MODAL: CHAT DIRETO OU SALA P2P -->
+  <div id="chatModal" class="fixed inset-0 z-50 hidden bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-neutral-100 flex flex-col h-[480px]">
+      <div class="p-4 bg-gradient-to-r from-rose-600 to-pink-600 text-white flex items-center justify-between">
+        <div>
+          <h4 id="chatHeaderTitle" class="font-black text-sm">Conversa Direta</h4>
+          <p id="chatHeaderSub" class="text-[11px] text-rose-100">Canal Verificado HeartLink</p>
+        </div>
+        <button onclick="closeChatModal()" class="w-8 h-8 rounded-full bg-black/20 text-white font-bold cursor-pointer">✕</button>
+      </div>
+      <div id="chatMessagesBox" class="flex-1 p-4 overflow-y-auto space-y-2.5 bg-neutral-50"></div>
+      <div class="p-3 bg-white border-t flex gap-2">
+        <input id="chatInput" type="text" placeholder="Escreva a sua mensagem..." class="flex-1 h-10 px-3.5 rounded-xl bg-neutral-100 text-xs font-semibold outline-none" />
+        <button onclick="sendChatMessage()" class="px-4 h-10 rounded-xl bg-rose-600 text-white text-xs font-black cursor-pointer">Enviar</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ================== DADOS E ESTADO ==================
+    const PLANS = [
+      { id: 'contact_20mt', name: 'Desbloquear apenas este contacto', price: 20, badge: '20 MT', desc: 'Acesso permanente exclusivo a este perfil' },
+      { id: 'access_50mt', name: 'Passe 24 Horas', price: 50, badge: '50 MT', desc: 'Conversas e contactos elegíveis durante 24h' },
+      { id: 'monthly_100mt', name: 'Nível Coração ♥️ (30 Dias)', price: 100, badge: '100 MT', tier: 'heart', desc: 'Acesso mensal + Sala P2P Coração' },
+      { id: 'monthly_250mt', name: 'Nível Diamante 💎 (30 Dias)', price: 250, badge: '250 MT', tier: 'diamond', desc: 'Acesso mensal + Sala P2P Diamante' },
+      { id: 'monthly_1000mt', name: 'Nível VIP 👑 (30 Dias)', price: 1000, badge: '1.000 MT', tier: 'king', desc: 'Acesso total VIP + Sala P2P Rei' },
+    ];
+
+    const PROFILES = [
+      {
+        id: 'hl-1',
+        name: 'Ana Sofia',
+        age: 26,
+        gender: 'feminino',
+        city: 'Maputo',
+        province: 'Maputo Cidade',
+        intentions: ['amizade', 'matrimonio'],
+        verified: true,
+        p2pTier: 'heart',
+        profession: 'Arquitecta',
+        phone: '+258 84 321 9876',
+        bio: 'Apaixonada por cultura, praia do Bilene e boas conversas. Procuro amizade sincera ou compromisso sério.',
+        availability: 'WhatsApp: 08:00 - 20:00',
+        photo: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=600&q=80'
+      },
+      {
+        id: 'hl-2',
+        name: 'Carlos Macamo',
+        age: 31,
+        gender: 'masculino',
+        city: 'Maputo',
+        province: 'Maputo Cidade',
+        intentions: ['matrimonio'],
+        verified: true,
+        p2pTier: 'king',
+        profession: 'Engenheiro Civil',
+        phone: '+258 82 456 1122',
+        bio: 'Valorizo família, respeito mútuo e planos de futuro. Aberto a conhecer alguém especial.',
+        availability: 'Disponível 24h',
+        photo: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=600&q=80'
+      },
+      {
+        id: 'hl-3',
+        name: 'Teresa Cossa',
+        age: 28,
+        gender: 'feminino',
+        city: 'Vilankulo',
+        province: 'Inhambane',
+        intentions: ['amizade'],
+        verified: true,
+        p2pTier: 'diamond',
+        profession: 'Gestora Hoteleira',
+        phone: '+258 84 998 2211',
+        bio: 'Adoro viagens, gastronomia costeira e conhecer novas amizades pelo país.',
+        availability: 'WhatsApp & Vídeo: 09:00 - 19:00',
+        photo: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=600&q=80'
+      },
+      {
+        id: 'hl-4',
+        name: 'Paulo Manhique',
+        age: 34,
+        gender: 'masculino',
+        city: 'Beira',
+        province: 'Sofala',
+        intentions: ['amizade', 'matrimonio'],
+        verified: true,
+        p2pTier: 'diamond',
+        profession: 'Empresário Logístico',
+        phone: '+258 86 771 3344',
+        bio: 'Focado no trabalho e pronto para construir uma relação sólida baseada em confiança.',
+        availability: 'Seg-Sáb: 12:00 - 21:00',
+        photo: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=600&q=80'
+      }
+    ];
+
+    let currentSubTab = 'pessoas';
+    let selectedPlanId = 'contact_20mt';
+    let selectedPayMethod = 'mpesa';
+    let pendingTargetProfile = null;
+    let activeChatContext = null;
+
+    let accessState = {
+      activeMonthlyTier: null,
+      has24hAccess: false,
+      unlockedContacts: []
+    };
+
+    let confirmedBonds = [
+      { type: 'Casamento Confirmado 💍', user1: 'Teresa Cossa', user2: 'Paulo Manhique', city: 'Inhambane', date: '04/09/2026' },
+      { type: 'Amizade Confirmada 🤝', user1: 'Ana Sofia', user2: 'Carlos Macamo', city: 'Maputo', date: '12/08/2026' }
+    ];
+
+    function canContact(profileId) {
+      return Boolean(
+        accessState.activeMonthlyTier ||
+        accessState.has24hAccess ||
+        accessState.unlockedContacts.includes(profileId)
+      );
+    }
+
+    function setSubTab(tab) {
+      currentSubTab = tab;
+      ['pessoas', 'amizades', 'namoros', 'confirmados'].forEach(t => {
+        const btn = document.getElementById('tab_' + t);
+        if (t === tab) {
+          btn.className = 'px-3.5 py-2 rounded-xl text-xs font-black bg-rose-600 text-white cursor-pointer';
+        } else {
+          btn.className = 'px-3.5 py-2 rounded-xl text-xs font-bold text-neutral-600 hover:bg-neutral-100 cursor-pointer';
+        }
+      });
+
+      const profSec = document.getElementById('profilesSection');
+      const confSec = document.getElementById('confirmedSection');
+      if (tab === 'confirmados') {
+        profSec.classList.add('hidden');
+        confSec.classList.remove('hidden');
+        renderBonds();
+      } else {
+        profSec.classList.remove('hidden');
+        confSec.classList.add('hidden');
+        renderProfiles();
+      }
+    }
+
+    function renderProfiles() {
+      const container = document.getElementById('profilesSection');
+      const prov = document.getElementById('provinceFilter').value;
+      const gender = document.getElementById('genderFilter').value;
+
+      const filtered = PROFILES.filter(p => {
+        if (prov !== 'all' && p.province !== prov) return false;
+        if (gender !== 'all' && p.gender !== gender) return false;
+        if (currentSubTab === 'amizades' && !p.intentions.includes('amizade')) return false;
+        if (currentSubTab === 'namoros' && !p.intentions.includes('matrimonio')) return false;
+        return true;
+      });
+
+      container.innerHTML = filtered.map(p => {
+        const unlocked = canContact(p.id);
+        const tierBadge = p.p2pTier === 'king' ? '👑 VIP' : p.p2pTier === 'diamond' ? '💎 Diamante' : '♥️ Coração';
+        return `
+          <div class="bg-white rounded-3xl border border-rose-100 overflow-hidden shadow-xs hover:shadow-md transition flex flex-col">
+            <div class="relative h-60 bg-neutral-200">
+              <img src="${p.photo}" alt="${p.name}" class="w-full h-full object-cover" />
+              <div class="absolute top-3 left-3 flex flex-wrap gap-1.5">
+                <span class="px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[10px] font-black shadow">
+                  ✓ BI & Facial Verificado
+                </span>
+                <span class="px-2.5 py-1 rounded-full bg-black/70 text-white text-[10px] font-black">
+                  ${tierBadge}
+                </span>
+              </div>
+              <div class="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-4 text-white">
+                <h3 class="font-black text-base">${p.name}, ${p.age}</h3>
+                <p class="text-[11px] text-rose-100">${p.profession} • ${p.city} (${p.province})</p>
+              </div>
+            </div>
+
+            <div class="p-4 flex-1 flex flex-col justify-between space-y-3">
+              <div class="space-y-2">
+                <div class="flex flex-wrap gap-1">
+                  ${p.intentions.includes('amizade') ? '<span class="px-2 py-0.5 rounded-lg bg-blue-50 text-blue-800 text-[10px] font-extrabold">🤝 Amizade</span>' : ''}
+                  ${p.intentions.includes('matrimonio') ? '<span class="px-2 py-0.5 rounded-lg bg-rose-50 text-rose-800 text-[10px] font-extrabold">💍 Matrimónio</span>' : ''}
+                </div>
+                <p class="text-xs text-neutral-600 line-clamp-2">${p.bio}</p>
+                <div class="text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-xl border border-emerald-200/60">
+                  🕒 ${p.availability}
+                </div>
+              </div>
+
+              <div class="pt-2 border-t border-neutral-100 flex items-center justify-between gap-2">
+                <div class="text-xs font-mono font-bold text-neutral-700">
+                  ${unlocked ? p.phone : '🔒 +258 8* *** ****'}
+                </div>
+                <button onclick="handleContactClick('${p.id}')" class="px-3.5 py-2 rounded-xl ${unlocked ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'} text-white text-xs font-black cursor-pointer">
+                  ${unlocked ? '💬 Abrir Chat' : '🔓 Desbloquear (20 MT)'}
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderBonds() {
+      const box = document.getElementById('bondsList');
+      box.innerHTML = confirmedBonds.map(b => `
+        <div class="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200 flex items-center justify-between">
+          <div>
+            <span class="text-[10px] font-black uppercase text-rose-700 bg-white px-2 py-0.5 rounded-md border border-rose-200">${b.type}</span>
+            <h4 class="font-black text-sm text-neutral-900 mt-1">${b.user1} & ${b.user2}</h4>
+            <p class="text-[11px] text-neutral-500">${b.city} • Confirmado em ${b.date}</p>
+          </div>
+          <span class="text-xs font-black text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-xl">100% Mútuo ✓</span>
+        </div>
+      `).join('');
+    }
+
+    function simulateNewBond() {
+      confirmedBonds.unshift({
+        type: 'Amizade Confirmada 🤝',
+        user1: 'Meu Perfil',
+        user2: 'Ana Sofia',
+        city: 'Maputo',
+        date: new Date().toLocaleDateString('pt-MZ')
+      });
+      renderBonds();
+    }
+
+    function handleContactClick(profileId) {
+      const profile = PROFILES.find(p => p.id === profileId);
+      if (!profile) return;
+      if (canContact(profileId)) {
+        openDirectChat(profile);
+      } else {
+        pendingTargetProfile = profile;
+        openPlansModal('contact_20mt');
+      }
+    }
+
+    function openPlansModal(defaultPlan) {
+      selectedPlanId = defaultPlan || 'contact_20mt';
+      const modal = document.getElementById('paymentModal');
+      const label = document.getElementById('paymentTargetLabel');
+      label.textContent = pendingTargetProfile
+        ? `Perfil selecionado: ${pendingTargetProfile.name} (${pendingTargetProfile.city})`
+        : 'Ative um passe ou nível P2P no HeartLink';
+      renderPlanOptions();
+      modal.classList.remove('hidden');
+    }
+
+    function closePaymentModal() {
+      document.getElementById('paymentModal').classList.add('hidden');
+      document.getElementById('paymentFeedback').classList.add('hidden');
+    }
+
+    function renderPlanOptions() {
+      const list = document.getElementById('planOptionsList');
+      list.innerHTML = PLANS.map(pl => {
+        const active = pl.id === selectedPlanId;
+        return `
+          <div onclick="selectedPlanId='${pl.id}'; renderPlanOptions();" class="p-3 rounded-2xl border cursor-pointer transition flex items-center justify-between ${active ? 'bg-rose-50 border-rose-500 ring-2 ring-rose-500/20' : 'bg-white border-neutral-200 hover:bg-neutral-50'}">
+            <div>
+              <div class="font-black text-xs text-neutral-900">${pl.name}</div>
+              <div class="text-[11px] text-neutral-500">${pl.desc}</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-xl bg-neutral-900 text-white text-xs font-black">${pl.badge}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function selectPayMethod(m) {
+      selectedPayMethod = m;
+      document.getElementById('btn_mpesa').className = m === 'mpesa'
+        ? 'py-2 rounded-xl bg-red-600 text-white text-xs font-black cursor-pointer'
+        : 'py-2 rounded-xl bg-neutral-200 text-neutral-800 text-xs font-black cursor-pointer';
+      document.getElementById('btn_emola').className = m === 'emola'
+        ? 'py-2 rounded-xl bg-orange-500 text-white text-xs font-black cursor-pointer'
+        : 'py-2 rounded-xl bg-neutral-200 text-neutral-800 text-xs font-black cursor-pointer';
+    }
+
+    function confirmPaymentAction() {
+      const phone = document.getElementById('payPhoneInput').value.trim();
+      const fb = document.getElementById('paymentFeedback');
+      if (phone.length < 8) {
+        fb.className = 'p-3 rounded-xl text-xs font-bold bg-red-50 text-red-800 border border-red-200';
+        fb.textContent = 'Insira um número M-Pesa / e-Mola válido (ex: 84 123 4567).';
+        fb.classList.remove('hidden');
+        return;
+      }
+
+      const plan = PLANS.find(p => p.id === selectedPlanId);
+      if (selectedPlanId === 'contact_20mt' && pendingTargetProfile) {
+        accessState.unlockedContacts.push(pendingTargetProfile.id);
+      } else if (selectedPlanId === 'access_50mt') {
+        accessState.has24hAccess = true;
+      } else if (plan && plan.tier) {
+        accessState.activeMonthlyTier = plan.tier;
+      }
+
+      updateHeaderBadge();
+      renderProfiles();
+      closePaymentModal();
+
+      if (pendingTargetProfile && canContact(pendingTargetProfile.id)) {
+        openDirectChat(pendingTargetProfile);
+        pendingTargetProfile = null;
+      }
+    }
+
+    function updateHeaderBadge() {
+      const badge = document.getElementById('activePlanBadge');
+      badge.classList.remove('hidden');
+      if (accessState.activeMonthlyTier) {
+        const name = accessState.activeMonthlyTier === 'king' ? '👑 Nível VIP Ativo' : accessState.activeMonthlyTier === 'diamond' ? '💎 Nível Diamante Ativo' : '♥️ Nível Coração Ativo';
+        badge.innerHTML = `<span>${name}</span>`;
+      } else if (accessState.has24hAccess) {
+        badge.innerHTML = `<span>⚡ Passe 24h Ativo</span>`;
+      } else {
+        badge.innerHTML = `<span>🔓 ${accessState.unlockedContacts.length} Contacto(s)</span>`;
+      }
+    }
+
+    function openDirectChat(profile) {
+      activeChatContext = { type: 'direct', profile };
+      document.getElementById('chatHeaderTitle').textContent = `${profile.name} (${profile.city})`;
+      document.getElementById('chatHeaderSub').textContent = `WhatsApp Desbloqueado: ${profile.phone}`;
+      document.getElementById('chatMessagesBox').innerHTML = `
+        <div class="p-3 rounded-2xl bg-white border border-neutral-200 text-xs max-w-[85%]">
+          <span class="font-black text-rose-600 block mb-0.5">${profile.name}</span>
+          Olá! O meu contacto está disponível. Como estás?
+        </div>
+      `;
+      document.getElementById('chatModal').classList.remove('hidden');
+    }
+
+    function openP2PRoom(tier) {
+      if (accessState.activeMonthlyTier !== tier) {
+        const planMap = { heart: 'monthly_100mt', diamond: 'monthly_250mt', king: 'monthly_1000mt' };
+        openPlansModal(planMap[tier]);
+        return;
+      }
+      const titles = { heart: 'Sala P2P Coração ♥️', diamond: 'Sala P2P Diamante 💎', king: 'Sala P2P VIP 👑' };
+      activeChatContext = { type: 'p2p', tier };
+      document.getElementById('chatHeaderTitle').textContent = titles[tier];
+      document.getElementById('chatHeaderSub').textContent = 'Membros exclusivos deste nível';
+      document.getElementById('chatMessagesBox').innerHTML = `
+        <div class="p-3 rounded-2xl bg-white border border-neutral-200 text-xs max-w-[85%]">
+          <span class="font-black text-rose-600 block mb-0.5">Comunidade ${titles[tier]}</span>
+          Bem-vindo(a) ao grupo exclusivo! Todos os membros aqui possuem plano ativo neste nível.
+        </div>
+      `;
+      document.getElementById('chatModal').classList.remove('hidden');
+    }
+
+    function closeChatModal() {
+      document.getElementById('chatModal').classList.add('hidden');
+    }
+
+    function sendChatMessage() {
+      const input = document.getElementById('chatInput');
+      const text = input.value.trim();
+      if (!text) return;
+      const box = document.getElementById('chatMessagesBox');
+      box.innerHTML += `
+        <div class="p-3 rounded-2xl bg-rose-600 text-white text-xs max-w-[85%] ml-auto">
+          ${text}
+        </div>
+      `;
+      input.value = '';
+      box.scrollTop = box.scrollHeight;
+    }
+
+    // Inicializar
+    renderProfiles();
+  </script>
+</body>
+</html>

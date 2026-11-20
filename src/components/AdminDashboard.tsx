@@ -157,7 +157,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   >('profiles');
 
   const externalCarouselModules = useMemo(
-    () => getExploreCarouselModules().filter((m) => !m.isAvailable),
+    () =>
+      getExploreCarouselModules().filter(
+        (m) => !m.isAvailable && m.id !== 's2s_relationships'
+      ),
     []
   );
   const [editingModuleUrls, setEditingModuleUrls] = useState<
@@ -2393,9 +2396,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <span>Links URL Externos dos Módulos (Projetos Conectados)</span>
               </h3>
               <p className="text-xs text-slate-600">
-                Configure aqui o endereço URL de cada módulo desenvolvido noutros projetos (incluindo o{' '}
-                <strong>Módulo 5 — Heart Link · Relacionamentos</strong>). Quando um módulo tem URL ativo,
-                clicar em <strong>&quot;Acessar módulo&quot;</strong> no carrossel Explore abre diretamente esse endereço na mesma aba.
+                Configure aqui o endereço URL de cada módulo desenvolvido noutros projetos externos.
+                Quando um módulo tem URL ativo, clicar em <strong>&quot;Acessar módulo&quot;</strong> no
+                carrossel Explore abre diretamente esse endereço na mesma aba. (Os módulos{' '}
+                <strong>1. Profissionais</strong>, <strong>2. Empresas</strong> e{' '}
+                <strong>5. HeartLink</strong> operam nativamente dentro da aplicação.)
               </p>
               {moduleLinkFeedback && (
                 <p className="text-xs font-bold text-emerald-700 pt-1">{moduleLinkFeedback}</p>

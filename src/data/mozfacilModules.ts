@@ -228,7 +228,6 @@ export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
 export const DEFAULT_MODULE_EXTERNAL_URLS: Partial<Record<MozfacilModuleId, string>> = {
   shopping_opportunities: '',
   real_estate_accommodation: 'https://onde-dormir-v2-final.vercel.app/',
-  s2s_relationships: '',
   transport_vehicles: '',
   entertainment_relationships: '',
   lost_and_found: '',

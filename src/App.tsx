@@ -154,6 +154,7 @@ import {
   PublicPlaceRegistrationScreen,
 } from './components/PublicPlaceFlow';
 import { MozFacilMeetingRoom } from './components/meeting/MozFacilMeetingRoom';
+import { HeartLinkModule } from './components/HeartLinkModule';
 
 type AppView =
   | 'home'
@@ -170,7 +171,8 @@ type AppView =
   | 'company_detail'
   | 'public_place_instructions'
   | 'public_place_registration'
-  | 'meeting';
+  | 'meeting'
+  | 'heartlink';
 
 interface NavigationStateSnapshot {
   view: AppView;
@@ -315,10 +317,21 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
       editingProfileId: null,
     };
   }
+  if (pathname === '/heartlink' || pathname === '/s2s-relacionamentos') {
+    return {
+      view: 'heartlink',
+      moduleId: 's2s_relationships',
+      profileId: null,
+      editingProfileId: null,
+    };
+  }
   const matchedModule = getModuleByRoutePath(pathname);
   if (matchedModule) {
     if (matchedModule.id === 'companies_institutions') {
       return { view: 'companies_directory', moduleId: 'companies_institutions', profileId: null, editingProfileId: null };
+    }
+    if (matchedModule.id === 's2s_relationships') {
+      return { view: 'heartlink', moduleId: 's2s_relationships', profileId: null, editingProfileId: null };
     }
     if (matchedModule.isAvailable) {
       return { view: 'directory', moduleId: matchedModule.id, profileId: null, editingProfileId: null };
@@ -338,6 +351,8 @@ function resolvePathForNavigation(snap: NavigationStateSnapshot): string {
       return '/profissionais';
     case 'meeting':
       return '/meeting';
+    case 'heartlink':
+      return '/s2s-relacionamentos';
     case 'companies_directory':
       return '/empresas';
     case 'company_registration':
@@ -756,6 +771,8 @@ export default function App() {
         navigateTo('companies_directory', { moduleId: 'companies_institutions' });
       } else if (module.id === 'professionals_services' || module.isAvailable) {
         navigateTo('directory', { moduleId: 'professionals_services' });
+      } else if (module.id === 's2s_relationships') {
+        navigateTo('heartlink', { moduleId: 's2s_relationships' });
       } else {
         const externalUrl = resolveModuleExternalUrl(module.id, moduleExternalUrls);
         if (externalUrl) {
@@ -2387,6 +2404,16 @@ export default function App() {
             />
           )}
 
+          {/* VIEW 0.4: HEARTLINK MOÇAMBIQUE — MÓDULO NATIVO INTEGRADO (SLIDE 5) */}
+          {activeView === 'heartlink' && (
+            <div className="pt-1">
+              <HeartLinkModule
+                currentUserName={mozUser?.displayName || firebaseUser?.displayName || undefined}
+                onBackToExplore={() => navigateTo('explore', { moduleId: 's2s_relationships' })}
+              />
+            </div>
+          )}
+
           {/* VIEW 0.5: INFORMATIVE DESTINATION FOR MODULES 3-12 */}
           {activeView === 'module_info' && (
             <div className="pt-2">
@@ -3839,23 +3866,25 @@ export default function App() {
               type="button"
               onClick={() => navigateTo('explore', { moduleId: 'companies_institutions' })}
               className={`relative py-2.5 px-1 flex flex-col items-center justify-center gap-1 text-xs font-bold transition-colors ${
-                activeView === 'explore' &&
-                selectedModuleId !== 'companies_institutions' &&
-                selectedModuleId !== 'professionals_services'
+                activeView === 'heartlink' ||
+                (activeView === 'explore' &&
+                  selectedModuleId !== 'companies_institutions' &&
+                  selectedModuleId !== 'professionals_services')
                   ? 'text-[#F97316]'
                   : 'text-white hover:text-orange-200'
               }`}
             >
               <LayoutGrid className="w-6 h-6 shrink-0 fill-current" />
               <span className="truncate">Mais</span>
-              {activeView === 'explore' &&
-                selectedModuleId !== 'companies_institutions' &&
-                selectedModuleId !== 'professionals_services' && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute bottom-1 inset-x-4 h-1 rounded-full bg-[#F97316]"
-                  />
-                )}
+              {(activeView === 'heartlink' ||
+                (activeView === 'explore' &&
+                  selectedModuleId !== 'companies_institutions' &&
+                  selectedModuleId !== 'professionals_services')) && (
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-1 inset-x-4 h-1 rounded-full bg-[#F97316]"
+                />
+              )}
             </button>
           </div>
         </nav>
