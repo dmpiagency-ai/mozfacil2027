@@ -221,6 +221,14 @@ export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
         titleLines: ['Onde Dormir'],
       };
     }
+    if (base.id === 'transport_vehicles') {
+      return {
+        ...base,
+        number: idx + 1,
+        title: 'Rent-a-Car',
+        titleLines: ['Rent-a-Car'],
+      };
+    }
     return {
       ...base,
       number: idx + 1,
@@ -235,7 +243,6 @@ export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
  */
 export const DEFAULT_MODULE_EXTERNAL_URLS: Partial<Record<MozfacilModuleId, string>> = {
   shopping_opportunities: '',
-  transport_vehicles: '',
   entertainment_relationships: '',
   lost_and_found: '',
   mourning_funeral: '',

@@ -124,12 +124,13 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
     testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   transport_vehicles: {
-    headerTitle: 'TRANSPORTE & VIATURAS',
-    bodyCopy: 'Rent-a-car, transporte de carga, logística, motoristas e clientes,',
+    headerTitle: 'RENT-A-CAR',
+    bodyCopy: 'Viaturas 4x4, SUVs, pickups, económicos, frotas e proprietários verificados,',
     mediaImageUrl:
-      'https://images.unsplash.com/photo-1549317661-bd32c8ce0db2?auto=format&fit=crop&w=900&q=85',
+      'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=900&q=85',
     videoUrl:
-      'https://assets.mixkit.co/videos/preview/mixkit-man-buying-a-car-in-a-dealership-42929-large.mp4',
+      'https://res.cloudinary.com/dwlfwnbt0/video/upload/v1791544196/Create_Motion_Loop_Animation_20261009130823_m3huz5.mp4',
+    primaryCtaLabel: 'Acessar módulo Rent-a-Car',
     testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   entertainment_relationships: {

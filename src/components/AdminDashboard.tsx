@@ -162,7 +162,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         (m) =>
           !m.isAvailable &&
           m.id !== 's2s_relationships' &&
-          m.id !== 'real_estate_accommodation'
+          m.id !== 'real_estate_accommodation' &&
+          m.id !== 'transport_vehicles'
       ),
     []
   );

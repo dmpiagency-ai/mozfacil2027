@@ -156,6 +156,7 @@ import {
 import { MozFacilMeetingRoom } from './components/meeting/MozFacilMeetingRoom';
 import { HeartLinkModule } from './components/HeartLinkModule';
 import { OndeDormirModule } from './components/OndeDormirModule';
+import { RentACarModule } from './components/RentACarModule';
 
 type AppView =
   | 'home'
@@ -174,7 +175,8 @@ type AppView =
   | 'public_place_registration'
   | 'meeting'
   | 'heartlink'
-  | 'onde_dormir';
+  | 'onde_dormir'
+  | 'rent_a_car';
 
 interface NavigationStateSnapshot {
   view: AppView;
@@ -335,6 +337,14 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
       editingProfileId: null,
     };
   }
+  if (pathname === '/rent-a-car' || pathname === '/transporte') {
+    return {
+      view: 'rent_a_car',
+      moduleId: 'transport_vehicles',
+      profileId: null,
+      editingProfileId: null,
+    };
+  }
   const matchedModule = getModuleByRoutePath(pathname);
   if (matchedModule) {
     if (matchedModule.id === 'companies_institutions') {
@@ -345,6 +355,9 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
     }
     if (matchedModule.id === 'real_estate_accommodation') {
       return { view: 'onde_dormir', moduleId: 'real_estate_accommodation', profileId: null, editingProfileId: null };
+    }
+    if (matchedModule.id === 'transport_vehicles') {
+      return { view: 'rent_a_car', moduleId: 'transport_vehicles', profileId: null, editingProfileId: null };
     }
     if (matchedModule.isAvailable) {
       return { view: 'directory', moduleId: matchedModule.id, profileId: null, editingProfileId: null };
@@ -368,6 +381,8 @@ function resolvePathForNavigation(snap: NavigationStateSnapshot): string {
       return '/s2s-relacionamentos';
     case 'onde_dormir':
       return '/imoveis';
+    case 'rent_a_car':
+      return '/transporte';
     case 'companies_directory':
       return '/empresas';
     case 'company_registration':
@@ -790,6 +805,8 @@ export default function App() {
         navigateTo('heartlink', { moduleId: 's2s_relationships' });
       } else if (module.id === 'real_estate_accommodation') {
         navigateTo('onde_dormir', { moduleId: 'real_estate_accommodation' });
+      } else if (module.id === 'transport_vehicles') {
+        navigateTo('rent_a_car', { moduleId: 'transport_vehicles' });
       } else {
         const externalUrl = resolveModuleExternalUrl(module.id, moduleExternalUrls);
         if (externalUrl) {
@@ -2442,6 +2459,17 @@ export default function App() {
             </div>
           )}
 
+          {/* VIEW 0.48: RENT-A-CAR MOÇAMBIQUE — MÓDULO NATIVO INTEGRADO (SLIDE 6) */}
+          {activeView === 'rent_a_car' && (
+            <div className="pt-1">
+              <RentACarModule
+                onBackToExplore={() =>
+                  navigateTo('explore', { moduleId: 'transport_vehicles' })
+                }
+              />
+            </div>
+          )}
+
           {/* VIEW 0.5: INFORMATIVE DESTINATION FOR MODULES 3-12 */}
           {activeView === 'module_info' && (
             <div className="pt-2">
@@ -3896,6 +3924,7 @@ export default function App() {
               className={`relative py-2.5 px-1 flex flex-col items-center justify-center gap-1 text-xs font-bold transition-colors ${
                 activeView === 'heartlink' ||
                 activeView === 'onde_dormir' ||
+                activeView === 'rent_a_car' ||
                 (activeView === 'explore' &&
                   selectedModuleId !== 'companies_institutions' &&
                   selectedModuleId !== 'professionals_services')
@@ -3907,6 +3936,7 @@ export default function App() {
               <span className="truncate">Mais</span>
               {(activeView === 'heartlink' ||
                 activeView === 'onde_dormir' ||
+                activeView === 'rent_a_car' ||
                 (activeView === 'explore' &&
                   selectedModuleId !== 'companies_institutions' &&
                   selectedModuleId !== 'professionals_services')) && (

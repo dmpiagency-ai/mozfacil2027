@@ -33,7 +33,6 @@ const MONTHLY_SUBSCRIPTION_PRICE_MT = 100;
 const MONTHLY_SUBSCRIPTION_CREDITS = 100;
 const MONTHLY_SUBSCRIPTION_DAYS = 30;
 const DATING_ROOM_CREDITS_PER_MINUTE = 0.5;
-const DATING_ROOM_CREDITS_PER_HOUR = 30; // 60 min * 0.5 créditos
 
 interface HeartLinkProfile {
   id: string;
@@ -487,22 +486,6 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
 
     return () => window.clearInterval(timer);
   }, [activeDatingRoomPartner, datingRoomPausedForCredits]);
-
-  // Função para simular avanço de minutos na Sala de Namoro (ex: +1 min = -0.5 créd ou +60 min = -30 créd)
-  const handleAdvanceDatingMinutes = (minutesToAdd: number) => {
-    const cost = Number((minutesToAdd * DATING_ROOM_CREDITS_PER_MINUTE).toFixed(1));
-    if (creditsBalance < cost) {
-      setDatingRoomPausedForCredits(true);
-      openSubscriptionModal({
-        type: 'dating_room',
-        profile: activeDatingRoomPartner || profiles[0],
-      });
-      return;
-    }
-    setDatingRoomElapsedSeconds((prev) => prev + minutesToAdd * 60);
-    setCreditsBalance((prev) => Number(Math.max(0, prev - cost).toFixed(1)));
-    setDatingRoomCreditsUsed((prev) => Number((prev + cost).toFixed(1)));
-  };
 
   const formatDuration = (totalSeconds: number): string => {
     const hrs = Math.floor(totalSeconds / 3600);
@@ -1187,7 +1170,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   Sala de Namoro em Vídeo (Tipo Meeting)
                 </div>
                 <div className="text-[11px] text-neutral-600 font-semibold">
-                  1 Hora de namoro = <strong className="text-[#d60646]">30 créditos</strong> • 100 créditos duram{' '}
+                  Inscrição Mensal: <strong className="text-[#d60646]">100 créditos</strong> com duração de{' '}
                   <strong>30 dias</strong>
                 </div>
               </div>
@@ -1846,7 +1829,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+              <div className="grid grid-cols-2 gap-2 pt-1 text-center">
                 <div className="p-2 rounded-xl bg-white/90 border border-rose-200/80">
                   <div className="text-[10px] font-bold text-neutral-500 uppercase">Créditos</div>
                   <div className="text-xs font-black text-neutral-900">100 Créditos</div>
@@ -1859,20 +1842,12 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                     {MONTHLY_SUBSCRIPTION_DAYS} Dias
                   </div>
                 </div>
-                <div className="p-2 rounded-xl bg-white/90 border border-rose-200/80">
-                  <div className="text-[10px] font-bold text-neutral-500 uppercase">
-                    Sala Namoro (1h)
-                  </div>
-                  <div className="text-xs font-black text-neutral-900">
-                    {DATING_ROOM_CREDITS_PER_HOUR} Créditos
-                  </div>
-                </div>
               </div>
 
               <p className="text-[11px] text-neutral-600 leading-snug">
                 Inclui acesso a conversas diretas, Sala Chat P2P e{' '}
                 <strong>100 créditos válidos por 30 dias</strong> para usar na{' '}
-                <strong>Sala de Namoro em Vídeo (Meeting)</strong> (1h = 30 créditos).
+                <strong>Sala de Namoro em Vídeo (Meeting)</strong>.
               </p>
             </div>
 
@@ -1996,29 +1971,16 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               </div>
             </div>
 
-            {/* Sub-bar: Regra de Tarifação + Simulador Rápido de Tempo */}
+            {/* Sub-bar: Tempo Disponível */}
             <div className="px-3.5 py-2 bg-[#1f0b14] border-b border-rose-500/20 flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <div className="flex items-center gap-2 flex-wrap text-pink-200">
-                <span className="font-black text-white">Sala de Namoro:</span>
-                <span className="px-2 py-0.5 rounded-md bg-rose-950/90 border border-rose-500/30 font-extrabold text-emerald-300">
-                  1 Hora (60 min) = 30 Créditos
-                </span>
+                <span className="font-black text-white">Sala de Namoro Ao Vivo</span>
                 <span className="text-pink-300/90">
                   • Tempo disponível c/ saldo atual:{' '}
                   <strong>
                     {remainingHoursPart}h {remainingMinsPart}m
                   </strong>
                 </span>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleAdvanceDatingMinutes(60)}
-                  className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-[10px] cursor-pointer transition"
-                >
-                  +1 Hora / 60m (-30 Créd)
-                </button>
               </div>
             </div>
 
@@ -2100,7 +2062,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
 
                   <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-[11px] text-pink-100">
                     <span>Créditos usados: {datingRoomCreditsUsed.toFixed(1)}</span>
-                    <span className="font-bold text-amber-300">1h = 30 créditos</span>
+                    <span className="font-bold text-amber-300">Validade: 30 dias</span>
                   </div>
                 </div>
               </div>
