@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="pt-MZ">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Onde Dormir Moçambique — Pensões & Guest Houses</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #fafafa;
+      color: #171717;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="pb-16 pt-2 sm:pt-4">
+
+  <div class="max-w-5xl mx-auto px-2.5 sm:px-4 space-y-3">
+
+    <!-- 1. HERO BANNER: ONDE DORMIR MOÇAMBIQUE -->
+    <section class="relative rounded-2xl sm:rounded-3xl overflow-hidden shadow-xl border border-emerald-500/25 bg-[#021f16] aspect-[16/9] sm:aspect-auto sm:min-h-[225px] md:min-h-[245px]">
+      <!-- Imagem de fundo + Gradiente Esmeralda Profundo -->
+      <div class="absolute inset-0 z-0">
+        <img
+          src="https://res.cloudinary.com/dwlfwnbt0/image/upload/v1791543459/Remove_text_and_background_elements_20261009125720_y1txom.jpg"
+          alt="Alojamento e pensões em Moçambique"
+          class="w-full h-full object-cover object-center"
+          onerror="this.src='https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80'"
+        />
+        <div class="absolute inset-0 bg-gradient-to-r from-[#021f16]/95 via-[#021f16]/75 to-transparent pointer-events-none"></div>
+        <div class="absolute right-0 top-0 w-1/3 h-full bg-gradient-to-l from-amber-500/10 to-transparent pointer-events-none"></div>
+      </div>
+
+      <!-- Conteúdo Esquerdo -->
+      <div class="relative z-20 p-3.5 sm:p-6 flex flex-col justify-center items-start text-left h-full max-w-[90%] sm:max-w-lg gap-1.5">
+        <!-- Contador de Visitas -->
+        <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/20 text-white text-[10px] sm:text-[11px] font-bold">
+          <span class="text-emerald-300">👁️</span>
+          <span>4.8k visitas</span>
+        </div>
+
+        <!-- Título -->
+        <h1 class="text-base sm:text-xl md:text-2xl font-black tracking-tight leading-tight text-white drop-shadow-sm">
+          <span>ONDE DORMIR </span>
+          <span class="text-[#FACC15]">MOÇAMBIQUE</span>
+        </h1>
+
+        <!-- Subtítulo -->
+        <p class="text-white/90 text-[10.5px] sm:text-xs md:text-sm font-medium leading-snug">
+          Pensões e Guest Houses verificadas.<br />
+          Encontre alojamento perto de si.
+        </p>
+
+        <!-- Ações & Quick Filters -->
+        <div class="pt-1 space-y-1.5 w-full">
+          <div>
+            <button
+              type="button"
+              onclick="openRegisterModal()"
+              class="h-7 px-3 bg-white hover:bg-neutral-50 active:scale-95 text-emerald-950 font-black text-[10.5px] sm:text-[11px] rounded-lg shadow-xs transition inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>🛡️</span>
+              <span>+ Registar como Proprietário</span>
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <button id="heroBtn_pensao" onclick="toggleType('pensao')" class="h-6 px-2 rounded-lg text-[10px] font-bold bg-white/15 hover:bg-white/25 text-white backdrop-blur-md border border-white/20 whitespace-nowrap cursor-pointer transition">
+              🏠 Pensões
+            </button>
+            <button id="heroBtn_guest_house" onclick="toggleType('guest_house')" class="h-6 px-2 rounded-lg text-[10px] font-bold bg-white/15 hover:bg-white/25 text-white backdrop-blur-md border border-white/20 whitespace-nowrap cursor-pointer transition">
+              🏡 Guest Houses
+            </button>
+            <button id="heroBtn_casal" onclick="toggleCoupleRooms()" class="h-6 px-2 rounded-lg text-[10px] font-bold bg-white/15 hover:bg-white/25 text-white backdrop-blur-md border border-white/20 whitespace-nowrap cursor-pointer transition">
+              🛏️ Quarto Casal
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. BARRA STICKY DE PESQUISA, PERTO DE MIM E FILTROS -->
+    <section class="sticky top-2 z-20 bg-white/95 backdrop-blur-md p-2.5 sm:p-3.5 rounded-2xl sm:rounded-3xl border border-neutral-200/90 shadow-sm space-y-2">
+      <!-- Linha 1: Pesquisa + Perto de Mim + Filtros -->
+      <div class="flex items-center gap-2">
+        <div class="relative flex-1">
+          <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400 text-sm">🔍</span>
+          <input
+            id="searchInput"
+            type="text"
+            oninput="renderAccommodations()"
+            placeholder="Pesquisar pensão, guest house, bairro, cidade..."
+            class="w-full h-11 pl-9 pr-3 bg-neutral-50 rounded-xl text-xs sm:text-sm text-neutral-800 placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 border border-neutral-200"
+          />
+        </div>
+
+        <button
+          id="nearMeBtn"
+          onclick="toggleNearMe()"
+          class="h-11 px-3.5 rounded-xl border bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition"
+        >
+          <span>🧭</span>
+          <span class="hidden sm:inline">Perto de Mim</span>
+          <span class="sm:hidden">Perto</span>
+        </button>
+
+        <button
+          onclick="resetAllFilters()"
+          class="h-11 px-3 rounded-xl border bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100 text-xs font-bold cursor-pointer shrink-0"
+          title="Limpar filtros"
+        >
+          ↺ Limpar
+        </button>
+      </div>
+
+      <!-- Linha 2: Província & Tipo -->
+      <div class="grid grid-cols-2 gap-2">
+        <select id="provinceSelect" onchange="renderAccommodations()" class="w-full h-9.5 px-3 rounded-xl text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-200/80 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer">
+          <option value="all">📍 Moçambique (Todas)</option>
+          <option value="Maputo Cidade">📍 Maputo Cidade</option>
+          <option value="Maputo Província">📍 Maputo Província</option>
+          <option value="Inhambane">📍 Inhambane</option>
+          <option value="Gaza">📍 Gaza</option>
+          <option value="Sofala">📍 Sofala</option>
+          <option value="Nampula">📍 Nampula</option>
+          <option value="Tete">📍 Tete</option>
+          <option value="Zambézia">📍 Zambézia</option>
+          <option value="Manica">📍 Manica</option>
+          <option value="Cabo Delgado">📍 Cabo Delgado</option>
+          <option value="Niassa">📍 Niassa</option>
+        </select>
+
+        <select id="typeSelect" onchange="onTypeSelectChange()" class="w-full h-9.5 px-3 rounded-xl text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-200/80 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer">
+          <option value="all">🏠 Todos os Alojamentos</option>
+          <option value="pensao">🏠 Pensões</option>
+          <option value="guest_house">🏡 Guest Houses</option>
+          <option value="residencial">🏘️ Residenciais</option>
+        </select>
+      </div>
+
+      <!-- Linha 3: Chips Rápidos Horizontais -->
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+        <button id="chip_pensao" onclick="toggleType('pensao')" class="px-2.5 py-1 rounded-lg border text-[11px] font-bold bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100 shrink-0 cursor-pointer">🏠 Pensões</button>
+        <button id="chip_guest_house" onclick="toggleType('guest_house')" class="px-2.5 py-1 rounded-lg border text-[11px] font-bold bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100 shrink-0 cursor-pointer">🏡 Guest Houses</button>
+        <button id="chip_casal" onclick="toggleCoupleRooms()" class="px-2.5 py-1 rounded-lg border text-[11px] font-bold bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100 shrink-0 cursor-pointer">🛏️ Quarto Casal</button>
+        <button id="chip_cheap" onclick="toggleSortCheap()" class="px-2.5 py-1 rounded-lg border text-[11px] font-bold bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100 shrink-0 cursor-pointer">💰 Mais Baratos</button>
+        <button id="chip_ac" onclick="toggleAmenity('ac')" class="px-2.5 py-1 rounded-lg border text-[11px] font-bold bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100 shrink-0 cursor-pointer">❄️ AC</button>
+        <button id="chip_private_bathroom" onclick="toggleAmenity('private_bathroom')" class="px-2.5 py-1 rounded-lg border text-[11px] font-bold bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100 shrink-0 cursor-pointer">🚿 WC Privativo</button>
+        <button id="chip_wifi" onclick="toggleAmenity('wifi')" class="px-2.5 py-1 rounded-lg border text-[11px] font-bold bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100 shrink-0 cursor-pointer">📶 Wi-Fi</button>
+        <button id="chip_parking" onclick="toggleAmenity('parking')" class="px-2.5 py-1 rounded-lg border text-[11px] font-bold bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100 shrink-0 cursor-pointer">🅿️ Estacionamento</button>
+        <button id="chip_pool" onclick="toggleAmenity('pool')" class="px-2.5 py-1 rounded-lg border text-[11px] font-bold bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100 shrink-0 cursor-pointer">🏊 Piscina</button>
+        <button id="chip_24h" onclick="toggle24h()" class="px-2.5 py-1 rounded-lg border text-[11px] font-bold bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100 shrink-0 cursor-pointer">🕒 24 Horas</button>
+        <button id="chip_verified" onclick="toggleVerified()" class="px-2.5 py-1 rounded-lg border text-[11px] font-bold bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100 shrink-0 cursor-pointer">🛡️ Verificados</button>
+      </div>
+
+      <!-- Aviso de GPS / Localização -->
+      <div id="locationNotice" class="hidden bg-sky-50 text-sky-950 px-3 py-1.5 rounded-xl border border-sky-200 text-[11px] font-medium flex items-center justify-between">
+        <span id="locationNoticeText"></span>
+        <button onclick="document.getElementById('locationNotice').classList.add('hidden')" class="font-bold ml-2 cursor-pointer">✕</button>
+      </div>
+    </section>
+
+    <!-- CONTADOR DE RESULTADOS -->
+    <div class="flex items-center justify-between px-1 text-xs text-neutral-600">
+      <span><strong id="resultsCount" class="text-neutral-900 font-black">0</strong> alojamentos encontrados</span>
+      <span class="text-[11px] text-emerald-700 font-bold">Contacto direto com a recepção</span>
+    </div>
+
+    <!-- 3. GRELHA DE CARDS DE PENSÕES E GUEST HOUSES -->
+    <section id="accommodationsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4"></section>
+
+  </div>
+
+  <!-- 4. MODAL DE DETALHE DO ALOJAMENTO -->
+  <div id="detailModal" onclick="closeDetailModal()" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-xs flex items-center justify-center p-0 sm:p-4">
+    <div onclick="event.stopPropagation()" class="bg-white w-full sm:max-w-2xl sm:rounded-3xl h-[100dvh] sm:h-auto sm:max-h-[90vh] flex flex-col overflow-hidden shadow-2xl relative">
+      <!-- Barra Flutuante Superior -->
+      <div class="absolute top-3 left-3 right-3 z-20 flex items-center justify-between pointer-events-none">
+        <span id="modalTypeBadge" class="text-xs font-bold px-3 py-1 rounded-xl bg-black/65 backdrop-blur-md text-white pointer-events-auto"></span>
+        <button onclick="closeDetailModal()" class="w-9 h-9 rounded-full bg-black/65 hover:bg-black/85 text-white font-bold flex items-center justify-center pointer-events-auto cursor-pointer">✕</button>
+      </div>
+
+      <div id="detailModalContent" class="overflow-y-auto flex-1 pb-6"></div>
+
+      <!-- Barra de Ação Inferior -->
+      <div id="detailModalFooter" class="p-3.5 bg-white border-t border-neutral-200 flex items-center gap-2 shrink-0"></div>
+    </div>
+  </div>
+
+  <!-- 5. MODAL DE REGISTO DE PROPRIETÁRIO -->
+  <div id="registerModal" onclick="closeRegisterModal()" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div onclick="event.stopPropagation()" class="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-neutral-200">
+      <div class="bg-emerald-700 text-white p-4 flex items-center justify-between">
+        <div>
+          <h3 class="font-black text-base">Registar Pensão / Guest House</h3>
+          <p class="text-[11px] text-emerald-100">Verificação de identidade + Publicação direta</p>
+        </div>
+        <button onclick="closeRegisterModal()" class="w-8 h-8 rounded-full bg-white/20 text-white font-bold cursor-pointer">✕</button>
+      </div>
+      <form onsubmit="submitNewAccommodation(event)" class="p-4 space-y-3">
+        <div>
+          <label class="text-xs font-bold text-neutral-700 block mb-1">Nome do Estabelecimento *</label>
+          <input id="regName" required type="text" placeholder="Ex: Guest House Sol da Baía" class="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-semibold outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-xs font-bold text-neutral-700 block mb-1">Tipo *</label>
+            <select id="regType" class="w-full h-10 px-2.5 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-semibold">
+              <option value="pensao">🏠 Pensão</option>
+              <option value="guest_house">🏡 Guest House</option>
+              <option value="residencial">🏘️ Residencial</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs font-bold text-neutral-700 block mb-1">Província *</label>
+            <select id="regProvince" class="w-full h-10 px-2.5 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-semibold">
+              <option value="Maputo Cidade">Maputo Cidade</option>
+              <option value="Inhambane">Inhambane</option>
+              <option value="Sofala">Sofala</option>
+              <option value="Nampula">Nampula</option>
+              <option value="Gaza">Gaza</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-xs font-bold text-neutral-700 block mb-1">Bairro / Cidade *</label>
+            <input id="regNeighborhood" required type="text" placeholder="Ex: Polana, Sommerschield" class="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-semibold" />
+          </div>
+          <div>
+            <label class="text-xs font-bold text-neutral-700 block mb-1">Preço/Noite (MT) *</label>
+            <input id="regPrice" required type="number" min="500" value="1800" class="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-bold" />
+          </div>
+        </div>
+        <div>
+          <label class="text-xs font-bold text-neutral-700 block mb-1">WhatsApp da Recepção *</label>
+          <input id="regWhatsapp" required type="tel" placeholder="+258 84 123 4567" class="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-bold" />
+        </div>
+        <button type="submit" class="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-sm cursor-pointer">
+          Submeter Alojamento
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // ================== DADOS DE EXEMPLO (MOÇAMBIQUE) ==================
+    const ACCOMMODATIONS = [
+      {
+        id: 'acc-1',
+        name: 'Guest House Sommerschield Palace',
+        type: 'guest_house',
+        isPremium: true,
+        verified: true,
+        isOpen24h: true,
+        hasVideo: true,
+        rating: 4.8,
+        reviewsCount: 42,
+        priceMin: 2800,
+        distanceKm: 1.4,
+        province: 'Maputo Cidade',
+        city: 'Maputo',
+        neighborhood: 'Sommerschield',
+        landmark: 'A 150m da Av. Kenneth Kaunda',
+        lat: -25.9553,
+        lng: 32.5966,
+        phone: '+258 84 320 4411',
+        whatsapp: '258843204411',
+        amenities: ['double_bed', 'private_bathroom', 'ac', 'wifi', 'parking', 'pool', 'breakfast'],
+        description: 'Guest House executiva com quartos de casal climatizados, casa de banho privativa, pequeno-almoço incluído, piscina e estacionamento vigiado 24 horas.',
+        photo: 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=900&q=80'
+      },
+      {
+        id: 'acc-2',
+        name: 'Pensão Estrela do Índico',
+        type: 'pensao',
+        isPremium: false,
+        verified: true,
+        isOpen24h: true,
+        hasVideo: false,
+        rating: 4.5,
+        reviewsCount: 27,
+        priceMin: 1400,
+        distanceKm: 2.8,
+        province: 'Maputo Cidade',
+        city: 'Maputo',
+        neighborhood: 'Alto Maé',
+        landmark: 'Perto da Praça 16 de Junho',
+        lat: -25.9665,
+        lng: 32.5670,
+        phone: '+258 82 554 9012',
+        whatsapp: '258825549012',
+        amenities: ['double_bed', 'private_bathroom', 'ac', 'wifi', 'generator'],
+        description: 'Pensão económica, limpa e acolhedora no coração do Alto Maé. Quartos casal com AC, água quente, Wi-Fi e recepção aberta 24 horas.',
+        photo: 'https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=900&q=80'
+      },
+      {
+        id: 'acc-3',
+        name: 'Guest House Brisa de Tofo',
+        type: 'guest_house',
+        isPremium: true,
+        verified: true,
+        isOpen24h: false,
+        hasVideo: true,
+        rating: 4.9,
+        reviewsCount: 64,
+        priceMin: 3200,
+        distanceKm: 4.1,
+        province: 'Inhambane',
+        city: 'Inhambane',
+        neighborhood: 'Praia do Tofo',
+        landmark: 'A 80 metros da praia principal',
+        lat: -23.8569,
+        lng: 35.5453,
+        phone: '+258 84 881 7723',
+        whatsapp: '258848817723',
+        amenities: ['double_bed', 'private_bathroom', 'ac', 'wifi', 'pool', 'bar', 'parking'],
+        description: 'Quartos modernos virados para o mar com varanda privativa, bar tropical, piscina e ambiente tranquilo para casais e viajantes.',
+        photo: 'https://images.unsplash.com/photo-1540541338287-41700207dee6?auto=format&fit=crop&w=900&q=80'
+      },
+      {
+        id: 'acc-4',
+        name: 'Residencial Macuti Conforto',
+        type: 'residencial',
+        isPremium: false,
+        verified: true,
+        isOpen24h: true,
+        hasVideo: false,
+        rating: 4.4,
+        reviewsCount: 19,
+        priceMin: 1850,
+        distanceKm: 3.2,
+        province: 'Sofala',
+        city: 'Beira',
+        neighborhood: 'Macuti',
+        landmark: 'Próximo ao Farol do Macuti',
+        lat: -19.8436,
+        lng: 34.8891,
+        phone: '+258 86 410 3300',
+        whatsapp: '258864103300',
+        amenities: ['double_bed', 'private_bathroom', 'ac', 'wifi', 'parking'],
+        description: 'Residencial tranquila perto da praia do Macuti, ideal para estadias de trabalho ou descanso familiar, com estacionamento interno seguro.',
+        photo: 'https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=900&q=80'
+      }
+    ];
+
+    const AMENITY_LABELS = {
+      double_bed: '🛏️ Quarto Casal',
+      private_bathroom: '🚿 WC Privativo',
+      ac: '❄️ AC',
+      wifi: '📶 Wi-Fi',
+      parking: '🅿️ Estacionamento',
+      pool: '🏊 Piscina',
+      bar: '🍸 Bar',
+      breakfast: '☕ Pequeno-almoço',
+      generator: '⚡ 24h / Gerador'
+    };
+
+    // ================== ESTADO DOS FILTROS ==================
+    let state = {
+      type: 'all',
+      onlyCoupleRooms: false,
+      only24h: false,
+      onlyVerified: false,
+      sortCheap: false,
+      nearMe: false,
+      userCoords: null,
+      amenities: [],
+      savedIds: []
+    };
+
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function toggleType(t) {
+      state.type = state.type === t ? 'all' : t;
+      document.getElementById('typeSelect').value = state.type;
+      updateFilterStyles();
+      renderAccommodations();
+    }
+
+    function onTypeSelectChange() {
+      state.type = document.getElementById('typeSelect').value;
+      updateFilterStyles();
+      renderAccommodations();
+    }
+
+    function toggleCoupleRooms() {
+      state.onlyCoupleRooms = !state.onlyCoupleRooms;
+      updateFilterStyles();
+      renderAccommodations();
+    }
+
+    function toggle24h() {
+      state.only24h = !state.only24h;
+      updateFilterStyles();
+      renderAccommodations();
+    }
+
+    function toggleVerified() {
+      state.onlyVerified = !state.onlyVerified;
+      updateFilterStyles();
+      renderAccommodations();
+    }
+
+    function toggleSortCheap() {
+      state.sortCheap = !state.sortCheap;
+      updateFilterStyles();
+      renderAccommodations();
+    }
+
+    function toggleAmenity(am) {
+      if (state.amenities.includes(am)) {
+        state.amenities = state.amenities.filter(x => x !== am);
+      } else {
+        state.amenities.push(am);
+      }
+      updateFilterStyles();
+      renderAccommodations();
+    }
+
+    function toggleNearMe() {
+      const notice = document.getElementById('locationNotice');
+      const noticeText = document.getElementById('locationNoticeText');
+      if (state.nearMe) {
+        state.nearMe = false;
+        notice.classList.add('hidden');
+        updateFilterStyles();
+        renderAccommodations();
+        return;
+      }
+      if (!navigator.geolocation) {
+        noticeText.textContent = 'Geolocalização não disponível neste navegador.';
+        notice.classList.remove('hidden');
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          state.userCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          state.nearMe = true;
+          noticeText.textContent = '📍 Alojamentos ordenados pela distância real até à sua localização.';
+          notice.classList.remove('hidden');
+          updateFilterStyles();
+          renderAccommodations();
+        },
+        () => {
+          noticeText.textContent = 'Permissão GPS negada. Filtre manualmente por Província ou Bairro.';
+          notice.classList.remove('hidden');
+        }
+      );
+    }
+
+    function resetAllFilters() {
+      state.type = 'all';
+      state.onlyCoupleRooms = false;
+      state.only24h = false;
+      state.onlyVerified = false;
+      state.sortCheap = false;
+      state.nearMe = false;
+      state.amenities = [];
+      document.getElementById('searchInput').value = '';
+      document.getElementById('provinceSelect').value = 'all';
+      document.getElementById('typeSelect').value = 'all';
+      document.getElementById('locationNotice').classList.add('hidden');
+      updateFilterStyles();
+      renderAccommodations();
+    }
+
+    function updateFilterStyles() {
+      const setHero = (id, active) => {
+        document.getElementById(id).className = active
+          ? 'h-6 px-2 rounded-lg text-[10px] font-black bg-[#FACC15] text-neutral-950 border border-amber-300 whitespace-nowrap cursor-pointer shadow-xs'
+          : 'h-6 px-2 rounded-lg text-[10px] font-bold bg-white/15 hover:bg-white/25 text-white backdrop-blur-md border border-white/20 whitespace-nowrap cursor-pointer';
+      };
+      setHero('heroBtn_pensao', state.type === 'pensao');
+      setHero('heroBtn_guest_house', state.type === 'guest_house');
+      setHero('heroBtn_casal', state.onlyCoupleRooms);
+
+      const setChip = (id, active, color = 'emerald') => {
+        const colors = {
+          emerald: 'bg-emerald-600 text-white border-emerald-600 shadow-xs',
+          rose: 'bg-rose-600 text-white border-rose-600 shadow-xs',
+          amber: 'bg-amber-600 text-white border-amber-600 shadow-xs'
+        };
+        document.getElementById(id).className = active
+          ? `px-2.5 py-1 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${colors[color]}`
+          : 'px-2.5 py-1 rounded-lg border text-[11px] font-bold bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100 shrink-0 cursor-pointer';
+      };
+
+      setChip('chip_pensao', state.type === 'pensao');
+      setChip('chip_guest_house', state.type === 'guest_house');
+      setChip('chip_casal', state.onlyCoupleRooms, 'rose');
+      setChip('chip_cheap', state.sortCheap);
+      setChip('chip_ac', state.amenities.includes('ac'));
+      setChip('chip_private_bathroom', state.amenities.includes('private_bathroom'));
+      setChip('chip_wifi', state.amenities.includes('wifi'));
+      setChip('chip_parking', state.amenities.includes('parking'));
+      setChip('chip_pool', state.amenities.includes('pool'));
+      setChip('chip_24h', state.only24h, 'amber');
+      setChip('chip_verified', state.onlyVerified);
+
+      document.getElementById('nearMeBtn').className = state.nearMe
+        ? 'h-11 px-3.5 rounded-xl border bg-emerald-600 text-white border-emerald-600 shadow-xs text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0'
+        : 'h-11 px-3.5 rounded-xl border bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0';
+    }
+
+    function toggleSave(id, e) {
+      e.stopPropagation();
+      if (state.savedIds.includes(id)) {
+        state.savedIds = state.savedIds.filter(x => x !== id);
+      } else {
+        state.savedIds.push(id);
+      }
+      renderAccommodations();
+    }
+
+    function renderAccommodations() {
+      const search = document.getElementById('searchInput').value.toLowerCase().trim();
+      const prov = document.getElementById('provinceSelect').value;
+
+      let list = ACCOMMODATIONS.map(acc => {
+        let dist = acc.distanceKm;
+        if (state.nearMe && state.userCoords && acc.lat && acc.lng) {
+          dist = Number(haversineKm(state.userCoords.lat, state.userCoords.lng, acc.lat, acc.lng).toFixed(1));
+        }
+        return { ...acc, distanceKm: dist };
+      }).filter(acc => {
+        if (prov !== 'all' && acc.province !== prov) return false;
+        if (state.type !== 'all' && acc.type !== state.type) return false;
+        if (state.onlyCoupleRooms && !acc.amenities.includes('double_bed')) return false;
+        if (state.only24h && !acc.isOpen24h) return false;
+        if (state.onlyVerified && !acc.verified) return false;
+        if (state.amenities.length > 0 && !state.amenities.every(a => acc.amenities.includes(a))) return false;
+        if (search) {
+          const hay = `${acc.name} ${acc.neighborhood} ${acc.city} ${acc.province} ${acc.landmark || ''}`.toLowerCase();
+          if (!hay.includes(search)) return false;
+        }
+        return true;
+      });
+
+      list.sort((a, b) => {
+        if (a.isPremium && !b.isPremium) return -1;
+        if (!a.isPremium && b.isPremium) return 1;
+        if (state.sortCheap) return a.priceMin - b.priceMin;
+        return a.distanceKm - b.distanceKm;
+      });
+
+      document.getElementById('resultsCount').textContent = list.length;
+      const grid = document.getElementById('accommodationsGrid');
+
+      if (list.length === 0) {
+        grid.innerHTML = `
+          <div class="col-span-full bg-white rounded-3xl p-8 border border-neutral-200 text-center space-y-2">
+            <div class="text-3xl">🏠</div>
+            <h3 class="font-extrabold text-sm text-neutral-800">Nenhum alojamento encontrado</h3>
+            <p class="text-xs text-neutral-500">Tente remover alguns filtros ou selecionar outra província.</p>
+            <button onclick="resetAllFilters()" class="mt-2 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer">Limpar Filtros</button>
+          </div>
+        `;
+        return;
+      }
+
+      grid.innerHTML = list.map(acc => {
+        const isSaved = state.savedIds.includes(acc.id);
+        const typeLabel = acc.type === 'pensao' ? '🏠 Pensão' : acc.type === 'guest_house' ? '🏡 Guest House' : '🏘️ Residencial';
+        const topConds = acc.amenities.slice(0, 4);
+        const waMsg = encodeURIComponent(`Olá! Vi a ${acc.name} no Onde Dormir e gostaria de confirmar disponibilidade de quarto.`);
+        const waLink = `https://wa.me/${acc.whatsapp}?text=${waMsg}`;
+
+        return `
+          <article class="bg-white rounded-3xl border transition-all overflow-hidden flex flex-col h-full group ${acc.isPremium ? 'border-amber-300 ring-2 ring-amber-400/20 shadow-xs' : 'border-neutral-200/90 hover:border-emerald-300 shadow-2xs hover:shadow-md'}">
+            <!-- Foto 16:9 -->
+            <div onclick="openDetailModal('${acc.id}')" class="relative aspect-[16/9] bg-neutral-100 overflow-hidden cursor-pointer shrink-0">
+              <img src="${acc.photo}" alt="${acc.name}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+              ${acc.isPremium ? `<span class="absolute top-2.5 left-2.5 text-[10px] font-black uppercase tracking-wider bg-amber-400 text-zinc-950 px-2 py-0.5 rounded-md shadow-xs">👑 PREMIUM</span>` : ''}
+              ${acc.hasVideo ? `<span class="absolute bottom-2.5 left-2.5 text-[9.5px] font-extrabold bg-black/75 backdrop-blur-md text-white px-2 py-0.5 rounded-md border border-white/20"><span class="text-amber-400">▶</span> Vídeo 1 min</span>` : ''}
+              <button onclick="toggleSave('${acc.id}', event)" class="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-black/45 hover:bg-black/65 text-white flex items-center justify-center cursor-pointer text-sm">
+                ${isSaved ? '❤️' : '🤍'}
+              </button>
+            </div>
+
+            <!-- Corpo do Card -->
+            <div class="p-3.5 flex-1 flex flex-col justify-between space-y-2.5">
+              <div onclick="openDetailModal('${acc.id}')" class="cursor-pointer space-y-1.5">
+                <div class="flex items-start justify-between gap-1.5">
+                  <h3 class="font-extrabold text-neutral-900 text-base leading-snug group-hover:text-emerald-700 transition-colors line-clamp-1 flex-1">${acc.name}</h3>
+                  <div class="flex items-center gap-0.5 text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded-md border border-amber-200/60 shrink-0 text-[11px] font-extrabold">
+                    <span>⭐</span><span>${acc.rating.toFixed(1)}</span><span class="text-[10px] text-amber-600 font-normal">(${acc.reviewsCount})</span>
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 font-bold text-[10.5px] border border-emerald-200/80">${typeLabel}</span>
+                  ${acc.verified ? `<span class="text-emerald-700 font-bold text-[11px]">🛡️ Verificado</span>` : ''}
+                </div>
+
+                <div class="text-xs text-neutral-600 font-medium truncate">
+                  📍 ${acc.neighborhood}, ${acc.city} <span class="text-neutral-300">·</span> <span class="text-emerald-700 font-bold">${String(acc.distanceKm).replace('.', ',')} km</span>
+                </div>
+
+                <div class="text-xs text-neutral-600 pt-0.5">
+                  A partir de <strong class="text-emerald-700 text-sm font-black">${acc.priceMin.toLocaleString('pt-MZ')} MT</strong><span class="text-[11px] text-neutral-400">/noite</span>
+                </div>
+
+                <div class="flex flex-wrap gap-1 pt-0.5">
+                  ${topConds.map(c => `
+                    <span class="px-1.5 py-0.5 rounded text-[10px] ${c === 'double_bed' ? 'bg-rose-50 text-rose-700 border border-rose-200 font-bold' : 'bg-neutral-100 text-neutral-600 border border-neutral-200/60 font-semibold'}">
+                      ${AMENITY_LABELS[c] || c}
+                    </span>
+                  `).join('')}
+                </div>
+              </div>
+
+              <!-- Ação Principal WhatsApp -->
+              <div class="pt-2 border-t border-neutral-100">
+                <a href="${waLink}" target="_blank" rel="noopener noreferrer" class="w-full h-11 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-xs transition">
+                  <span>💬</span>
+                  <span>WhatsApp</span>
+                </a>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    function openDetailModal(id) {
+      const acc = ACCOMMODATIONS.find(a => a.id === id);
+      if (!acc) return;
+      const typeLabel = acc.type === 'pensao' ? '🏠 Pensão' : acc.type === 'guest_house' ? '🏡 Guest House' : '🏘️ Residencial';
+      document.getElementById('modalTypeBadge').textContent = typeLabel;
+
+      document.getElementById('detailModalContent').innerHTML = `
+        <div class="relative aspect-[16/10] bg-neutral-950">
+          <img src="${acc.photo}" alt="${acc.name}" class="w-full h-full object-cover" />
+        </div>
+        <div class="p-4 sm:p-5 space-y-4">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h2 class="text-lg sm:text-xl font-black text-neutral-900">${acc.name}</h2>
+              <p class="text-xs text-neutral-500 mt-0.5">📍 ${acc.neighborhood}, ${acc.city} (${acc.province})</p>
+              ${acc.landmark ? `<p class="text-[11px] text-emerald-700 font-semibold mt-0.5">Referência: ${acc.landmark}</p>` : ''}
+            </div>
+            <div class="text-right shrink-0">
+              <div class="text-lg font-black text-emerald-700">${acc.priceMin.toLocaleString('pt-MZ')} MT</div>
+              <div class="text-[10px] text-neutral-400">por noite</div>
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-2xl bg-neutral-50 border border-neutral-200 text-xs text-neutral-700 leading-relaxed">
+            ${acc.description}
+          </div>
+
+          <div>
+            <h4 class="text-xs font-black uppercase tracking-wide text-neutral-800 mb-2">Condições & Serviços</h4>
+            <div class="flex flex-wrap gap-1.5">
+              ${acc.amenities.map(a => `<span class="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200 text-xs font-bold">${AMENITY_LABELS[a] || a}</span>`).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+
+      const waLink = `https://wa.me/${acc.whatsapp}?text=${encodeURIComponent(`Olá! Vi a ${acc.name} no Onde Dormir e gostaria de confirmar disponibilidade.`)}`;
+      document.getElementById('detailModalFooter').innerHTML = `
+        <a href="${waLink}" target="_blank" class="flex-1 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-1.5">
+          <span>💬</span><span>WhatsApp Recepção</span>
+        </a>
+        <a href="tel:${acc.phone}" class="h-11 px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white font-bold text-xs flex items-center justify-center gap-1.5">
+          <span>📞</span><span>Ligar</span>
+        </a>
+      `;
+
+      document.getElementById('detailModal').classList.remove('hidden');
+    }
+
+    function closeDetailModal() {
+      document.getElementById('detailModal').classList.add('hidden');
+    }
+
+    function openRegisterModal() {
+      document.getElementById('registerModal').classList.remove('hidden');
+    }
+
+    function closeRegisterModal() {
+      document.getElementById('registerModal').classList.add('hidden');
+    }
+
+    function submitNewAccommodation(e) {
+      e.preventDefault();
+      const newAcc = {
+        id: 'acc-' + Date.now(),
+        name: document.getElementById('regName').value.trim(),
+        type: document.getElementById('regType').value,
+        province: document.getElementById('regProvince').value,
+        city: document.getElementById('regProvince').value,
+        neighborhood: document.getElementById('regNeighborhood').value.trim(),
+        priceMin: Number(document.getElementById('regPrice').value) || 1500,
+        whatsapp: document.getElementById('regWhatsapp').value.replace(/\D/g, ''),
+        phone: document.getElementById('regWhatsapp').value.trim(),
+        isPremium: false,
+        verified: false,
+        isOpen24h: true,
+        hasVideo: false,
+        rating: 5.0,
+        reviewsCount: 1,
+        distanceKm: 1.0,
+        amenities: ['double_bed', 'private_bathroom', 'ac', 'wifi'],
+        description: 'Estabelecimento recém-registado pelo proprietário no Onde Dormir.',
+        photo: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=900&q=80'
+      };
+      ACCOMMODATIONS.unshift(newAcc);
+      closeRegisterModal();
+      e.target.reset();
+      renderAccommodations();
+    }
+
+    // Inicializar
+    renderAccommodations();
+  </script>
+</body>
+</html>

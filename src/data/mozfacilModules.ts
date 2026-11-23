@@ -213,6 +213,14 @@ export const EXPLORE_CAROUSEL_MODULE_IDS: readonly MozfacilModuleId[] = [
 export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
   return EXPLORE_CAROUSEL_MODULE_IDS.map((id, idx) => {
     const base = MOZFACIL_MODULES.find((m) => m.id === id) || MOZFACIL_MODULES[idx];
+    if (base.id === 'real_estate_accommodation') {
+      return {
+        ...base,
+        number: idx + 1,
+        title: 'Onde Dormir',
+        titleLines: ['Onde Dormir'],
+      };
+    }
     return {
       ...base,
       number: idx + 1,
@@ -227,7 +235,6 @@ export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
  */
 export const DEFAULT_MODULE_EXTERNAL_URLS: Partial<Record<MozfacilModuleId, string>> = {
   shopping_opportunities: '',
-  real_estate_accommodation: 'https://onde-dormir-v2-final.vercel.app/',
   transport_vehicles: '',
   entertainment_relationships: '',
   lost_and_found: '',

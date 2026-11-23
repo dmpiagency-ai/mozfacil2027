@@ -159,7 +159,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const externalCarouselModules = useMemo(
     () =>
       getExploreCarouselModules().filter(
-        (m) => !m.isAvailable && m.id !== 's2s_relationships'
+        (m) =>
+          !m.isAvailable &&
+          m.id !== 's2s_relationships' &&
+          m.id !== 'real_estate_accommodation'
       ),
     []
   );

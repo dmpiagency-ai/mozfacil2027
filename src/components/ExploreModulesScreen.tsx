@@ -114,12 +114,13 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
     testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   real_estate_accommodation: {
-    headerTitle: 'IMÓVEIS & ALOJAMENTO',
-    bodyCopy: 'Casas, apartamentos, terrenos, hotéis, pensões, lodges e clientes,',
+    headerTitle: 'ONDE DORMIR',
+    bodyCopy: 'Pensões, guest houses, residenciais, hotéis e alojamento verificado,',
     mediaImageUrl:
-      'https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&w=900&q=85',
+      'https://res.cloudinary.com/dwlfwnbt0/image/upload/v1791543459/Remove_text_and_background_elements_20261009125720_y1txom.jpg',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-aerial-view-of-city-buildings-on-a-sunny-day-41465-large.mp4',
+    primaryCtaLabel: 'Acessar módulo Onde Dormir',
     testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   transport_vehicles: {
