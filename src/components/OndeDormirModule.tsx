@@ -4,14 +4,14 @@ import {
   Heart,
   X,
   MapPin,
-  Clock,
-  FileText,
-  ChevronUp,
-  ChevronDown,
-  Navigation,
-  Award,
-  Zap,
+  ChevronLeft,
+  ChevronRight,
+  Play,
 } from 'lucide-react';
+import polanaSuiteImg from '../assets/images/guesthouse_polana_suite_1795532883243.jpg';
+import sommerschieldRoomImg from '../assets/images/sommerschield_villa_room_1795532884585.jpg';
+import tofoBungalowImg from '../assets/images/tofo_beach_bungalow_1795532885709.jpg';
+import maputoLoungeImg from '../assets/images/maputo_boutique_lounge_1795532884412.jpg';
 
 export type AccommodationType = 'pensao' | 'guest_house' | 'residencial';
 
@@ -101,14 +101,12 @@ const INITIAL_ACCOMMODATIONS: AccommodationItem[] = [
     ],
     description:
       'Suítes modernas e elegantes na Polana Cimento com design contemporâneo, cama king-size, sala de estar integrada, casa de banho privativa em vidro, Wi-Fi de alta velocidade e recepção disponível 24 horas.',
-    photo:
-      'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1000&q=80',
+    photo: polanaSuiteImg,
     photos: [
-      'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1000&q=80',
-      'https://images.unsplash.com/photo-1618773928121-c32242e63f39?auto=format&fit=crop&w=1000&q=80',
-      'https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=1000&q=80',
-      'https://images.unsplash.com/photo-1566665797739-1674de7a421a?auto=format&fit=crop&w=1000&q=80',
-      'https://images.unsplash.com/photo-1578683010236-d716f9a3f461?auto=format&fit=crop&w=1000&q=80',
+      polanaSuiteImg,
+      maputoLoungeImg,
+      sommerschieldRoomImg,
+      tofoBungalowImg,
     ],
   },
   {
@@ -147,14 +145,12 @@ const INITIAL_ACCOMMODATIONS: AccommodationItem[] = [
     ],
     description:
       'Guest House executiva com quartos de casal climatizados, casa de banho privativa, pequeno-almoço incluído, piscina e estacionamento vigiado 24 horas.',
-    photo:
-      'https://images.unsplash.com/photo-1618773928121-c32242e63f39?auto=format&fit=crop&w=1000&q=80',
+    photo: sommerschieldRoomImg,
     photos: [
-      'https://images.unsplash.com/photo-1618773928121-c32242e63f39?auto=format&fit=crop&w=1000&q=80',
-      'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1000&q=80',
-      'https://images.unsplash.com/photo-1566665797739-1674de7a421a?auto=format&fit=crop&w=1000&q=80',
-      'https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=1000&q=80',
-      'https://images.unsplash.com/photo-1540541338287-41700207dee6?auto=format&fit=crop&w=1000&q=80',
+      sommerschieldRoomImg,
+      polanaSuiteImg,
+      maputoLoungeImg,
+      tofoBungalowImg,
     ],
   },
   {
@@ -185,13 +181,11 @@ const INITIAL_ACCOMMODATIONS: AccommodationItem[] = [
     amenities: ['double_bed', 'private_bathroom', 'ac', 'wifi', 'generator'],
     description:
       'Pensão económica, limpa e acolhedora no coração do Alto Maé. Quartos casal com AC, água quente, Wi-Fi e recepção aberta 24 horas.',
-    photo:
-      'https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=1000&q=80',
+    photo: maputoLoungeImg,
     photos: [
-      'https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=1000&q=80',
-      'https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=1000&q=80',
-      'https://images.unsplash.com/photo-1566665797739-1674de7a421a?auto=format&fit=crop&w=1000&q=80',
-      'https://images.unsplash.com/photo-1578683010236-d716f9a3f461?auto=format&fit=crop&w=1000&q=80',
+      maputoLoungeImg,
+      polanaSuiteImg,
+      sommerschieldRoomImg,
     ],
   },
   {
@@ -222,13 +216,12 @@ const INITIAL_ACCOMMODATIONS: AccommodationItem[] = [
     amenities: ['double_bed', 'private_bathroom', 'ac', 'wifi', 'pool', 'bar', 'parking'],
     description:
       'Quartos modernos virados para o mar com varanda privativa, bar tropical, piscina e ambiente tranquilo para casais e viajantes.',
-    photo:
-      'https://images.unsplash.com/photo-1540541338287-41700207dee6?auto=format&fit=crop&w=1000&q=80',
+    photo: tofoBungalowImg,
     photos: [
-      'https://images.unsplash.com/photo-1540541338287-41700207dee6?auto=format&fit=crop&w=1000&q=80',
-      'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1000&q=80',
-      'https://images.unsplash.com/photo-1618773928121-c32242e63f39?auto=format&fit=crop&w=1000&q=80',
-      'https://images.unsplash.com/photo-1566665797739-1674de7a421a?auto=format&fit=crop&w=1000&q=80',
+      tofoBungalowImg,
+      sommerschieldRoomImg,
+      polanaSuiteImg,
+      maputoLoungeImg,
     ],
   },
   {
@@ -259,27 +252,14 @@ const INITIAL_ACCOMMODATIONS: AccommodationItem[] = [
     amenities: ['double_bed', 'private_bathroom', 'ac', 'wifi', 'parking'],
     description:
       'Residencial tranquila perto da praia do Macuti, ideal para estadias de trabalho ou descanso familiar, com estacionamento interno seguro.',
-    photo:
-      'https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=1000&q=80',
+    photo: sommerschieldRoomImg,
     photos: [
-      'https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=1000&q=80',
-      'https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=1000&q=80',
-      'https://images.unsplash.com/photo-1578683010236-d716f9a3f461?auto=format&fit=crop&w=1000&q=80',
+      sommerschieldRoomImg,
+      maputoLoungeImg,
+      polanaSuiteImg,
     ],
   },
 ];
-
-const AMENITY_LABELS: Record<AmenityKey, string> = {
-  double_bed: '🛏️ Quarto Casal',
-  private_bathroom: '🚿 WC Privativo',
-  ac: '❄️ AC',
-  wifi: '📶 Wi-Fi',
-  parking: '🅿️ Estacionamento',
-  pool: '🏊 Piscina',
-  bar: '🍸 Bar',
-  breakfast: '☕ Pequeno-almoço',
-  generator: '⚡ 24h / Gerador',
-};
 
 const MOZAMBIQUE_PROVINCES = [
   'Maputo Cidade',
@@ -327,8 +307,6 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
   const [selectedDetailAcc, setSelectedDetailAcc] = useState<AccommodationItem | null>(null);
   const [detailMediaMode, setDetailMediaMode] = useState<'photo' | 'video'>('photo');
   const [detailActivePhotoIdx, setDetailActivePhotoIdx] = useState<number>(0);
-  const [aboutExpanded, setAboutExpanded] = useState<boolean>(true);
-  const [servicesExpanded, setServicesExpanded] = useState<boolean>(true);
 
   // Register Modal State
   const [showRegisterModal, setShowRegisterModal] = useState(false);
@@ -343,8 +321,6 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
     setSelectedDetailAcc(acc);
     setDetailActivePhotoIdx(0);
     setDetailMediaMode(startWithVideo && acc.hasVideo ? 'video' : 'photo');
-    setAboutExpanded(true);
-    setServicesExpanded(true);
   };
 
   const toggleType = (t: AccommodationType) => {
@@ -460,8 +436,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
     e.preventDefault();
     if (!regName.trim() || !regNeighborhood.trim() || !regWhatsapp.trim()) return;
 
-    const defaultPhoto =
-      'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1000&q=80';
+    const defaultPhoto = polanaSuiteImg;
 
     const newAcc: AccommodationItem = {
       id: `acc-${Date.now()}`,
@@ -490,8 +465,8 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
       photo: defaultPhoto,
       photos: [
         defaultPhoto,
-        'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1000&q=80',
-        'https://images.unsplash.com/photo-1618773928121-c32242e63f39?auto=format&fit=crop&w=1000&q=80',
+        maputoLoungeImg,
+        sommerschieldRoomImg,
       ],
     };
 
@@ -503,20 +478,6 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
     setRegWhatsapp('');
   };
 
-  const getTypeLabel = (type: AccommodationType) =>
-    type === 'pensao'
-      ? '🏠 Pensão'
-      : type === 'guest_house'
-      ? '🏡 Guest House'
-      : '🏘️ Residencial';
-
-  const getCleanTypeLabel = (type: AccommodationType) =>
-    type === 'pensao'
-      ? 'Pensão'
-      : type === 'guest_house'
-      ? 'Guest House'
-      : 'Residencial';
-
   const detailGalleryPhotos = useMemo(() => {
     if (!selectedDetailAcc) return [];
     return selectedDetailAcc.photos && selectedDetailAcc.photos.length > 0
@@ -525,20 +486,17 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
   }, [selectedDetailAcc]);
 
   return (
-    <div className="relative bg-[#fafafa] text-[#171717] rounded-[28px] overflow-hidden shadow-xl border border-emerald-500/20 max-w-5xl w-full mx-auto mb-6 pb-10 pt-2 sm:pt-3">
-      <div className="max-w-5xl mx-auto px-2.5 sm:px-4 space-y-3">
+    <div className="relative bg-[#fafafa] text-[#171717] rounded-[28px] overflow-hidden shadow-xl border border-emerald-500/20 max-w-6xl w-full mx-auto mb-6 pb-10 pt-2 sm:pt-3">
+      <div className="max-w-6xl mx-auto px-3 sm:px-5 space-y-4">
         {/* 1. HERO BANNER: ONDE DORMIR MOÇAMBIQUE */}
         <section className="relative rounded-2xl sm:rounded-3xl overflow-hidden shadow-xl border border-emerald-500/25 bg-[#021f16] aspect-[16/9] sm:aspect-auto sm:min-h-[225px] md:min-h-[245px]">
           {/* Imagem de fundo + Gradiente Esmeralda Profundo */}
           <div className="absolute inset-0 z-0">
             <img
-              src="https://res.cloudinary.com/dwlfwnbt0/image/upload/v1791543459/Remove_text_and_background_elements_20261009125720_y1txom.jpg"
+              src={polanaSuiteImg}
               alt="Alojamento e pensões em Moçambique"
+              referrerPolicy="no-referrer"
               className="w-full h-full object-cover object-center"
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).src =
-                  'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1200&q=80';
-              }}
             />
             <div className="absolute inset-0 bg-gradient-to-r from-[#021f16]/95 via-[#021f16]/75 to-transparent pointer-events-none" />
             <div className="absolute right-0 top-0 w-1/3 h-full bg-gradient-to-l from-amber-500/10 to-transparent pointer-events-none" />
@@ -853,21 +811,21 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
           </span>
         </div>
 
-        {/* 3. GRELHA DE CARDS DE PENSÕES E GUEST HOUSES */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+        {/* 3. GRELHA AMPLA E VISUAL DE ALOJAMENTOS (IMAGENS GRANDES SEM TEXTO SOBREPOSTO) */}
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-1">
           {filteredAccommodations.length === 0 ? (
-            <div className="col-span-full bg-white rounded-3xl p-8 border border-neutral-200 text-center space-y-2">
+            <div className="col-span-full bg-white rounded-3xl p-10 border border-neutral-200 text-center space-y-2">
               <div className="text-3xl">🏠</div>
-              <h3 className="font-extrabold text-sm text-neutral-800">
+              <h3 className="font-semibold text-base text-neutral-800">
                 Nenhum alojamento encontrado
               </h3>
-              <p className="text-xs text-neutral-500">
+              <p className="text-sm text-neutral-500">
                 Tente remover alguns filtros ou selecionar outra província.
               </p>
               <button
                 type="button"
                 onClick={resetAllFilters}
-                className="mt-2 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                className="mt-2 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
               >
                 Limpar Filtros
               </button>
@@ -875,8 +833,6 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
           ) : (
             filteredAccommodations.map((acc) => {
               const isSaved = savedIds.includes(acc.id);
-              const typeLabel = getTypeLabel(acc.type);
-              const topConds = acc.amenities.slice(0, 4);
               const waMsg = encodeURIComponent(
                 `Olá! Vi a ${acc.name} no Onde Dormir e gostaria de confirmar disponibilidade de quarto.`
               );
@@ -885,129 +841,100 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
               return (
                 <article
                   key={acc.id}
-                  className={`bg-white rounded-3xl border transition-all overflow-hidden flex flex-col h-full group ${
-                    acc.isPremium
-                      ? 'border-amber-300 ring-2 ring-amber-400/20 shadow-xs'
-                      : 'border-neutral-200/90 hover:border-emerald-300 shadow-2xs hover:shadow-md'
-                  }`}
+                  className="bg-white rounded-3xl border border-neutral-200/80 hover:border-neutral-300 transition-all overflow-hidden flex flex-col h-full group shadow-xs hover:shadow-lg"
                 >
-                  {/* Foto 16:9 */}
+                  {/* Fotografia Grande Limpa (Zero Texto Sobreposto) */}
                   <div
                     onClick={() => openAccommodationDetail(acc, false)}
-                    className="relative aspect-[16/9] bg-neutral-100 overflow-hidden cursor-pointer shrink-0"
+                    className="relative h-72 sm:h-80 bg-neutral-900 overflow-hidden cursor-pointer shrink-0"
                   >
                     <img
                       src={acc.photo}
                       alt={acc.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
                     />
-                    {acc.isPremium && (
-                      <span className="absolute top-2.5 left-2.5 text-[10px] font-black uppercase tracking-wider bg-amber-400 text-zinc-950 px-2 py-0.5 rounded-md shadow-xs">
-                        👑 PREMIUM
-                      </span>
-                    )}
-                    <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1.5">
-                      {acc.hasVideo && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openAccommodationDetail(acc, true);
-                          }}
-                          className="text-[9.5px] font-extrabold bg-black/75 hover:bg-black backdrop-blur-md text-white px-2 py-0.5 rounded-md border border-white/20 cursor-pointer flex items-center gap-1"
-                        >
-                          <span className="text-amber-400">▶</span>
-                          <span>Vídeo 1 min</span>
-                        </button>
-                      )}
-                      {acc.photos && acc.photos.length > 1 && (
-                        <span className="text-[9.5px] font-extrabold bg-black/75 backdrop-blur-md text-white px-2 py-0.5 rounded-md border border-white/20">
-                          📷 {acc.photos.length} fotos
-                        </span>
-                      )}
-                    </div>
+
+                    {/* Apenas ícone de Favorito e Play (Sem textos na foto) */}
                     <button
                       type="button"
                       onClick={(e) => toggleSave(acc.id, e)}
                       aria-label={`Guardar ${acc.name}`}
-                      className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-black/45 hover:bg-black/65 text-white flex items-center justify-center cursor-pointer text-sm"
+                      className="absolute top-3.5 right-3.5 w-11 h-11 rounded-full bg-black/35 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center cursor-pointer transition"
                     >
-                      {isSaved ? '❤️' : '🤍'}
+                      <Heart
+                        className={`w-5 h-5 ${
+                          isSaved ? 'fill-rose-500 text-rose-500' : 'text-white'
+                        }`}
+                      />
                     </button>
+
+                    {acc.hasVideo && (
+                      <button
+                        type="button"
+                        aria-label={`Ver vídeo de ${acc.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openAccommodationDetail(acc, true);
+                        }}
+                        className="absolute bottom-3.5 left-3.5 w-11 h-11 rounded-full bg-black/45 hover:bg-black/75 backdrop-blur-md text-white flex items-center justify-center cursor-pointer transition"
+                      >
+                        <Play className="w-4 h-4 fill-amber-400 text-amber-400 ml-0.5" />
+                      </button>
+                    )}
                   </div>
 
-                  {/* Corpo do Card */}
-                  <div className="p-3.5 flex-1 flex flex-col justify-between space-y-2.5">
-                    <div
-                      onClick={() => openAccommodationDetail(acc, false)}
-                      className="cursor-pointer space-y-1.5"
-                    >
-                      <div className="flex items-start justify-between gap-1.5">
-                        <h3 className="font-extrabold text-neutral-900 text-base leading-snug group-hover:text-emerald-700 transition-colors line-clamp-1 flex-1">
-                          {acc.name}
-                        </h3>
-                        <div className="flex items-center gap-0.5 text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded-md border border-amber-200/60 shrink-0 text-[11px] font-extrabold">
-                          <span>⭐</span>
-                          <span>{acc.rating.toFixed(1)}</span>
-                          <span className="text-[10px] text-amber-600 font-normal">
-                            ({acc.reviewsCount})
-                          </span>
-                        </div>
-                      </div>
+                  {/* Miniaturas Grandes de Pré-visualização Direta no Card */}
+                  {acc.photos && acc.photos.length > 1 && (
+                    <div className="grid grid-cols-3 gap-1.5 px-3 pt-3">
+                      {acc.photos.slice(1, 4).map((thumbUrl, i) => (
+                        <button
+                          key={`${acc.id}-thumb-${i}`}
+                          type="button"
+                          onClick={() => {
+                            setSelectedDetailAcc(acc);
+                            setDetailMediaMode('photo');
+                            setDetailActivePhotoIdx(i + 1);
+                          }}
+                          className="h-24 sm:h-28 rounded-2xl overflow-hidden bg-neutral-100 cursor-pointer group/thumb"
+                        >
+                          <img
+                            src={thumbUrl}
+                            alt={`${acc.name} ${i + 2}`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform duration-300"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 font-bold text-[10.5px] border border-emerald-200/80">
-                          {typeLabel}
-                        </span>
-                        {acc.verified && (
-                          <span className="text-emerald-700 font-bold text-[11px]">
-                            🛡️ Verificado
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="text-xs text-neutral-600 font-medium truncate">
-                        📍 {acc.neighborhood}, {acc.city}{' '}
-                        <span className="text-neutral-300">·</span>{' '}
-                        <span className="text-emerald-700 font-bold">
-                          {String(acc.distanceKm).replace('.', ',')} km
-                        </span>
-                      </div>
-
-                      <div className="text-xs text-neutral-600 pt-0.5">
-                        A partir de{' '}
-                        <strong className="text-emerald-700 text-sm font-black">
-                          {acc.priceMin.toLocaleString('pt-MZ')} MT
-                        </strong>
-                        <span className="text-[11px] text-neutral-400">/noite</span>
-                      </div>
-
-                      <div className="flex flex-wrap gap-1 pt-0.5">
-                        {topConds.map((c) => (
-                          <span
-                            key={c}
-                            className={`px-1.5 py-0.5 rounded text-[10px] ${
-                              c === 'double_bed'
-                                ? 'bg-rose-50 text-rose-700 border border-rose-200 font-bold'
-                                : 'bg-neutral-100 text-neutral-600 border border-neutral-200/60 font-semibold'
-                            }`}
-                          >
-                            {AMENITY_LABELS[c] || c}
-                          </span>
-                        ))}
-                      </div>
+                  {/* Rodapé Minimalista */}
+                  <div
+                    onClick={() => openAccommodationDetail(acc, false)}
+                    className="p-4 sm:p-5 flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <h3 className="font-bold text-neutral-900 text-lg leading-tight truncate">
+                        {acc.name}
+                      </h3>
+                      <p className="text-xs text-neutral-500 truncate mt-0.5">
+                        {acc.neighborhood}, {acc.city}
+                      </p>
                     </div>
 
-                    {/* Ação Principal WhatsApp */}
-                    <div className="pt-2 border-t border-neutral-100">
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="text-base font-bold text-emerald-700 tabular-nums">
+                        {acc.priceMin.toLocaleString('pt-MZ')} MT
+                      </span>
                       <a
                         href={waLink}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="w-full h-11 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-xs transition"
+                        onClick={(e) => e.stopPropagation()}
+                        className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center transition whitespace-nowrap"
                       >
-                        <span>💬</span>
-                        <span>WhatsApp</span>
+                        WhatsApp
                       </a>
                     </div>
                   </div>
@@ -1019,22 +946,22 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
       </div>
 
       {/* ===================================================================== */}
-      {/* 4. MODAL DE DETALHE DO ALOJAMENTO (COM VÍDEO REAL 1 MIN + GALERIA)    */}
+      {/* 4. MODAL VISUAL DE IMAGEM AMPLA (ZERO TEXTO NAS FOTOS + GALERIA GRANDE) */}
       {/* ===================================================================== */}
       {selectedDetailAcc && (
         <div
           role="dialog"
           aria-modal="true"
           onClick={() => setSelectedDetailAcc(null)}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-0 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full sm:max-w-xl sm:rounded-3xl h-[100dvh] sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden shadow-2xl relative"
+            className="bg-[#0b0b0b] text-white w-full sm:max-w-4xl lg:max-w-5xl sm:rounded-3xl h-[100dvh] sm:h-auto sm:max-h-[95vh] flex flex-col overflow-hidden shadow-2xl relative"
           >
-            <div className="overflow-y-auto flex-1 pb-6">
-              {/* HERO MEDIA STAGE (FOTO OU VÍDEO REAL 1 MIN) */}
-              <div className="relative aspect-[16/11] bg-neutral-950 overflow-hidden select-none">
+            <div className="overflow-y-auto flex-1">
+              {/* PALCO VISUAL GRANDE E PURO (SEM TEXTOS SOBRE A IMAGEM) */}
+              <div className="relative h-[56vh] sm:h-[64vh] min-h-[380px] sm:min-h-[480px] bg-black overflow-hidden select-none">
                 {detailMediaMode === 'video' && selectedDetailAcc.hasVideo ? (
                   <video
                     src={selectedDetailAcc.videoUrl || DEFAULT_TOUR_VIDEO_URL}
@@ -1049,50 +976,45 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                       detailGalleryPhotos[detailActivePhotoIdx] || selectedDetailAcc.photo
                     }
                     alt={selectedDetailAcc.name}
-                    className="w-full h-full object-cover transition-all duration-300"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover transition-opacity duration-300"
                   />
                 )}
 
-                {/* Gradiente suave no topo e na base */}
-                <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/60 to-transparent pointer-events-none" />
-                <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/75 to-transparent pointer-events-none" />
-
-                {/* Barra Flutuante Superior: [Guest House] | [▶ Ver Vídeo Real (1 min)] | [♡] [✕] */}
-                <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold px-3.5 py-1.5 rounded-full bg-black/65 backdrop-blur-md text-white border border-white/15 shadow-sm">
-                    {getCleanTypeLabel(selectedDetailAcc.type)}
-                  </span>
-
-                  {selectedDetailAcc.hasVideo && (
+                {/* Apenas Ícones Limpos no Topo (Zero Texto na Imagem) */}
+                <div className="absolute top-4 left-4 right-4 z-20 flex items-center justify-between">
+                  {selectedDetailAcc.hasVideo ? (
                     <button
                       type="button"
+                      aria-label={
+                        detailMediaMode === 'video' ? 'Ver fotografias' : 'Reproduzir vídeo'
+                      }
                       onClick={() =>
                         setDetailMediaMode((prev) =>
                           prev === 'video' ? 'photo' : 'video'
                         )
                       }
-                      className="px-3.5 py-1.5 rounded-full bg-black/80 hover:bg-black backdrop-blur-md text-white text-xs font-extrabold border border-white/20 shadow-md flex items-center gap-1.5 cursor-pointer transition active:scale-95"
+                      className={`w-11 h-11 rounded-full backdrop-blur-md flex items-center justify-center cursor-pointer transition ${
+                        detailMediaMode === 'video'
+                          ? 'bg-emerald-500 text-white'
+                          : 'bg-black/45 hover:bg-black/75 text-white'
+                      }`}
                     >
-                      <span className="w-4 h-4 rounded-sm bg-[#3b82f6] text-white flex items-center justify-center text-[9px] leading-none">
-                        ▶
-                      </span>
-                      <span>
-                        {detailMediaMode === 'video'
-                          ? 'Ver Galeria de Fotos'
-                          : 'Ver Vídeo Real (1 min)'}
-                      </span>
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
                     </button>
+                  ) : (
+                    <span />
                   )}
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2.5">
                     <button
                       type="button"
                       onClick={(e) => toggleSave(selectedDetailAcc.id, e)}
                       aria-label="Guardar nos favoritos"
-                      className="w-10 h-10 rounded-full bg-black/65 hover:bg-black/85 backdrop-blur-md text-white flex items-center justify-center border border-white/15 cursor-pointer transition"
+                      className="w-11 h-11 rounded-full bg-black/45 hover:bg-black/75 backdrop-blur-md text-white flex items-center justify-center cursor-pointer transition"
                     >
                       <Heart
-                        className={`w-4 h-4 ${
+                        className={`w-5 h-5 ${
                           savedIds.includes(selectedDetailAcc.id)
                             ? 'fill-rose-500 text-rose-500'
                             : 'text-white'
@@ -1104,57 +1026,68 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                       type="button"
                       onClick={() => setSelectedDetailAcc(null)}
                       aria-label="Fechar detalhes"
-                      className="w-10 h-10 rounded-full bg-black/65 hover:bg-black/85 backdrop-blur-md text-white flex items-center justify-center border border-white/15 cursor-pointer transition"
+                      className="w-11 h-11 rounded-full bg-black/45 hover:bg-black/75 backdrop-blur-md text-white flex items-center justify-center cursor-pointer transition"
                     >
-                      <X className="w-4 h-4 stroke-[2.5]" />
+                      <X className="w-5 h-5" />
                     </button>
                   </div>
                 </div>
 
-                {/* Badges Flutuantes Inferiores na Foto: [Recepção 24h] [Premium] [🧭 a X km de si] */}
-                {detailMediaMode === 'photo' && (
-                  <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center gap-2 flex-wrap">
-                    {selectedDetailAcc.isOpen24h && (
-                      <span className="px-3 py-1 rounded-full bg-black/75 backdrop-blur-md text-white text-xs font-extrabold border border-white/10">
-                        Recepção 24h
-                      </span>
-                    )}
-                    {selectedDetailAcc.isPremium && (
-                      <span className="px-3 py-1 rounded-full bg-[#FACC15] text-neutral-950 text-xs font-black shadow-xs">
-                        Premium
-                      </span>
-                    )}
-                    <span className="px-3 py-1 rounded-full bg-black/75 backdrop-blur-md text-white text-xs font-extrabold border border-white/10 inline-flex items-center gap-1.5">
-                      <Navigation className="w-3.5 h-3.5 text-[#10b981] fill-[#10b981]/20" />
-                      <span>
-                        a {String(selectedDetailAcc.distanceKm).replace('.', ',')} km de si
-                      </span>
-                    </span>
-                  </div>
+                {/* Setas de Navegação na Galeria */}
+                {detailMediaMode === 'photo' && detailGalleryPhotos.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Foto anterior"
+                      onClick={() =>
+                        setDetailActivePhotoIdx((prev) =>
+                          prev === 0 ? detailGalleryPhotos.length - 1 : prev - 1
+                        )
+                      }
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-black/40 hover:bg-black/70 backdrop-blur-md text-white flex items-center justify-center cursor-pointer transition"
+                    >
+                      <ChevronLeft className="w-6 h-6" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Próxima foto"
+                      onClick={() =>
+                        setDetailActivePhotoIdx((prev) =>
+                          prev === detailGalleryPhotos.length - 1 ? 0 : prev + 1
+                        )
+                      }
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-black/40 hover:bg-black/70 backdrop-blur-md text-white flex items-center justify-center cursor-pointer transition"
+                    >
+                      <ChevronRight className="w-6 h-6" />
+                    </button>
+                  </>
                 )}
               </div>
 
-              {/* BARRA ESCURA DE MINIATURAS: [▶ Vídeo 1 min] + MINIATURAS DA GALERIA DE FOTOS */}
-              <div className="bg-[#141414] px-3.5 py-2.5 flex items-center gap-2.5 overflow-x-auto no-scrollbar border-b border-neutral-800">
+              {/* GALERIA VISUAL DE AMBIENTES GRANDES (SEM CAIXAS DE TEXTO PEQUENAS) */}
+              <div className="bg-[#0b0b0b] px-4 sm:px-6 py-4 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {selectedDetailAcc.hasVideo && (
                   <button
                     type="button"
+                    aria-label="Ver vídeo do alojamento"
                     onClick={() => setDetailMediaMode('video')}
-                    className={`w-21 h-14 rounded-2xl bg-[#222222] hover:bg-[#2a2a2a] shrink-0 flex flex-col items-center justify-center cursor-pointer transition border-2 ${
+                    className={`relative h-52 sm:h-64 rounded-2xl overflow-hidden cursor-pointer transition border-2 ${
                       detailMediaMode === 'video'
-                        ? 'border-[#10b981] ring-2 ring-[#10b981]/30'
-                        : 'border-white/15'
+                        ? 'border-emerald-400 opacity-100'
+                        : 'border-transparent opacity-85 hover:opacity-100'
                     }`}
                   >
-                    <div className="flex items-center gap-1">
-                      <span className="w-4 h-4 rounded-xs bg-[#3b82f6] text-white flex items-center justify-center text-[9px]">
-                        ▶
+                    <img
+                      src={selectedDetailAcc.photo}
+                      alt={selectedDetailAcc.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
+                      <span className="w-14 h-14 rounded-full bg-black/65 backdrop-blur-md flex items-center justify-center shadow-lg">
+                        <Play className="w-6 h-6 fill-amber-400 text-amber-400 ml-0.5" />
                       </span>
-                      <span className="text-xs font-black text-[#FACC15]">Vídeo</span>
                     </div>
-                    <span className="text-[10px] font-bold text-neutral-400 mt-0.5">
-                      1 min
-                    </span>
                   </button>
                 )}
 
@@ -1169,215 +1102,60 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                         setDetailMediaMode('photo');
                         setDetailActivePhotoIdx(idx);
                       }}
-                      className={`w-21 h-14 rounded-2xl overflow-hidden shrink-0 cursor-pointer transition border-2 ${
+                      className={`h-52 sm:h-64 rounded-2xl overflow-hidden cursor-pointer transition border-2 ${
                         isSelected
-                          ? 'border-[#10b981] ring-2 ring-[#10b981]/30 opacity-100'
-                          : 'border-transparent opacity-70 hover:opacity-100'
+                          ? 'border-emerald-400 opacity-100'
+                          : 'border-transparent opacity-80 hover:opacity-100'
                       }`}
                     >
                       <img
                         src={imgUrl}
-                        alt={`${selectedDetailAcc.name} foto ${idx + 1}`}
-                        className="w-full h-full object-cover"
+                        alt={`${selectedDetailAcc.name} ${idx + 1}`}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover hover:scale-105 transition-transform duration-500"
                       />
                     </button>
                   );
                 })}
               </div>
-
-              {/* CORPO DE INFORMAÇÕES DO ALOJAMENTO */}
-              <div className="p-4 sm:p-5 space-y-4">
-                {/* Título, Localização e Preço por Noite */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h2 className="text-xl sm:text-2xl font-black text-neutral-900 leading-tight">
-                      {selectedDetailAcc.name}
-                    </h2>
-                    <p className="text-xs sm:text-sm text-neutral-600 font-medium mt-1 flex items-center gap-1.5">
-                      <MapPin className="w-4 h-4 text-[#059669] shrink-0" />
-                      <span className="truncate">
-                        {selectedDetailAcc.neighborhood}, {selectedDetailAcc.city} ·{' '}
-                        {selectedDetailAcc.province}
-                      </span>
-                    </p>
-                    {selectedDetailAcc.landmark && (
-                      <p className="text-[11px] text-emerald-700 font-semibold mt-1">
-                        Referência: {selectedDetailAcc.landmark}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="text-right shrink-0">
-                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-neutral-400">
-                      A PARTIR DE
-                    </div>
-                    <div className="text-xl sm:text-2xl font-black text-[#047857] leading-tight">
-                      {selectedDetailAcc.priceMin} MT
-                    </div>
-                    <div className="text-xs text-neutral-500 font-medium">/ noite</div>
-                  </div>
-                </div>
-
-                {/* PAGAMENTO: [M-Pesa] [e-Mola] [Numerário] + [⚡ Resposta < 10 min] */}
-                <div className="space-y-2.5 pt-1 border-b border-neutral-100 pb-3.5">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[11px] font-extrabold uppercase tracking-wide text-neutral-500">
-                      PAGAMENTO:
-                    </span>
-                    {(
-                      selectedDetailAcc.paymentMethods || [
-                        'M-Pesa',
-                        'e-Mola',
-                        'Numerário',
-                      ]
-                    ).map((method) => {
-                      const isMpesa = method.toLowerCase().includes('pesa');
-                      const isEmola = method.toLowerCase().includes('mola');
-                      return (
-                        <span
-                          key={method}
-                          className={`px-2.5 py-0.5 rounded-lg text-xs font-extrabold border ${
-                            isMpesa
-                              ? 'bg-rose-50 text-rose-700 border-rose-200'
-                              : isEmola
-                              ? 'bg-amber-50 text-amber-800 border-amber-200'
-                              : 'bg-neutral-100 text-neutral-800 border-neutral-200'
-                          }`}
-                        >
-                          {method}
-                        </span>
-                      );
-                    })}
-                  </div>
-
-                  <div>
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] text-xs font-bold">
-                      <Zap className="w-3.5 h-3.5 text-orange-500 fill-orange-500" />
-                      <span>
-                        {selectedDetailAcc.responseTime || 'Resposta < 10 min'}
-                      </span>
-                    </span>
-                  </div>
-                </div>
-
-                {/* 100% Avaliação Positiva + Tempo na Plataforma */}
-                <div className="space-y-2">
-                  <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#ecfdf5] text-[#065f46] border border-[#6ee7b7] text-xs sm:text-sm">
-                    <Award className="w-4 h-4 text-[#059669] shrink-0" />
-                    <span>
-                      <strong className="font-black">
-                        {selectedDetailAcc.positivePercentage || 100}% Avaliação Positiva
-                      </strong>{' '}
-                      <span className="text-[#047857] font-medium">
-                        ({selectedDetailAcc.reviewsCount} relatórios)
-                      </span>
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2 text-xs sm:text-sm text-neutral-600 font-medium">
-                    <Clock className="w-4 h-4 text-[#059669] shrink-0" />
-                    <span>
-                      {selectedDetailAcc.platformTenure || 'Na plataforma há 2 anos'}
-                    </span>
-                  </div>
-                </div>
-
-                {/* ACORDEÃO: SOBRE O ALOJAMENTO */}
-                <div className="rounded-2xl border border-neutral-200 bg-white overflow-hidden shadow-2xs">
-                  <button
-                    type="button"
-                    onClick={() => setAboutExpanded((prev) => !prev)}
-                    className="w-full p-3.5 flex items-center justify-between gap-3 text-left hover:bg-neutral-50/80 transition cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-[#ecfdf5] border border-[#a7f3d0] text-[#059669] flex items-center justify-center shrink-0">
-                        <FileText className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <div className="font-extrabold text-sm text-neutral-900">
-                          Sobre o Alojamento
-                        </div>
-                        <div className="text-xs text-neutral-400 font-medium">
-                          {aboutExpanded ? 'Toque para recolher' : 'Toque para expandir'}
-                        </div>
-                      </div>
-                    </div>
-                    <span className="w-8 h-8 rounded-full border border-neutral-200 flex items-center justify-center text-neutral-600 shrink-0">
-                      {aboutExpanded ? (
-                        <ChevronUp className="w-4 h-4" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4" />
-                      )}
-                    </span>
-                  </button>
-
-                  {aboutExpanded && (
-                    <div className="px-4 pb-4 pt-1 text-xs sm:text-sm text-neutral-700 leading-relaxed border-t border-neutral-100">
-                      {selectedDetailAcc.description}
-                    </div>
-                  )}
-                </div>
-
-                {/* ACORDEÃO: CONDIÇÕES & SERVIÇOS */}
-                <div className="rounded-2xl border border-neutral-200 bg-white overflow-hidden shadow-2xs">
-                  <button
-                    type="button"
-                    onClick={() => setServicesExpanded((prev) => !prev)}
-                    className="w-full p-3.5 flex items-center justify-between gap-3 text-left hover:bg-neutral-50/80 transition cursor-pointer"
-                  >
-                    <div>
-                      <div className="font-extrabold text-sm text-neutral-900">
-                        Condições &amp; Serviços Disponíveis
-                      </div>
-                      <div className="text-xs text-neutral-400 font-medium">
-                        {selectedDetailAcc.amenities.length} comodidades verificadas
-                      </div>
-                    </div>
-                    <span className="w-8 h-8 rounded-full border border-neutral-200 flex items-center justify-center text-neutral-600 shrink-0">
-                      {servicesExpanded ? (
-                        <ChevronUp className="w-4 h-4" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4" />
-                      )}
-                    </span>
-                  </button>
-
-                  {servicesExpanded && (
-                    <div className="px-4 pb-4 pt-2 flex flex-wrap gap-1.5 border-t border-neutral-100">
-                      {selectedDetailAcc.amenities.map((a) => (
-                        <span
-                          key={a}
-                          className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200 text-xs font-bold"
-                        >
-                          {AMENITY_LABELS[a] || a}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
             </div>
 
-            {/* Barra de Ação Inferior */}
-            <div className="p-3.5 bg-white border-t border-neutral-200 flex items-center gap-2 shrink-0">
-              <a
-                href={`https://wa.me/${selectedDetailAcc.whatsapp}?text=${encodeURIComponent(
-                  `Olá! Vi a ${selectedDetailAcc.name} no Onde Dormir e gostaria de confirmar disponibilidade.`
-                )}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex-1 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-1.5"
-              >
-                <span>💬</span>
-                <span>WhatsApp Recepção</span>
-              </a>
-              <a
-                href={`tel:${selectedDetailAcc.phone}`}
-                className="h-11 px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white font-bold text-xs flex items-center justify-center gap-1.5"
-              >
-                <span>📞</span>
-                <span>Ligar</span>
-              </a>
+            {/* BARRA INFERIOR ULTRA-MINIMALISTA (APENAS NOME, PREÇO E CONTACTO) */}
+            <div className="px-5 sm:px-7 py-4 bg-[#121212] border-t border-white/10 flex flex-wrap items-center justify-between gap-4 shrink-0">
+              <div className="min-w-0">
+                <h2 className="text-lg sm:text-xl font-bold text-white truncate">
+                  {selectedDetailAcc.name}
+                </h2>
+                <p className="text-xs text-neutral-400 truncate flex items-center gap-1.5 mt-0.5">
+                  <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>
+                    {selectedDetailAcc.neighborhood}, {selectedDetailAcc.city}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-emerald-400 font-semibold tabular-nums">
+                    {selectedDetailAcc.priceMin.toLocaleString('pt-MZ')} MT
+                  </span>
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2.5 shrink-0">
+                <a
+                  href={`https://wa.me/${selectedDetailAcc.whatsapp}?text=${encodeURIComponent(
+                    `Olá! Vi a ${selectedDetailAcc.name} no Onde Dormir e gostaria de confirmar disponibilidade.`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-11 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs sm:text-sm flex items-center justify-center transition whitespace-nowrap"
+                >
+                  WhatsApp
+                </a>
+                <a
+                  href={`tel:${selectedDetailAcc.phone}`}
+                  className="h-11 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-xs sm:text-sm flex items-center justify-center transition whitespace-nowrap"
+                >
+                  Ligar
+                </a>
+              </div>
             </div>
           </div>
         </div>
