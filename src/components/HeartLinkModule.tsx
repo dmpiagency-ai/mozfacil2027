@@ -1090,104 +1090,269 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
 
       <div className="max-w-5xl mx-auto px-2.5 sm:px-4 pt-2.5 space-y-2.5">
         {/* ===================================================================== */}
-        {/* 1. COMPACT MOBILE HEADER + NAVEGAÇÃO UNIFICADA (SEM REPETIÇÕES)       */}
+        {/* 1. HEADER HEARTLINK + CONEXÕES CONFIRMADAS & EMOTICONS GRANDES        */}
         {/* ===================================================================== */}
-        <div className="bg-gradient-to-b from-[#ff0854] via-[#ec094f] to-[#d60646] text-white p-3.5 sm:p-4 rounded-[24px] shadow-[0_8px_24px_rgba(220,10,75,0.3)] relative overflow-hidden space-y-2.5">
-          {/* Row 1: Marca HeartLink + Notificações + Créditos + Criar Perfil + Voltar */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-md flex items-center justify-center border border-white/35 shrink-0">
-                <Heart className="w-5 h-5 text-white fill-white" />
+        <div className="bg-gradient-to-b from-[#ff0854] via-[#ec094f] to-[#d60646] text-white p-4 sm:p-5 rounded-[28px] shadow-[0_10px_28px_rgba(220,10,75,0.32)] relative overflow-hidden space-y-3.5">
+          {/* Topo: Ícone Duplo Coração + Título HeartLink + Selo Verificado + Botão Voltar */}
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-14 h-14 rounded-[18px] bg-white/20 backdrop-blur-md flex items-center justify-center border border-white/35 shrink-0 shadow-inner">
+                <span className="text-2xl select-none drop-shadow-xs">💞</span>
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <h1 className="text-lg sm:text-xl font-black tracking-tight leading-none">
-                    Heart<span className="text-[#ffc2d4]">Link</span>
-                  </h1>
-                  <span className="inline-flex items-center gap-0.5 text-[9px] uppercase font-black bg-[#9e0232]/85 text-[#fde047] px-2 py-0.5 rounded-full border border-[#fde047]/35">
-                    <ShieldCheck className="w-2.5 h-2.5 text-[#fde047] shrink-0" />
-                    <span>VIP</span>
-                  </span>
+                <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-none">
+                  Heart<span className="text-[#ffc2d4]">Link</span>
+                </h1>
+                <div className="mt-1.5 inline-flex items-center gap-1 text-[10px] uppercase font-black bg-[#9e0232]/85 text-[#fde047] px-2.5 py-0.5 rounded-full border border-[#fde047]/35">
+                  <ShieldCheck className="w-3 h-3 text-[#fde047] shrink-0" />
+                  <span>VERIFICADO</span>
                 </div>
+                <p className="text-xs sm:text-sm text-white/95 mt-1.5 font-medium leading-snug">
+                  Conexões autênticas com privacidade e segurança.
+                </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            {onBackToExplore && (
               <button
                 type="button"
-                onClick={() => setShowNotificationsModal(true)}
-                aria-label="Notificações de Conversa"
-                className="relative h-9 px-2.5 rounded-xl bg-white/20 hover:bg-white/30 border border-white/30 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer transition"
+                onClick={onBackToExplore}
+                aria-label="Voltar ao Explore"
+                className="w-11 h-11 rounded-2xl bg-white/15 hover:bg-white/25 flex items-center justify-center border border-white/30 text-white shrink-0 transition cursor-pointer"
               >
-                <Bell className="w-3.5 h-3.5 text-[#fde047] shrink-0" />
-                {unreadNotificationsCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-neutral-950 text-[10px] font-black">
-                    {unreadNotificationsCount}
-                  </span>
-                )}
+                <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
               </button>
-
-              <button
-                type="button"
-                onClick={() => openSubscriptionModal(null)}
-                className="h-9 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-xs font-black flex items-center gap-1 shadow-xs transition cursor-pointer tabular-nums"
-              >
-                <Coins className="w-3.5 h-3.5 text-amber-950 shrink-0" />
-                <span>{creditsBalance.toFixed(1)}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowCreateProfileModal(true)}
-                className="h-9 px-2.5 sm:px-3 rounded-xl bg-white hover:bg-rose-50 text-[#d60646] font-black text-xs flex items-center gap-1 shadow-xs cursor-pointer transition"
-              >
-                <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
-                <span>Perfil</span>
-              </button>
-
-              {onBackToExplore && (
-                <button
-                  type="button"
-                  onClick={onBackToExplore}
-                  aria-label="Voltar ao Explore"
-                  className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center border border-white/30 text-white shrink-0 transition cursor-pointer"
-                >
-                  <ArrowLeft className="w-4 h-4 stroke-[2.6]" />
-                </button>
-              )}
-            </div>
+            )}
           </div>
 
-          {/* Row 2: Barra Rápida Unificada (Chat P2P | Sala de Namoro | Conexões Confirmadas) */}
-          <div className="grid grid-cols-3 gap-2">
+          {/* Badges de Estado e Acesso Rápido (Sem sobreposição) */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1.5 bg-white/20 backdrop-blur-xs px-3.5 py-1.5 rounded-full text-xs font-extrabold border border-white/30">
+              <Eye className="w-3.5 h-3.5 text-white shrink-0" />
+              <span>{visitsCount} visitas</span>
+            </div>
+
             <button
               type="button"
-              onClick={() => handleOpenP2PRoom('Sala Chat P2P Coração 💚')}
-              className="h-10 px-2.5 rounded-xl bg-black/25 hover:bg-black/35 border border-white/25 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition"
+              onClick={() => openSubscriptionModal(null)}
+              className="inline-flex items-center gap-1.5 bg-amber-400 hover:bg-amber-300 text-neutral-950 px-3.5 py-1.5 rounded-full text-xs font-black shadow-xs transition cursor-pointer tabular-nums"
             >
-              <MessageCircle className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-              <span className="truncate">Chat P2P</span>
+              <Coins className="w-3.5 h-3.5 text-amber-950 shrink-0" />
+              <span>{creditsBalance.toFixed(1)} Créditos</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowNotificationsModal(true)}
+              className="inline-flex items-center gap-1.5 bg-white/20 hover:bg-white/30 backdrop-blur-xs px-3.5 py-1.5 rounded-full text-xs font-extrabold border border-white/30 text-white transition cursor-pointer"
+            >
+              <Bell className="w-3.5 h-3.5 text-[#fde047] shrink-0" />
+              <span>Conversas</span>
+              {unreadNotificationsCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-neutral-950 text-[10px] font-black">
+                  {unreadNotificationsCount}
+                </span>
+              )}
             </button>
 
             <button
               type="button"
               onClick={() => startDatingRoomMeeting(profiles[0])}
-              className="h-10 px-2.5 rounded-xl bg-black/25 hover:bg-black/35 border border-white/25 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition"
+              className="inline-flex items-center gap-1.5 bg-white/20 hover:bg-white/30 backdrop-blur-xs px-3.5 py-1.5 rounded-full text-xs font-extrabold border border-white/30 text-white transition cursor-pointer"
             >
-              <Video className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span className="truncate">Sala Namoro</span>
+              <Video className="w-3.5 h-3.5 text-[#fde047] shrink-0" />
+              <span>Sala de Namoro</span>
             </button>
 
             <button
               type="button"
-              onClick={() => handleOpenBondsCategory('all')}
-              className="h-10 px-2.5 rounded-xl bg-white/20 hover:bg-white/30 border border-white/35 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition"
+              onClick={() => handleOpenP2PRoom('Sala Chat P2P Coração 💚')}
+              className="inline-flex items-center gap-1.5 bg-white/20 hover:bg-white/30 backdrop-blur-xs px-3.5 py-1.5 rounded-full text-xs font-extrabold border border-white/30 text-white transition cursor-pointer"
             >
-              <Users className="w-3.5 h-3.5 text-pink-200 shrink-0" />
-              <span className="truncate">
-                Conexões ({bondCounts.amizades + bondCounts.namoros + bondCounts.casamentos})
-              </span>
+              <MessageCircle className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+              <span>Chat P2P</span>
             </button>
+          </div>
+
+          {/* Aviso Rápido de Mensagem Recebida no Chat Interno */}
+          {contactNotifications.length > 0 && (
+            <div className="bg-[#9e0232]/75 border border-white/20 rounded-2xl p-2.5 flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src={contactNotifications[0].senderPhoto}
+                  alt={contactNotifications[0].senderName}
+                  referrerPolicy="no-referrer"
+                  className="w-10 h-10 rounded-full object-cover border border-white/40 shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="font-extrabold text-xs text-white truncate">
+                    {contactNotifications[0].senderName} · {contactNotifications[0].senderCity}
+                  </div>
+                  <div className="text-[11px] text-rose-100 truncate">
+                    {contactNotifications[0].previewText}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const targetProfile =
+                    profiles.find((p) => p.id === contactNotifications[0].profileId) || profiles[0];
+                  handleContactClick(targetProfile);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 font-black text-xs shrink-0 cursor-pointer transition shadow-2xs"
+              >
+                Abrir Chat
+              </button>
+            </div>
+          )}
+
+          {/* Botão Principal: Criar Perfil */}
+          <button
+            type="button"
+            onClick={() => setShowCreateProfileModal(true)}
+            className="w-full h-11 rounded-2xl bg-white hover:bg-rose-50 active:scale-[0.99] text-[#d60646] font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer transition"
+          >
+            <Plus className="w-4 h-4 stroke-[2.8]" />
+            <span>Criar Perfil</span>
+          </button>
+
+          {/* Secção Conexões Confirmadas com Emoticons Grandes + Corações Flutuantes */}
+          <div className="relative pt-1 pb-2">
+            <div className="bg-gradient-to-b from-white/25 to-white/15 backdrop-blur-md p-3.5 sm:p-4 rounded-[26px] border border-white/35 shadow-inner space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-full bg-white/20 border border-white/35 flex items-center justify-center shrink-0">
+                    <span className="text-base select-none">💖</span>
+                  </div>
+                  <h2 className="font-black text-base sm:text-lg text-white tracking-tight">
+                    Conexões Confirmadas
+                  </h2>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleOpenBondsCategory('all')}
+                  aria-label="Ver todas as conexões confirmadas"
+                  className="w-8 h-8 rounded-full bg-[#d60646] border-2 border-white flex items-center justify-center shadow-sm cursor-pointer transition hover:scale-105"
+                >
+                  <span className="text-[11px] leading-none">💞</span>
+                  <Check className="w-3 h-3 text-white stroke-[3] -ml-0.5" />
+                </button>
+              </div>
+
+              {/* 3 Cartões com Emoticons Grandes (Amizades, Namoros, Casamentos) */}
+              <div className="bg-white text-neutral-900 rounded-[22px] p-2.5 sm:p-3 shadow-md grid grid-cols-3 gap-2 sm:gap-3">
+                {/* Amizades */}
+                <button
+                  type="button"
+                  onClick={() => handleOpenBondsCategory('amizade')}
+                  className="bg-[#eefcf6] hover:bg-[#def7ec] border border-emerald-200/80 rounded-2xl p-2.5 sm:p-3 flex flex-col items-center text-center transition cursor-pointer group"
+                >
+                  <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#059669] text-white flex items-center justify-center shadow-sm mb-2 group-hover:scale-105 transition-transform">
+                    <Users className="w-5 h-5 sm:w-6 sm:h-6" />
+                  </div>
+                  <div className="flex items-center justify-center gap-1">
+                    <span className="font-black text-base sm:text-lg text-neutral-900 leading-none">
+                      {bondCounts.amizades}
+                    </span>
+                    <span className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center">
+                      <Check className="w-2.5 h-2.5 stroke-[3.5]" />
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-bold text-neutral-600 mt-1">Amizades</span>
+                </button>
+
+                {/* Namoros */}
+                <button
+                  type="button"
+                  onClick={() => handleOpenBondsCategory('namoro')}
+                  className="bg-[#fdf2f6] hover:bg-[#fce7f0] border border-pink-200/80 rounded-2xl p-2.5 sm:p-3 flex flex-col items-center text-center transition cursor-pointer group"
+                >
+                  <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-[#ec4899] to-[#db2777] text-white flex items-center justify-center shadow-sm mb-2 text-xl sm:text-2xl group-hover:scale-105 transition-transform">
+                    <span className="select-none">💞</span>
+                  </div>
+                  <div className="flex items-center justify-center gap-1">
+                    <span className="font-black text-base sm:text-lg text-neutral-900 leading-none">
+                      {bondCounts.namoros}
+                    </span>
+                    <span className="w-4 h-4 rounded-full bg-pink-500 text-white flex items-center justify-center">
+                      <Check className="w-2.5 h-2.5 stroke-[3.5]" />
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-bold text-neutral-600 mt-1">Namoros</span>
+                </button>
+
+                {/* Casamentos */}
+                <button
+                  type="button"
+                  onClick={() => handleOpenBondsCategory('casamento')}
+                  className="bg-[#fffbeb] hover:bg-[#fef3c7] border border-amber-200/80 rounded-2xl p-2.5 sm:p-3 flex flex-col items-center text-center transition cursor-pointer group"
+                >
+                  <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#d97706] text-white flex items-center justify-center shadow-sm mb-2 text-xl sm:text-2xl group-hover:scale-105 transition-transform">
+                    <span className="select-none">💍</span>
+                  </div>
+                  <div className="flex items-center justify-center gap-1">
+                    <span className="font-black text-base sm:text-lg text-neutral-900 leading-none">
+                      {bondCounts.casamentos}
+                    </span>
+                    <span className="w-4 h-4 rounded-full bg-amber-500 text-white flex items-center justify-center">
+                      <Check className="w-2.5 h-2.5 stroke-[3.5]" />
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-bold text-neutral-600 mt-1">Casamentos</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Botão Flutuante de Corações Animados (CORAÇÕES ON / OFF) */}
+            <div className="absolute -bottom-1 right-1 sm:right-2 z-20 flex flex-col items-center">
+              {heartsFloatingOn && (
+                <div className="pointer-events-none absolute bottom-14 right-2 w-16 h-28 overflow-visible">
+                  <span
+                    className="absolute bottom-0 right-1 text-xl select-none"
+                    style={{ animation: 'heart-bubble-float 2.6s ease-in-out infinite' }}
+                  >
+                    ❤️
+                  </span>
+                  <span
+                    className="absolute bottom-2 right-7 text-base select-none"
+                    style={{ animation: 'heart-bubble-float 3.1s ease-in-out 0.7s infinite' }}
+                  >
+                    ✨
+                  </span>
+                  <span
+                    className="absolute bottom-1 right-3 text-lg select-none"
+                    style={{ animation: 'heart-bubble-float 2.9s ease-in-out 1.3s infinite' }}
+                  >
+                    💞
+                  </span>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setHeartsFloatingOn((prev) => !prev)}
+                aria-label="Alternar animação de corações"
+                className="flex flex-col items-center cursor-pointer group"
+              >
+                <div
+                  className={`w-13 h-13 rounded-full bg-gradient-to-b from-[#ff2a6d] to-[#d60646] border-[2.5px] border-white shadow-lg flex items-center justify-center relative transition-transform group-hover:scale-105 ${
+                    heartsFloatingOn ? 'animate-heart-pulse-glow' : 'opacity-85'
+                  }`}
+                >
+                  <Heart className="w-6 h-6 text-white fill-white" />
+                  <span
+                    className={`w-3.5 h-3.5 rounded-full border-2 border-white absolute bottom-0 right-0 ${
+                      heartsFloatingOn ? 'bg-emerald-400' : 'bg-neutral-400'
+                    }`}
+                  />
+                </div>
+                <span className="mt-1 px-2.5 py-0.5 rounded-full bg-white text-[#d60646] font-black text-[9px] uppercase tracking-wider shadow-xs border border-pink-200">
+                  {heartsFloatingOn ? 'CORAÇÕES ON' : 'CORAÇÕES OFF'}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
 
