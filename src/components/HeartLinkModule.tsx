@@ -330,9 +330,11 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   // =========================================================================
   // SISTEMA ÚNICO DE INSCRIÇÃO MENSAL: 100 MT = 100 CRÉDITOS (DURAÇÃO 30 DIAS)
   // =========================================================================
-  const [hasMonthlySubscription, setHasMonthlySubscription] = useState<boolean>(false);
-  const [creditsBalance, setCreditsBalance] = useState<number>(0);
-  const [subscriptionDaysLeft, setSubscriptionDaysLeft] = useState<number>(0);
+  const [hasMonthlySubscription, setHasMonthlySubscription] = useState<boolean>(true);
+  const [creditsBalance, setCreditsBalance] = useState<number>(MONTHLY_SUBSCRIPTION_CREDITS);
+  const [subscriptionDaysLeft, setSubscriptionDaysLeft] = useState<number>(
+    MONTHLY_SUBSCRIPTION_DAYS
+  );
 
   // Payment Modal State (Apenas 100 MT = 100 Créditos / 30 Dias)
   const [showPaymentModal, setShowPaymentModal] = useState(false);
@@ -362,15 +364,21 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   const [datingRoomCreditsUsed, setDatingRoomCreditsUsed] = useState<number>(0);
   const [datingRoomMicOn, setDatingRoomMicOn] = useState<boolean>(true);
   const [datingRoomCamOn, setDatingRoomCamOn] = useState<boolean>(true);
-  const [datingRoomShowChat, setDatingRoomShowChat] = useState<boolean>(false);
+  const [localCameraReady, setLocalCameraReady] = useState<boolean>(false);
+  const [datingRoomShowChat, setDatingRoomShowChat] = useState<boolean>(true);
   const [datingRoomMessages, setDatingRoomMessages] = useState<ChatMessage[]>([]);
   const [datingRoomInput, setDatingRoomInput] = useState<string>('');
   const [datingRoomReaction, setDatingRoomReaction] = useState<string>('💞');
+  const [datingRoomMatchConfirmed, setDatingRoomMatchConfirmed] = useState<boolean>(false);
   const [datingRoomPausedForCredits, setDatingRoomPausedForCredits] = useState<boolean>(false);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const datingChatEndRef = useRef<HTMLDivElement | null>(null);
 
-  const hasValidCredits = hasMonthlySubscription && creditsBalance >= DATING_ROOM_CREDITS_PER_MINUTE && subscriptionDaysLeft > 0;
+  const hasValidCredits =
+    hasMonthlySubscription &&
+    creditsBalance >= DATING_ROOM_CREDITS_PER_MINUTE &&
+    subscriptionDaysLeft > 0;
 
   // Dynamic Confirmed Counts matching tablet/mobile screenshot baseline (3 Amizades, 56 Namoros, 1 Casamentos)
   const bondCounts = useMemo(() => {
@@ -430,25 +438,32 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
         localStreamRef.current.getTracks().forEach((t) => t.stop());
         localStreamRef.current = null;
       }
+      setLocalCameraReady(false);
     };
 
     if (activeDatingRoomPartner && datingRoomCamOn) {
       if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
         navigator.mediaDevices
-          .getUserMedia({ video: true, audio: datingRoomMicOn })
+          .getUserMedia({ video: true, audio: true })
           .then((stream) => {
             if (!mounted) {
               stream.getTracks().forEach((t) => t.stop());
               return;
             }
+            stream.getAudioTracks().forEach((track) => {
+              track.enabled = datingRoomMicOn;
+            });
             localStreamRef.current = stream;
             if (localVideoRef.current) {
               localVideoRef.current.srcObject = stream;
             }
+            setLocalCameraReady(true);
           })
           .catch(() => {
-            // Fallback silencioso para avatar se câmara não estiver disponível no dispositivo
+            if (mounted) setLocalCameraReady(false);
           });
+      } else {
+        setLocalCameraReady(false);
       }
     } else {
       stopStream();
@@ -458,7 +473,20 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       mounted = false;
       stopStream();
     };
-  }, [activeDatingRoomPartner, datingRoomCamOn, datingRoomMicOn]);
+  }, [activeDatingRoomPartner, datingRoomCamOn]);
+
+  // Toggle audio tracks without restarting camera video stream
+  useEffect(() => {
+    if (localStreamRef.current) {
+      localStreamRef.current.getAudioTracks().forEach((track) => {
+        track.enabled = datingRoomMicOn;
+      });
+    }
+  }, [datingRoomMicOn]);
+
+  useEffect(() => {
+    datingChatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [datingRoomMessages.length, datingRoomShowChat]);
 
   // Temporizador e Tarifação da Sala de Namoro: 0.5 créditos por cada minuto (60s)
   useEffect(() => {
@@ -532,7 +560,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
             id: `welcome-p2p-${roomName}`,
             sender: 'other',
             senderName: roomName,
-            text: 'Bem-vindo(a) ao Chat P2P VIP (Inscrição Mensal 100 MT • 100 Créditos / 30 Dias)! Converse livremente ou convide alguém para a Sala de Namoro em vídeo.',
+            text: 'Bem-vindo(a) ao Chat P2P! Converse livremente ou convide alguém para a Sala de Namoro em vídeo.',
           },
         ],
       };
@@ -546,23 +574,80 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       return;
     }
     setVisitsCount((v) => v + 1);
-    // Ao entrar na Sala de Namoro, reserva o primeiro minuto (0.5 créditos)
     setCreditsBalance((prev) =>
       Number(Math.max(0, prev - DATING_ROOM_CREDITS_PER_MINUTE).toFixed(1))
     );
     setDatingRoomCreditsUsed(DATING_ROOM_CREDITS_PER_MINUTE);
     setDatingRoomElapsedSeconds(0);
     setDatingRoomPausedForCredits(false);
+    setDatingRoomMatchConfirmed(false);
     setDatingRoomReaction('💞');
     setDatingRoomMessages([
       {
         id: `dr-welcome-${profile.id}`,
         sender: 'other',
         senderName: profile.name,
-        text: `Olá! Que bom ver-te aqui na Sala de Namoro em vídeo (${profile.city}). Vamos conversar! 💞`,
+        text: `Olá! Estou online contigo na Sala de Namoro (${profile.city}). Como estás? 💞`,
       },
     ]);
     setActiveDatingRoomPartner(profile);
+  };
+
+  const handleSwitchDatingPartner = (nextPartner: HeartLinkProfile) => {
+    setActiveDatingRoomPartner(nextPartner);
+    setDatingRoomMatchConfirmed(false);
+    setDatingRoomReaction('💞');
+    setDatingRoomMessages([
+      {
+        id: `dr-switch-${nextPartner.id}-${Date.now()}`,
+        sender: 'other',
+        senderName: nextPartner.name,
+        text: `Olá! Sou ${nextPartner.name} (${nextPartner.city}). Que bom conversar contigo aqui na Sala de Namoro! 💞`,
+      },
+    ]);
+  };
+
+  const handleSendReactionInDatingRoom = (emoji: string) => {
+    setDatingRoomReaction(emoji);
+    if (!activeDatingRoomPartner) return;
+    setDatingRoomMessages((prev) => [
+      ...prev,
+      {
+        id: `dr-react-me-${Date.now()}`,
+        sender: 'me',
+        text: `Enviou ${emoji}`,
+      },
+      {
+        id: `dr-react-partner-${Date.now() + 1}`,
+        sender: 'other',
+        senderName: activeDatingRoomPartner.name,
+        text: `Obrigada pelo carinho ${emoji}! Adorei a tua reação.`,
+      },
+    ]);
+  };
+
+  const handleConfirmMatchInDatingRoom = () => {
+    if (!activeDatingRoomPartner || datingRoomMatchConfirmed) return;
+    const created: ConfirmedBond = {
+      id: `bond-${Date.now()}`,
+      category: 'namoro',
+      type: 'Namoro Confirmado 💞',
+      user1: currentUserName?.trim() || 'Meu Perfil',
+      user2: activeDatingRoomPartner.name,
+      city: activeDatingRoomPartner.city,
+      date: new Date().toLocaleDateString('pt-MZ'),
+    };
+    setConfirmedBonds((prev) => [created, ...prev]);
+    setDatingRoomMatchConfirmed(true);
+    setDatingRoomMessages((prev) => [
+      ...prev,
+      {
+        id: `dr-match-${Date.now()}`,
+        sender: 'other',
+        senderName: activeDatingRoomPartner.name,
+        text: `💞 Conexão de Namoro confirmada entre nós em ${activeDatingRoomPartner.city}!`,
+      },
+    ]);
   };
 
   const closeDatingRoomMeeting = () => {
@@ -747,22 +832,23 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     e.preventDefault();
     const text = datingRoomInput.trim();
     if (!text || !activeDatingRoomPartner) return;
+    const partnerReply = `Gostei muito de ouvir isso! Aqui em ${activeDatingRoomPartner.city} também procuro alguém especial e sincero como tu. 💞`;
     setDatingRoomMessages((prev) => [
       ...prev,
       {
-        id: `drm-${Date.now()}`,
+        id: `drm-me-${Date.now()}`,
         sender: 'me',
         text,
+      },
+      {
+        id: `drm-partner-${Date.now() + 1}`,
+        sender: 'other',
+        senderName: activeDatingRoomPartner.name,
+        text: partnerReply,
       },
     ]);
     setDatingRoomInput('');
   };
-
-  const remainingMinutesEstimate = Math.floor(
-    creditsBalance / DATING_ROOM_CREDITS_PER_MINUTE
-  );
-  const remainingHoursPart = Math.floor(remainingMinutesEstimate / 60);
-  const remainingMinsPart = remainingMinutesEstimate % 60;
 
   return (
     <div className="relative bg-[#f7f7f8] text-[#171717] rounded-[28px] overflow-hidden shadow-xl border border-pink-100 max-w-5xl w-full mx-auto mb-6 pb-8">
@@ -872,13 +958,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 className="inline-flex items-center gap-1.5 bg-amber-400 hover:bg-amber-300 text-neutral-950 px-3.5 py-1.5 rounded-full text-xs font-black shadow-sm transition cursor-pointer"
               >
                 <Coins className="w-3.5 h-3.5 text-amber-950 shrink-0" />
-                {hasMonthlySubscription && subscriptionDaysLeft > 0 ? (
-                  <span>
-                    {creditsBalance.toFixed(1)} Créditos • {subscriptionDaysLeft} Dias
-                  </span>
-                ) : (
-                  <span>Inscrição Mensal: 100 Créditos (100 MT / 30 Dias)</span>
-                )}
+                <span>{creditsBalance.toFixed(1)} Créditos</span>
               </button>
             </div>
 
@@ -1036,11 +1116,8 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
         <div className="bg-white rounded-[26px] border border-neutral-200/80 p-4 sm:p-5 shadow-2xs flex flex-col items-center space-y-3">
           <div className="text-center">
             <h2 className="text-xl sm:text-2xl font-extrabold uppercase tracking-[0.08em] text-[#d90066]">
-              CHAT P2P &amp; SALA DE NAMORO
+              CHAT P2P
             </h2>
-            <p className="text-xs font-bold text-neutral-500 mt-0.5">
-              Inscrição Mensal Única: <strong className="text-[#d60646]">100 MT = 100 Créditos</strong> (Duração: 30 Dias)
-            </p>
           </div>
 
           <div className="w-full max-w-2xl">
@@ -1084,7 +1161,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                     />
                   </svg>
                   <span className="mt-1 text-[10.5px] sm:text-[11px] font-extrabold text-white px-2.5 py-0.5 rounded-full bg-[#7a0030]/85 border border-white/25 shadow-2xs">
-                    100 Créditos
+                    Chat P2P
                   </span>
                 </button>
 
@@ -1157,33 +1234,6 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 </button>
               </div>
             </div>
-          </div>
-
-          {/* Resumo da Sala de Namoro (Meeting) e Regras de Créditos */}
-          <div className="w-full max-w-2xl bg-[#fff5f8] border border-pink-200/80 rounded-2xl p-3 flex flex-col sm:flex-row items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 text-left">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#ff0854] to-[#c8004b] text-white flex items-center justify-center shrink-0 shadow-xs">
-                <Video className="w-4 h-4" />
-              </div>
-              <div>
-                <div className="text-xs font-black text-neutral-900">
-                  Sala de Namoro em Vídeo (Tipo Meeting)
-                </div>
-                <div className="text-[11px] text-neutral-600 font-semibold">
-                  Inscrição Mensal: <strong className="text-[#d60646]">100 créditos</strong> com duração de{' '}
-                  <strong>30 dias</strong>
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => startDatingRoomMeeting(profiles[0])}
-              className="w-full sm:w-auto px-4 h-9 rounded-xl bg-[#d60646] hover:bg-[#b80048] text-white text-xs font-black shrink-0 flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition"
-            >
-              <Video className="w-3.5 h-3.5" />
-              <span>Entrar na Sala de Namoro</span>
-            </button>
           </div>
         </div>
 
@@ -1775,7 +1825,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* MODAL: INSCRIÇÃO MENSAL ÚNICA (100 MT = 100 CRÉDITOS / 30 DIAS)       */}
+      {/* MODAL: ATIVAR / RECARREGAR 100 CRÉDITOS (100 MT) — SEM TEXTOS LONGOS  */}
       {/* ===================================================================== */}
       {showPaymentModal && (
         <div
@@ -1784,20 +1834,11 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
           aria-label="Inscrição Mensal HeartLink 100 Créditos"
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
         >
-          <div className="bg-white rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl border border-neutral-100 max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b pb-3">
-              <div>
-                <h3 className="font-black text-base text-neutral-900">
-                  👑 Inscrição Mensal HeartLink VIP
-                </h3>
-                <p className="text-xs text-neutral-500">
-                  {pendingActionAfterPay?.type === 'dating_room'
-                    ? `Entrar na Sala de Namoro com ${pendingActionAfterPay.profile.name}`
-                    : pendingActionAfterPay?.type === 'chat'
-                    ? `Conversar com ${pendingActionAfterPay.profile.name} (${pendingActionAfterPay.profile.city})`
-                    : 'Plano único mensal com 100 créditos para Chat P2P e Sala de Namoro'}
-                </p>
-              </div>
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl border border-neutral-100">
+            <div className="flex items-center justify-between">
+              <h3 className="font-black text-base text-neutral-900">
+                👑 HeartLink VIP ({MONTHLY_SUBSCRIPTION_PRICE_MT} MT)
+              </h3>
               <button
                 type="button"
                 onClick={closePaymentModal}
@@ -1808,62 +1849,16 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               </button>
             </div>
 
-            {/* PLANO ÚNICO: 100 MT = 100 CRÉDITOS (30 DIAS) */}
-            <div className="p-4 rounded-2xl bg-gradient-to-br from-rose-50 via-pink-50 to-amber-50 border-2 border-rose-500 shadow-xs space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center font-black text-base shadow-xs">
-                    👑
-                  </span>
-                  <div>
-                    <div className="font-black text-sm text-neutral-900">
-                      Inscrição Mensal VIP • 100 Créditos
-                    </div>
-                    <div className="text-[11px] font-bold text-rose-700">
-                      Validade: {MONTHLY_SUBSCRIPTION_DAYS} Dias
-                    </div>
-                  </div>
-                </div>
-                <span className="px-3 py-1.5 rounded-xl bg-neutral-900 text-amber-300 text-sm font-black shrink-0">
-                  {MONTHLY_SUBSCRIPTION_PRICE_MT} MT
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 pt-1 text-center">
-                <div className="p-2 rounded-xl bg-white/90 border border-rose-200/80">
-                  <div className="text-[10px] font-bold text-neutral-500 uppercase">Créditos</div>
-                  <div className="text-xs font-black text-neutral-900">100 Créditos</div>
-                </div>
-                <div className="p-2 rounded-xl bg-white/90 border border-rose-200/80">
-                  <div className="text-[10px] font-bold text-neutral-500 uppercase">
-                    Validade
-                  </div>
-                  <div className="text-xs font-black text-rose-700">
-                    {MONTHLY_SUBSCRIPTION_DAYS} Dias
-                  </div>
-                </div>
-              </div>
-
-              <p className="text-[11px] text-neutral-600 leading-snug">
-                Inclui acesso a conversas diretas, Sala Chat P2P e{' '}
-                <strong>100 créditos válidos por 30 dias</strong> para usar na{' '}
-                <strong>Sala de Namoro em Vídeo (Meeting)</strong>.
-              </p>
-            </div>
-
-            {/* MOBILE MONEY INPUT */}
-            <div className="p-3.5 bg-neutral-50 rounded-2xl border border-neutral-200 space-y-2.5">
-              <label className="text-xs font-black text-neutral-800 block">
-                Método de Pagamento Móvel ({MONTHLY_SUBSCRIPTION_PRICE_MT} MT)
-              </label>
+            {/* MOBILE MONEY INPUT DIRETO (ZERO TEXTOS DESCRITIVOS LONGOS) */}
+            <div className="space-y-2.5">
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setSelectedPayMethod('mpesa')}
-                  className={`py-2 rounded-xl text-xs font-black cursor-pointer transition-colors ${
+                  className={`py-2.5 rounded-xl text-xs font-black cursor-pointer transition-colors ${
                     selectedPayMethod === 'mpesa'
                       ? 'bg-red-600 text-white'
-                      : 'bg-neutral-200 text-neutral-800'
+                      : 'bg-neutral-100 text-neutral-800'
                   }`}
                 >
                   M-Pesa
@@ -1871,10 +1866,10 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => setSelectedPayMethod('emola')}
-                  className={`py-2 rounded-xl text-xs font-black cursor-pointer transition-colors ${
+                  className={`py-2.5 rounded-xl text-xs font-black cursor-pointer transition-colors ${
                     selectedPayMethod === 'emola'
                       ? 'bg-orange-500 text-white'
-                      : 'bg-neutral-200 text-neutral-800'
+                      : 'bg-neutral-100 text-neutral-800'
                   }`}
                 >
                   e-Mola
@@ -1885,7 +1880,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 value={payPhoneInput}
                 onChange={(e) => setPayPhoneInput(e.target.value)}
                 placeholder="84 / 85 / 86 / 87 123 4567"
-                className="w-full h-11 px-3.5 rounded-xl bg-white border border-neutral-300 text-sm font-bold text-neutral-900 outline-none focus:border-rose-500"
+                className="w-full h-11 px-3.5 rounded-xl bg-neutral-50 border border-neutral-300 text-sm font-bold text-neutral-900 outline-none focus:border-rose-500"
               />
             </div>
 
@@ -1898,41 +1893,36 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
             <button
               type="button"
               onClick={handleConfirmPayment}
-              className="w-full h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm shadow-md cursor-pointer transition-colors"
+              className="w-full h-11 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm shadow-md cursor-pointer transition-colors"
             >
-              Ativar 100 Créditos por 100 MT (30 Dias)
+              Confirmar {MONTHLY_SUBSCRIPTION_PRICE_MT} MT
             </button>
           </div>
         </div>
       )}
 
       {/* ===================================================================== */}
-      {/* MODAL: SALA DE NAMORO EM VÍDEO (MEETING HEARTLINK - 0.5 CRÉD/MIN)     */}
+      {/* MODAL: SALA DE NAMORO EM VÍDEO (MEETING HEARTLINK FUNCIONAL)          */}
       {/* ===================================================================== */}
       {activeDatingRoomPartner && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Sala de Namoro HeartLink Meeting"
-          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-2 sm:p-4"
         >
-          <div className="bg-[#12070c] text-white rounded-3xl max-w-4xl w-full overflow-hidden shadow-2xl border border-rose-500/40 flex flex-col max-h-[94vh]">
-            {/* Top Bar: Meeting Status + Partner Selector + Real-time Credit & Minute Meter */}
+          <div className="bg-[#12070c] text-white rounded-3xl max-w-5xl w-full overflow-hidden shadow-2xl border border-rose-500/40 flex flex-col max-h-[95vh]">
+            {/* Top Bar: Selector de Par + Temporizador + Saldo + Fechar */}
             <div className="p-3 sm:p-4 bg-gradient-to-r from-[#4a041f] via-[#831843] to-[#4a041f] border-b border-rose-500/30 flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-600 text-white text-[10px] font-black uppercase tracking-wider">
-                  <span className="w-2 h-2 rounded-full bg-amber-300 animate-ping" />
-                  <span>SALA DE NAMORO • MEETING</span>
-                </span>
-
                 <select
                   value={activeDatingRoomPartner.id}
                   onChange={(e) => {
                     const nextPartner = profiles.find((p) => p.id === e.target.value);
-                    if (nextPartner) setActiveDatingRoomPartner(nextPartner);
+                    if (nextPartner) handleSwitchDatingPartner(nextPartner);
                   }}
                   aria-label="Escolher par na Sala de Namoro"
-                  className="h-8 px-2.5 rounded-xl bg-black/35 border border-white/25 text-xs font-extrabold text-white outline-none"
+                  className="h-9 px-3 rounded-xl bg-black/40 border border-white/25 text-xs font-extrabold text-white outline-none cursor-pointer"
                 >
                   {profiles.map((prof) => (
                     <option key={prof.id} value={prof.id} className="text-neutral-900">
@@ -1940,138 +1930,148 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                     </option>
                   ))}
                 </select>
+
+                <button
+                  type="button"
+                  onClick={handleConfirmMatchInDatingRoom}
+                  className={`h-9 px-3 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition ${
+                    datingRoomMatchConfirmed
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-rose-600 hover:bg-rose-500 text-white'
+                  }`}
+                >
+                  <Heart className="w-3.5 h-3.5 fill-current" />
+                  <span>
+                    {datingRoomMatchConfirmed ? 'Namoro Confirmado ✓' : 'Confirmar Namoro'}
+                  </span>
+                </button>
               </div>
 
-              {/* Tarifação ao Vivo: 0.5 Créditos/min | 1h = 30 Créditos | Saldo 30 Dias */}
-              <div className="flex items-center gap-2 flex-wrap">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-black/40 border border-white/15 text-xs font-black">
+              <div className="flex items-center gap-2">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/40 border border-white/15 text-xs font-black tabular-nums">
                   <Clock className="w-3.5 h-3.5 text-rose-400" />
-                  <span className="tabular-nums">{formatDuration(datingRoomElapsedSeconds)}</span>
-                  <span className="text-[10px] text-rose-200 font-bold">
-                    (-{datingRoomCreditsUsed.toFixed(1)} Créd)
-                  </span>
+                  <span>{formatDuration(datingRoomElapsedSeconds)}</span>
                 </div>
 
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-400/20 border border-amber-400/40 text-amber-300 text-xs font-black">
+                <button
+                  type="button"
+                  onClick={() =>
+                    openSubscriptionModal({
+                      type: 'dating_room',
+                      profile: activeDatingRoomPartner,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 text-neutral-950 text-xs font-black cursor-pointer hover:bg-amber-300 transition tabular-nums"
+                >
                   <Coins className="w-3.5 h-3.5" />
-                  <span>Saldo: {creditsBalance.toFixed(1)} Créd</span>
-                  <span className="text-[10px] text-amber-200 font-bold">
-                    ({subscriptionDaysLeft}d)
-                  </span>
-                </div>
+                  <span>{creditsBalance.toFixed(1)} Créd</span>
+                </button>
 
                 <button
                   type="button"
                   onClick={closeDatingRoomMeeting}
                   aria-label="Sair da Sala de Namoro"
-                  className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            {/* Sub-bar: Tempo Disponível */}
-            <div className="px-3.5 py-2 bg-[#1f0b14] border-b border-rose-500/20 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <div className="flex items-center gap-2 flex-wrap text-pink-200">
-                <span className="font-black text-white">Sala de Namoro Ao Vivo</span>
-                <span className="text-pink-300/90">
-                  • Tempo disponível c/ saldo atual:{' '}
-                  <strong>
-                    {remainingHoursPart}h {remainingMinsPart}m
-                  </strong>
-                </span>
-              </div>
-            </div>
-
-            {/* Main Video Stage + Optional Side Chat */}
+            {/* Palco Principal de Vídeo + Chat Lateral */}
             <div className="flex-1 grid grid-cols-1 lg:grid-cols-3 gap-3 p-3 sm:p-4 overflow-y-auto">
-              {/* Video Grid (Partner + Local User Camera) */}
+              {/* Grelha de Vídeo (Parceiro(a) + O Meu Vídeo) */}
               <div
                 className={`${
                   datingRoomShowChat ? 'lg:col-span-2' : 'lg:col-span-3'
-                } grid grid-cols-1 sm:grid-cols-2 gap-3 min-h-[290px]`}
+                } grid grid-cols-1 sm:grid-cols-2 gap-3 min-h-[320px] sm:min-h-[380px]`}
               >
-                {/* Partner Video Stream Card */}
-                <div className="relative rounded-2xl overflow-hidden bg-neutral-900 border border-rose-500/40 shadow-lg flex items-center justify-center min-h-[240px]">
+                {/* Ecrã do(a) Parceiro(a) */}
+                <div className="relative rounded-2xl overflow-hidden bg-neutral-900 border border-rose-500/40 shadow-lg flex items-center justify-center min-h-[260px]">
                   <img
                     src={activeDatingRoomPartner.photo}
                     alt={activeDatingRoomPartner.name}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/25" />
 
                   <div className="absolute top-3 left-3 flex items-center gap-1.5">
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black">
-                      ✓ {activeDatingRoomPartner.name}, {activeDatingRoomPartner.age}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-black/60 text-pink-200 text-[10px] font-bold">
-                      📍 {activeDatingRoomPartner.city}
+                    <span className="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-white text-xs font-bold">
+                      {activeDatingRoomPartner.name}, {activeDatingRoomPartner.age} ·{' '}
+                      {activeDatingRoomPartner.city}
                     </span>
                   </div>
 
-                  {/* Floating Reaction Overlay */}
-                  <div className="absolute top-3 right-3 text-2xl animate-bounce">
+                  {/* Reação Romântica Animada */}
+                  <div className="absolute top-3 right-3 text-3xl drop-shadow-md">
                     {datingRoomReaction}
                   </div>
 
                   <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between">
-                    <div>
-                      <div className="text-xs font-black text-white">
-                        {activeDatingRoomPartner.profession}
-                      </div>
-                      <div className="text-[10px] text-pink-200">
-                        Em chamada de namoro ao vivo • Áudio HD Ativo
-                      </div>
-                    </div>
-                    <span className="w-7 h-7 rounded-full bg-rose-600/90 flex items-center justify-center">
-                      <Heart className="w-3.5 h-3.5 fill-white text-white" />
+                    <span className="text-xs font-semibold text-white/90">
+                      {activeDatingRoomPartner.profession}
                     </span>
+                    <a
+                      href={`https://wa.me/${activeDatingRoomPartner.phone.replace(/\D/g, '')}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition"
+                    >
+                      WhatsApp
+                    </a>
                   </div>
                 </div>
 
-                {/* Local User Camera Card (WebRTC) */}
-                <div className="relative rounded-2xl overflow-hidden bg-[#1e0d16] border border-white/20 shadow-lg flex flex-col items-center justify-center min-h-[240px]">
-                  {datingRoomCamOn ? (
+                {/* O Meu Ecrã (Câmara Real WebRTC ou Pré-visualização Ativa) */}
+                <div className="relative rounded-2xl overflow-hidden bg-[#1e0d16] border border-white/20 shadow-lg flex flex-col items-center justify-center min-h-[260px]">
+                  {datingRoomCamOn && (
                     <video
                       ref={localVideoRef}
                       autoPlay
                       playsInline
                       muted
-                      className="w-full h-full object-cover"
+                      onLoadedMetadata={() => setLocalCameraReady(true)}
+                      className={`w-full h-full object-cover ${
+                        localCameraReady ? 'opacity-100' : 'opacity-0 absolute inset-0'
+                      }`}
                     />
-                  ) : null}
+                  )}
 
-                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none bg-gradient-to-t from-black/70 via-transparent to-transparent">
-                    {!datingRoomCamOn && (
-                      <div className="w-16 h-16 rounded-full bg-rose-600/30 border-2 border-rose-400 flex items-center justify-center text-2xl font-black">
+                  {(!datingRoomCamOn || !localCameraReady) && (
+                    <div className="flex flex-col items-center justify-center gap-2 p-4 text-center">
+                      <div className="w-20 h-20 rounded-full bg-gradient-to-br from-rose-500 to-pink-700 border-2 border-white/40 flex items-center justify-center text-2xl font-black shadow-lg">
                         {(currentUserName || 'Eu').slice(0, 1).toUpperCase()}
                       </div>
-                    )}
-                  </div>
+                      <span className="text-xs font-bold text-pink-100">
+                        {currentUserName || 'O Meu Perfil'}
+                      </span>
+                      <span className="text-[11px] text-pink-300/80">
+                        {datingRoomCamOn ? 'Câmara Ativa' : 'Câmara Desligada'}
+                      </span>
+                    </div>
+                  )}
 
                   <div className="absolute top-3 left-3 flex items-center gap-1.5">
-                    <span className="px-2.5 py-0.5 rounded-full bg-black/65 text-white text-[10px] font-black">
-                      👤 {currentUserName || 'O Meu Vídeo'}
+                    <span className="px-2.5 py-1 rounded-full bg-black/65 backdrop-blur-md text-white text-xs font-bold">
+                      {currentUserName || 'Eu'}
                     </span>
-                    <span className="px-2 py-0.5 rounded-full bg-rose-600/80 text-white text-[10px] font-black">
-                      {datingRoomMicOn ? '🎙️ Mic ON' : '🔇 Mic OFF'}
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-white text-xs font-bold ${
+                        datingRoomMicOn ? 'bg-emerald-600/85' : 'bg-red-600/85'
+                      }`}
+                    >
+                      {datingRoomMicOn ? 'Mic ON' : 'Mudo'}
                     </span>
-                  </div>
-
-                  <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-[11px] text-pink-100">
-                    <span>Créditos usados: {datingRoomCreditsUsed.toFixed(1)}</span>
-                    <span className="font-bold text-amber-300">Validade: 30 dias</span>
                   </div>
                 </div>
               </div>
 
-              {/* In-Meeting Chat Panel */}
+              {/* Painel de Chat em Tempo Real da Sala de Namoro */}
               {datingRoomShowChat && (
-                <div className="bg-[#1b0b12] rounded-2xl border border-rose-500/30 flex flex-col h-[290px] lg:h-auto overflow-hidden">
-                  <div className="p-2.5 bg-rose-950/60 border-b border-rose-500/20 text-xs font-black text-pink-200 flex items-center justify-between">
-                    <span>💬 Chat da Sala de Namoro</span>
+                <div className="bg-[#1b0b12] rounded-2xl border border-rose-500/30 flex flex-col h-[320px] lg:h-auto overflow-hidden">
+                  <div className="p-3 bg-rose-950/60 border-b border-rose-500/20 text-xs font-black text-pink-200 flex items-center justify-between">
+                    <span>💬 Chat com {activeDatingRoomPartner.name}</span>
                     <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                   </div>
                   <div className="flex-1 p-3 overflow-y-auto space-y-2">
@@ -2092,21 +2092,23 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         <div>{m.text}</div>
                       </div>
                     ))}
+                    <div ref={datingChatEndRef} />
                   </div>
                   <form
                     onSubmit={handleSendDatingRoomMessage}
-                    className="p-2 border-t border-rose-500/20 flex gap-1.5"
+                    className="p-2.5 border-t border-rose-500/20 flex gap-1.5"
                   >
                     <input
                       type="text"
                       value={datingRoomInput}
                       onChange={(e) => setDatingRoomInput(e.target.value)}
-                      placeholder="Mensagem romântica..."
-                      className="flex-1 h-9 px-3 rounded-xl bg-black/50 border border-white/15 text-xs text-white outline-none"
+                      placeholder="Escreva uma mensagem..."
+                      className="flex-1 h-10 px-3 rounded-xl bg-black/50 border border-white/15 text-xs text-white outline-none focus:border-rose-400"
                     />
                     <button
                       type="submit"
-                      className="px-3 h-9 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer"
+                      aria-label="Enviar mensagem na Sala de Namoro"
+                      className="px-3.5 h-10 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer"
                     >
                       <Send className="w-3.5 h-3.5" />
                     </button>
@@ -2115,13 +2117,10 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               )}
             </div>
 
-            {/* Banner se os créditos terminarem */}
+            {/* Aviso caso os créditos cheguem a zero */}
             {datingRoomPausedForCredits && (
               <div className="mx-4 mb-2 p-3 rounded-2xl bg-amber-500/20 border border-amber-400 text-amber-200 flex items-center justify-between gap-2 text-xs">
-                <span className="font-bold">
-                  Os seus créditos terminaram. Recarregue 100 Créditos (100 MT / 30 Dias) para
-                  continuar na Sala de Namoro.
-                </span>
+                <span className="font-bold">Saldo esgotado.</span>
                 <button
                   type="button"
                   onClick={() =>
@@ -2132,21 +2131,21 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   }
                   className="px-3 py-1.5 rounded-xl bg-amber-400 text-neutral-950 font-black shrink-0 cursor-pointer"
                 >
-                  + Recarregar 100 Créditos (100 MT)
+                  + Recarregar ({MONTHLY_SUBSCRIPTION_PRICE_MT} MT)
                 </button>
               </div>
             )}
 
-            {/* Bottom Meeting Controls Bar */}
+            {/* Barra Inferior de Controlos da Sala de Namoro */}
             <div className="p-3 sm:p-4 bg-[#190810] border-t border-rose-500/30 flex flex-wrap items-center justify-between gap-2">
-              {/* Romantic Reactions */}
+              {/* Reações Românticas Interativas */}
               <div className="flex items-center gap-1.5">
                 {(['❤️', '💞', '🌹', '🥂', '✨'] as const).map((emoji) => (
                   <button
                     key={emoji}
                     type="button"
-                    onClick={() => setDatingRoomReaction(emoji)}
-                    className={`w-9 h-9 rounded-xl border text-base flex items-center justify-center cursor-pointer transition ${
+                    onClick={() => handleSendReactionInDatingRoom(emoji)}
+                    className={`w-10 h-10 rounded-xl border text-base flex items-center justify-center cursor-pointer transition ${
                       datingRoomReaction === emoji
                         ? 'bg-rose-600 border-white scale-105'
                         : 'bg-white/10 border-white/15 hover:bg-white/20'
@@ -2157,7 +2156,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 ))}
               </div>
 
-              {/* Camera / Mic / Chat / Recharge / End Controls */}
+              {/* Controlos de Microfone, Câmara, Chat e Sair */}
               <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
@@ -2237,7 +2236,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 <p className="text-[11px] text-rose-100 truncate">
                   {activeChatContext.type === 'direct'
                     ? `WhatsApp Desbloqueado: ${activeChatContext.profile.phone}`
-                    : `Inscrição Mensal Ativa • Saldo: ${creditsBalance.toFixed(1)} Créditos (${subscriptionDaysLeft} dias)`}
+                    : 'Sala P2P Online'}
                 </p>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
