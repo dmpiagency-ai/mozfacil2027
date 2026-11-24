@@ -16,10 +16,10 @@ import {
   MicOff,
   PhoneOff,
   Clock,
-  Sparkles,
   Coins,
   Heart,
   MessageCircle,
+  Bell,
 } from 'lucide-react';
 
 type HeartLinkObjective = 'all' | 'amizade' | 'matrimonio';
@@ -45,8 +45,8 @@ interface HeartLinkProfile {
   intentions: ('amizade' | 'namoro' | 'matrimonio')[];
   verified: boolean;
   isVipHighlight?: boolean;
+  isOnline: boolean;
   profession: string;
-  phone: string;
   bio: string;
   availability: string;
   photo: string;
@@ -67,6 +67,18 @@ interface ChatMessage {
   sender: 'other' | 'me';
   senderName?: string;
   text: string;
+  time?: string;
+}
+
+interface ContactNotification {
+  id: string;
+  profileId: string;
+  senderName: string;
+  senderCity: string;
+  senderPhoto: string;
+  previewText: string;
+  time: string;
+  read: boolean;
 }
 
 type ChatContext =
@@ -90,10 +102,10 @@ const INITIAL_PROFILES: HeartLinkProfile[] = [
     intentions: ['matrimonio', 'namoro'],
     verified: true,
     isVipHighlight: true,
+    isOnline: true,
     profession: 'Arquitecta',
-    phone: '+258 84 321 9876',
     bio: 'Arquitecta em Maputo. Procuro conexões genuínas, respeito e boas conversas.',
-    availability: 'Sala de Namoro & WhatsApp: 08:00 - 20:00',
+    availability: '08:00 - 20:00',
     photo:
       'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=600&q=80',
   },
@@ -108,8 +120,8 @@ const INITIAL_PROFILES: HeartLinkProfile[] = [
     intentions: ['amizade', 'matrimonio'],
     verified: true,
     isVipHighlight: false,
+    isOnline: false,
     profession: 'Engenheiro Civil',
-    phone: '+258 82 456 1122',
     bio: 'Engenheiro civil. Valorizo família, viagens e conversas produtivas.',
     availability: 'Disponível 24h',
     photo:
@@ -126,10 +138,10 @@ const INITIAL_PROFILES: HeartLinkProfile[] = [
     intentions: ['amizade', 'namoro'],
     verified: true,
     isVipHighlight: true,
+    isOnline: true,
     profession: 'Gestora Hoteleira',
-    phone: '+258 84 998 2211',
     bio: 'Adoro viagens, gastronomia costeira e conhecer novas amizades pelo país.',
-    availability: 'Sala de Namoro & Vídeo: 09:00 - 19:00',
+    availability: '09:00 - 19:00',
     photo:
       'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=600&q=80',
   },
@@ -144,8 +156,8 @@ const INITIAL_PROFILES: HeartLinkProfile[] = [
     intentions: ['amizade', 'matrimonio'],
     verified: true,
     isVipHighlight: false,
+    isOnline: false,
     profession: 'Empresário Logístico',
-    phone: '+258 86 771 3344',
     bio: 'Focado no trabalho e pronto para construir uma relação sólida baseada em confiança.',
     availability: 'Seg-Sáb: 12:00 - 21:00',
     photo:
@@ -162,10 +174,10 @@ const INITIAL_PROFILES: HeartLinkProfile[] = [
     intentions: ['namoro', 'matrimonio'],
     verified: true,
     isVipHighlight: true,
+    isOnline: true,
     profession: 'Contabilista',
-    phone: '+258 85 612 4490',
     bio: 'Aprecio sinceridade, passeios na baía de Inhambane e pessoas com objectivos claros.',
-    availability: 'Sala de Namoro: 17:30 - 22:00',
+    availability: '17:30 - 22:00',
     photo:
       'https://images.unsplash.com/photo-1531123897727-8f129e1688ce?auto=format&fit=crop&w=600&q=80',
   },
@@ -180,10 +192,10 @@ const INITIAL_PROFILES: HeartLinkProfile[] = [
     intentions: ['amizade', 'matrimonio'],
     verified: true,
     isVipHighlight: false,
+    isOnline: false,
     profession: 'Médico Clínico',
-    phone: '+258 84 510 7832',
     bio: 'Apaixonado por medicina, música moçambicana e amizades verdadeiras que duram para a vida.',
-    availability: 'Todos os dias: 18:00 - 22:00',
+    availability: '18:00 - 22:00',
     photo:
       'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=600&q=80',
   },
@@ -198,10 +210,10 @@ const INITIAL_PROFILES: HeartLinkProfile[] = [
     intentions: ['matrimonio'],
     verified: true,
     isVipHighlight: true,
+    isOnline: true,
     profession: 'Docente Universitária',
-    phone: '+258 87 309 6512',
     bio: 'Procuro um parceiro de vida com valores familiares fortes, diálogo aberto e cumplicidade.',
-    availability: 'Sala de Namoro: 14:00 - 21:00',
+    availability: '14:00 - 21:00',
     photo:
       'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=600&q=80',
   },
@@ -216,12 +228,37 @@ const INITIAL_PROFILES: HeartLinkProfile[] = [
     intentions: ['amizade', 'matrimonio'],
     verified: true,
     isVipHighlight: true,
+    isOnline: true,
     profession: 'Consultor Financeiro',
-    phone: '+258 84 890 1245',
     bio: 'Empreendedor na Matola. Gosto de viajar, desporto e partilhar bons momentos a dois.',
     availability: 'Disponível 24h',
     photo:
       'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=600&q=80',
+  },
+];
+
+const INITIAL_CONTACT_NOTIFICATIONS: ContactNotification[] = [
+  {
+    id: 'notif-1',
+    profileId: 'hl-1',
+    senderName: 'Ana Sofia',
+    senderCity: 'Maputo',
+    senderPhoto:
+      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=600&q=80',
+    previewText: 'Olá! Vi o teu perfil e gostava de conversar contigo.',
+    time: 'Agora',
+    read: false,
+  },
+  {
+    id: 'notif-2',
+    profileId: 'hl-3',
+    senderName: 'Teresa Cossa',
+    senderCity: 'Vilankulo',
+    senderPhoto:
+      'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=600&q=80',
+    previewText: 'Iniciou uma conversa consigo no chat.',
+    time: 'Há 3 min',
+    read: false,
   },
 ];
 
@@ -320,7 +357,6 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   const [newProfCity, setNewProfCity] = useState('Maputo');
   const [newProfProvince, setNewProfProvince] = useState('Maputo Cidade');
   const [newProfProfession, setNewProfProfession] = useState('');
-  const [newProfPhone, setNewProfPhone] = useState('+258 84 ');
   const [newProfBio, setNewProfBio] = useState('');
   const [newProfIntentions, setNewProfIntentions] = useState<
     ('amizade' | 'namoro' | 'matrimonio')[]
@@ -348,11 +384,39 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     | null
   >(null);
 
-  // Chat Modal State
+  // Chat Modal & Notifications State
   const [activeChatContext, setActiveChatContext] = useState<ChatContext | null>(null);
-  const [chatHistories, setChatHistories] = useState<Record<string, ChatMessage[]>>({});
+  const [chatHistories, setChatHistories] = useState<Record<string, ChatMessage[]>>({
+    'direct_hl-1': [
+      {
+        id: 'init-msg-hl-1',
+        sender: 'other',
+        senderName: 'Ana Sofia',
+        text: 'Olá! Vi o teu perfil e gostava de conversar contigo.',
+        time: 'Agora',
+      },
+    ],
+    'direct_hl-3': [
+      {
+        id: 'init-msg-hl-3',
+        sender: 'other',
+        senderName: 'Teresa Cossa',
+        text: 'Olá! Como estás? Gostei muito do teu perfil.',
+        time: 'Há 3 min',
+      },
+    ],
+  });
   const [chatInput, setChatInput] = useState('');
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const [contactNotifications, setContactNotifications] = useState<ContactNotification[]>(
+    INITIAL_CONTACT_NOTIFICATIONS
+  );
+  const [showNotificationsModal, setShowNotificationsModal] = useState<boolean>(false);
+
+  const unreadNotificationsCount = useMemo(
+    () => contactNotifications.filter((n) => !n.read).length,
+    [contactNotifications]
+  );
 
   // =========================================================================
   // SALA DE NAMORO (MEETING AO VIVO) — 0.5 CRÉDITOS / MINUTO (1H = 30 CRÉD)
@@ -365,7 +429,15 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   const [datingRoomMicOn, setDatingRoomMicOn] = useState<boolean>(true);
   const [datingRoomCamOn, setDatingRoomCamOn] = useState<boolean>(true);
   const [localCameraReady, setLocalCameraReady] = useState<boolean>(false);
-  const [datingRoomShowChat, setDatingRoomShowChat] = useState<boolean>(true);
+  const [localCameraStatus, setLocalCameraStatus] = useState<
+    'initializing' | 'live' | 'no_signal' | 'off'
+  >('initializing');
+  const [cameraRetryCount, setCameraRetryCount] = useState<number>(0);
+  const [myVoiceLevel, setMyVoiceLevel] = useState<number>(0);
+  const [pipExpanded, setPipExpanded] = useState<boolean>(false);
+  const [datingRoomShowChat, setDatingRoomShowChat] = useState<boolean>(false);
+  const [unreadDatingChatCount, setUnreadDatingChatCount] = useState<number>(0);
+  const [showMobileReactionsMenu, setShowMobileReactionsMenu] = useState<boolean>(false);
   const [datingRoomMessages, setDatingRoomMessages] = useState<ChatMessage[]>([]);
   const [datingRoomInput, setDatingRoomInput] = useState<string>('');
   const [datingRoomReaction, setDatingRoomReaction] = useState<string>('💞');
@@ -430,7 +502,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [currentChatMessages.length, activeChatContext]);
 
-  // WebRTC Camera Lifecycle for Sala de Namoro (Meeting)
+  // WebRTC Camera + Real Microphone Lifecycle for Sala de Namoro (Meeting)
   useEffect(() => {
     let mounted = true;
     const stopStream = () => {
@@ -441,7 +513,14 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       setLocalCameraReady(false);
     };
 
-    if (activeDatingRoomPartner && datingRoomCamOn) {
+    if (!activeDatingRoomPartner) {
+      stopStream();
+      setLocalCameraStatus('off');
+      return;
+    }
+
+    if (datingRoomCamOn) {
+      setLocalCameraStatus('initializing');
       if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
         navigator.mediaDevices
           .getUserMedia({ video: true, audio: true })
@@ -457,23 +536,47 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
             if (localVideoRef.current) {
               localVideoRef.current.srcObject = stream;
             }
-            setLocalCameraReady(true);
+            const hasActiveVideoTrack = stream
+              .getVideoTracks()
+              .some((t) => t.readyState === 'live' && t.enabled);
+            setLocalCameraReady(hasActiveVideoTrack);
+            setLocalCameraStatus(hasActiveVideoTrack ? 'live' : 'no_signal');
           })
           .catch(() => {
-            if (mounted) setLocalCameraReady(false);
+            if (!mounted) return;
+            setLocalCameraReady(false);
+            setLocalCameraStatus('no_signal');
+            // Fallback para capturar áudio real mesmo sem webcam física
+            navigator.mediaDevices
+              .getUserMedia({ video: false, audio: true })
+              .then((audioOnlyStream) => {
+                if (!mounted) {
+                  audioOnlyStream.getTracks().forEach((t) => t.stop());
+                  return;
+                }
+                audioOnlyStream.getAudioTracks().forEach((track) => {
+                  track.enabled = datingRoomMicOn;
+                });
+                localStreamRef.current = audioOnlyStream;
+              })
+              .catch(() => {
+                // Sem microfone físico disponível
+              });
           });
       } else {
         setLocalCameraReady(false);
+        setLocalCameraStatus('no_signal');
       }
     } else {
       stopStream();
+      setLocalCameraStatus('off');
     }
 
     return () => {
       mounted = false;
       stopStream();
     };
-  }, [activeDatingRoomPartner, datingRoomCamOn]);
+  }, [activeDatingRoomPartner, datingRoomCamOn, cameraRetryCount]);
 
   // Toggle audio tracks without restarting camera video stream
   useEffect(() => {
@@ -482,23 +585,84 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
         track.enabled = datingRoomMicOn;
       });
     }
+    if (!datingRoomMicOn) {
+      setMyVoiceLevel(0);
+    }
   }, [datingRoomMicOn]);
+
+  // Deteção de Voz Real (Web Audio API AnalyserNode)
+  useEffect(() => {
+    if (!activeDatingRoomPartner || !datingRoomMicOn) {
+      setMyVoiceLevel(0);
+      return;
+    }
+
+    let audioCtx: AudioContext | null = null;
+    let analyser: AnalyserNode | null = null;
+    let dataArray: Uint8Array<ArrayBuffer> | null = null;
+
+    const stream = localStreamRef.current;
+    const AudioContextClass =
+      typeof window !== 'undefined'
+        ? window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+        : undefined;
+
+    if (stream && stream.getAudioTracks().length > 0 && AudioContextClass) {
+      try {
+        audioCtx = new AudioContextClass();
+        const source = audioCtx.createMediaStreamSource(stream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 64;
+        source.connect(analyser);
+        dataArray = new Uint8Array(analyser.frequencyBinCount);
+      } catch {
+        analyser = null;
+      }
+    }
+
+    const meterInterval = window.setInterval(() => {
+      if (analyser && dataArray) {
+        analyser.getByteFrequencyData(dataArray);
+        let sum = 0;
+        for (let i = 0; i < dataArray.length; i += 1) {
+          sum += dataArray[i];
+        }
+        const avg = sum / dataArray.length;
+        const normalized = Math.min(100, Math.round((avg / 110) * 100));
+        setMyVoiceLevel(normalized);
+      } else {
+        setMyVoiceLevel(0);
+      }
+    }, 150);
+
+    return () => {
+      window.clearInterval(meterInterval);
+      if (audioCtx && audioCtx.state !== 'closed') {
+        audioCtx.close().catch(() => {});
+      }
+    };
+  }, [activeDatingRoomPartner, datingRoomMicOn, localCameraStatus]);
 
   useEffect(() => {
     datingChatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (datingRoomShowChat) {
+      setUnreadDatingChatCount(0);
+    }
   }, [datingRoomMessages.length, datingRoomShowChat]);
 
-  // Temporizador e Tarifação da Sala de Namoro: 0.5 créditos por cada minuto (60s)
+  // Temporizador e Tarifação da Sala de Namoro: 0.5 créditos / min
   useEffect(() => {
     if (!activeDatingRoomPartner || datingRoomPausedForCredits) return;
 
     const timer = window.setInterval(() => {
       setDatingRoomElapsedSeconds((prevSec) => {
         const nextSec = prevSec + 1;
-        // A cada 60 segundos completos cobra 0.5 créditos
         if (nextSec > 0 && nextSec % 60 === 0) {
           setCreditsBalance((prevBal) => {
-            const nextBal = Number(Math.max(0, prevBal - DATING_ROOM_CREDITS_PER_MINUTE).toFixed(1));
+            const nextBal = Number(
+              Math.max(0, prevBal - DATING_ROOM_CREDITS_PER_MINUTE).toFixed(1)
+            );
             if (nextBal < DATING_ROOM_CREDITS_PER_MINUTE) {
               setDatingRoomPausedForCredits(true);
             }
@@ -540,11 +704,32 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
             id: `welcome-${profile.id}`,
             sender: 'other',
             senderName: profile.name,
-            text: `Olá! Sou ${profile.name} (${profile.city}). O meu contacto e Sala de Namoro estão disponíveis. Como estás?`,
+            text: `Olá! Sou ${profile.name} (${profile.city}). Como estás?`,
+            time: 'Agora',
           },
         ],
       };
     });
+    setContactNotifications((prev) => {
+      const exists = prev.some((n) => n.profileId === profile.id);
+      if (exists) {
+        return prev.map((n) => (n.profileId === profile.id ? { ...n, read: true } : n));
+      }
+      return [
+        {
+          id: `notif-${profile.id}-${Date.now()}`,
+          profileId: profile.id,
+          senderName: profile.name,
+          senderCity: profile.city,
+          senderPhoto: profile.photo,
+          previewText: `Conversa iniciada com ${profile.name}.`,
+          time: 'Agora',
+          read: true,
+        },
+        ...prev,
+      ];
+    });
+    setShowNotificationsModal(false);
     setActiveChatContext(ctx);
   };
 
@@ -582,12 +767,16 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     setDatingRoomPausedForCredits(false);
     setDatingRoomMatchConfirmed(false);
     setDatingRoomReaction('💞');
+    setPipExpanded(false);
+    setDatingRoomShowChat(false);
+    setUnreadDatingChatCount(1);
+    setShowMobileReactionsMenu(false);
     setDatingRoomMessages([
       {
         id: `dr-welcome-${profile.id}`,
         sender: 'other',
         senderName: profile.name,
-        text: `Olá! Estou online contigo na Sala de Namoro (${profile.city}). Como estás? 💞`,
+        text: `Olá! Estou na Sala de Namoro (${profile.city}). Como estás? 💞`,
       },
     ]);
     setActiveDatingRoomPartner(profile);
@@ -597,18 +786,23 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     setActiveDatingRoomPartner(nextPartner);
     setDatingRoomMatchConfirmed(false);
     setDatingRoomReaction('💞');
+    setDatingRoomElapsedSeconds(0);
     setDatingRoomMessages([
       {
         id: `dr-switch-${nextPartner.id}-${Date.now()}`,
         sender: 'other',
         senderName: nextPartner.name,
-        text: `Olá! Sou ${nextPartner.name} (${nextPartner.city}). Que bom conversar contigo aqui na Sala de Namoro! 💞`,
+        text: `Olá! Sou ${nextPartner.name} (${nextPartner.city}). Como estás? 💞`,
       },
     ]);
+    if (!datingRoomShowChat) {
+      setUnreadDatingChatCount((c) => c + 1);
+    }
   };
 
   const handleSendReactionInDatingRoom = (emoji: string) => {
     setDatingRoomReaction(emoji);
+    setShowMobileReactionsMenu(false);
     if (!activeDatingRoomPartner) return;
     setDatingRoomMessages((prev) => [
       ...prev,
@@ -621,9 +815,12 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
         id: `dr-react-partner-${Date.now() + 1}`,
         sender: 'other',
         senderName: activeDatingRoomPartner.name,
-        text: `Obrigada pelo carinho ${emoji}! Adorei a tua reação.`,
+        text: `Obrigada pelo carinho ${emoji}!`,
       },
     ]);
+    if (!datingRoomShowChat) {
+      setUnreadDatingChatCount((c) => c + 1);
+    }
   };
 
   const handleConfirmMatchInDatingRoom = () => {
@@ -648,6 +845,9 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
         text: `💞 Conexão de Namoro confirmada entre nós em ${activeDatingRoomPartner.city}!`,
       },
     ]);
+    if (!datingRoomShowChat) {
+      setUnreadDatingChatCount((c) => c + 1);
+    }
   };
 
   const closeDatingRoomMeeting = () => {
@@ -795,10 +995,10 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       intentions: newProfIntentions,
       verified: true,
       isVipHighlight: true,
+      isOnline: true,
       profession: newProfProfession.trim() || 'Profissional',
-      phone: newProfPhone.trim() || '+258 84 123 4567',
       bio: newProfBio.trim(),
-      availability: 'Disponível na Sala de Namoro',
+      availability: 'Disponível',
       photo: defaultPhoto,
     };
 
@@ -814,17 +1014,37 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     const text = chatInput.trim();
     if (!text) return;
     const key = getChatKey(activeChatContext);
-    setChatHistories((prev) => ({
-      ...prev,
-      [key]: [
-        ...(prev[key] || []),
-        {
-          id: `msg-${Date.now()}`,
-          sender: 'me',
-          text,
-        },
-      ],
-    }));
+    const nowTime = new Date().toLocaleTimeString('pt-MZ', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    const myMsg: ChatMessage = {
+      id: `msg-${Date.now()}`,
+      sender: 'me',
+      text,
+      time: nowTime,
+    };
+
+    if (activeChatContext.type === 'direct' && activeChatContext.profile.isOnline) {
+      const partner = activeChatContext.profile;
+      const replyMsg: ChatMessage = {
+        id: `msg-reply-${Date.now() + 1}`,
+        sender: 'other',
+        senderName: partner.name,
+        text: `Que bom falar contigo! Aqui em ${partner.city} também gosto de boas conversas.`,
+        time: nowTime,
+      };
+      setChatHistories((prev) => ({
+        ...prev,
+        [key]: [...(prev[key] || []), myMsg, replyMsg],
+      }));
+    } else {
+      setChatHistories((prev) => ({
+        ...prev,
+        [key]: [...(prev[key] || []), myMsg],
+      }));
+    }
     setChatInput('');
   };
 
@@ -832,7 +1052,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     e.preventDefault();
     const text = datingRoomInput.trim();
     if (!text || !activeDatingRoomPartner) return;
-    const partnerReply = `Gostei muito de ouvir isso! Aqui em ${activeDatingRoomPartner.city} também procuro alguém especial e sincero como tu. 💞`;
+    const partnerReply = `Gostei muito de ouvir isso! Aqui em ${activeDatingRoomPartner.city} também procuro alguém especial como tu. 💞`;
     setDatingRoomMessages((prev) => [
       ...prev,
       {
@@ -868,482 +1088,179 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
         }
       `}</style>
 
-      <div className="max-w-5xl mx-auto px-2.5 sm:px-4 pt-3 space-y-3.5">
+      <div className="max-w-5xl mx-auto px-2.5 sm:px-4 pt-2.5 space-y-2.5">
         {/* ===================================================================== */}
-        {/* 1. HEARTLINK HERO HEADER + VISITS & CREDITS WALLET + CRIAR PERFIL     */}
-        {/*    + GLOSSY CONEXÕES CONFIRMADAS CARD (MATCHING TABLET/MOBILE PRINT)  */}
+        {/* 1. COMPACT MOBILE HEADER + NAVEGAÇÃO UNIFICADA (SEM REPETIÇÕES)       */}
         {/* ===================================================================== */}
-        <div className="bg-gradient-to-b from-[#ff0854] via-[#ec094f] to-[#d60646] text-white p-4 sm:p-5 rounded-[26px] shadow-[0_10px_28px_rgba(220,10,75,0.35)] relative overflow-hidden space-y-3.5">
-          {/* Row 1: Emblema Dois Corações + HeartLink + VERIFICADO + Voltar */}
-          <div className="flex items-start justify-between gap-2.5">
-            <div className="flex items-center gap-3 min-w-0">
-              {/* Emblema Dois Corações Inteiros Bordados */}
-              <div className="w-12 h-12 sm:w-13 sm:h-13 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center border border-white/35 shrink-0 shadow-inner">
-                <svg viewBox="0 0 64 64" fill="none" className="w-7 h-7 sm:w-8 sm:h-8">
-                  <g transform="translate(4, 15) rotate(-8 20 20)">
-                    <path
-                      d="M 20 34 C 10 24 4 18 4 11.5 C 4 5.5 8.5 1.5 14.5 1.5 C 17.2 1.5 19.5 2.8 20 4.2 C 20.5 2.8 22.8 1.5 25.5 1.5 C 31.5 1.5 36 5.5 36 11.5 C 36 18 30 24 20 34 Z"
-                      fill="white"
-                      opacity="0.92"
-                      stroke="white"
-                      strokeWidth="1.2"
-                    />
-                    <path
-                      d="M 20 31.5 C 11.5 22.5 6.5 17 6.5 11.5 C 6.5 6.8 10 3.5 14.5 3.5 C 16.8 3.5 18.8 4.6 20 6 C 21.2 4.6 23.2 3.5 25.5 3.5 C 30 3.5 33.5 6.8 33.5 11.5 C 33.5 17 28.5 22.5 20 31.5 Z"
-                      stroke="#e11d48"
-                      strokeWidth="1.2"
-                      strokeLinecap="round"
-                      strokeDasharray="2 1.8"
-                      opacity="0.85"
-                    />
-                  </g>
-                  <g transform="translate(24, 12) rotate(8 20 20)">
-                    <path
-                      d="M 20 34 C 10 24 4 18 4 11.5 C 4 5.5 8.5 1.5 14.5 1.5 C 17.2 1.5 19.5 2.8 20 4.2 C 20.5 2.8 22.8 1.5 25.5 1.5 C 31.5 1.5 36 5.5 36 11.5 C 36 18 30 24 20 34 Z"
-                      fill="white"
-                      stroke="#fff1f2"
-                      strokeWidth="1.8"
-                    />
-                    <path
-                      d="M 20 31.5 C 11.5 22.5 6.5 17 6.5 11.5 C 6.5 6.8 10 3.5 14.5 3.5 C 16.8 3.5 18.8 4.6 20 6 C 21.2 4.6 23.2 3.5 25.5 3.5 C 30 3.5 33.5 6.8 33.5 11.5 C 33.5 17 28.5 22.5 20 31.5 Z"
-                      stroke="#db2777"
-                      strokeWidth="1.2"
-                      strokeLinecap="round"
-                      strokeDasharray="2 1.8"
-                    />
-                  </g>
-                </svg>
+        <div className="bg-gradient-to-b from-[#ff0854] via-[#ec094f] to-[#d60646] text-white p-3.5 sm:p-4 rounded-[24px] shadow-[0_8px_24px_rgba(220,10,75,0.3)] relative overflow-hidden space-y-2.5">
+          {/* Row 1: Marca HeartLink + Notificações + Créditos + Criar Perfil + Voltar */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-md flex items-center justify-center border border-white/35 shrink-0">
+                <Heart className="w-5 h-5 text-white fill-white" />
               </div>
-
               <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h1 className="text-[22px] sm:text-2xl font-black tracking-tight leading-none">
+                <div className="flex items-center gap-1.5">
+                  <h1 className="text-lg sm:text-xl font-black tracking-tight leading-none">
                     Heart<span className="text-[#ffc2d4]">Link</span>
                   </h1>
-                  <span className="inline-flex items-center gap-1 text-[10px] uppercase font-black tracking-wider bg-[#9e0232]/80 text-[#fde047] px-2.5 py-0.5 rounded-full border border-[#fde047]/35">
-                    <ShieldCheck className="w-3 h-3 text-[#fde047] shrink-0" />
-                    <span>VERIFICADO</span>
+                  <span className="inline-flex items-center gap-0.5 text-[9px] uppercase font-black bg-[#9e0232]/85 text-[#fde047] px-2 py-0.5 rounded-full border border-[#fde047]/35">
+                    <ShieldCheck className="w-2.5 h-2.5 text-[#fde047] shrink-0" />
+                    <span>VIP</span>
                   </span>
                 </div>
-                <p className="text-xs sm:text-[13px] text-pink-100 font-medium mt-1 leading-snug">
-                  Conexões autênticas com privacidade e segurança.
-                </p>
               </div>
             </div>
 
-            {onBackToExplore && (
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={onBackToExplore}
-                aria-label="Voltar ao Explore"
-                title="Voltar ao Explore"
-                className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 backdrop-blur-md flex items-center justify-center border border-white/30 text-white shrink-0 transition cursor-pointer"
+                onClick={() => setShowNotificationsModal(true)}
+                aria-label="Notificações de Conversa"
+                className="relative h-9 px-2.5 rounded-xl bg-white/20 hover:bg-white/30 border border-white/30 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer transition"
               >
-                <ArrowLeft className="w-4 h-4 stroke-[2.6]" />
+                <Bell className="w-3.5 h-3.5 text-[#fde047] shrink-0" />
+                {unreadNotificationsCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-neutral-950 text-[10px] font-black">
+                    {unreadNotificationsCount}
+                  </span>
+                )}
               </button>
-            )}
-          </div>
-
-          {/* Row 2: Visits Pill Badge ("2 visitas") + Carteira 100 Créditos (100 MT / 30 Dias) + Sala de Namoro */}
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1.5 bg-white/18 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/30 text-white text-xs font-extrabold">
-                <Eye className="w-3.5 h-3.5 text-white/95 shrink-0" />
-                <span>{visitsCount} visitas</span>
-              </span>
 
               <button
                 type="button"
                 onClick={() => openSubscriptionModal(null)}
-                className="inline-flex items-center gap-1.5 bg-amber-400 hover:bg-amber-300 text-neutral-950 px-3.5 py-1.5 rounded-full text-xs font-black shadow-sm transition cursor-pointer"
+                className="h-9 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-xs font-black flex items-center gap-1 shadow-xs transition cursor-pointer tabular-nums"
               >
                 <Coins className="w-3.5 h-3.5 text-amber-950 shrink-0" />
-                <span>{creditsBalance.toFixed(1)} Créditos</span>
+                <span>{creditsBalance.toFixed(1)}</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setShowCreateProfileModal(true)}
+                className="h-9 px-2.5 sm:px-3 rounded-xl bg-white hover:bg-rose-50 text-[#d60646] font-black text-xs flex items-center gap-1 shadow-xs cursor-pointer transition"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
+                <span>Perfil</span>
+              </button>
+
+              {onBackToExplore && (
+                <button
+                  type="button"
+                  onClick={onBackToExplore}
+                  aria-label="Voltar ao Explore"
+                  className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center border border-white/30 text-white shrink-0 transition cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4 stroke-[2.6]" />
+                </button>
+              )}
             </div>
+          </div>
+
+          {/* Row 2: Barra Rápida Unificada (Chat P2P | Sala de Namoro | Conexões Confirmadas) */}
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => handleOpenP2PRoom('Sala Chat P2P Coração 💚')}
+              className="h-10 px-2.5 rounded-xl bg-black/25 hover:bg-black/35 border border-white/25 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition"
+            >
+              <MessageCircle className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+              <span className="truncate">Chat P2P</span>
+            </button>
 
             <button
               type="button"
               onClick={() => startDatingRoomMeeting(profiles[0])}
-              className="inline-flex items-center gap-1.5 bg-white/20 hover:bg-white/30 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/40 text-white text-xs font-extrabold transition cursor-pointer"
+              className="h-10 px-2.5 rounded-xl bg-black/25 hover:bg-black/35 border border-white/25 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition"
             >
-              <Video className="w-3.5 h-3.5 text-[#fde047] shrink-0" />
-              <span>Sala de Namoro</span>
+              <Video className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span className="truncate">Sala Namoro</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleOpenBondsCategory('all')}
+              className="h-10 px-2.5 rounded-xl bg-white/20 hover:bg-white/30 border border-white/35 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition"
+            >
+              <Users className="w-3.5 h-3.5 text-pink-200 shrink-0" />
+              <span className="truncate">
+                Conexões ({bondCounts.amizades + bondCounts.namoros + bondCounts.casamentos})
+              </span>
             </button>
           </div>
-
-          {/* Row 3: Full-Width White Pill Button "+ Criar Perfil" */}
-          <button
-            type="button"
-            onClick={() => setShowCreateProfileModal(true)}
-            className="w-full h-11 sm:h-12 px-4 bg-white hover:bg-rose-50 active:scale-[0.99] text-[#d60646] font-extrabold text-xs sm:text-sm rounded-2xl shadow-md transition cursor-pointer flex items-center justify-center gap-1.5"
-          >
-            <Plus className="w-4 h-4 stroke-[2.8]" />
-            <span>Criar Perfil</span>
-          </button>
-
-          {/* Row 4: GLOSSY MAGENTA CARD "Conexões Confirmadas" */}
-          <div className="pt-1">
-            <div className="relative rounded-[26px] p-3 sm:p-4 bg-gradient-to-b from-[#ff66a3] via-[#f01468] to-[#c8004b] border-[1.5px] border-white/65 shadow-[0_10px_26px_rgba(160,0,60,0.45),inset_0_2px_6px_rgba(255,255,255,0.75)] overflow-hidden">
-              {/* Top Specular Gloss Highlight */}
-              <div className="absolute top-0 left-0 right-0 h-[46%] bg-gradient-to-b from-white/35 via-white/10 to-transparent rounded-t-[26px] pointer-events-none" />
-
-              {/* Card Header */}
-              <div className="relative z-10 flex items-center justify-between px-1 sm:px-2 mb-2.5">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-full bg-white/25 border border-white/50 flex items-center justify-center shrink-0">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.3"
-                      strokeLinecap="round"
-                      className="w-4 h-4 text-white"
-                    >
-                      <line x1="7" y1="17" x2="7" y2="11" />
-                      <line x1="12" y1="17" x2="12" y2="7" />
-                      <line x1="17" y1="17" x2="17" y2="13" />
-                    </svg>
-                  </div>
-                  <h2 className="text-base sm:text-xl font-black text-white tracking-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.25)]">
-                    Conexões Confirmadas
-                  </h2>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleOpenBondsCategory('all')}
-                  title="Ver todas as conexões confirmadas"
-                  className="w-7 h-7 rounded-full bg-[#e60067] hover:bg-rose-700 border-[1.8px] border-white flex items-center justify-center text-white shadow-sm cursor-pointer transition"
-                >
-                  <Check className="w-3.5 h-3.5 stroke-[3]" />
-                </button>
-              </div>
-
-              {/* 3 Inner Sub-Cards (Amizades, Namoros, Casamentos) in White Frame */}
-              <div className="relative z-10 bg-white rounded-[20px] p-2 sm:p-2.5 shadow-inner grid grid-cols-3 gap-2 sm:gap-2.5">
-                {/* 1. Amizades (Verde) */}
-                <button
-                  type="button"
-                  onClick={() => handleOpenBondsCategory('amizade')}
-                  className="py-2.5 px-1.5 sm:px-3 rounded-2xl bg-[#eefbf3] border border-emerald-200/80 hover:border-emerald-400 active:scale-[0.98] flex flex-col items-center justify-center text-center transition cursor-pointer"
-                >
-                  <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-b from-[#10b981] to-[#059669] text-white flex items-center justify-center shadow-sm border border-emerald-300/60 shrink-0">
-                    <Users className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.2]" />
-                  </div>
-                  <div className="flex items-center justify-center gap-1 mt-1.5">
-                    <span className="font-black text-base sm:text-lg text-[#064e3b] leading-none tabular-nums">
-                      {bondCounts.amizades}
-                    </span>
-                    <span className="w-4 h-4 rounded-full bg-[#10b981] text-white flex items-center justify-center shrink-0">
-                      <Check className="w-2.5 h-2.5 stroke-[3.2]" />
-                    </span>
-                  </div>
-                  <div className="font-extrabold text-[11px] sm:text-xs text-neutral-900 leading-tight mt-1">
-                    Amizades
-                  </div>
-                  <div className="font-semibold text-[9.5px] sm:text-[10px] text-neutral-500 leading-tight">
-                    Confirmadas
-                  </div>
-                </button>
-
-                {/* 2. Namoros (Rosa) */}
-                <button
-                  type="button"
-                  onClick={() => handleOpenBondsCategory('namoro')}
-                  className="py-2.5 px-1.5 sm:px-3 rounded-2xl bg-[#fff0f5] border border-pink-200/80 hover:border-rose-400 active:scale-[0.98] flex flex-col items-center justify-center text-center transition cursor-pointer"
-                >
-                  <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-b from-[#ec4899] to-[#db2777] text-white flex items-center justify-center shadow-sm border border-pink-300/60 shrink-0 text-sm">
-                    💞
-                  </div>
-                  <div className="flex items-center justify-center gap-1 mt-1.5">
-                    <span className="font-black text-base sm:text-lg text-[#500724] leading-none tabular-nums">
-                      {bondCounts.namoros}
-                    </span>
-                    <span className="w-4 h-4 rounded-full bg-[#ec4899] text-white flex items-center justify-center shrink-0">
-                      <Check className="w-2.5 h-2.5 stroke-[3.2]" />
-                    </span>
-                  </div>
-                  <div className="font-extrabold text-[11px] sm:text-xs text-neutral-900 leading-tight mt-1">
-                    Namoros
-                  </div>
-                  <div className="font-semibold text-[9.5px] sm:text-[10px] text-neutral-500 leading-tight">
-                    Confirmados
-                  </div>
-                </button>
-
-                {/* 3. Casamentos (Ouro) */}
-                <button
-                  type="button"
-                  onClick={() => handleOpenBondsCategory('casamento')}
-                  className="py-2.5 px-1.5 sm:px-3 rounded-2xl bg-[#fffbeb] border border-amber-200/80 hover:border-amber-400 active:scale-[0.98] flex flex-col items-center justify-center text-center transition cursor-pointer"
-                >
-                  <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-b from-[#f59e0b] to-[#d97706] text-white flex items-center justify-center shadow-sm border border-amber-300/60 shrink-0">
-                    <svg viewBox="0 0 24 24" fill="none" className="w-4 h-4 sm:w-5 sm:h-5">
-                      <circle cx="9.5" cy="13" r="4.5" stroke="white" strokeWidth="2" />
-                      <circle cx="14.5" cy="13" r="4.5" stroke="white" strokeWidth="2" />
-                      <path
-                        d="M13 7L14.5 8.5L16 7"
-                        stroke="white"
-                        strokeWidth="1.8"
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                  </div>
-                  <div className="flex items-center justify-center gap-1 mt-1.5">
-                    <span className="font-black text-base sm:text-lg text-[#451a03] leading-none tabular-nums">
-                      {bondCounts.casamentos}
-                    </span>
-                    <span className="w-4 h-4 rounded-full bg-[#f59e0b] text-white flex items-center justify-center shrink-0">
-                      <Check className="w-2.5 h-2.5 stroke-[3.2]" />
-                    </span>
-                  </div>
-                  <div className="font-extrabold text-[11px] sm:text-xs text-neutral-900 leading-tight mt-1">
-                    Casamentos
-                  </div>
-                  <div className="font-semibold text-[9.5px] sm:text-[10px] text-neutral-500 leading-tight">
-                    Confirmados
-                  </div>
-                </button>
-              </div>
-            </div>
-          </div>
         </div>
 
         {/* ===================================================================== */}
-        {/* 2. CHAT P2P & SALA DE NAMORO (INSCRIÇÃO ÚNICA: 100 MT = 100 CRÉDITOS) */}
+        {/* 2. BARRA COMPACTA DE PESQUISA E FILTROS (UMA SÓ SECÇÃO)               */}
         {/* ===================================================================== */}
-        <div className="bg-white rounded-[26px] border border-neutral-200/80 p-4 sm:p-5 shadow-2xs flex flex-col items-center space-y-3">
-          <div className="text-center">
-            <h2 className="text-xl sm:text-2xl font-extrabold uppercase tracking-[0.08em] text-[#d90066]">
-              CHAT P2P
-            </h2>
-          </div>
-
-          <div className="w-full max-w-2xl">
-            <div className="relative rounded-full py-2.5 px-3 sm:px-5 bg-gradient-to-b from-[#ff66a3] via-[#eb0a62] to-[#b80048] border-[1.5px] border-pink-300/85 shadow-[0_8px_22px_rgba(220,0,95,0.38),inset_0_4px_8px_rgba(255,255,255,0.72),inset_0_-4px_8px_rgba(120,0,45,0.45)] overflow-hidden">
-              {/* Top Specular Capsule Highlight */}
-              <div className="absolute top-0.5 inset-x-4 h-[44%] bg-gradient-to-b from-white/55 via-white/20 to-transparent rounded-full pointer-events-none" />
-
-              <div className="relative z-10 flex items-center justify-around">
-                {/* 1: Chat P2P Coração Verde 3D (Incluído nos 100 Créditos / 30 Dias) */}
-                <button
-                  type="button"
-                  onClick={() => handleOpenP2PRoom('Sala Chat P2P Coração 💚')}
-                  className="flex-1 flex flex-col items-center py-1 px-2 rounded-3xl hover:bg-white/10 active:scale-95 transition cursor-pointer"
-                >
-                  <svg
-                    viewBox="0 0 100 100"
-                    className="w-9 h-9 sm:w-10 sm:h-10 drop-shadow-[0_3px_5px_rgba(0,0,0,0.35)]"
-                  >
-                    <defs>
-                      <radialGradient id="gHeart" cx="38%" cy="30%" r="65%">
-                        <stop offset="0%" stopColor="#86efac" />
-                        <stop offset="35%" stopColor="#22c55e" />
-                        <stop offset="85%" stopColor="#15803d" />
-                        <stop offset="100%" stopColor="#052e16" />
-                      </radialGradient>
-                    </defs>
-                    <path
-                      d="M 50 82 C 46 78, 16 54, 16 34 C 16 20, 28 12, 39 12 C 45 12, 48 15, 50 18 C 52 15, 55 12, 61 12 C 72 12, 84 20, 84 34 C 84 54, 54 78, 50 82 Z"
-                      fill="url(#gHeart)"
-                      stroke="#bbf7d0"
-                      strokeWidth="2"
-                    />
-                    <ellipse
-                      cx="63"
-                      cy="22"
-                      rx="8"
-                      ry="4"
-                      transform="rotate(25 63 22)"
-                      fill="#fff"
-                      opacity="0.6"
-                    />
-                  </svg>
-                  <span className="mt-1 text-[10.5px] sm:text-[11px] font-extrabold text-white px-2.5 py-0.5 rounded-full bg-[#7a0030]/85 border border-white/25 shadow-2xs">
-                    Chat P2P
-                  </span>
-                </button>
-
-                <div className="h-9 w-[1.5px] bg-white/45 rounded-full" />
-
-                {/* 2: Sala de Namoro Meeting (0.5 Créd/min • 1h = 30 Créd) */}
-                <button
-                  type="button"
-                  onClick={() => startDatingRoomMeeting(profiles[0])}
-                  className="flex-1 flex flex-col items-center py-1 px-2 rounded-3xl hover:bg-white/10 active:scale-95 transition cursor-pointer"
-                >
-                  <svg
-                    viewBox="0 0 100 100"
-                    className="w-9 h-9 sm:w-10 sm:h-10 drop-shadow-[0_3px_5px_rgba(0,0,0,0.35)]"
-                  >
-                    <polygon points="32,20 68,20 78,38 22,38" fill="#7dd3fc" />
-                    <polygon points="32,20 22,38 12,38" fill="#38bdf8" />
-                    <polygon points="68,20 88,38 78,38" fill="#0284c7" />
-                    <polygon points="22,38 50,38 50,84" fill="#0ea5e9" />
-                    <polygon points="50,38 78,38 50,84" fill="#0284c7" />
-                    <polygon points="12,38 22,38 50,84" fill="#0369a1" />
-                    <polygon points="78,38 88,38 50,84" fill="#075985" />
-                    <polygon points="34,22 48,22 46,36 30,36" fill="#fff" opacity="0.7" />
-                    <circle cx="50" cy="38" r="2.5" fill="#fff" />
-                  </svg>
-                  <span className="mt-1 text-[10.5px] sm:text-[11px] font-extrabold text-white px-2.5 py-0.5 rounded-full bg-[#7a0030]/85 border border-white/25 shadow-2xs">
-                    Sala Namoro
-                  </span>
-                </button>
-
-                <div className="h-9 w-[1.5px] bg-white/45 rounded-full" />
-
-                {/* 3: Coroa Dourada VIP 3D — Inscrição Mensal 100 MT (Substitui o antigo 1000 MT) */}
-                <button
-                  type="button"
-                  onClick={() => openSubscriptionModal({ type: 'p2p', roomName: 'Sala VIP Coroa 👑 (100 MT)' })}
-                  className="flex-1 flex flex-col items-center py-1 px-2 rounded-3xl hover:bg-white/10 active:scale-95 transition cursor-pointer"
-                >
-                  <svg
-                    viewBox="0 0 100 100"
-                    className="w-9 h-9 sm:w-10 sm:h-10 drop-shadow-[0_3px_5px_rgba(0,0,0,0.35)]"
-                  >
-                    <defs>
-                      <linearGradient id="gCrown" x1="0%" y1="0%" x2="100%" y2="100%">
-                        <stop offset="0%" stopColor="#fef08a" />
-                        <stop offset="40%" stopColor="#facc15" />
-                        <stop offset="100%" stopColor="#a16207" />
-                      </linearGradient>
-                    </defs>
-                    <path
-                      d="M 18 68 L 14 36 L 32 50 L 50 24 L 68 50 L 86 36 L 82 68 Z"
-                      fill="url(#gCrown)"
-                      stroke="#854d0e"
-                      strokeWidth="1.5"
-                    />
-                    <path
-                      d="M 16 67 C 32 74, 68 74, 84 67 L 85 75 C 68 82, 32 82, 15 75 Z"
-                      fill="#ca8a04"
-                      stroke="#713f12"
-                      strokeWidth="1.2"
-                    />
-                    <circle cx="50" cy="22" r="5" fill="#fef08a" stroke="#854d0e" />
-                    <circle cx="14" cy="35" r="4" fill="#fef08a" stroke="#854d0e" />
-                    <circle cx="86" cy="35" r="4" fill="#fef08a" stroke="#854d0e" />
-                    <circle cx="50" cy="74" r="4.5" fill="#e11d48" stroke="#4c0519" />
-                  </svg>
-                  <span className="mt-1 text-[10.5px] sm:text-[11px] font-extrabold text-white px-3 py-0.5 rounded-full bg-[#7a0030]/85 border border-white/25 shadow-2xs">
-                    100 MT
-                  </span>
-                </button>
-              </div>
+        <div className="bg-white p-2.5 sm:p-3 rounded-[22px] border border-neutral-200/85 shadow-2xs space-y-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="relative sm:col-span-1">
+              <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Pesquisar nome ou cidade..."
+                className="w-full h-9 pl-8.5 pr-3 bg-[#f8f9fa] rounded-xl text-xs text-neutral-800 placeholder:text-neutral-400 border border-neutral-200/90 focus:outline-none focus:ring-2 focus:ring-rose-400 focus:bg-white"
+              />
             </div>
-          </div>
-        </div>
 
-        {/* ===================================================================== */}
-        {/* 3. SEARCH, FILTERS & ACTIVE PROVINCE BANNER (MATCHING PRINT)          */}
-        {/* ===================================================================== */}
-        <div className="bg-white p-3.5 sm:p-4 rounded-[26px] border border-neutral-200/85 shadow-2xs space-y-2.5">
-          {/* Full-width Search Input with Magnifying Glass Icon */}
-          <div className="relative">
-            <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Pesquisar por nome, cidade ou biografia..."
-              className="w-full h-11 pl-10 pr-4 bg-[#f8f9fa] rounded-2xl text-xs sm:text-sm text-neutral-800 placeholder:text-neutral-400 border border-neutral-200/90 focus:outline-none focus:ring-2 focus:ring-rose-400 focus:bg-white transition"
-            />
-          </div>
-
-          {/* 2 Equal Columns: Gender & Province Selects */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <select
-              value={genderFilter}
-              onChange={(e) => setGenderFilter(e.target.value)}
-              aria-label="Filtrar por Género"
-              className="h-11 px-3.5 bg-[#f8f9fa] rounded-2xl text-xs sm:text-sm font-semibold border border-neutral-200/90 text-neutral-900 focus:outline-none focus:ring-2 focus:ring-rose-400"
-            >
-              <option value="all">Género (Todos)</option>
-              <option value="feminino">Feminino</option>
-              <option value="masculino">Masculino</option>
-            </select>
-
-            <select
-              value={provinceFilter}
-              onChange={(e) => setProvinceFilter(e.target.value)}
-              aria-label="Filtrar por Província"
-              className="h-11 px-3.5 bg-[#f8f9fa] rounded-2xl text-xs sm:text-sm font-semibold border border-neutral-200/90 text-neutral-900 focus:outline-none focus:ring-2 focus:ring-rose-400"
-            >
-              <option value="all">Províncias (Todas)</option>
-              {MOZAMBIQUE_PROVINCES.map((prov) => (
-                <option key={prov} value={prov}>
-                  {prov}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Objective Row: Objectivo: Todos | 🤝 Amizade | 💍 Matrimónio */}
-          <div className="flex gap-2 overflow-x-auto no-scrollbar items-center pt-0.5">
-            <span className="text-xs font-bold text-neutral-500 shrink-0">Objectivo:</span>
-            {(
-              [
-                { id: 'all', label: 'Todos' },
-                { id: 'amizade', label: '🤝 Amizade' },
-                { id: 'matrimonio', label: '💍 Matrimónio' },
-              ] as const
-            ).map((obj) => {
-              const active = objectiveFilter === obj.id;
-              return (
-                <button
-                  key={obj.id}
-                  type="button"
-                  onClick={() => setObjectiveFilter(obj.id)}
-                  className={`h-8 px-3.5 rounded-xl text-xs shrink-0 cursor-pointer transition ${
-                    active
-                      ? 'font-extrabold bg-[#171717] text-white shadow-2xs'
-                      : 'font-semibold bg-white text-neutral-800 border border-neutral-200 hover:bg-rose-50'
-                  }`}
-                >
-                  {obj.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Active Province Filter Banner (as seen in tablet/mobile screenshot) */}
-          {provinceFilter !== 'all' && (
-            <div className="mt-1 px-3.5 py-2.5 rounded-2xl bg-[#fff1f4] border border-rose-200/80 flex items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-1.5 font-bold text-neutral-900 min-w-0">
-                <MapPin className="w-3.5 h-3.5 text-[#d60646] shrink-0" />
-                <span className="truncate">
-                  Apenas perfis em: <strong>{provinceFilter}</strong> ({filteredProfiles.length})
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setProvinceFilter('all')}
-                className="font-extrabold text-[#b80048] hover:underline shrink-0 cursor-pointer"
+            <div className="grid grid-cols-3 gap-1.5 sm:col-span-2">
+              <select
+                value={genderFilter}
+                onChange={(e) => setGenderFilter(e.target.value)}
+                aria-label="Filtrar por Género"
+                className="h-9 px-2.5 bg-[#f8f9fa] rounded-xl text-xs font-semibold border border-neutral-200/90 text-neutral-900 focus:outline-none focus:ring-2 focus:ring-rose-400"
               >
-                Ver Todas as Províncias
-              </button>
+                <option value="all">Género</option>
+                <option value="feminino">Feminino</option>
+                <option value="masculino">Masculino</option>
+              </select>
+
+              <select
+                value={provinceFilter}
+                onChange={(e) => setProvinceFilter(e.target.value)}
+                aria-label="Filtrar por Província"
+                className="h-9 px-2.5 bg-[#f8f9fa] rounded-xl text-xs font-semibold border border-neutral-200/90 text-neutral-900 focus:outline-none focus:ring-2 focus:ring-rose-400"
+              >
+                <option value="all">Província</option>
+                {MOZAMBIQUE_PROVINCES.map((prov) => (
+                  <option key={prov} value={prov}>
+                    {prov}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={objectiveFilter}
+                onChange={(e) => setObjectiveFilter(e.target.value as HeartLinkObjective)}
+                aria-label="Filtrar por Objectivo"
+                className="h-9 px-2.5 bg-[#f8f9fa] rounded-xl text-xs font-semibold border border-neutral-200/90 text-neutral-900 focus:outline-none focus:ring-2 focus:ring-rose-400"
+              >
+                <option value="all">Objectivo</option>
+                <option value="amizade">🤝 Amizade</option>
+                <option value="matrimonio">💍 Matrimónio</option>
+              </select>
             </div>
-          )}
+          </div>
         </div>
 
         {/* ===================================================================== */}
-        {/* 4. GRELHA DE PERFIS (COM ACESSO À CONVERSA E SALA DE NAMORO MEETING)  */}
+        {/* 3. GRELHA DE PERFIS (ENQUADRAMENTO VISUAL LIMPO E HIERARQUIA MOBILE)  */}
         {/* ===================================================================== */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
           {filteredProfiles.length > 0 ? (
             filteredProfiles.map((p) => {
-              const unlocked = hasMonthlySubscription && subscriptionDaysLeft > 0;
               const isLiked = likedIds.includes(p.id);
 
               return (
                 <div
                   key={p.id}
-                  className="group bg-white rounded-3xl border border-neutral-200/90 overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col"
+                  className="group bg-white rounded-2xl border border-neutral-200/90 overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col"
                 >
-                  <div className="relative aspect-[4/5] w-full bg-neutral-100 overflow-hidden">
+                  <div className="relative aspect-[4/5] w-full bg-neutral-900 overflow-hidden">
                     <img
                       src={p.photo}
                       alt={p.name}
@@ -1352,18 +1269,22 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
 
-                    {/* Top-left badges */}
-                    <div className="absolute top-2 left-2 flex flex-col gap-1">
-                      {p.verified && (
-                        <span className="text-[9px] font-black bg-emerald-600 text-white px-2 py-0.5 rounded-md shadow-xs">
-                          ✓ Verificado
-                        </span>
-                      )}
-                      {p.isVipHighlight && (
-                        <span className="text-[9px] font-black bg-gradient-to-r from-amber-500 to-rose-500 text-white px-2 py-0.5 rounded-md shadow-xs">
-                          👑 VIP 100 MT
-                        </span>
-                      )}
+                    {/* Top-left Online/Offline status */}
+                    <div className="absolute top-2 left-2">
+                      <span
+                        className={`inline-flex items-center gap-1 text-[9px] font-black px-2 py-0.5 rounded-full shadow-xs ${
+                          p.isOnline
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-black/65 text-neutral-200 backdrop-blur-xs'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            p.isOnline ? 'bg-white' : 'bg-neutral-400'
+                          }`}
+                        />
+                        <span>{p.isOnline ? 'Online' : 'Offline'}</span>
+                      </span>
                     </div>
 
                     {/* Top-right favorite toggle */}
@@ -1371,76 +1292,49 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       type="button"
                       onClick={() => toggleLike(p.id)}
                       aria-label={`Marcar ${p.name} como favorito`}
-                      className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/50 hover:bg-black/70 active:scale-90 text-white flex items-center justify-center text-xs transition cursor-pointer"
+                      className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/45 hover:bg-black/65 active:scale-90 text-white flex items-center justify-center text-xs transition cursor-pointer"
                     >
                       {isLiked ? '❤️' : '🤍'}
                     </button>
 
-                    {/* Bottom overlay info */}
+                    {/* Bottom overlay identity */}
                     <div className="absolute bottom-2 left-2.5 right-2.5 text-white">
-                      <div className="font-extrabold text-sm truncate">
+                      <div className="font-extrabold text-sm leading-tight truncate">
                         {p.name}, {p.age}
                       </div>
-                      <div className="text-[11px] text-neutral-200 truncate">
-                        📍 {p.city} · {p.memberSince}
+                      <div className="text-[11px] text-white/85 truncate mt-0.5">
+                        {p.city} · {p.profession}
                       </div>
                     </div>
                   </div>
 
-                  <div className="p-2.5 space-y-2 flex-1 flex flex-col justify-between">
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap gap-1">
-                        {p.intentions.includes('amizade') && (
-                          <span className="text-[9.5px] font-bold bg-rose-50 text-rose-700 px-1.5 py-0.5 rounded border border-rose-200/70">
-                            🤝 Amizade
-                          </span>
-                        )}
-                        {p.intentions.includes('matrimonio') && (
-                          <span className="text-[9.5px] font-bold bg-rose-50 text-rose-700 px-1.5 py-0.5 rounded border border-rose-200/70">
-                            💍 Matrimónio
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-neutral-600 line-clamp-2 leading-tight">
-                        {p.bio}
-                      </p>
-                      {unlocked && (
-                        <div className="text-[10px] font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200 truncate">
-                          📞 {p.phone}
-                        </div>
-                      )}
-                    </div>
+                  {/* Ações diretas: Chat Interno e Vídeo (Sem textos longos ou repetições) */}
+                  <div className="p-2 grid grid-cols-2 gap-1.5 bg-white">
+                    <button
+                      type="button"
+                      onClick={() => handleContactClick(p)}
+                      className="h-8.5 active:scale-95 bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-extrabold rounded-xl cursor-pointer transition flex items-center justify-center gap-1"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>Chat</span>
+                    </button>
 
-                    <div className="space-y-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleContactClick(p)}
-                        className={`w-full h-8.5 active:scale-95 text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer transition-colors ${
-                          unlocked
-                            ? 'bg-emerald-600 hover:bg-emerald-700'
-                            : 'bg-rose-600 hover:bg-rose-700'
-                        }`}
-                      >
-                        {unlocked ? '💬 Abrir Conversa' : '💬 Conversar'}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => startDatingRoomMeeting(p)}
-                        className="w-full h-8.5 active:scale-95 bg-gradient-to-r from-[#831843] to-[#be185d] hover:from-[#701a3c] hover:to-[#9d174d] text-white text-[11px] font-extrabold rounded-xl shadow-xs cursor-pointer transition flex items-center justify-center gap-1"
-                      >
-                        <Video className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                        <span>Sala de Namoro</span>
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => startDatingRoomMeeting(p)}
+                      className="h-8.5 active:scale-95 bg-[#1f0a14] hover:bg-[#341021] text-white text-[11px] font-extrabold rounded-xl cursor-pointer transition flex items-center justify-center gap-1"
+                    >
+                      <Video className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span>Vídeo</span>
+                    </button>
                   </div>
                 </div>
               );
             })
           ) : (
-            <div className="col-span-full bg-white rounded-3xl border border-neutral-200 p-8 text-center space-y-2.5">
-              <p className="text-sm font-black text-neutral-800">
-                Nenhum perfil encontrado para os filtros aplicados.
+            <div className="col-span-full bg-white rounded-2xl border border-neutral-200 p-6 text-center space-y-2">
+              <p className="text-xs font-black text-neutral-800">
+                Nenhum perfil encontrado.
               </p>
               <button
                 type="button"
@@ -1450,9 +1344,9 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   setGenderFilter('all');
                   setObjectiveFilter('all');
                 }}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer"
+                className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer"
               >
-                Ver Todas as Províncias
+                Limpar Filtros
               </button>
             </div>
           )}
@@ -1753,19 +1647,6 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
 
             <div>
               <label className="text-[11px] font-bold text-neutral-700 block mb-1">
-                WhatsApp / Telefone (Protegido por Privacidade)
-              </label>
-              <input
-                type="tel"
-                value={newProfPhone}
-                onChange={(e) => setNewProfPhone(e.target.value)}
-                placeholder="+258 84 123 4567"
-                className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-300 text-xs font-semibold"
-              />
-            </div>
-
-            <div>
-              <label className="text-[11px] font-bold text-neutral-700 block mb-1">
                 Objectivos no HeartLink
               </label>
               <div className="flex flex-wrap gap-1.5">
@@ -1902,54 +1783,37 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* MODAL: SALA DE NAMORO EM VÍDEO (MEETING HEARTLINK FUNCIONAL)          */}
+      {/* MODAL: SALA DE NAMORO EM VÍDEO (DESIGN MOBILE LIMPO & SEM REPETIÇÕES) */}
       {/* ===================================================================== */}
       {activeDatingRoomPartner && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Sala de Namoro HeartLink Meeting"
-          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-2 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex items-center justify-center p-0 sm:p-3"
         >
-          <div className="bg-[#12070c] text-white rounded-3xl max-w-5xl w-full overflow-hidden shadow-2xl border border-rose-500/40 flex flex-col max-h-[95vh]">
-            {/* Top Bar: Selector de Par + Temporizador + Saldo + Fechar */}
-            <div className="p-3 sm:p-4 bg-gradient-to-r from-[#4a041f] via-[#831843] to-[#4a041f] border-b border-rose-500/30 flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <select
-                  value={activeDatingRoomPartner.id}
-                  onChange={(e) => {
-                    const nextPartner = profiles.find((p) => p.id === e.target.value);
-                    if (nextPartner) handleSwitchDatingPartner(nextPartner);
-                  }}
-                  aria-label="Escolher par na Sala de Namoro"
-                  className="h-9 px-3 rounded-xl bg-black/40 border border-white/25 text-xs font-extrabold text-white outline-none cursor-pointer"
-                >
-                  {profiles.map((prof) => (
-                    <option key={prof.id} value={prof.id} className="text-neutral-900">
-                      💞 {prof.name} ({prof.city})
-                    </option>
-                  ))}
-                </select>
+          <div className="bg-[#0e0509] text-white sm:rounded-3xl max-w-4xl w-full h-[100dvh] sm:h-[88vh] overflow-hidden shadow-2xl border-0 sm:border border-rose-500/35 flex flex-col relative">
+            {/* Top Bar Limpa (Sem sobreposição no mobile): Seletor de Par | Tempo | Créditos | Fechar */}
+            <div className="h-14 px-3 sm:px-4 bg-[#260412] border-b border-white/10 flex items-center justify-between gap-2 shrink-0 z-30">
+              <select
+                value={activeDatingRoomPartner.id}
+                onChange={(e) => {
+                  const nextPartner = profiles.find((p) => p.id === e.target.value);
+                  if (nextPartner) handleSwitchDatingPartner(nextPartner);
+                }}
+                aria-label="Escolher par na Sala de Namoro"
+                className="h-9 px-3 rounded-xl bg-white/10 border border-white/15 text-xs font-extrabold text-white outline-none cursor-pointer min-w-0 flex-1 max-w-[190px] sm:max-w-xs truncate"
+              >
+                {profiles.map((prof) => (
+                  <option key={prof.id} value={prof.id} className="text-neutral-900">
+                    {prof.name}, {prof.age} · {prof.city}
+                  </option>
+                ))}
+              </select>
 
-                <button
-                  type="button"
-                  onClick={handleConfirmMatchInDatingRoom}
-                  className={`h-9 px-3 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition ${
-                    datingRoomMatchConfirmed
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-rose-600 hover:bg-rose-500 text-white'
-                  }`}
-                >
-                  <Heart className="w-3.5 h-3.5 fill-current" />
-                  <span>
-                    {datingRoomMatchConfirmed ? 'Namoro Confirmado ✓' : 'Confirmar Namoro'}
-                  </span>
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/40 border border-white/15 text-xs font-black tabular-nums">
-                  <Clock className="w-3.5 h-3.5 text-rose-400" />
+              <div className="flex items-center gap-1.5 shrink-0">
+                <div className="h-8 px-2.5 rounded-xl bg-white/10 border border-white/10 text-xs font-black tabular-nums inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
                   <span>{formatDuration(datingRoomElapsedSeconds)}</span>
                 </div>
 
@@ -1961,165 +1825,170 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       profile: activeDatingRoomPartner,
                     })
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 text-neutral-950 text-xs font-black cursor-pointer hover:bg-amber-300 transition tabular-nums"
+                  className="h-8 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-xs font-black inline-flex items-center gap-1 cursor-pointer transition tabular-nums"
                 >
-                  <Coins className="w-3.5 h-3.5" />
-                  <span>{creditsBalance.toFixed(1)} Créd</span>
+                  <Coins className="w-3.5 h-3.5 shrink-0" />
+                  <span>{creditsBalance.toFixed(1)}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={closeDatingRoomMeeting}
                   aria-label="Sair da Sala de Namoro"
-                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                  className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            {/* Palco Principal de Vídeo + Chat Lateral */}
-            <div className="flex-1 grid grid-cols-1 lg:grid-cols-3 gap-3 p-3 sm:p-4 overflow-y-auto">
-              {/* Grelha de Vídeo (Parceiro(a) + O Meu Vídeo) */}
-              <div
-                className={`${
-                  datingRoomShowChat ? 'lg:col-span-2' : 'lg:col-span-3'
-                } grid grid-cols-1 sm:grid-cols-2 gap-3 min-h-[320px] sm:min-h-[380px]`}
-              >
-                {/* Ecrã do(a) Parceiro(a) */}
-                <div className="relative rounded-2xl overflow-hidden bg-neutral-900 border border-rose-500/40 shadow-lg flex items-center justify-center min-h-[260px]">
-                  <img
-                    src={activeDatingRoomPartner.photo}
-                    alt={activeDatingRoomPartner.name}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/25" />
+            {/* Palco Principal de Vídeo (100% Viewport sem textos repetidos) */}
+            <div className="relative flex-1 overflow-hidden bg-black flex">
+              <div className="relative flex-1 h-full overflow-hidden flex items-center justify-center">
+                <img
+                  src={activeDatingRoomPartner.photo}
+                  alt={activeDatingRoomPartner.name}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30 pointer-events-none" />
 
-                  <div className="absolute top-3 left-3 flex items-center gap-1.5">
-                    <span className="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-white text-xs font-bold">
-                      {activeDatingRoomPartner.name}, {activeDatingRoomPartner.age} ·{' '}
-                      {activeDatingRoomPartner.city}
-                    </span>
-                  </div>
-
-                  {/* Reação Romântica Animada */}
-                  <div className="absolute top-3 right-3 text-3xl drop-shadow-md">
-                    {datingRoomReaction}
-                  </div>
-
-                  <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between">
-                    <span className="text-xs font-semibold text-white/90">
-                      {activeDatingRoomPartner.profession}
-                    </span>
-                    <a
-                      href={`https://wa.me/${activeDatingRoomPartner.phone.replace(/\D/g, '')}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition"
-                    >
-                      WhatsApp
-                    </a>
-                  </div>
-                </div>
-
-                {/* O Meu Ecrã (Câmara Real WebRTC ou Pré-visualização Ativa) */}
-                <div className="relative rounded-2xl overflow-hidden bg-[#1e0d16] border border-white/20 shadow-lg flex flex-col items-center justify-center min-h-[260px]">
+                {/* Janela Picture-in-Picture (PiP) Minimalista no Canto Superior Direito */}
+                <button
+                  type="button"
+                  onClick={() => setPipExpanded((v) => !v)}
+                  title="Tocar para alternar tamanho da câmara"
+                  className={`absolute top-3 right-3 z-20 rounded-2xl overflow-hidden bg-[#180910]/90 backdrop-blur-md shadow-xl transition-all duration-200 flex items-center justify-center cursor-pointer ${
+                    pipExpanded
+                      ? 'w-36 h-48 sm:w-52 sm:h-68'
+                      : 'w-24 h-32 sm:w-32 sm:h-44'
+                  } ${
+                    datingRoomMicOn && myVoiceLevel > 12
+                      ? 'border-2 border-emerald-400'
+                      : 'border border-white/25'
+                  }`}
+                >
                   {datingRoomCamOn && (
                     <video
                       ref={localVideoRef}
                       autoPlay
                       playsInline
                       muted
-                      onLoadedMetadata={() => setLocalCameraReady(true)}
-                      className={`w-full h-full object-cover ${
-                        localCameraReady ? 'opacity-100' : 'opacity-0 absolute inset-0'
+                      onLoadedMetadata={() => {
+                        setLocalCameraReady(true);
+                        setLocalCameraStatus('live');
+                      }}
+                      className={`w-full h-full object-cover absolute inset-0 ${
+                        localCameraReady && localCameraStatus === 'live'
+                          ? 'opacity-100'
+                          : 'opacity-0 pointer-events-none'
                       }`}
                     />
                   )}
 
-                  {(!datingRoomCamOn || !localCameraReady) && (
-                    <div className="flex flex-col items-center justify-center gap-2 p-4 text-center">
-                      <div className="w-20 h-20 rounded-full bg-gradient-to-br from-rose-500 to-pink-700 border-2 border-white/40 flex items-center justify-center text-2xl font-black shadow-lg">
-                        {(currentUserName || 'Eu').slice(0, 1).toUpperCase()}
-                      </div>
-                      <span className="text-xs font-bold text-pink-100">
-                        {currentUserName || 'O Meu Perfil'}
-                      </span>
-                      <span className="text-[11px] text-pink-300/80">
-                        {datingRoomCamOn ? 'Câmara Ativa' : 'Câmara Desligada'}
-                      </span>
+                  {(!datingRoomCamOn || !localCameraReady || localCameraStatus !== 'live') && (
+                    <div className="w-11 h-11 sm:w-13 sm:h-13 rounded-full bg-gradient-to-br from-rose-500 to-pink-700 border border-white/40 flex items-center justify-center text-base sm:text-lg font-black text-white shadow-md">
+                      {(currentUserName || 'E').slice(0, 1).toUpperCase()}
                     </div>
                   )}
 
-                  <div className="absolute top-3 left-3 flex items-center gap-1.5">
-                    <span className="px-2.5 py-1 rounded-full bg-black/65 backdrop-blur-md text-white text-xs font-bold">
-                      {currentUserName || 'Eu'}
-                    </span>
-                    <span
-                      className={`px-2.5 py-1 rounded-full text-white text-xs font-bold ${
-                        datingRoomMicOn ? 'bg-emerald-600/85' : 'bg-red-600/85'
+                  {/* Indicador discreto de microfone/câmara no canto inferior do PiP */}
+                  <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1">
+                    {!datingRoomMicOn && (
+                      <span className="w-5 h-5 rounded-full bg-red-600/90 text-white flex items-center justify-center">
+                        <MicOff className="w-3 h-3" />
+                      </span>
+                    )}
+                    {(!datingRoomCamOn || localCameraStatus !== 'live') && (
+                      <span className="w-5 h-5 rounded-full bg-black/65 text-white/80 flex items-center justify-center">
+                        <VideoOff className="w-3 h-3" />
+                      </span>
+                    )}
+                  </div>
+                </button>
+
+                {/* Rodapé Esquerdo do Palco: Profissão + Confirmar Namoro (Sem botões de chat repetidos) */}
+                {!datingRoomShowChat && (
+                  <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-2">
+                    <div className="px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/15 text-xs font-bold text-white truncate">
+                      {activeDatingRoomPartner.profession} · {activeDatingRoomPartner.city}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleConfirmMatchInDatingRoom}
+                      className={`h-9 px-3.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition shrink-0 shadow-lg ${
+                        datingRoomMatchConfirmed
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-rose-600 hover:bg-rose-500 text-white'
                       }`}
                     >
-                      {datingRoomMicOn ? 'Mic ON' : 'Mudo'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Painel de Chat em Tempo Real da Sala de Namoro */}
-              {datingRoomShowChat && (
-                <div className="bg-[#1b0b12] rounded-2xl border border-rose-500/30 flex flex-col h-[320px] lg:h-auto overflow-hidden">
-                  <div className="p-3 bg-rose-950/60 border-b border-rose-500/20 text-xs font-black text-pink-200 flex items-center justify-between">
-                    <span>💬 Chat com {activeDatingRoomPartner.name}</span>
-                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                  </div>
-                  <div className="flex-1 p-3 overflow-y-auto space-y-2">
-                    {datingRoomMessages.map((m) => (
-                      <div
-                        key={m.id}
-                        className={`p-2.5 rounded-xl text-xs ${
-                          m.sender === 'me'
-                            ? 'bg-rose-600 text-white ml-6'
-                            : 'bg-white/10 text-pink-100 mr-6'
-                        }`}
-                      >
-                        {m.senderName && (
-                          <div className="text-[10px] font-black text-amber-300 mb-0.5">
-                            {m.senderName}
-                          </div>
-                        )}
-                        <div>{m.text}</div>
-                      </div>
-                    ))}
-                    <div ref={datingChatEndRef} />
-                  </div>
-                  <form
-                    onSubmit={handleSendDatingRoomMessage}
-                    className="p-2.5 border-t border-rose-500/20 flex gap-1.5"
-                  >
-                    <input
-                      type="text"
-                      value={datingRoomInput}
-                      onChange={(e) => setDatingRoomInput(e.target.value)}
-                      placeholder="Escreva uma mensagem..."
-                      className="flex-1 h-10 px-3 rounded-xl bg-black/50 border border-white/15 text-xs text-white outline-none focus:border-rose-400"
-                    />
-                    <button
-                      type="submit"
-                      aria-label="Enviar mensagem na Sala de Namoro"
-                      className="px-3.5 h-10 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer"
-                    >
-                      <Send className="w-3.5 h-3.5" />
+                      <Heart className="w-3.5 h-3.5 fill-current shrink-0" />
+                      <span>
+                        {datingRoomMatchConfirmed ? 'Namoro Confirmado ✓' : 'Confirmar Namoro'}
+                      </span>
                     </button>
-                  </form>
-                </div>
-              )}
+                  </div>
+                )}
+
+                {/* Gaveta Deslizante Transparente de Chat sobre o Vídeo */}
+                {datingRoomShowChat && (
+                  <div className="absolute inset-x-0 bottom-0 z-30 h-[52%] sm:h-[56%] lg:static lg:h-full lg:w-[340px] bg-black/75 backdrop-blur-xl border-t lg:border-t-0 lg:border-l border-white/15 flex flex-col transition-all shadow-2xl">
+                    <div className="px-3.5 py-2.5 bg-white/5 border-b border-white/10 text-xs font-black text-white flex items-center justify-between">
+                      <span>{activeDatingRoomPartner.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => setDatingRoomShowChat(false)}
+                        className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                        aria-label="Fechar chat"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="flex-1 p-3 overflow-y-auto space-y-2">
+                      {datingRoomMessages.map((m) => (
+                        <div
+                          key={m.id}
+                          className={`p-2.5 rounded-2xl text-xs ${
+                            m.sender === 'me'
+                              ? 'bg-rose-600 text-white ml-8'
+                              : 'bg-white/15 text-white mr-8'
+                          }`}
+                        >
+                          <div>{m.text}</div>
+                        </div>
+                      ))}
+                      <div ref={datingChatEndRef} />
+                    </div>
+
+                    <form
+                      onSubmit={handleSendDatingRoomMessage}
+                      className="p-2.5 bg-black/60 border-t border-white/10 flex gap-2"
+                    >
+                      <input
+                        type="text"
+                        value={datingRoomInput}
+                        onChange={(e) => setDatingRoomInput(e.target.value)}
+                        placeholder="Escrever mensagem..."
+                        className="flex-1 h-10 px-3.5 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder:text-white/50 outline-none focus:border-rose-400"
+                      />
+                      <button
+                        type="submit"
+                        aria-label="Enviar mensagem na Sala de Namoro"
+                        className="px-3.5 h-10 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer flex items-center justify-center"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                      </button>
+                    </form>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Aviso caso os créditos cheguem a zero */}
             {datingRoomPausedForCredits && (
-              <div className="mx-4 mb-2 p-3 rounded-2xl bg-amber-500/20 border border-amber-400 text-amber-200 flex items-center justify-between gap-2 text-xs">
+              <div className="px-4 py-2 bg-amber-500/20 border-t border-amber-400 text-amber-200 flex items-center justify-between gap-2 text-xs shrink-0">
                 <span className="font-bold">Saldo esgotado.</span>
                 <button
                   type="button"
@@ -2136,16 +2005,15 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               </div>
             )}
 
-            {/* Barra Inferior de Controlos da Sala de Namoro */}
-            <div className="p-3 sm:p-4 bg-[#190810] border-t border-rose-500/30 flex flex-wrap items-center justify-between gap-2">
-              {/* Reações Românticas Interativas */}
-              <div className="flex items-center gap-1.5">
+            {/* Menu Flutuante de Reações */}
+            {showMobileReactionsMenu && (
+              <div className="px-3 py-2 bg-[#1c0912] border-t border-white/10 flex items-center justify-center gap-2 shrink-0 z-30">
                 {(['❤️', '💞', '🌹', '🥂', '✨'] as const).map((emoji) => (
                   <button
                     key={emoji}
                     type="button"
                     onClick={() => handleSendReactionInDatingRoom(emoji)}
-                    className={`w-10 h-10 rounded-xl border text-base flex items-center justify-center cursor-pointer transition ${
+                    className={`w-10 h-10 rounded-full border text-base flex items-center justify-center cursor-pointer transition ${
                       datingRoomReaction === emoji
                         ? 'bg-rose-600 border-white scale-105'
                         : 'bg-white/10 border-white/15 hover:bg-white/20'
@@ -2155,68 +2023,191 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   </button>
                 ))}
               </div>
+            )}
 
-              {/* Controlos de Microfone, Câmara, Chat e Sair */}
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setDatingRoomMicOn((v) => !v)}
-                  className={`h-10 px-3.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition ${
-                    datingRoomMicOn
-                      ? 'bg-white/15 hover:bg-white/25 text-white'
-                      : 'bg-red-600/80 text-white'
-                  }`}
-                >
-                  {datingRoomMicOn ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
-                  <span>{datingRoomMicOn ? 'Microfone' : 'Mudo'}</span>
-                </button>
+            {/* Barra Inferior de Controlos Mobile (5 Ações Limpas e Sem Repetições) */}
+            <div className="h-16 px-4 bg-[#14060c] border-t border-white/10 flex items-center justify-between sm:justify-center sm:gap-4 shrink-0 z-30">
+              <button
+                type="button"
+                onClick={() => setDatingRoomMicOn((v) => !v)}
+                aria-label={datingRoomMicOn ? 'Desligar microfone' : 'Ligar microfone'}
+                className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition ${
+                  !datingRoomMicOn
+                    ? 'bg-red-600 text-white'
+                    : myVoiceLevel > 12
+                    ? 'bg-emerald-500 text-neutral-950 ring-4 ring-emerald-400/30'
+                    : 'bg-white/15 hover:bg-white/25 text-white'
+                }`}
+              >
+                {datingRoomMicOn ? <Mic className="w-5 h-5" /> : <MicOff className="w-5 h-5" />}
+              </button>
 
-                <button
-                  type="button"
-                  onClick={() => setDatingRoomCamOn((v) => !v)}
-                  className={`h-10 px-3.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition ${
-                    datingRoomCamOn
-                      ? 'bg-white/15 hover:bg-white/25 text-white'
-                      : 'bg-red-600/80 text-white'
-                  }`}
-                >
-                  {datingRoomCamOn ? (
-                    <Video className="w-4 h-4" />
-                  ) : (
-                    <VideoOff className="w-4 h-4" />
-                  )}
-                  <span>{datingRoomCamOn ? 'Câmara' : 'Sem Vídeo'}</span>
-                </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (datingRoomCamOn && localCameraStatus === 'no_signal') {
+                    setCameraRetryCount((c) => c + 1);
+                  } else {
+                    setDatingRoomCamOn((v) => !v);
+                  }
+                }}
+                aria-label={datingRoomCamOn ? 'Alternar câmara' : 'Ligar câmara'}
+                className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition ${
+                  !datingRoomCamOn
+                    ? 'bg-red-600 text-white'
+                    : localCameraStatus === 'live'
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-white/15 hover:bg-white/25 text-white'
+                }`}
+              >
+                {datingRoomCamOn ? (
+                  <Video className="w-5 h-5" />
+                ) : (
+                  <VideoOff className="w-5 h-5" />
+                )}
+              </button>
 
-                <button
-                  type="button"
-                  onClick={() => setDatingRoomShowChat((v) => !v)}
-                  className={`h-10 px-3.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition ${
-                    datingRoomShowChat
-                      ? 'bg-rose-600 text-white'
-                      : 'bg-white/15 hover:bg-white/25 text-white'
-                  }`}
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>Chat</span>
-                </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDatingRoomShowChat((v) => !v);
+                  setUnreadDatingChatCount(0);
+                }}
+                className={`h-11 px-4 rounded-full text-xs font-black flex items-center gap-1.5 cursor-pointer transition ${
+                  datingRoomShowChat
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-white/15 hover:bg-white/25 text-white'
+                }`}
+              >
+                <MessageCircle className="w-4 h-4 shrink-0" />
+                <span>Chat</span>
+                {!datingRoomShowChat && unreadDatingChatCount > 0 && (
+                  <span className="w-5 h-5 rounded-full bg-amber-400 text-neutral-950 text-[10px] font-black flex items-center justify-center">
+                    {unreadDatingChatCount}
+                  </span>
+                )}
+              </button>
 
-                <button
-                  type="button"
-                  onClick={closeDatingRoomMeeting}
-                  className="h-10 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer transition"
-                >
-                  <PhoneOff className="w-4 h-4" />
-                  <span>Terminar</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowMobileReactionsMenu((v) => !v)}
+                aria-label="Reações"
+                className={`w-11 h-11 rounded-full text-base flex items-center justify-center cursor-pointer transition ${
+                  showMobileReactionsMenu
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-white/15 hover:bg-white/25 text-white'
+                }`}
+              >
+                {datingRoomReaction}
+              </button>
+
+              <button
+                type="button"
+                onClick={closeDatingRoomMeeting}
+                aria-label="Terminar chamada"
+                className="w-11 h-11 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center cursor-pointer transition"
+              >
+                <PhoneOff className="w-5 h-5" />
+              </button>
             </div>
           </div>
         </div>
       )}
 
       {/* ===================================================================== */}
-      {/* MODAL: CHAT DIRETO OU SALA P2P                                        */}
+      {/* MODAL: NOTIFICAÇÕES DE CONTACTO E CONVERSAS                           */}
+      {/* ===================================================================== */}
+      {showNotificationsModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Notificações de Conversa HeartLink"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-pink-100 flex flex-col max-h-[85vh]">
+            <div className="p-4 bg-gradient-to-r from-rose-600 to-pink-600 text-white flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Bell className="w-4 h-4 text-amber-300" />
+                <h4 className="font-black text-sm">Notificações de Conversa</h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNotificationsModal(false)}
+                aria-label="Fechar notificações"
+                className="w-8 h-8 rounded-full bg-black/20 hover:bg-black/30 text-white font-bold flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 p-3.5 overflow-y-auto space-y-2.5">
+              {contactNotifications.length > 0 ? (
+                contactNotifications.map((notif) => {
+                  const targetProfile =
+                    profiles.find((p) => p.id === notif.profileId) || profiles[0];
+                  return (
+                    <div
+                      key={notif.id}
+                      className={`p-3 rounded-2xl border flex items-center justify-between gap-3 transition ${
+                        notif.read
+                          ? 'bg-neutral-50 border-neutral-200'
+                          : 'bg-rose-50/80 border-rose-200 shadow-2xs'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="relative shrink-0">
+                          <img
+                            src={notif.senderPhoto}
+                            alt={notif.senderName}
+                            referrerPolicy="no-referrer"
+                            className="w-11 h-11 rounded-full object-cover border border-rose-200"
+                          />
+                          <span
+                            className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white ${
+                              targetProfile.isOnline ? 'bg-emerald-500' : 'bg-neutral-400'
+                            }`}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-black text-xs text-neutral-900 truncate">
+                              {notif.senderName}
+                            </span>
+                            <span className="text-[10px] font-semibold text-neutral-500">
+                              · {notif.senderCity}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-neutral-700 truncate mt-0.5">
+                            {notif.previewText}
+                          </p>
+                          <span className="text-[10px] font-bold text-rose-600">
+                            {notif.time}
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleContactClick(targetProfile)}
+                        className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black shrink-0 cursor-pointer transition"
+                      >
+                        Conversar
+                      </button>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="p-6 text-center text-xs text-neutral-500 font-semibold">
+                  Sem novas notificações no momento.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL: CHAT INTERNO (ONLINE E OFFLINE) OU SALA P2P                    */}
       {/* ===================================================================== */}
       {activeChatContext && (
         <div
@@ -2225,19 +2216,49 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
           aria-label="Conversa HeartLink"
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
         >
-          <div className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-neutral-100 flex flex-col h-[480px] max-h-[88vh]">
+          <div className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-neutral-100 flex flex-col h-[500px] max-h-[88vh]">
             <div className="p-4 bg-gradient-to-r from-rose-600 to-pink-600 text-white flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <h4 className="font-black text-sm truncate">
-                  {activeChatContext.type === 'direct'
-                    ? `${activeChatContext.profile.name} (${activeChatContext.profile.city})`
-                    : activeChatContext.roomName}
-                </h4>
-                <p className="text-[11px] text-rose-100 truncate">
-                  {activeChatContext.type === 'direct'
-                    ? `WhatsApp Desbloqueado: ${activeChatContext.profile.phone}`
-                    : 'Sala P2P Online'}
-                </p>
+              <div className="flex items-center gap-2.5 min-w-0">
+                {activeChatContext.type === 'direct' && (
+                  <div className="relative shrink-0">
+                    <img
+                      src={activeChatContext.profile.photo}
+                      alt={activeChatContext.profile.name}
+                      referrerPolicy="no-referrer"
+                      className="w-10 h-10 rounded-full object-cover border-2 border-white/80"
+                    />
+                    <span
+                      className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white ${
+                        activeChatContext.profile.isOnline ? 'bg-emerald-400' : 'bg-neutral-300'
+                      }`}
+                    />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <h4 className="font-black text-sm truncate">
+                    {activeChatContext.type === 'direct'
+                      ? `${activeChatContext.profile.name} (${activeChatContext.profile.city})`
+                      : activeChatContext.roomName}
+                  </h4>
+                  <div className="flex items-center gap-1.5 text-[11px] text-rose-100">
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        activeChatContext.type === 'direct'
+                          ? activeChatContext.profile.isOnline
+                            ? 'bg-emerald-300'
+                            : 'bg-white/60'
+                          : 'bg-emerald-300'
+                      }`}
+                    />
+                    <span className="truncate font-semibold">
+                      {activeChatContext.type === 'direct'
+                        ? activeChatContext.profile.isOnline
+                          ? 'Online'
+                          : 'Offline'
+                        : 'Sala P2P Ativa'}
+                    </span>
+                  </div>
+                </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 {activeChatContext.type === 'direct' && (
@@ -2281,7 +2302,16 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       {msg.senderName}
                     </span>
                   )}
-                  <span>{msg.text}</span>
+                  <div>{msg.text}</div>
+                  {msg.time && (
+                    <div
+                      className={`text-[9.5px] mt-1 text-right ${
+                        msg.sender === 'me' ? 'text-rose-100' : 'text-neutral-400'
+                      }`}
+                    >
+                      {msg.time}
+                    </div>
+                  )}
                 </div>
               ))}
               <div ref={chatEndRef} />
