@@ -1,5 +1,13 @@
 import React, { useState, useMemo } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, LocateFixed, Navigation } from 'lucide-react';
+import {
+  RESEARCHER_REFERENCE_HUBS,
+  buildDirectionsUrl,
+  formatDistanceFromResearcher,
+  haversineKm,
+  resolveMozambiqueCoords,
+  useSmartResearcherGps,
+} from '../utils/geoDistance';
 
 export type VehicleCategory = '4x4' | 'suv' | 'carrinha' | 'economico';
 export type RentalMode = 'self_drive' | 'with_driver';
@@ -186,6 +194,18 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
   const [provinceFilter, setProvinceFilter] = useState<string>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
 
+  const {
+    gpsStatus,
+    gpsMessage,
+    setGpsMessage,
+    sortByNearest,
+    setSortByNearest,
+    selectedHubId,
+    selectManualHub,
+    activateGps,
+    researcherOrigin,
+  } = useSmartResearcherGps('maputo_polana');
+
   // Detail modal state
   const [activeVehicle, setActiveVehicle] = useState<RentACarVehicle | null>(null);
   const [activePhotoIdx, setActivePhotoIdx] = useState<number>(0);
@@ -217,18 +237,38 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
 
   const filteredVehicles = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    return vehicles.filter((car) => {
-      if (provinceFilter !== 'all' && car.province !== provinceFilter) return false;
-      if (cityFilter !== 'all' && car.city !== cityFilter) return false;
-      if (categoryFilter !== 'all' && car.category !== categoryFilter) return false;
-      if (q) {
-        const hay =
-          `${car.model} ${car.brand} ${car.city} ${car.province} ${car.description}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [vehicles, searchQuery, cityFilter, provinceFilter, categoryFilter]);
+    const matched = vehicles
+      .filter((car) => {
+        if (provinceFilter !== 'all' && car.province !== provinceFilter) return false;
+        if (cityFilter !== 'all' && car.city !== cityFilter) return false;
+        if (categoryFilter !== 'all' && car.category !== categoryFilter) return false;
+        if (q) {
+          const hay =
+            `${car.model} ${car.brand} ${car.city} ${car.province} ${car.description}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .map((car) => {
+        const coords = resolveMozambiqueCoords({
+          city: car.city,
+          province: car.province,
+        });
+        const distanceKm = haversineKm(
+          researcherOrigin.lat,
+          researcherOrigin.lng,
+          coords.lat,
+          coords.lng
+        );
+        return { car, coords, distanceKm };
+      });
+
+    if (sortByNearest || researcherOrigin.isLiveGps) {
+      matched.sort((a, b) => a.distanceKm - b.distanceKm);
+    }
+
+    return matched;
+  }, [vehicles, searchQuery, cityFilter, provinceFilter, categoryFilter, researcherOrigin, sortByNearest]);
 
   const executeContact = (
     car: RentACarVehicle,
@@ -496,6 +536,63 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
               <option value="economico">Económicos / Sedans</option>
             </select>
           </div>
+          {/* Linha 3: GPS e Ponto de Partida do Pesquisador */}
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (gpsStatus === 'active' && sortByNearest) {
+                  setSortByNearest(false);
+                  setGpsMessage(null);
+                } else {
+                  activateGps({ enableSort: true });
+                }
+              }}
+              className={`h-8 px-3 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition ${
+                gpsStatus === 'active' || sortByNearest
+                  ? 'bg-orange-600 text-white border-orange-600'
+                  : 'bg-orange-50 text-orange-900 border-orange-200 hover:bg-orange-100'
+              }`}
+            >
+              <LocateFixed className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {gpsStatus === 'locating'
+                  ? 'A localizar...'
+                  : gpsStatus === 'active'
+                  ? 'GPS Ativo'
+                  : 'Meu GPS'}
+              </span>
+            </button>
+
+            <select
+              value={selectedHubId}
+              onChange={(e) => selectManualHub(e.target.value, true)}
+              aria-label="Ponto de partida do pesquisador"
+              className="flex-1 min-w-[180px] h-8 px-2.5 rounded-xl text-[11px] font-bold bg-neutral-100 text-neutral-800 border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-orange-500 cursor-pointer"
+            >
+              {researcherOrigin.isLiveGps && (
+                <option value={selectedHubId}>📡 {researcherOrigin.label}</option>
+              )}
+              {RESEARCHER_REFERENCE_HUBS.map((hub) => (
+                <option key={hub.id} value={hub.id}>
+                  Partir de: {hub.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {gpsMessage && (
+            <div className="bg-orange-50 text-orange-950 px-3 py-1.5 rounded-xl border border-orange-200 text-[11px] font-semibold flex items-center justify-between">
+              <span>{gpsMessage}</span>
+              <button
+                type="button"
+                onClick={() => setGpsMessage(null)}
+                className="font-bold ml-2 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+          )}
         </section>
 
         {/* CONTADOR DE VIATURAS */}
@@ -511,7 +608,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
 
         {/* 3. GRELHA DE VIATURAS */}
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4 items-stretch">
-          {filteredVehicles.map((car) => (
+          {filteredVehicles.map(({ car, coords, distanceKm }) => (
             <div
               key={car.id}
               onClick={() => handleOpenVehicleDetail(car)}
@@ -522,6 +619,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                 <img
                   src={car.photo}
                   alt={car.model}
+                  decoding="async"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/20 pointer-events-none" />
@@ -596,29 +694,53 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                   </div>
                 </div>
 
-                {/* Rodapé com Ligar & WhatsApp */}
-                <div className="pt-2.5 mt-auto border-t border-neutral-100 flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-neutral-700">
-                    {car.withDriverAvailable ? 'Disponível com Motorista' : 'Self-Drive'}
-                  </span>
+                {/* Distância do pesquisador & Rodapé com Ligar & WhatsApp */}
+                <div className="pt-2.5 mt-auto border-t border-neutral-100 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="inline-flex items-center gap-1 font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg tabular-nums">
+                      <Navigation className="w-3 h-3 text-emerald-600 shrink-0" />
+                      <span>
+                        {formatDistanceFromResearcher(
+                          distanceKm,
+                          researcherOrigin.isLiveGps,
+                          researcherOrigin.shortLabel
+                        )}
+                      </span>
+                    </span>
+                    <a
+                      href={buildDirectionsUrl(researcherOrigin, coords)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="text-orange-700 font-extrabold hover:underline"
+                    >
+                      Ver Rota
+                    </a>
+                  </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={(e) => initiateRentalContact(car, 'call', e)}
-                      className="h-9 px-2.5 rounded-xl bg-neutral-100 hover:bg-neutral-200 border border-neutral-200 text-neutral-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
-                    >
-                      <span>📞</span>
-                      <span>Ligar</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => initiateRentalContact(car, 'whatsapp', e)}
-                      className="h-9 px-3 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
-                    >
-                      <span>💬</span>
-                      <span>WhatsApp</span>
-                    </button>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-neutral-700">
+                      {car.withDriverAvailable ? 'Disponível com Motorista' : 'Self-Drive'}
+                    </span>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => initiateRentalContact(car, 'call', e)}
+                        className="h-9 px-2.5 rounded-xl bg-neutral-100 hover:bg-neutral-200 border border-neutral-200 text-neutral-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>📞</span>
+                        <span>Ligar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => initiateRentalContact(car, 'whatsapp', e)}
+                        className="h-9 px-3 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                      >
+                        <span>💬</span>
+                        <span>WhatsApp</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

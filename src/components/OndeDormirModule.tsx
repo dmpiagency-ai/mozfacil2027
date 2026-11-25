@@ -7,11 +7,21 @@ import {
   ChevronLeft,
   ChevronRight,
   Play,
+  Navigation,
+  LocateFixed,
 } from 'lucide-react';
 import polanaSuiteImg from '../assets/images/guesthouse_polana_suite_1795532883243.jpg';
 import sommerschieldRoomImg from '../assets/images/sommerschield_villa_room_1795532884585.jpg';
 import tofoBungalowImg from '../assets/images/tofo_beach_bungalow_1795532885709.jpg';
 import maputoLoungeImg from '../assets/images/maputo_boutique_lounge_1795532884412.jpg';
+import {
+  RESEARCHER_REFERENCE_HUBS,
+  buildDirectionsUrl,
+  formatDistanceFromResearcher,
+  haversineKm,
+  resolveMozambiqueCoords,
+  useSmartResearcherGps,
+} from '../utils/geoDistance';
 
 export type AccommodationType = 'pensao' | 'guest_house' | 'residencial';
 
@@ -275,18 +285,6 @@ const MOZAMBIQUE_PROVINCES = [
   'Niassa',
 ];
 
-function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
 export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExplore }) => {
   const [accommodations, setAccommodations] =
     useState<AccommodationItem[]>(INITIAL_ACCOMMODATIONS);
@@ -297,11 +295,21 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
   const [only24h, setOnly24h] = useState(false);
   const [onlyVerified, setOnlyVerified] = useState(false);
   const [sortCheap, setSortCheap] = useState(false);
-  const [nearMe, setNearMe] = useState(false);
-  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [maxRadiusKm, setMaxRadiusKm] = useState<'all' | 5 | 15 | 50>('all');
   const [selectedAmenities, setSelectedAmenities] = useState<AmenityKey[]>([]);
   const [savedIds, setSavedIds] = useState<string[]>([]);
-  const [locationNotice, setLocationNotice] = useState<string | null>(null);
+
+  const {
+    gpsStatus,
+    gpsMessage,
+    setGpsMessage,
+    sortByNearest,
+    setSortByNearest,
+    selectedHubId,
+    selectManualHub,
+    activateGps,
+    researcherOrigin,
+  } = useSmartResearcherGps('maputo_polana');
 
   // Detail Modal + Video & Photo Gallery State
   const [selectedDetailAcc, setSelectedDetailAcc] = useState<AccommodationItem | null>(null);
@@ -316,6 +324,8 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
   const [regNeighborhood, setRegNeighborhood] = useState('');
   const [regPrice, setRegPrice] = useState('1800');
   const [regWhatsapp, setRegWhatsapp] = useState('');
+  const [regGpsCoords, setRegGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [regGpsStatus, setRegGpsStatus] = useState<string | null>(null);
 
   const openAccommodationDetail = (acc: AccommodationItem, startWithVideo = false) => {
     setSelectedDetailAcc(acc);
@@ -338,30 +348,14 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
     setSavedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  const toggleNearMe = () => {
-    if (nearMe) {
-      setNearMe(false);
-      setLocationNotice(null);
+  const handleToggleNearMeGps = () => {
+    if (gpsStatus === 'active' && sortByNearest) {
+      setSortByNearest(false);
+      setMaxRadiusKm('all');
+      setGpsMessage(null);
       return;
     }
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setLocationNotice('Geolocalização não disponível neste navegador.');
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setUserCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        setNearMe(true);
-        setLocationNotice(
-          '📍 Alojamentos ordenados pela distância real até à sua localização.'
-        );
-      },
-      () => {
-        setLocationNotice(
-          'Permissão GPS negada. Filtre manualmente por Província ou Bairro.'
-        );
-      }
-    );
+    activateGps({ enableSort: true });
   };
 
   const resetAllFilters = () => {
@@ -372,9 +366,10 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
     setOnly24h(false);
     setOnlyVerified(false);
     setSortCheap(false);
-    setNearMe(false);
+    setSortByNearest(false);
+    setMaxRadiusKm('all');
     setSelectedAmenities([]);
-    setLocationNotice(null);
+    setGpsMessage(null);
   };
 
   const filteredAccommodations = useMemo(() => {
@@ -382,13 +377,25 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
 
     const list = accommodations
       .map((acc) => {
-        let dist = acc.distanceKm;
-        if (nearMe && userCoords && acc.lat !== undefined && acc.lng !== undefined) {
-          dist = Number(
-            haversineKm(userCoords.lat, userCoords.lng, acc.lat, acc.lng).toFixed(1)
-          );
-        }
-        return { ...acc, distanceKm: dist };
+        const resolvedDest = resolveMozambiqueCoords({
+          lat: acc.lat,
+          lng: acc.lng,
+          neighborhood: acc.neighborhood,
+          city: acc.city,
+          province: acc.province,
+        });
+        const dist = haversineKm(
+          researcherOrigin.lat,
+          researcherOrigin.lng,
+          resolvedDest.lat,
+          resolvedDest.lng
+        );
+        return {
+          ...acc,
+          lat: resolvedDest.lat,
+          lng: resolvedDest.lng,
+          distanceKm: dist,
+        };
       })
       .filter((acc) => {
         if (provinceFilter !== 'all' && acc.province !== provinceFilter) return false;
@@ -396,6 +403,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
         if (onlyCoupleRooms && !acc.amenities.includes('double_bed')) return false;
         if (only24h && !acc.isOpen24h) return false;
         if (onlyVerified && !acc.verified) return false;
+        if (maxRadiusKm !== 'all' && acc.distanceKm > maxRadiusKm) return false;
         if (
           selectedAmenities.length > 0 &&
           !selectedAmenities.every((a) => acc.amenities.includes(a))
@@ -411,9 +419,12 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
       });
 
     list.sort((a, b) => {
+      if (sortCheap) return a.priceMin - b.priceMin;
+      if (sortByNearest || researcherOrigin.isLiveGps) {
+        return a.distanceKm - b.distanceKm;
+      }
       if (a.isPremium && !b.isPremium) return -1;
       if (!a.isPremium && b.isPremium) return 1;
-      if (sortCheap) return a.priceMin - b.priceMin;
       return a.distanceKm - b.distanceKm;
     });
 
@@ -426,25 +437,65 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
     onlyCoupleRooms,
     only24h,
     onlyVerified,
+    maxRadiusKm,
     selectedAmenities,
     sortCheap,
-    nearMe,
-    userCoords,
+    sortByNearest,
+    researcherOrigin,
   ]);
+
+  const handleCaptureRegisterGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setRegGpsStatus('GPS indisponível. Será usada a zona selecionada.');
+      return;
+    }
+    setRegGpsStatus('A captar GPS...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setRegGpsCoords({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        });
+        setRegGpsStatus(
+          `GPS captado (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`
+        );
+      },
+      () => {
+        setRegGpsStatus('Sem sinal GPS agora. Usaremos coordenadas do bairro/província.');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
 
   const handleSubmitNewAccommodation = (e: React.FormEvent) => {
     e.preventDefault();
     if (!regName.trim() || !regNeighborhood.trim() || !regWhatsapp.trim()) return;
 
     const defaultPhoto = polanaSuiteImg;
+    const cityName = regProvince.replace(' Cidade', '');
+    const resolvedCoords = resolveMozambiqueCoords({
+      lat: regGpsCoords?.lat,
+      lng: regGpsCoords?.lng,
+      neighborhood: regNeighborhood.trim(),
+      city: cityName,
+      province: regProvince,
+    });
+    const distFromUser = haversineKm(
+      researcherOrigin.lat,
+      researcherOrigin.lng,
+      resolvedCoords.lat,
+      resolvedCoords.lng
+    );
 
     const newAcc: AccommodationItem = {
       id: `acc-${Date.now()}`,
       name: regName.trim(),
       type: regType,
       province: regProvince,
-      city: regProvince.replace(' Cidade', ''),
+      city: cityName,
       neighborhood: regNeighborhood.trim(),
+      lat: resolvedCoords.lat,
+      lng: resolvedCoords.lng,
       priceMin: Number(regPrice) || 1500,
       whatsapp: regWhatsapp.replace(/\D/g, ''),
       phone: regWhatsapp.trim(),
@@ -456,7 +507,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
       rating: 5.0,
       positivePercentage: 100,
       reviewsCount: 1,
-      distanceKm: 1.0,
+      distanceKm: distFromUser,
       paymentMethods: ['M-Pesa', 'e-Mola', 'Numerário'],
       responseTime: 'Resposta < 10 min',
       platformTenure: 'Novo na plataforma',
@@ -476,6 +527,8 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
     setRegNeighborhood('');
     setRegPrice('1800');
     setRegWhatsapp('');
+    setRegGpsCoords(null);
+    setRegGpsStatus(null);
   };
 
   const detailGalleryPhotos = useMemo(() => {
@@ -489,7 +542,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
     <div className="relative bg-[#fafafa] text-[#171717] rounded-[28px] overflow-hidden shadow-xl border border-emerald-500/20 max-w-6xl w-full mx-auto mb-6 pb-10 pt-2 sm:pt-3">
       <div className="max-w-6xl mx-auto px-3 sm:px-5 space-y-4">
         {/* 1. HERO BANNER: ONDE DORMIR MOÇAMBIQUE */}
-        <section className="relative rounded-2xl sm:rounded-3xl overflow-hidden shadow-xl border border-emerald-500/25 bg-[#021f16] aspect-[16/9] sm:aspect-auto sm:min-h-[225px] md:min-h-[245px]">
+        <section className="relative rounded-2xl sm:rounded-3xl overflow-hidden shadow-xl border border-emerald-500/25 bg-[#021f16] min-h-[225px] md:min-h-[245px] flex items-center">
           {/* Imagem de fundo + Gradiente Esmeralda Profundo */}
           <div className="absolute inset-0 z-0">
             <img
@@ -516,7 +569,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
           )}
 
           {/* Conteúdo Esquerdo */}
-          <div className="relative z-20 p-3.5 sm:p-6 flex flex-col justify-center items-start text-left h-full max-w-[90%] sm:max-w-lg gap-1.5">
+          <div className="relative z-20 p-4 sm:p-6 pr-12 sm:pr-6 flex flex-col justify-center items-start text-left w-full sm:max-w-xl gap-1.5">
             {/* Contador de Visitas */}
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/20 text-white text-[10px] sm:text-[11px] font-bold">
               <span className="text-emerald-300">👁️</span>
@@ -530,14 +583,14 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
             </h1>
 
             {/* Subtítulo */}
-            <p className="text-white/90 text-[10.5px] sm:text-xs md:text-sm font-medium leading-snug">
+            <p className="text-white/90 text-[11px] sm:text-xs md:text-sm font-medium leading-snug">
               Pensões e Guest Houses verificadas.
               <br />
               Encontre alojamento perto de si.
             </p>
 
             {/* Ações & Quick Filters */}
-            <div className="pt-1 space-y-1.5 w-full">
+            <div className="pt-1.5 space-y-2 w-full">
               <div>
                 <button
                   type="button"
@@ -549,14 +602,14 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                 </button>
               </div>
 
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              <div className="flex flex-wrap items-center gap-1.5 w-full">
                 <button
                   type="button"
                   onClick={() => toggleType('pensao')}
                   className={
                     typeFilter === 'pensao'
-                      ? 'h-6 px-2 rounded-lg text-[10px] font-black bg-[#FACC15] text-neutral-950 border border-amber-300 whitespace-nowrap cursor-pointer shadow-xs'
-                      : 'h-6 px-2 rounded-lg text-[10px] font-bold bg-white/15 hover:bg-white/25 text-white backdrop-blur-md border border-white/20 whitespace-nowrap cursor-pointer transition'
+                      ? 'h-7 px-2.5 rounded-lg text-[11px] font-black bg-[#FACC15] text-neutral-950 border border-amber-300 whitespace-nowrap shrink-0 cursor-pointer shadow-xs inline-flex items-center gap-1'
+                      : 'h-7 px-2.5 rounded-lg text-[11px] font-bold bg-white/15 hover:bg-white/25 text-white backdrop-blur-md border border-white/20 whitespace-nowrap shrink-0 cursor-pointer transition inline-flex items-center gap-1'
                   }
                 >
                   🏠 Pensões
@@ -566,8 +619,8 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                   onClick={() => toggleType('guest_house')}
                   className={
                     typeFilter === 'guest_house'
-                      ? 'h-6 px-2 rounded-lg text-[10px] font-black bg-[#FACC15] text-neutral-950 border border-amber-300 whitespace-nowrap cursor-pointer shadow-xs'
-                      : 'h-6 px-2 rounded-lg text-[10px] font-bold bg-white/15 hover:bg-white/25 text-white backdrop-blur-md border border-white/20 whitespace-nowrap cursor-pointer transition'
+                      ? 'h-7 px-2.5 rounded-lg text-[11px] font-black bg-[#FACC15] text-neutral-950 border border-amber-300 whitespace-nowrap shrink-0 cursor-pointer shadow-xs inline-flex items-center gap-1'
+                      : 'h-7 px-2.5 rounded-lg text-[11px] font-bold bg-white/15 hover:bg-white/25 text-white backdrop-blur-md border border-white/20 whitespace-nowrap shrink-0 cursor-pointer transition inline-flex items-center gap-1'
                   }
                 >
                   🏡 Guest Houses
@@ -577,8 +630,8 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                   onClick={() => setOnlyCoupleRooms((prev) => !prev)}
                   className={
                     onlyCoupleRooms
-                      ? 'h-6 px-2 rounded-lg text-[10px] font-black bg-[#FACC15] text-neutral-950 border border-amber-300 whitespace-nowrap cursor-pointer shadow-xs'
-                      : 'h-6 px-2 rounded-lg text-[10px] font-bold bg-white/15 hover:bg-white/25 text-white backdrop-blur-md border border-white/20 whitespace-nowrap cursor-pointer transition'
+                      ? 'h-7 px-2.5 rounded-lg text-[11px] font-black bg-[#FACC15] text-neutral-950 border border-amber-300 whitespace-nowrap shrink-0 cursor-pointer shadow-xs inline-flex items-center gap-1'
+                      : 'h-7 px-2.5 rounded-lg text-[11px] font-bold bg-white/15 hover:bg-white/25 text-white backdrop-blur-md border border-white/20 whitespace-nowrap shrink-0 cursor-pointer transition inline-flex items-center gap-1'
                   }
                 >
                   🛏️ Quarto Casal
@@ -588,45 +641,100 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
           </div>
         </section>
 
-        {/* 2. BARRA STICKY DE PESQUISA, PERTO DE MIM E FILTROS */}
-        <section className="sticky top-2 z-20 bg-white/95 backdrop-blur-md p-2.5 sm:p-3.5 rounded-2xl sm:rounded-3xl border border-neutral-200/90 shadow-sm space-y-2">
-          {/* Linha 1: Pesquisa + Perto de Mim + Filtros */}
+        {/* 2. BARRA DE PESQUISA, LOCALIZAÇÃO E FILTROS */}
+        <section className="sm:sticky sm:top-2 z-20 bg-white/95 backdrop-blur-md p-3 sm:p-4 rounded-2xl sm:rounded-3xl border border-neutral-200/90 shadow-sm space-y-2.5">
+          {/* Linha 1: Pesquisa + Limpar */}
           <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400 text-sm">
+            <div className="relative flex-1 min-w-0">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400 text-sm pointer-events-none">
                 🔍
               </span>
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Pesquisar pensão, guest house, bairro, cidade..."
-                className="w-full h-11 pl-9 pr-3 bg-neutral-50 rounded-xl text-xs sm:text-sm text-neutral-800 placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 border border-neutral-200"
+                placeholder="Pesquisar pensão, bairro ou cidade..."
+                className="w-full h-10 pl-9 pr-3 bg-neutral-50 rounded-xl text-xs sm:text-sm text-neutral-800 placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 border border-neutral-200"
               />
             </div>
 
             <button
               type="button"
-              onClick={toggleNearMe}
-              className={
-                nearMe
-                  ? 'h-11 px-3.5 rounded-xl border bg-emerald-600 text-white border-emerald-600 shadow-xs text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition'
-                  : 'h-11 px-3.5 rounded-xl border bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition'
-              }
-            >
-              <span>🧭</span>
-              <span className="hidden sm:inline">Perto de Mim</span>
-              <span className="sm:hidden">Perto</span>
-            </button>
-
-            <button
-              type="button"
               onClick={resetAllFilters}
-              className="h-11 px-3 rounded-xl border bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100 text-xs font-bold cursor-pointer shrink-0"
+              className="h-10 px-3 rounded-xl border bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100 text-xs font-bold cursor-pointer shrink-0 inline-flex items-center gap-1 transition"
               title="Limpar filtros"
             >
-              ↺ Limpar
+              <span>↺</span>
+              <span>Limpar</span>
             </button>
+          </div>
+
+          {/* Bloco de Localização Inteligente (Partindo de + GPS + Raio) */}
+          <div className="bg-emerald-50/50 border border-emerald-200/80 rounded-xl p-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-emerald-950 flex items-center gap-1.5">
+                <Navigation className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>Partindo de</span>
+              </span>
+
+              <button
+                type="button"
+                onClick={handleToggleNearMeGps}
+                className={
+                  gpsStatus === 'active' || sortByNearest
+                    ? 'h-7 px-2.5 rounded-lg border bg-emerald-600 text-white border-emerald-600 shadow-xs text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition'
+                    : 'h-7 px-2.5 rounded-lg border bg-white text-emerald-800 border-emerald-200 hover:bg-emerald-100/70 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition'
+                }
+              >
+                <LocateFixed className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {gpsStatus === 'locating'
+                    ? 'A localizar...'
+                    : gpsStatus === 'active'
+                    ? 'GPS Ativo'
+                    : 'Meu GPS'}
+                </span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+              <div className="sm:col-span-7">
+                <select
+                  value={selectedHubId}
+                  onChange={(e) => selectManualHub(e.target.value, true)}
+                  aria-label="Ponto de partida do pesquisador"
+                  className="w-full h-9 px-2.5 rounded-lg text-xs font-bold bg-white border border-emerald-200 text-emerald-950 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                >
+                  {researcherOrigin.isLiveGps && (
+                    <option value={selectedHubId}>
+                      📡 {researcherOrigin.label}
+                    </option>
+                  )}
+                  {RESEARCHER_REFERENCE_HUBS.map((hub) => (
+                    <option key={hub.id} value={hub.id}>
+                      {hub.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-5 grid grid-cols-4 gap-1.5">
+                {(['all', 5, 15, 50] as const).map((radius) => (
+                  <button
+                    key={String(radius)}
+                    type="button"
+                    onClick={() => setMaxRadiusKm(radius)}
+                    className={`h-9 px-1.5 rounded-lg text-[11px] font-bold border flex items-center justify-center whitespace-nowrap transition cursor-pointer ${
+                      maxRadiusKm === radius
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                        : 'bg-white text-neutral-700 border-emerald-200/80 hover:bg-emerald-50'
+                    }`}
+                  >
+                    {radius === 'all' ? 'Todos' : `≤ ${radius} km`}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* Linha 2: Província & Tipo */}
@@ -634,9 +742,10 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
             <select
               value={provinceFilter}
               onChange={(e) => setProvinceFilter(e.target.value)}
-              className="w-full h-9.5 px-3 rounded-xl text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-200/80 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+              aria-label="Filtrar por província"
+              className="w-full h-10 px-2.5 rounded-xl text-xs font-bold bg-neutral-50 hover:bg-neutral-100 text-neutral-800 border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
             >
-              <option value="all">📍 Moçambique (Todas)</option>
+              <option value="all">📍 Província: Todas</option>
               {MOZAMBIQUE_PROVINCES.map((prov) => (
                 <option key={prov} value={prov}>
                   📍 {prov}
@@ -649,147 +758,159 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
               onChange={(e) =>
                 setTypeFilter(e.target.value as 'all' | AccommodationType)
               }
-              className="w-full h-9.5 px-3 rounded-xl text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-200/80 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+              aria-label="Filtrar por tipo de alojamento"
+              className="w-full h-10 px-2.5 rounded-xl text-xs font-bold bg-neutral-50 hover:bg-neutral-100 text-neutral-800 border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
             >
-              <option value="all">🏠 Todos os Alojamentos</option>
+              <option value="all">🏠 Tipo: Todos</option>
               <option value="pensao">🏠 Pensões</option>
               <option value="guest_house">🏡 Guest Houses</option>
               <option value="residencial">🏘️ Residenciais</option>
             </select>
           </div>
 
-          {/* Linha 3: Chips Rápidos Horizontais */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+          {/* Linha 3: Chips Rápidos Organizados */}
+          <div className="pt-2 border-t border-neutral-100 grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
             <button
               type="button"
               onClick={() => toggleType('pensao')}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${
+              className={`h-8.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap transition cursor-pointer ${
                 typeFilter === 'pensao'
                   ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                   : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
               }`}
             >
-              🏠 Pensões
+              <span>🏠</span>
+              <span>Pensões</span>
             </button>
             <button
               type="button"
               onClick={() => toggleType('guest_house')}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${
+              className={`h-8.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap transition cursor-pointer ${
                 typeFilter === 'guest_house'
                   ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                   : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
               }`}
             >
-              🏡 Guest Houses
+              <span>🏡</span>
+              <span>Guest Houses</span>
             </button>
             <button
               type="button"
               onClick={() => setOnlyCoupleRooms((prev) => !prev)}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${
+              className={`h-8.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap transition cursor-pointer ${
                 onlyCoupleRooms
                   ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
                   : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
               }`}
             >
-              🛏️ Quarto Casal
+              <span>🛏️</span>
+              <span>Quarto Casal</span>
             </button>
             <button
               type="button"
               onClick={() => setSortCheap((prev) => !prev)}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${
+              className={`h-8.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap transition cursor-pointer ${
                 sortCheap
                   ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                   : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
               }`}
             >
-              💰 Mais Baratos
+              <span>💰</span>
+              <span>Mais Baratos</span>
             </button>
             <button
               type="button"
               onClick={() => toggleAmenity('ac')}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${
+              className={`h-8.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap transition cursor-pointer ${
                 selectedAmenities.includes('ac')
                   ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                   : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
               }`}
             >
-              ❄️ AC
-            </button>
-            <button
-              type="button"
-              onClick={() => toggleAmenity('private_bathroom')}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${
-                selectedAmenities.includes('private_bathroom')
-                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                  : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
-              }`}
-            >
-              🚿 WC Privativo
+              <span>❄️</span>
+              <span>AC</span>
             </button>
             <button
               type="button"
               onClick={() => toggleAmenity('wifi')}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${
+              className={`h-8.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap transition cursor-pointer ${
                 selectedAmenities.includes('wifi')
                   ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                   : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
               }`}
             >
-              📶 Wi-Fi
+              <span>📶</span>
+              <span>Wi-Fi</span>
             </button>
             <button
               type="button"
-              onClick={() => toggleAmenity('parking')}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${
-                selectedAmenities.includes('parking')
+              onClick={() => toggleAmenity('private_bathroom')}
+              className={`h-8.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                selectedAmenities.includes('private_bathroom')
                   ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                   : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
               }`}
             >
-              🅿️ Estacionamento
+              <span>🚿</span>
+              <span>WC Privativo</span>
             </button>
             <button
               type="button"
               onClick={() => toggleAmenity('pool')}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${
+              className={`h-8.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap transition cursor-pointer ${
                 selectedAmenities.includes('pool')
                   ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                   : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
               }`}
             >
-              🏊 Piscina
+              <span>🏊</span>
+              <span>Piscina</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleAmenity('parking')}
+              className={`h-8.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                selectedAmenities.includes('parking')
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                  : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
+              }`}
+            >
+              <span>🅿️</span>
+              <span>Estacionamento</span>
             </button>
             <button
               type="button"
               onClick={() => setOnly24h((prev) => !prev)}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${
+              className={`h-8.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap transition cursor-pointer ${
                 only24h
                   ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
                   : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
               }`}
             >
-              🕒 24 Horas
+              <span>🕒</span>
+              <span>24 Horas</span>
             </button>
             <button
               type="button"
               onClick={() => setOnlyVerified((prev) => !prev)}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${
+              className={`col-span-2 sm:col-span-1 h-8.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap transition cursor-pointer ${
                 onlyVerified
                   ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                   : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
               }`}
             >
-              🛡️ Verificados
+              <span>🛡️</span>
+              <span>Verificados</span>
             </button>
           </div>
 
           {/* Aviso de GPS / Localização */}
-          {locationNotice && (
-            <div className="bg-sky-50 text-sky-950 px-3 py-1.5 rounded-xl border border-sky-200 text-[11px] font-medium flex items-center justify-between">
-              <span>{locationNotice}</span>
+          {gpsMessage && (
+            <div className="bg-emerald-50 text-emerald-950 px-3 py-1.5 rounded-xl border border-emerald-200 text-[11px] font-semibold flex items-center justify-between">
+              <span>{gpsMessage}</span>
               <button
                 type="button"
-                onClick={() => setLocationNotice(null)}
+                onClick={() => setGpsMessage(null)}
                 className="font-bold ml-2 cursor-pointer"
               >
                 ✕
@@ -851,6 +972,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                     <img
                       src={acc.photo}
                       alt={acc.name}
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
                     />
@@ -884,7 +1006,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                     )}
                   </div>
 
-                  {/* Miniaturas Grandes de Pré-visualização Direta no Card */}
+                  {/* Miniaturas Nítidas de Pré-visualização Direta no Card */}
                   {acc.photos && acc.photos.length > 1 && (
                     <div className="grid grid-cols-3 gap-1.5 px-3 pt-3">
                       {acc.photos.slice(1, 4).map((thumbUrl, i) => (
@@ -901,6 +1023,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                           <img
                             src={thumbUrl}
                             alt={`${acc.name} ${i + 2}`}
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform duration-300"
                           />
@@ -909,7 +1032,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                     </div>
                   )}
 
-                  {/* Rodapé Minimalista */}
+                  {/* Área Inferior do Estabelecimento: Nome, Localização, Distância em km e Acção */}
                   <div
                     onClick={() => openAccommodationDetail(acc, false)}
                     className="p-4 sm:p-5 flex items-center justify-between gap-3 cursor-pointer"
@@ -921,6 +1044,39 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                       <p className="text-xs text-neutral-500 truncate mt-0.5">
                         {acc.neighborhood}, {acc.city}
                       </p>
+                      <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                        <span
+                          className={`inline-flex items-center gap-1 text-[11px] font-extrabold px-2 py-0.5 rounded-lg ${
+                            researcherOrigin.isLiveGps
+                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                              : 'bg-neutral-100 text-neutral-700 border border-neutral-200'
+                          }`}
+                        >
+                          <Navigation className="w-3 h-3 text-emerald-600 shrink-0" />
+                          <span className="tabular-nums">
+                            {formatDistanceFromResearcher(
+                              acc.distanceKm,
+                              researcherOrigin.isLiveGps,
+                              researcherOrigin.shortLabel
+                            )}
+                          </span>
+                        </span>
+                        {acc.lat !== undefined && acc.lng !== undefined && (
+                          <a
+                            href={buildDirectionsUrl(researcherOrigin, {
+                              lat: acc.lat,
+                              lng: acc.lng,
+                            })}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="text-[11px] font-bold text-emerald-700 hover:underline inline-flex items-center gap-0.5"
+                          >
+                            <MapPin className="w-3 h-3 shrink-0" />
+                            <span>Rota</span>
+                          </a>
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-3 shrink-0">
@@ -1120,43 +1276,79 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
               </div>
             </div>
 
-            {/* BARRA INFERIOR ULTRA-MINIMALISTA (APENAS NOME, PREÇO E CONTACTO) */}
-            <div className="px-5 sm:px-7 py-4 bg-[#121212] border-t border-white/10 flex flex-wrap items-center justify-between gap-4 shrink-0">
-              <div className="min-w-0">
-                <h2 className="text-lg sm:text-xl font-bold text-white truncate">
-                  {selectedDetailAcc.name}
-                </h2>
-                <p className="text-xs text-neutral-400 truncate flex items-center gap-1.5 mt-0.5">
-                  <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>
-                    {selectedDetailAcc.neighborhood}, {selectedDetailAcc.city}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-emerald-400 font-semibold tabular-nums">
-                    {selectedDetailAcc.priceMin.toLocaleString('pt-MZ')} MT
-                  </span>
-                </p>
-              </div>
+            {/* BARRA INFERIOR ULTRA-MINIMALISTA (NOME, DISTÂNCIA EM KM, PREÇO E CONTACTO) */}
+            {(() => {
+              const dest = resolveMozambiqueCoords({
+                lat: selectedDetailAcc.lat,
+                lng: selectedDetailAcc.lng,
+                neighborhood: selectedDetailAcc.neighborhood,
+                city: selectedDetailAcc.city,
+                province: selectedDetailAcc.province,
+              });
+              const liveDistKm = haversineKm(
+                researcherOrigin.lat,
+                researcherOrigin.lng,
+                dest.lat,
+                dest.lng
+              );
+              const routeHref = buildDirectionsUrl(researcherOrigin, dest);
 
-              <div className="flex items-center gap-2.5 shrink-0">
-                <a
-                  href={`https://wa.me/${selectedDetailAcc.whatsapp}?text=${encodeURIComponent(
-                    `Olá! Vi a ${selectedDetailAcc.name} no Onde Dormir e gostaria de confirmar disponibilidade.`
-                  )}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="h-11 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs sm:text-sm flex items-center justify-center transition whitespace-nowrap"
-                >
-                  WhatsApp
-                </a>
-                <a
-                  href={`tel:${selectedDetailAcc.phone}`}
-                  className="h-11 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-xs sm:text-sm flex items-center justify-center transition whitespace-nowrap"
-                >
-                  Ligar
-                </a>
-              </div>
-            </div>
+              return (
+                <div className="px-5 sm:px-7 py-4 bg-[#121212] border-t border-white/10 flex flex-wrap items-center justify-between gap-4 shrink-0">
+                  <div className="min-w-0">
+                    <h2 className="text-lg sm:text-xl font-bold text-white truncate">
+                      {selectedDetailAcc.name}
+                    </h2>
+                    <p className="text-xs text-neutral-300 truncate flex items-center gap-1.5 mt-0.5 flex-wrap">
+                      <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>
+                        {selectedDetailAcc.neighborhood}, {selectedDetailAcc.city}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-emerald-300 font-bold tabular-nums">
+                        {formatDistanceFromResearcher(
+                          liveDistKm,
+                          researcherOrigin.isLiveGps,
+                          researcherOrigin.shortLabel
+                        )}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-emerald-400 font-semibold tabular-nums">
+                        {selectedDetailAcc.priceMin.toLocaleString('pt-MZ')} MT
+                      </span>
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <a
+                      href={routeHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="h-11 px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-emerald-300 font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition whitespace-nowrap"
+                    >
+                      <Navigation className="w-3.5 h-3.5 shrink-0" />
+                      <span>Rota</span>
+                    </a>
+                    <a
+                      href={`https://wa.me/${selectedDetailAcc.whatsapp}?text=${encodeURIComponent(
+                        `Olá! Vi a ${selectedDetailAcc.name} no Onde Dormir e gostaria de confirmar disponibilidade.`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="h-11 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs sm:text-sm flex items-center justify-center transition whitespace-nowrap"
+                    >
+                      WhatsApp
+                    </a>
+                    <a
+                      href={`tel:${selectedDetailAcc.phone}`}
+                      className="h-11 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-xs sm:text-sm flex items-center justify-center transition whitespace-nowrap"
+                    >
+                      Ligar
+                    </a>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -1274,6 +1466,25 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                   placeholder="+258 84 123 4567"
                   className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-bold"
                 />
+              </div>
+              <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-2.5 space-y-1.5">
+                <button
+                  type="button"
+                  onClick={handleCaptureRegisterGps}
+                  className="w-full h-9 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition"
+                >
+                  <LocateFixed className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span>
+                    {regGpsCoords
+                      ? `GPS Captado (${regGpsCoords.lat.toFixed(4)}, ${regGpsCoords.lng.toFixed(4)})`
+                      : 'Capturar GPS do Estabelecimento'}
+                  </span>
+                </button>
+                {regGpsStatus && (
+                  <p className="text-[11px] text-emerald-800 font-medium text-center">
+                    {regGpsStatus}
+                  </p>
+                )}
               </div>
               <button
                 type="submit"

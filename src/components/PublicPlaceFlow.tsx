@@ -11,6 +11,7 @@ import {
   Landmark,
   LocateFixed,
   MapPin,
+  Navigation,
   PlusCircle,
   Search,
   Share2,
@@ -40,6 +41,14 @@ import {
 } from '../services/mozfacilService';
 import { validateMandatoryLegalConsent } from '../utils/consentValidation';
 import { TermsAndPrivacyConsent } from './TermsAndPrivacyConsent';
+import {
+  RESEARCHER_REFERENCE_HUBS,
+  buildDirectionsUrl,
+  formatDistanceFromResearcher,
+  haversineKm,
+  resolveMozambiqueCoords,
+  useSmartResearcherGps,
+} from '../utils/geoDistance';
 
 const SUPPORTED_IMAGE_MIME_TYPES = [
   'image/jpeg',
@@ -204,6 +213,18 @@ export const PublicPlaceInstructionsScreen: React.FC<PublicPlaceInstructionsScre
   const [selectedCategory, setSelectedCategory] = useState<PublicPlaceCategory | ''>('');
   const [copiedLink, setCopiedLink] = useState(false);
 
+  const {
+    gpsStatus,
+    gpsMessage,
+    setGpsMessage,
+    sortByNearest,
+    setSortByNearest,
+    selectedHubId,
+    selectManualHub,
+    activateGps,
+    researcherOrigin,
+  } = useSmartResearcherGps('maputo_polana');
+
   const provinces = useMemo(() => getProvinces(), []);
   const activeUid = currentUserId || auth.currentUser?.uid || '';
 
@@ -216,27 +237,58 @@ export const PublicPlaceInstructionsScreen: React.FC<PublicPlaceInstructionsScre
 
   const filteredPlaces = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return publicPlaces.filter((place) => {
-      if (place.publicationStatus !== 'published') return false;
-      if (selectedProvince && place.province !== selectedProvince) return false;
-      if (selectedCategory && place.placeCategory !== selectedCategory) return false;
-      if (!q) return true;
-      return (
-        place.placeName.toLowerCase().includes(q) ||
-        place.neighborhood.toLowerCase().includes(q) ||
-        place.locality.toLowerCase().includes(q) ||
-        place.district.toLowerCase().includes(q) ||
-        place.province.toLowerCase().includes(q) ||
-        (place.streetOrAvenue || '').toLowerCase().includes(q) ||
-        (place.nearestChapaStop || '').toLowerCase().includes(q) ||
-        (place.nearbyInstitutions || '').toLowerCase().includes(q) ||
-        (place.referenceDescription || '').toLowerCase().includes(q) ||
-        (PUBLIC_PLACE_CATEGORY_LABELS[place.placeCategory] || '')
-          .toLowerCase()
-          .includes(q)
-      );
-    });
-  }, [publicPlaces, searchQuery, selectedProvince, selectedCategory]);
+    const matched = publicPlaces
+      .filter((place) => {
+        if (place.publicationStatus !== 'published') return false;
+        if (selectedProvince && place.province !== selectedProvince) return false;
+        if (selectedCategory && place.placeCategory !== selectedCategory) return false;
+        if (!q) return true;
+        return (
+          place.placeName.toLowerCase().includes(q) ||
+          place.neighborhood.toLowerCase().includes(q) ||
+          place.locality.toLowerCase().includes(q) ||
+          place.district.toLowerCase().includes(q) ||
+          place.province.toLowerCase().includes(q) ||
+          (place.streetOrAvenue || '').toLowerCase().includes(q) ||
+          (place.nearestChapaStop || '').toLowerCase().includes(q) ||
+          (place.nearbyInstitutions || '').toLowerCase().includes(q) ||
+          (place.referenceDescription || '').toLowerCase().includes(q) ||
+          (PUBLIC_PLACE_CATEGORY_LABELS[place.placeCategory] || '')
+            .toLowerCase()
+            .includes(q)
+        );
+      })
+      .map((place) => {
+        const coords = resolveMozambiqueCoords({
+          latitude: place.latitude,
+          longitude: place.longitude,
+          hasGps: place.hasGps,
+          neighborhood: place.neighborhood,
+          district: place.district,
+          province: place.province,
+        });
+        const distanceKm = haversineKm(
+          researcherOrigin.lat,
+          researcherOrigin.lng,
+          coords.lat,
+          coords.lng
+        );
+        return { place, coords, distanceKm };
+      });
+
+    if (sortByNearest || researcherOrigin.isLiveGps) {
+      matched.sort((a, b) => a.distanceKm - b.distanceKm);
+    }
+
+    return matched;
+  }, [
+    publicPlaces,
+    searchQuery,
+    selectedProvince,
+    selectedCategory,
+    researcherOrigin,
+    sortByNearest,
+  ]);
 
   const handleCopyMozfacilLink = async () => {
     const url = typeof window !== 'undefined' ? window.location.origin : '';
@@ -545,48 +597,107 @@ export const PublicPlaceInstructionsScreen: React.FC<PublicPlaceInstructionsScre
           </button>
         </div>
 
-        {/* Search & Filters */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Procurar escola, hospital, bairro, paragem..."
-              className="w-full min-h-[48px] h-12 pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#F97316]"
-            />
+        {/* Search, GPS & Filters */}
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Procurar escola, hospital, bairro, paragem..."
+                className="w-full min-h-[48px] h-12 pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#F97316]"
+              />
+            </div>
+            <div>
+              <select
+                value={selectedCategory}
+                onChange={(e) => setSelectedCategory(e.target.value as PublicPlaceCategory | '')}
+                aria-label="Filtrar por categoria"
+                className="w-full min-h-[48px] h-12 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-800 font-semibold focus:outline-none focus:ring-2 focus:ring-[#F97316]"
+              >
+                <option value="">Todas as Categorias</option>
+                {ORDERED_PUBLIC_INSTITUTION_CATEGORIES.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <select
+                value={selectedProvince}
+                onChange={(e) => setSelectedProvince(e.target.value)}
+                aria-label="Filtrar por província"
+                className="w-full min-h-[48px] h-12 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-800 font-semibold focus:outline-none focus:ring-2 focus:ring-[#F97316]"
+              >
+                <option value="">Todas as Províncias</option>
+                {provinces.map((prov) => (
+                  <option key={prov} value={prov}>
+                    {prov}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-          <div>
-            <select
-              value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value as PublicPlaceCategory | '')}
-              aria-label="Filtrar por categoria"
-              className="w-full min-h-[48px] h-12 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-800 font-semibold focus:outline-none focus:ring-2 focus:ring-[#F97316]"
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (gpsStatus === 'active' && sortByNearest) {
+                  setSortByNearest(false);
+                  setGpsMessage(null);
+                } else {
+                  activateGps({ enableSort: true });
+                }
+              }}
+              className={`h-9 px-3 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition ${
+                gpsStatus === 'active' || sortByNearest
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+              }`}
             >
-              <option value="">Todas as Categorias</option>
-              {ORDERED_PUBLIC_INSTITUTION_CATEGORIES.map((cat) => (
-                <option key={cat.id} value={cat.id}>
-                  {cat.label}
+              <LocateFixed className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {gpsStatus === 'locating'
+                  ? 'A localizar...'
+                  : gpsStatus === 'active'
+                  ? 'GPS Ativo'
+                  : 'Usar meu GPS'}
+              </span>
+            </button>
+
+            <select
+              value={selectedHubId}
+              onChange={(e) => selectManualHub(e.target.value, true)}
+              aria-label="Ponto de partida do pesquisador"
+              className="flex-1 min-w-[180px] h-9 px-2.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-800"
+            >
+              {researcherOrigin.isLiveGps && (
+                <option value={selectedHubId}>📡 {researcherOrigin.label}</option>
+              )}
+              {RESEARCHER_REFERENCE_HUBS.map((hub) => (
+                <option key={hub.id} value={hub.id}>
+                  Partir de: {hub.label}
                 </option>
               ))}
             </select>
           </div>
-          <div>
-            <select
-              value={selectedProvince}
-              onChange={(e) => setSelectedProvince(e.target.value)}
-              aria-label="Filtrar por província"
-              className="w-full min-h-[48px] h-12 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-800 font-semibold focus:outline-none focus:ring-2 focus:ring-[#F97316]"
-            >
-              <option value="">Todas as Províncias</option>
-              {provinces.map((prov) => (
-                <option key={prov} value={prov}>
-                  {prov}
-                </option>
-              ))}
-            </select>
-          </div>
+
+          {gpsMessage && (
+            <div className="bg-emerald-50 text-emerald-900 px-3 py-1.5 rounded-xl border border-emerald-200 text-[11px] font-semibold flex items-center justify-between">
+              <span>{gpsMessage}</span>
+              <button
+                type="button"
+                onClick={() => setGpsMessage(null)}
+                className="font-bold ml-2 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+          )}
         </div>
 
         {filteredPlaces.length === 0 ? (
@@ -606,7 +717,7 @@ export const PublicPlaceInstructionsScreen: React.FC<PublicPlaceInstructionsScre
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-96 overflow-y-auto pr-0.5">
-            {filteredPlaces.map((place) => (
+            {filteredPlaces.map(({ place, coords, distanceKm }) => (
               <div
                 key={place.id}
                 className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white transition-colors flex gap-3 items-start"
@@ -615,6 +726,7 @@ export const PublicPlaceInstructionsScreen: React.FC<PublicPlaceInstructionsScre
                   <img
                     src={place.photoUrl}
                     alt={place.placeName}
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-16 h-16 rounded-lg object-cover border border-slate-200 shrink-0"
                   />
@@ -667,7 +779,18 @@ export const PublicPlaceInstructionsScreen: React.FC<PublicPlaceInstructionsScre
                     </p>
                   )}
 
-                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  {/* Distância em km + Rota + Secretaria */}
+                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200/70">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md tabular-nums">
+                      <Navigation className="w-3 h-3 text-emerald-600 shrink-0" />
+                      <span>
+                        {formatDistanceFromResearcher(
+                          distanceKm,
+                          researcherOrigin.isLiveGps,
+                          researcherOrigin.shortLabel
+                        )}
+                      </span>
+                    </span>
                     {place.secretaryPhone && (
                       <a
                         href={`tel:${place.secretaryPhone}`}
@@ -676,17 +799,15 @@ export const PublicPlaceInstructionsScreen: React.FC<PublicPlaceInstructionsScre
                         <span>Secretaria: {place.secretaryPhone}</span>
                       </a>
                     )}
-                    {place.hasGps && (
-                      <a
-                        href={`https://www.google.com/maps/search/?api=1&query=${place.latitude},${place.longitude}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#EA580C] hover:underline"
-                      >
-                        <MapPin className="w-3 h-3" />
-                        <span>Ver no Mapa</span>
-                      </a>
-                    )}
+                    <a
+                      href={buildDirectionsUrl(researcherOrigin, coords)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#EA580C] hover:underline"
+                    >
+                      <MapPin className="w-3 h-3" />
+                      <span>Rota</span>
+                    </a>
                   </div>
                 </div>
               </div>

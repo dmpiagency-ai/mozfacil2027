@@ -2,7 +2,6 @@ import React, { useState, useMemo } from 'react';
 import {
   Building2,
   Search,
-  Filter,
   MapPin,
   Phone,
   MessageCircle,
@@ -14,16 +13,25 @@ import {
   ChevronRight,
   SlidersHorizontal,
   X,
+  LocateFixed,
+  Navigation,
 } from 'lucide-react';
 import {
   CompanyCategory,
   CompanyEntityType,
   CompanyProfile,
   CompanyService,
-  OperationalState,
 } from '../types/mozfacil';
 import { getProvinces } from '../data/mozambiqueLocations';
 import { evaluateCompanySearchWithProductAvailability } from '../services/mozfacilService';
+import {
+  RESEARCHER_REFERENCE_HUBS,
+  buildDirectionsUrl,
+  formatDistanceFromResearcher,
+  haversineKm,
+  resolveMozambiqueCoords,
+  useSmartResearcherGps,
+} from '../utils/geoDistance';
 
 interface CompaniesDirectoryProps {
   companies: CompanyProfile[];
@@ -52,6 +60,18 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
   const [operationalFilter, setOperationalFilter] = useState<string>('all');
   const [showFilters, setShowFilters] = useState(false);
 
+  const {
+    gpsStatus,
+    gpsMessage,
+    setGpsMessage,
+    sortByNearest,
+    setSortByNearest,
+    selectedHubId,
+    selectManualHub,
+    activateGps,
+    researcherOrigin,
+  } = useSmartResearcherGps('maputo_polana');
+
   const entityTypeLabels: Record<CompanyEntityType, string> = {
     private_company: 'Empresa Privada',
     public_institution: 'Instituição Pública',
@@ -74,55 +94,91 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
       ? (selectedCatObj.normalizedName || (selectedCatObj.name || selectedCatObj.originalName).toLowerCase().trim())
       : '';
 
-    return companies.filter((c) => {
-      // Must be published in public directory
-      if (c.publicationStatus !== 'published') return false;
+    const matched = companies
+      .filter((c) => {
+        // Must be published in public directory
+        if (c.publicationStatus !== 'published') return false;
 
-      // Smart product-aware text search (excludes companies where searched product is marked OFF / unavailable)
-      if (searchTerm.trim()) {
-        const matchesSearch = evaluateCompanySearchWithProductAvailability({
-          company: c,
-          companyServices,
-          searchQuery: searchTerm,
-        });
-        if (!matchesSearch) return false;
-      }
+        // Smart product-aware text search (excludes companies where searched product is marked OFF / unavailable)
+        if (searchTerm.trim()) {
+          const matchesSearch = evaluateCompanySearchWithProductAvailability({
+            company: c,
+            companyServices,
+            searchQuery: searchTerm,
+          });
+          if (!matchesSearch) return false;
+        }
 
-      // Category filter
-      if (selectedCategory !== 'all') {
-        const matchesById = c.primaryCategoryId === selectedCategory;
-        const matchesByName =
-          selectedCatNorm.length > 0 &&
-          (c.primaryCategoryName || '').toLowerCase().trim() === selectedCatNorm;
-        if (!matchesById && !matchesByName) {
+        // Category filter
+        if (selectedCategory !== 'all') {
+          const matchesById = c.primaryCategoryId === selectedCategory;
+          const matchesByName =
+            selectedCatNorm.length > 0 &&
+            (c.primaryCategoryName || '').toLowerCase().trim() === selectedCatNorm;
+          if (!matchesById && !matchesByName) {
+            return false;
+          }
+        }
+
+        // Entity type filter
+        if (selectedEntityType !== 'all' && c.entityType !== selectedEntityType) {
           return false;
         }
-      }
 
-      // Entity type filter
-      if (selectedEntityType !== 'all' && c.entityType !== selectedEntityType) {
-        return false;
-      }
+        // Province filter
+        if (selectedProvince !== 'all' && c.province !== selectedProvince) {
+          return false;
+        }
 
-      // Province filter
-      if (selectedProvince !== 'all' && c.province !== selectedProvince) {
-        return false;
-      }
+        // Operational state
+        if (operationalFilter !== 'all' && c.operationalState !== operationalFilter) {
+          return false;
+        }
 
-      // Operational state
-      if (operationalFilter !== 'all' && c.operationalState !== operationalFilter) {
-        return false;
-      }
+        return true;
+      })
+      .map((c) => {
+        const coords = resolveMozambiqueCoords({
+          latitude: c.latitude,
+          longitude: c.longitude,
+          hasGps: c.hasGps,
+          neighborhood: c.neighborhood,
+          district: c.district,
+          province: c.province,
+        });
+        const distanceKm = haversineKm(
+          researcherOrigin.lat,
+          researcherOrigin.lng,
+          coords.lat,
+          coords.lng
+        );
+        return { company: c, coords, distanceKm };
+      });
 
-      return true;
-    });
-  }, [companies, companyServices, visibleCategories, searchTerm, selectedCategory, selectedEntityType, selectedProvince, operationalFilter]);
+    if (sortByNearest || researcherOrigin.isLiveGps) {
+      matched.sort((a, b) => a.distanceKm - b.distanceKm);
+    }
+
+    return matched;
+  }, [
+    companies,
+    companyServices,
+    visibleCategories,
+    searchTerm,
+    selectedCategory,
+    selectedEntityType,
+    selectedProvince,
+    operationalFilter,
+    researcherOrigin,
+    sortByNearest,
+  ]);
 
   const hasActiveFilters =
     selectedCategory !== 'all' ||
     selectedEntityType !== 'all' ||
     selectedProvince !== 'all' ||
     operationalFilter !== 'all' ||
+    sortByNearest ||
     Boolean(searchTerm.trim());
 
   const handleResetFilters = () => {
@@ -131,6 +187,17 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
     setSelectedEntityType('all');
     setSelectedProvince('all');
     setOperationalFilter('all');
+    setSortByNearest(false);
+    setGpsMessage(null);
+  };
+
+  const handleToggleGps = () => {
+    if (gpsStatus === 'active' && sortByNearest) {
+      setSortByNearest(false);
+      setGpsMessage(null);
+      return;
+    }
+    activateGps({ enableSort: true });
   };
 
   return (
@@ -189,6 +256,26 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
               </button>
             )}
           </div>
+
+          <button
+            type="button"
+            onClick={handleToggleGps}
+            className={`h-9 sm:h-10 px-3 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 transition-colors shrink-0 ${
+              gpsStatus === 'active' || sortByNearest
+                ? 'bg-emerald-500 border-emerald-400 text-white shadow-xs'
+                : 'bg-white/10 border-white/20 text-white hover:bg-white/20'
+            }`}
+          >
+            <LocateFixed className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">
+              {gpsStatus === 'locating'
+                ? 'A localizar...'
+                : gpsStatus === 'active'
+                ? 'GPS Ativo'
+                : 'Perto (GPS)'}
+            </span>
+            <span className="sm:hidden">GPS</span>
+          </button>
 
           <button
             type="button"
@@ -299,7 +386,7 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
 
         {/* Expandable Advanced Filter Panel */}
         {showFilters && (
-          <div className="pt-2 border-t border-white/15 grid grid-cols-2 gap-2 text-slate-900">
+          <div className="pt-2 border-t border-white/15 grid grid-cols-1 sm:grid-cols-3 gap-2 text-slate-900">
             <select
               value={selectedEntityType}
               onChange={(e) => setSelectedEntityType(e.target.value)}
@@ -322,6 +409,34 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
               <option value="on">Apenas Abertos (ON)</option>
               <option value="off">Fechados (OFF)</option>
             </select>
+
+            <select
+              value={selectedHubId}
+              onChange={(e) => selectManualHub(e.target.value, true)}
+              aria-label="Ponto de partida do pesquisador"
+              className="w-full h-8 px-2.5 rounded-lg bg-white text-[11px] font-semibold"
+            >
+              {researcherOrigin.isLiveGps && (
+                <option value={selectedHubId}>📡 {researcherOrigin.label}</option>
+              )}
+              {RESEARCHER_REFERENCE_HUBS.map((hub) => (
+                <option key={hub.id} value={hub.id}>
+                  Partir de: {hub.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {gpsMessage && (
+          <div className="bg-white/15 text-white px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center justify-between">
+            <span>{gpsMessage}</span>
+            <button
+              type="button"
+              onClick={() => setGpsMessage(null)}
+              className="font-bold ml-2 cursor-pointer"
+            >
+              ✕
+            </button>
           </div>
         )}
       </div>
@@ -404,7 +519,7 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
 
         {filteredCompanies.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-2.5 lg:gap-3.5">
-            {filteredCompanies.map((c) => {
+            {filteredCompanies.map(({ company: c, coords, distanceKm }) => {
               const cleanWhatsapp = (c.whatsapp || c.phone).replace(/\D/g, '');
               const cleanPhone = c.phone.replace(/[^\d+]/g, '');
 
@@ -424,6 +539,7 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
                         <img
                           src={c.logoUrl}
                           alt={c.tradeName || c.displayName}
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
                         />
@@ -495,6 +611,28 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
                         </div>
                       </div>
                     </div>
+                  </div>
+
+                  {/* Área Inferior: Distância em km a partir do pesquisador + Rota */}
+                  <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200/80 text-[11px]">
+                    <div className="flex items-center gap-1.5 font-extrabold text-slate-800 min-w-0">
+                      <Navigation className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span className="truncate tabular-nums">
+                        {formatDistanceFromResearcher(
+                          distanceKm,
+                          researcherOrigin.isLiveGps,
+                          researcherOrigin.shortLabel
+                        )}
+                      </span>
+                    </div>
+                    <a
+                      href={buildDirectionsUrl(researcherOrigin, coords)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-emerald-700 hover:underline font-extrabold shrink-0"
+                    >
+                      Rota
+                    </a>
                   </div>
 
                   {/* Action Buttons: WhatsApp, Call, View Profile */}
