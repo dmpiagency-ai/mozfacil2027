@@ -1,9 +1,20 @@
 import React, { useState, useMemo } from 'react';
-import { ArrowLeft, LocateFixed, Navigation } from 'lucide-react';
+import {
+  ArrowLeft,
+  Heart,
+  X,
+  MapPin,
+  ChevronLeft,
+  ChevronRight,
+  Navigation,
+  LocateFixed,
+} from 'lucide-react';
 import {
   RESEARCHER_REFERENCE_HUBS,
   buildDirectionsUrl,
+  detectHubFromSearchQuery,
   formatDistanceFromResearcher,
+  formatDistanceKm,
   haversineKm,
   resolveMozambiqueCoords,
   useSmartResearcherGps,
@@ -19,18 +30,22 @@ export interface RentACarVehicle {
   category: VehicleCategory;
   categoryLabel: string;
   city: string;
+  neighborhood: string;
   province: string;
+  lat?: number;
+  lng?: number;
   plateNumber: string;
   ownerName: string;
   ownerRating: number;
   vehicleRating: number;
   reviewsCount: number;
   seats: number;
-  transmission: string;
-  fuel: string;
+  transmission: 'Automático' | 'Manual';
+  fuel: 'Gasóleo' | 'Gasolina';
   withDriverAvailable: boolean;
   ratePerDay: number;
   verified: boolean;
+  isPremium?: boolean;
   tenure: string;
   phone: string;
   whatsapp: string;
@@ -52,6 +67,27 @@ interface RentACarModuleProps {
   onBackToExplore?: () => void;
 }
 
+const MOZAMBIQUE_PROVINCES = [
+  'Maputo Cidade',
+  'Maputo Província',
+  'Inhambane',
+  'Gaza',
+  'Sofala',
+  'Nampula',
+  'Tete',
+  'Zambézia',
+  'Manica',
+  'Cabo Delgado',
+  'Niassa',
+];
+
+const CATEGORY_LABELS: Record<VehicleCategory, string> = {
+  '4x4': '4x4 Todo-o-Terreno',
+  suv: 'SUV Executivo',
+  carrinha: 'Pickups & Carrinhas',
+  economico: 'Económicos / Sedans',
+};
+
 const INITIAL_VEHICLES: RentACarVehicle[] = [
   {
     id: 'car-1',
@@ -60,7 +96,10 @@ const INITIAL_VEHICLES: RentACarVehicle[] = [
     category: '4x4',
     categoryLabel: '4x4 Todo-o-Terreno',
     city: 'Maputo',
+    neighborhood: 'Polana Cimento',
     province: 'Maputo Cidade',
+    lat: -25.9685,
+    lng: 32.5932,
     plateNumber: 'AKZ-842-MC',
     ownerName: 'Frota Índico Executiva',
     ownerRating: 4.9,
@@ -72,17 +111,19 @@ const INITIAL_VEHICLES: RentACarVehicle[] = [
     withDriverAvailable: true,
     ratePerDay: 6500,
     verified: true,
-    tenure: 'Membro há 1 ano',
+    isPremium: true,
+    tenure: 'Na plataforma há 2 anos',
     phone: '+258 84 310 8899',
     whatsapp: '258843108899',
     description:
       'Pickup 4x4 cabine dupla equipada para viagens interprovinciais, obras e turismo costeiro (Ponta do Ouro, Bilene, Vilankulo). Ar condicionado dual-zone e seguro contra todos os riscos.',
     photo:
-      'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=900&q=80',
+      'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=1000&q=85',
     photos: [
-      'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=900&q=80',
-      'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=900&q=80',
-      'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=900&q=80',
+      'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=1000&q=85',
     ],
   },
   {
@@ -90,9 +131,12 @@ const INITIAL_VEHICLES: RentACarVehicle[] = [
     model: 'Toyota Prado TXL Land Cruiser',
     brand: 'Toyota',
     category: 'suv',
-    categoryLabel: 'SUV Familiar',
+    categoryLabel: 'SUV Executivo',
     city: 'Maputo',
+    neighborhood: 'Sommerschield',
     province: 'Maputo Cidade',
+    lat: -25.9553,
+    lng: 32.5966,
     plateNumber: 'ALH-120-MC',
     ownerName: 'Maputo VIP Motors',
     ownerRating: 4.8,
@@ -104,16 +148,19 @@ const INITIAL_VEHICLES: RentACarVehicle[] = [
     withDriverAvailable: true,
     ratePerDay: 8500,
     verified: true,
-    tenure: 'Membro há 9 meses',
+    isPremium: true,
+    tenure: 'Na plataforma há 1 ano',
     phone: '+258 82 400 7711',
     whatsapp: '258824007711',
     description:
       'SUV executivo de 7 lugares com interior em couro, ideal para delegações, eventos diplomáticos e viagens familiares com máximo conforto.',
     photo:
-      'https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=900&q=80',
+      'https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=1000&q=85',
     photos: [
-      'https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=900&q=80',
-      'https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=900&q=80',
+      'https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=1000&q=85',
     ],
   },
   {
@@ -123,7 +170,10 @@ const INITIAL_VEHICLES: RentACarVehicle[] = [
     category: 'economico',
     categoryLabel: 'Económicos / Sedans',
     city: 'Beira',
+    neighborhood: 'Ponta Gêa',
     province: 'Sofala',
+    lat: -19.8465,
+    lng: 34.8435,
     plateNumber: 'AFI-509-SF',
     ownerName: 'Auto Beira Aluguer',
     ownerRating: 4.6,
@@ -135,15 +185,18 @@ const INITIAL_VEHICLES: RentACarVehicle[] = [
     withDriverAvailable: false,
     ratePerDay: 2500,
     verified: true,
-    tenure: 'Membro há 8 meses',
+    isPremium: false,
+    tenure: 'Na plataforma há 1 ano',
     phone: '+258 86 910 2233',
     whatsapp: '258869102233',
     description:
       'Viatura super económica para deslocações urbanas na cidade da Beira e arredores. Baixo consumo de combustível e ar condicionado gelado.',
     photo:
-      'https://images.unsplash.com/photo-1541899481282-d53bffe3c35d?auto=format&fit=crop&w=900&q=80',
+      'https://images.unsplash.com/photo-1541899481282-d53bffe3c35d?auto=format&fit=crop&w=1000&q=85',
     photos: [
-      'https://images.unsplash.com/photo-1541899481282-d53bffe3c35d?auto=format&fit=crop&w=900&q=80',
+      'https://images.unsplash.com/photo-1541899481282-d53bffe3c35d?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=1000&q=85',
     ],
   },
   {
@@ -153,7 +206,10 @@ const INITIAL_VEHICLES: RentACarVehicle[] = [
     category: '4x4',
     categoryLabel: '4x4 Todo-o-Terreno',
     city: 'Vilankulo',
+    neighborhood: 'Praia do Tofo',
     province: 'Inhambane',
+    lat: -23.8569,
+    lng: 35.5453,
     plateNumber: 'AJM-901-IB',
     ownerName: 'Bazaruto Safari Rent',
     ownerRating: 4.9,
@@ -165,34 +221,174 @@ const INITIAL_VEHICLES: RentACarVehicle[] = [
     withDriverAvailable: true,
     ratePerDay: 6000,
     verified: true,
-    tenure: 'Membro há 1 ano',
+    isPremium: true,
+    tenure: 'Na plataforma há 2 anos',
     phone: '+258 84 702 1190',
     whatsapp: '258847021190',
     description:
       'Preparada para areia e estradas costeiras de Inhambane, Tofo e Vilankulo. Disponível em regime Self-Drive ou com motorista guia local.',
     photo:
-      'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=900&q=80',
+      'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1000&q=85',
     photos: [
-      'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=900&q=80',
+      'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=1000&q=85',
+    ],
+  },
+  {
+    id: 'car-5',
+    model: 'Nissan Navara PRO-4X Cabine Dupla',
+    brand: 'Nissan',
+    category: 'carrinha',
+    categoryLabel: 'Pickups & Carrinhas',
+    city: 'Matola',
+    neighborhood: 'Matola A',
+    province: 'Maputo Província',
+    lat: -25.9645,
+    lng: 32.4612,
+    plateNumber: 'AMM-310-MP',
+    ownerName: 'Matola Frota Logística',
+    ownerRating: 4.8,
+    vehicleRating: 4.8,
+    reviewsCount: 27,
+    seats: 5,
+    transmission: 'Automático',
+    fuel: 'Gasóleo',
+    withDriverAvailable: true,
+    ratePerDay: 5200,
+    verified: true,
+    isPremium: false,
+    tenure: 'Na plataforma há 1 ano',
+    phone: '+258 84 550 3210',
+    whatsapp: '258845503210',
+    description:
+      'Carrinha robusta e confortável na Cidade da Matola, pronta para trabalho, transporte executivo e viagens familiares.',
+    photo:
+      'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=1000&q=85',
+    photos: [
+      'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1000&q=85',
+    ],
+  },
+  {
+    id: 'car-6',
+    model: 'Toyota Fortuner 2.8 GD-6',
+    brand: 'Toyota',
+    category: 'suv',
+    categoryLabel: 'SUV Executivo',
+    city: 'Nampula',
+    neighborhood: 'Muahivire',
+    province: 'Nampula',
+    lat: -15.1135,
+    lng: 39.2695,
+    plateNumber: 'ANP-704-NP',
+    ownerName: 'Norte Rent-a-Car',
+    ownerRating: 4.9,
+    vehicleRating: 4.9,
+    reviewsCount: 21,
+    seats: 7,
+    transmission: 'Automático',
+    fuel: 'Gasóleo',
+    withDriverAvailable: true,
+    ratePerDay: 7200,
+    verified: true,
+    isPremium: true,
+    tenure: 'Na plataforma há 2 anos',
+    phone: '+258 84 820 4410',
+    whatsapp: '258848204410',
+    description:
+      'SUV de 7 lugares disponível no centro de Nampula e corredor de Nacala, com motorista opcional e assistência 24 horas.',
+    photo:
+      'https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=1000&q=85',
+    photos: [
+      'https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1541899481282-d53bffe3c35d?auto=format&fit=crop&w=1000&q=85',
+    ],
+  },
+  {
+    id: 'car-7',
+    model: 'Mitsubishi Triton L200 4x4',
+    brand: 'Mitsubishi',
+    category: '4x4',
+    categoryLabel: '4x4 Todo-o-Terreno',
+    city: 'Pemba',
+    neighborhood: 'Wimbe',
+    province: 'Cabo Delgado',
+    lat: -12.9695,
+    lng: 40.5485,
+    plateNumber: 'ACD-218-CD',
+    ownerName: 'Wimbe Motors Lda',
+    ownerRating: 4.8,
+    vehicleRating: 4.8,
+    reviewsCount: 16,
+    seats: 5,
+    transmission: 'Manual',
+    fuel: 'Gasóleo',
+    withDriverAvailable: true,
+    ratePerDay: 5900,
+    verified: true,
+    isPremium: false,
+    tenure: 'Na plataforma há 1 ano',
+    phone: '+258 84 912 3300',
+    whatsapp: '258849123300',
+    description:
+      '4x4 preparada para projetos, turismo e deslocações em Pemba e Cabo Delgado, com manutenção certificada.',
+    photo:
+      'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=1000&q=85',
+    photos: [
+      'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1000&q=85',
+    ],
+  },
+  {
+    id: 'car-8',
+    model: 'Honda Fit / Sedan Económico',
+    brand: 'Honda',
+    category: 'economico',
+    categoryLabel: 'Económicos / Sedans',
+    city: 'Maputo',
+    neighborhood: 'Alto Maé',
+    province: 'Maputo Cidade',
+    lat: -25.9665,
+    lng: 32.567,
+    plateNumber: 'ALC-409-MC',
+    ownerName: 'Maputo City Drive',
+    ownerRating: 4.7,
+    vehicleRating: 4.7,
+    reviewsCount: 29,
+    seats: 5,
+    transmission: 'Automático',
+    fuel: 'Gasolina',
+    withDriverAvailable: true,
+    ratePerDay: 2200,
+    verified: true,
+    isPremium: false,
+    tenure: 'Na plataforma há 2 anos',
+    phone: '+258 84 611 9080',
+    whatsapp: '258846119080',
+    description:
+      'Compacto, ágil e muito económico para circular em Maputo e Matola, com ar condicionado e entrega rápida.',
+    photo:
+      'https://images.unsplash.com/photo-1541899481282-d53bffe3c35d?auto=format&fit=crop&w=1000&q=85',
+    photos: [
+      'https://images.unsplash.com/photo-1541899481282-d53bffe3c35d?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=1000&q=85',
     ],
   },
 ];
 
-const CATEGORY_LABELS: Record<VehicleCategory, string> = {
-  '4x4': '4x4 Todo-o-Terreno',
-  suv: 'SUV Familiar',
-  carrinha: 'Pickups & Carrinhas',
-  economico: 'Económicos / Sedans',
-};
-
-const ANGLE_LABELS = ['Frente', 'Lateral', 'Traseira', 'Interior', 'Bagageira'];
-
 export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore }) => {
   const [vehicles, setVehicles] = useState<RentACarVehicle[]>(INITIAL_VEHICLES);
   const [searchQuery, setSearchQuery] = useState('');
-  const [cityFilter, setCityFilter] = useState<string>('all');
   const [provinceFilter, setProvinceFilter] = useState<string>('all');
-  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | VehicleCategory>('all');
+  const [maxRadiusKm, setMaxRadiusKm] = useState<'all' | 5 | 15 | 50>('all');
+  const [onlyWithDriver, setOnlyWithDriver] = useState(false);
+  const [onlyAutomatic, setOnlyAutomatic] = useState(false);
+  const [sortCheap, setSortCheap] = useState(false);
+  const [savedIds, setSavedIds] = useState<string[]>([]);
 
   const {
     gpsStatus,
@@ -222,6 +418,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
   const [renterFullName, setRenterFullName] = useState('');
   const [renterBiNumber, setRenterBiNumber] = useState('');
   const [renterPhone, setRenterPhone] = useState('');
+  const [renterError, setRenterError] = useState<string | null>(null);
   const [pendingContact, setPendingContact] = useState<{
     car: RentACarVehicle;
     type: 'call' | 'whatsapp';
@@ -232,63 +429,161 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
   const [newCarModel, setNewCarModel] = useState('');
   const [newCarCategory, setNewCarCategory] = useState<VehicleCategory>('4x4');
   const [newCarProvince, setNewCarProvince] = useState('Maputo Cidade');
+  const [newCarNeighborhood, setNewCarNeighborhood] = useState('');
   const [newCarRate, setNewCarRate] = useState('4500');
   const [newCarPlate, setNewCarPlate] = useState('');
   const [newCarWhatsapp, setNewCarWhatsapp] = useState('');
+  const [newCarGpsCoords, setNewCarGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [newCarGpsStatus, setNewCarGpsStatus] = useState<string | null>(null);
+
+  const toggleCategory = (cat: VehicleCategory) => {
+    setCategoryFilter((prev) => (prev === cat ? 'all' : cat));
+  };
+
+  const toggleSave = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setSavedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleToggleNearMeGps = () => {
+    activateGps({ enableSort: true });
+  };
+
+  const handleSelectStartingHub = (newHubId: string) => {
+    selectManualHub(newHubId, true);
+    const hub = RESEARCHER_REFERENCE_HUBS.find((h) => h.id === newHubId);
+    if (hub && provinceFilter !== 'all' && provinceFilter !== hub.province) {
+      setProvinceFilter(hub.province);
+    }
+  };
+
+  const handleProvinceChange = (newProvince: string) => {
+    setProvinceFilter(newProvince);
+    if (newProvince !== 'all') {
+      syncHubWithProvince(newProvince, true);
+    }
+  };
+
+  const handleSelectRadius = (radius: 'all' | 5 | 15 | 50) => {
+    setMaxRadiusKm(radius);
+    setSortByNearest(true);
+    if (
+      radius !== 'all' &&
+      provinceFilter !== 'all' &&
+      provinceFilter !== researcherOrigin.province
+    ) {
+      setProvinceFilter('all');
+    }
+  };
+
+  const resetAllFilters = () => {
+    setSearchQuery('');
+    setProvinceFilter('all');
+    setCategoryFilter('all');
+    setMaxRadiusKm('all');
+    setOnlyWithDriver(false);
+    setOnlyAutomatic(false);
+    setSortCheap(false);
+    setSortByNearest(true);
+    setGpsMessage(null);
+  };
+
+  const detectedSearchHub = useMemo(
+    () => detectHubFromSearchQuery(searchQuery),
+    [searchQuery]
+  );
 
   const filteredVehicles = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    const matched = vehicles
-      .filter((car) => {
-        if (provinceFilter !== 'all' && car.province !== provinceFilter) return false;
-        if (cityFilter !== 'all' && car.city !== cityFilter) return false;
-        if (categoryFilter !== 'all' && car.category !== categoryFilter) return false;
-        if (q) {
-          const hay =
-            `${car.model} ${car.brand} ${car.city} ${car.province} ${car.description}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
+    const effectiveOrigin =
+      q && detectedSearchHub
+        ? { lat: detectedSearchHub.lat, lng: detectedSearchHub.lng }
+        : { lat: researcherOrigin.lat, lng: researcherOrigin.lng };
+
+    const list = vehicles
       .map((car) => {
         const coords = resolveMozambiqueCoords({
+          lat: car.lat,
+          lng: car.lng,
+          neighborhood: car.neighborhood,
           city: car.city,
           province: car.province,
         });
         const distanceKm = haversineKm(
-          researcherOrigin.lat,
-          researcherOrigin.lng,
+          effectiveOrigin.lat,
+          effectiveOrigin.lng,
           coords.lat,
           coords.lng
         );
-        return { car, coords, distanceKm };
+        return {
+          ...car,
+          lat: coords.lat,
+          lng: coords.lng,
+          distanceKm,
+        };
+      })
+      .filter((car) => {
+        if (provinceFilter !== 'all' && car.province !== provinceFilter) return false;
+        if (categoryFilter !== 'all' && car.category !== categoryFilter) return false;
+        if (onlyWithDriver && !car.withDriverAvailable) return false;
+        if (onlyAutomatic && car.transmission !== 'Automático') return false;
+        if (maxRadiusKm !== 'all' && car.distanceKm > maxRadiusKm) return false;
+        if (q) {
+          const hay =
+            `${car.model} ${car.brand} ${car.neighborhood} ${car.city} ${car.province} ${car.categoryLabel} ${car.description}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
       });
 
-    if (sortByNearest || researcherOrigin.isLiveGps) {
-      matched.sort((a, b) => a.distanceKm - b.distanceKm);
-    }
+    list.sort((a, b) => {
+      if (sortCheap) return a.ratePerDay - b.ratePerDay;
+      if (sortByNearest || researcherOrigin.isLiveGps) {
+        return a.distanceKm - b.distanceKm;
+      }
+      if (a.isPremium && !b.isPremium) return -1;
+      if (!a.isPremium && b.isPremium) return 1;
+      return a.distanceKm - b.distanceKm;
+    });
 
-    return matched;
-  }, [vehicles, searchQuery, cityFilter, provinceFilter, categoryFilter, researcherOrigin, sortByNearest]);
+    return list;
+  }, [
+    vehicles,
+    searchQuery,
+    detectedSearchHub,
+    provinceFilter,
+    categoryFilter,
+    onlyWithDriver,
+    onlyAutomatic,
+    maxRadiusKm,
+    sortCheap,
+    sortByNearest,
+    researcherOrigin,
+  ]);
+
+  const closestDistanceLabel = useMemo(() => {
+    if (filteredVehicles.length === 0) return null;
+    const minKm = Math.min(...filteredVehicles.map((v) => v.distanceKm));
+    return formatDistanceKm(minKm);
+  }, [filteredVehicles]);
 
   const executeContact = (
     car: RentACarVehicle,
     type: 'call' | 'whatsapp',
-    renter: VerifiedRenterProfile
+    renter?: VerifiedRenterProfile | null
   ) => {
     if (type === 'call') {
       window.location.href = `tel:${car.phone.replace(/\s+/g, '')}`;
     } else {
-      const modeText =
-        renter.mode === 'with_driver'
-          ? 'Com Motorista Profissional'
-          : `Condução Própria (Carta Nº ${renter.license})`;
+      const renterBlock = renter
+        ? `\n• Locatário Verificado: *${renter.name}* (${renter.code})\n• Modalidade: *${
+            renter.mode === 'with_driver'
+              ? 'Com Motorista'
+              : `Condução Própria (Carta ${renter.license})`
+          }*`
+        : '';
       const msg = encodeURIComponent(
-        `Olá! Vi a viatura *${car.model}* (${car.city}) no Rent-a-Car Moçambique.\n` +
-          `• Locatário Verificado: *${renter.name}*\n` +
-          `• Código de Segurança: *${renter.code}*\n` +
-          `• Modalidade: *${modeText}*\n` +
-          `Gostaria de confirmar disponibilidade para aluguer.`
+        `Olá! Vi a viatura *${car.model}* (${car.neighborhood}, ${car.city}) no Rent-a-Car Moçambique.${renterBlock}\nGostaria de confirmar disponibilidade para aluguer.`
       );
       const link = document.createElement('a');
       link.href = `https://wa.me/${car.whatsapp}?text=${msg}`;
@@ -306,11 +601,6 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
     e?: React.MouseEvent
   ) => {
     if (e) e.stopPropagation();
-    if (!verifiedRenter) {
-      setPendingContact({ car, type });
-      setShowRenterVerifyModal(true);
-      return;
-    }
     executeContact(car, type, verifiedRenter);
   };
 
@@ -325,8 +615,23 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
     const bi = renterBiNumber.trim().toUpperCase();
     const phone = renterPhone.trim();
     const license = renterLicenseNumber.trim().toUpperCase();
-    if (!name || !bi || !phone) return;
-    if (rentalMode === 'self_drive' && !license) return;
+
+    if (name.length < 3) {
+      setRenterError('Informe o seu nome completo conforme no BI.');
+      return;
+    }
+    if (bi.length < 6) {
+      setRenterError('Informe um número de Bilhete de Identidade válido.');
+      return;
+    }
+    if (phone.replace(/\D/g, '').length < 8) {
+      setRenterError('Informe um número de telemóvel válido.');
+      return;
+    }
+    if (rentalMode === 'self_drive' && license.length < 4) {
+      setRenterError('Para Condução Própria, informe o número da Carta de Condução.');
+      return;
+    }
 
     const createdRenter: VerifiedRenterProfile = {
       name,
@@ -338,6 +643,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
     };
 
     setVerifiedRenter(createdRenter);
+    setRenterError(null);
     setShowRenterVerifyModal(false);
 
     if (pendingContact) {
@@ -347,60 +653,104 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
     }
   };
 
+  const handleCaptureOwnerGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setNewCarGpsStatus('GPS indisponível. Será usada a zona selecionada.');
+      return;
+    }
+    setNewCarGpsStatus('A captar GPS...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setNewCarGpsCoords({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        });
+        setNewCarGpsStatus(
+          `GPS captado (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`
+        );
+      },
+      () => {
+        setNewCarGpsStatus('Sem sinal GPS agora. Usaremos coordenadas do bairro/província.');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
   const handleSubmitNewVehicle = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCarModel.trim() || !newCarPlate.trim() || !newCarWhatsapp.trim()) return;
 
+    const cityName = newCarProvince.replace(' Cidade', '');
+    const neighborhoodName = newCarNeighborhood.trim() || cityName;
+    const resolvedCoords = resolveMozambiqueCoords({
+      lat: newCarGpsCoords?.lat,
+      lng: newCarGpsCoords?.lng,
+      neighborhood: neighborhoodName,
+      city: cityName,
+      province: newCarProvince,
+    });
+
+    const defaultPhoto =
+      'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1000&q=85';
+
     const createdCar: RentACarVehicle = {
       id: `car-${Date.now()}`,
       model: newCarModel.trim(),
-      brand: 'Viatura',
+      brand: newCarModel.trim().split(' ')[0] || 'Viatura',
       category: newCarCategory,
       categoryLabel: CATEGORY_LABELS[newCarCategory],
-      city: newCarProvince.replace(' Cidade', ''),
+      city: cityName,
+      neighborhood: neighborhoodName,
       province: newCarProvince,
+      lat: resolvedCoords.lat,
+      lng: resolvedCoords.lng,
       plateNumber: newCarPlate.trim().toUpperCase(),
       ownerName: 'Frota Verificada',
       ownerRating: 5.0,
       vehicleRating: 5.0,
       reviewsCount: 1,
-      seats: 5,
+      seats: newCarCategory === 'suv' ? 7 : 5,
       transmission: 'Automático',
       fuel: 'Gasóleo',
       withDriverAvailable: true,
       ratePerDay: Number(newCarRate) || 4000,
       verified: true,
+      isPremium: false,
       tenure: 'Novo na plataforma',
       phone: newCarWhatsapp.trim(),
       whatsapp: newCarWhatsapp.replace(/\D/g, ''),
       description: 'Viatura registada e verificada no módulo Rent-a-Car Moçambique.',
-      photo:
-        'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=900&q=80',
+      photo: defaultPhoto,
       photos: [
-        'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=900&q=80',
+        defaultPhoto,
+        'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=1000&q=85',
+        'https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=1000&q=85',
       ],
     };
 
     setVehicles((prev) => [createdCar, ...prev]);
     setShowOwnerModal(false);
     setNewCarModel('');
+    setNewCarNeighborhood('');
     setNewCarRate('4500');
     setNewCarPlate('');
     setNewCarWhatsapp('');
+    setNewCarGpsCoords(null);
+    setNewCarGpsStatus(null);
   };
 
-  const activePhotos =
-    activeVehicle && activeVehicle.photos && activeVehicle.photos.length > 0
+  const activePhotos = useMemo(() => {
+    if (!activeVehicle) return [];
+    return activeVehicle.photos && activeVehicle.photos.length > 0
       ? activeVehicle.photos
-      : activeVehicle
-      ? [activeVehicle.photo]
-      : [];
+      : [activeVehicle.photo];
+  }, [activeVehicle]);
 
   return (
-    <div className="relative bg-[#fafafa] text-[#171717] rounded-[28px] overflow-hidden shadow-xl border border-amber-500/20 max-w-5xl w-full mx-auto mb-6 pb-10 pt-2 sm:pt-3">
-      <div className="max-w-5xl mx-auto px-2.5 sm:px-4 space-y-3">
-        {/* 1. HERO BANNER COM VÍDEO EM LOOP: RENT-A-CAR MOÇAMBIQUE */}
-        <section className="relative rounded-2xl sm:rounded-3xl overflow-hidden shadow-xl border border-amber-500/25 bg-neutral-950 text-white aspect-[16/9] sm:aspect-auto sm:min-h-[210px] md:min-h-[230px]">
+    <div className="relative bg-[#fafafa] text-[#171717] rounded-[28px] overflow-hidden shadow-xl border border-amber-500/20 max-w-6xl w-full mx-auto mb-6 pb-10 pt-2 sm:pt-3">
+      <div className="max-w-6xl mx-auto px-3 sm:px-5 space-y-4">
+        {/* 1. HERO BANNER: RENT-A-CAR MOÇAMBIQUE */}
+        <section className="relative rounded-2xl sm:rounded-3xl overflow-hidden shadow-xl border border-amber-500/25 bg-neutral-950 text-white min-h-[225px] md:min-h-[245px] flex items-center">
           {/* Vídeo em Loop */}
           <video
             autoPlay
@@ -411,8 +761,8 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
             src="https://res.cloudinary.com/dwlfwnbt0/video/upload/v1791544196/Create_Motion_Loop_Animation_20261009130823_m3huz5.mp4"
           />
 
-          {/* Gradiente lateral esquerdo para contraste perfeito do texto */}
-          <div className="absolute inset-0 z-10 bg-gradient-to-r from-black/85 via-black/45 to-transparent pointer-events-none" />
+          {/* Gradiente lateral esquerdo */}
+          <div className="absolute inset-0 z-10 bg-gradient-to-r from-black/90 via-black/65 to-transparent pointer-events-none" />
 
           {/* Botão Voltar ao Explore no Canto Superior Direito */}
           {onBackToExplore && (
@@ -428,157 +778,328 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
           )}
 
           {/* Conteúdo Esquerdo */}
-          <div className="relative z-20 p-3.5 sm:p-6 flex flex-col justify-center items-start text-left h-full max-w-[85%] sm:max-w-lg gap-1.5">
-            {/* Contador de Visitas */}
+          <div className="relative z-20 p-4 sm:p-6 pr-12 sm:pr-6 flex flex-col justify-center items-start text-left w-full sm:max-w-xl gap-1.5">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/20 text-white text-[10px] sm:text-[11px] font-bold">
               <span className="text-amber-300">👁️</span>
               <span>3.6k visitas</span>
             </div>
 
-            {/* Título */}
             <h1 className="text-base sm:text-xl md:text-2xl font-black tracking-tight leading-tight text-white drop-shadow-sm">
               <span>RENT-A-CAR </span>
               <span className="text-[#FACC15]">MOÇAMBIQUE</span>
             </h1>
 
-            {/* Subtítulo */}
-            <p className="text-white text-[10.5px] sm:text-xs md:text-sm font-medium leading-snug drop-shadow-xs">
-              A viatura certa para cada destino.
-              <br />
+            <p className="text-white/90 text-[11px] sm:text-xs md:text-sm font-medium leading-snug">
               Frotas e proprietários verificados.
+              <br />
+              Encontre a viatura ideal perto de si.
             </p>
 
-            {/* Botões de Ação */}
-            <div className="pt-1 flex items-center gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={() => setShowOwnerModal(true)}
-                className="h-7 sm:h-8 px-3 sm:px-3.5 bg-white text-orange-950 hover:bg-orange-50 active:scale-95 font-black text-[10.5px] sm:text-xs rounded-xl shadow-xs transition flex items-center gap-1 cursor-pointer"
-              >
-                <span className="text-orange-600 font-black">+</span>
-                <span>Anunciar Viatura</span>
-              </button>
+            {/* Ações & Quick Filters no Hero */}
+            <div className="pt-1.5 space-y-2 w-full">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowOwnerModal(true)}
+                  className="h-7 px-3 bg-white hover:bg-orange-50 active:scale-95 text-orange-950 font-black text-[10.5px] sm:text-[11px] rounded-lg shadow-xs transition inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span className="text-orange-600 font-black">+</span>
+                  <span>Anunciar Viatura</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setShowRenterVerifyModal(true)}
-                className="h-7 sm:h-8 px-3 bg-black/60 hover:bg-black/80 backdrop-blur-md border border-white/20 text-white font-extrabold text-[10.5px] sm:text-xs rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
-              >
-                <span className="text-amber-300">👤</span>
-                <span>
-                  {verifiedRenter
-                    ? `Locatário: ${verifiedRenter.name.split(' ')[0]} (${verifiedRenter.code})`
-                    : 'Registo de Locatário'}
-                </span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRenterError(null);
+                    setShowRenterVerifyModal(true);
+                  }}
+                  className="h-7 px-3 bg-black/60 hover:bg-black/80 active:scale-95 backdrop-blur-md border border-white/25 text-white font-extrabold text-[10.5px] sm:text-[11px] rounded-lg shadow-xs transition inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span className="text-amber-300">👤</span>
+                  <span>
+                    {verifiedRenter
+                      ? `Locatário: ${verifiedRenter.name.split(' ')[0]} ✓`
+                      : 'Registo de Locatário'}
+                  </span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 w-full">
+                <button
+                  type="button"
+                  onClick={() => toggleCategory('4x4')}
+                  className={
+                    categoryFilter === '4x4'
+                      ? 'h-7 px-2.5 rounded-lg text-[11px] font-black bg-[#FACC15] text-neutral-950 border border-amber-300 whitespace-nowrap shrink-0 cursor-pointer shadow-xs inline-flex items-center gap-1'
+                      : 'h-7 px-2.5 rounded-lg text-[11px] font-bold bg-white/15 hover:bg-white/25 text-white backdrop-blur-md border border-white/20 whitespace-nowrap shrink-0 cursor-pointer transition inline-flex items-center gap-1'
+                  }
+                >
+                  🚙 4x4
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleCategory('suv')}
+                  className={
+                    categoryFilter === 'suv'
+                      ? 'h-7 px-2.5 rounded-lg text-[11px] font-black bg-[#FACC15] text-neutral-950 border border-amber-300 whitespace-nowrap shrink-0 cursor-pointer shadow-xs inline-flex items-center gap-1'
+                      : 'h-7 px-2.5 rounded-lg text-[11px] font-bold bg-white/15 hover:bg-white/25 text-white backdrop-blur-md border border-white/20 whitespace-nowrap shrink-0 cursor-pointer transition inline-flex items-center gap-1'
+                  }
+                >
+                  🚘 SUV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleCategory('economico')}
+                  className={
+                    categoryFilter === 'economico'
+                      ? 'h-7 px-2.5 rounded-lg text-[11px] font-black bg-[#FACC15] text-neutral-950 border border-amber-300 whitespace-nowrap shrink-0 cursor-pointer shadow-xs inline-flex items-center gap-1'
+                      : 'h-7 px-2.5 rounded-lg text-[11px] font-bold bg-white/15 hover:bg-white/25 text-white backdrop-blur-md border border-white/20 whitespace-nowrap shrink-0 cursor-pointer transition inline-flex items-center gap-1'
+                  }
+                >
+                  🚗 Económicos
+                </button>
+              </div>
             </div>
           </div>
         </section>
 
-        {/* 2. BARRA STICKY DE PESQUISA E FILTROS */}
-        <section className="sticky top-2 z-20 bg-white/95 backdrop-blur-md p-2.5 sm:p-3.5 rounded-2xl sm:rounded-3xl border border-neutral-200/90 shadow-sm space-y-2">
-          {/* Linha 1: Pesquisa + Cidade */}
-          <div className="flex flex-col sm:flex-row gap-2">
-            <div className="relative flex-1">
-              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400 text-sm">
+        {/* 2. BARRA DE PESQUISA, LOCALIZAÇÃO GPS E FILTROS (DESIGN LIMPO IGUAL A ONDE DORMIR) */}
+        <section className="sm:sticky sm:top-2 z-20 bg-white/95 backdrop-blur-md p-3 sm:p-4 rounded-2xl sm:rounded-3xl border border-neutral-200/90 shadow-sm space-y-2.5">
+          {/* Linha 1: Pesquisa + Limpar */}
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1 min-w-0">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400 text-sm pointer-events-none">
                 🔍
               </span>
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Pesquisar viatura por modelo, marca, 4x4, cidade..."
-                className="w-full h-10 sm:h-11 pl-9 pr-3 bg-neutral-50 rounded-xl text-xs sm:text-sm text-neutral-800 placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-500 border border-neutral-200"
+                placeholder="Pesquisar viatura, marca, 4x4, bairro ou cidade..."
+                className="w-full h-10 pl-9 pr-3 bg-neutral-50 rounded-xl text-xs sm:text-sm text-neutral-800 placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-500 border border-neutral-200"
               />
             </div>
 
-            <div className="relative w-full sm:w-48 shrink-0">
-              <select
-                value={cityFilter}
-                onChange={(e) => setCityFilter(e.target.value)}
-                className="w-full h-10 sm:h-11 px-3 bg-neutral-50 rounded-xl text-xs sm:text-sm font-semibold text-neutral-800 border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-orange-500 cursor-pointer"
+            <button
+              type="button"
+              onClick={resetAllFilters}
+              className="h-10 px-3 rounded-xl border bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100 text-xs font-bold cursor-pointer shrink-0 inline-flex items-center gap-1 transition"
+              title="Limpar filtros"
+            >
+              <span>↺</span>
+              <span>Limpar</span>
+            </button>
+          </div>
+
+          {/* Bloco de Localização Inteligente (Partindo de + GPS + Raio) */}
+          <div className="bg-orange-50/50 border border-orange-200/80 rounded-xl p-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Navigation className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                <span className="text-[11px] font-bold text-orange-950 truncate">
+                  Partindo de
+                </span>
+                {closestDistanceLabel && (
+                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full bg-orange-100/80 text-orange-900 text-[10px] font-extrabold">
+                    Mais próxima a {closestDistanceLabel}
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleToggleNearMeGps}
+                className={
+                  gpsStatus === 'active' || sortByNearest
+                    ? 'h-7 px-2.5 rounded-lg border bg-orange-600 text-white border-orange-600 shadow-xs text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition'
+                    : 'h-7 px-2.5 rounded-lg border bg-white text-orange-900 border-orange-200 hover:bg-orange-100/70 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition'
+                }
               >
-                <option value="all">📍 Todas as Cidades</option>
-                <option value="Maputo">Maputo</option>
-                <option value="Matola">Matola</option>
-                <option value="Beira">Beira</option>
-                <option value="Vilankulo">Vilankulo</option>
-                <option value="Nampula">Nampula</option>
-                <option value="Pemba">Pemba</option>
-              </select>
+                <LocateFixed className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {gpsStatus === 'locating'
+                    ? 'A localizar...'
+                    : gpsStatus === 'active' || sortByNearest
+                    ? 'GPS Ativo'
+                    : 'Meu GPS'}
+                </span>
+              </button>
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+              <div className="sm:col-span-7">
+                <select
+                  value={selectedHubId}
+                  onChange={(e) => handleSelectStartingHub(e.target.value)}
+                  aria-label="Ponto de partida do pesquisador"
+                  className="w-full h-9 px-2.5 rounded-lg text-xs font-bold bg-white border border-orange-200 text-orange-950 focus:outline-none focus:ring-2 focus:ring-orange-500 cursor-pointer"
+                >
+                  {researcherOrigin.hasHardwareGpsFix && (
+                    <option value={selectedHubId}>
+                      📡 {researcherOrigin.label}
+                    </option>
+                  )}
+                  {RESEARCHER_REFERENCE_HUBS.map((hub) => (
+                    <option key={hub.id} value={hub.id}>
+                      {hub.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-5 grid grid-cols-4 gap-1.5">
+                {(['all', 5, 15, 50] as const).map((radius) => (
+                  <button
+                    key={String(radius)}
+                    type="button"
+                    onClick={() => handleSelectRadius(radius)}
+                    className={`h-9 px-1.5 rounded-lg text-[11px] font-bold border flex items-center justify-center whitespace-nowrap transition cursor-pointer ${
+                      maxRadiusKm === radius
+                        ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                        : 'bg-white text-neutral-700 border-orange-200/80 hover:bg-orange-50'
+                    }`}
+                  >
+                    {radius === 'all' ? 'Todos' : `≤ ${radius} km`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {detectedSearchHub && detectedSearchHub.id !== selectedHubId && (
+              <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-orange-950">
+                <span className="truncate">
+                  📍 A calcular distâncias na zona pesquisada (
+                  <strong>{detectedSearchHub.label}</strong>)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleSelectStartingHub(detectedSearchHub.id)}
+                  className="px-2 py-0.5 rounded-md bg-orange-600 text-white font-bold shrink-0 cursor-pointer"
+                >
+                  Fixar GPS aqui
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Linha 2: Província & Categoria */}
-          <div className="grid grid-cols-2 gap-2 pt-0.5">
+          <div className="grid grid-cols-2 gap-2">
             <select
               value={provinceFilter}
-              onChange={(e) => {
-                const prov = e.target.value;
-                setProvinceFilter(prov);
-                if (prov !== 'all') {
-                  syncHubWithProvince(prov, true);
-                }
-              }}
-              className="w-full h-9 px-3 rounded-xl text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-200/80 focus:outline-none focus:ring-2 focus:ring-orange-500 cursor-pointer"
+              onChange={(e) => handleProvinceChange(e.target.value)}
+              aria-label="Filtrar por província"
+              className="w-full h-10 px-2.5 rounded-xl text-xs font-bold bg-neutral-50 hover:bg-neutral-100 text-neutral-800 border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-orange-500 cursor-pointer"
             >
-              <option value="all">📍 Moçambique (Todas)</option>
-              <option value="Maputo Cidade">📍 Maputo Cidade</option>
-              <option value="Maputo Província">📍 Maputo Província</option>
-              <option value="Inhambane">📍 Inhambane</option>
-              <option value="Sofala">📍 Sofala</option>
-              <option value="Nampula">📍 Nampula</option>
-              <option value="Cabo Delgado">📍 Cabo Delgado</option>
+              <option value="all">📍 Província: Todas</option>
+              {MOZAMBIQUE_PROVINCES.map((prov) => (
+                <option key={prov} value={prov}>
+                  📍 {prov}
+                </option>
+              ))}
             </select>
 
             <select
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="w-full h-9 px-3 rounded-xl text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-200/80 focus:outline-none focus:ring-2 focus:ring-orange-500 cursor-pointer"
+              onChange={(e) =>
+                setCategoryFilter(e.target.value as 'all' | VehicleCategory)
+              }
+              aria-label="Filtrar por categoria de viatura"
+              className="w-full h-10 px-2.5 rounded-xl text-xs font-bold bg-neutral-50 hover:bg-neutral-100 text-neutral-800 border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-orange-500 cursor-pointer"
             >
-              <option value="all">🚗 Todas as Categorias</option>
-              <option value="4x4">4x4 Todo-o-Terreno</option>
-              <option value="suv">SUV Familiar</option>
-              <option value="carrinha">Pickups &amp; Carrinhas</option>
-              <option value="economico">Económicos / Sedans</option>
+              <option value="all">🚗 Categoria: Todas</option>
+              <option value="4x4">🚙 4x4 Todo-o-Terreno</option>
+              <option value="suv">🚘 SUV Executivo</option>
+              <option value="carrinha">🛻 Pickups &amp; Carrinhas</option>
+              <option value="economico">🚗 Económicos / Sedans</option>
             </select>
           </div>
-          {/* Linha 3: GPS e Ponto de Partida do Pesquisador */}
-          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+
+          {/* Linha 3: Chips Rápidos Organizados */}
+          <div className="pt-2 border-t border-neutral-100 grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
             <button
               type="button"
-              onClick={() => activateGps({ enableSort: true })}
-              className={`h-8 px-3 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition ${
-                gpsStatus === 'active' || sortByNearest
-                  ? 'bg-orange-600 text-white border-orange-600'
-                  : 'bg-orange-50 text-orange-900 border-orange-200 hover:bg-orange-100'
+              onClick={() => toggleCategory('4x4')}
+              className={`h-8.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                categoryFilter === '4x4'
+                  ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                  : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
               }`}
             >
-              <LocateFixed className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {gpsStatus === 'locating'
-                  ? 'A localizar...'
-                  : gpsStatus === 'active' || sortByNearest
-                  ? 'GPS Ativo'
-                  : 'Meu GPS'}
-              </span>
+              <span>🚙</span>
+              <span>4x4</span>
             </button>
-
-            <select
-              value={selectedHubId}
-              onChange={(e) => selectManualHub(e.target.value, true)}
-              aria-label="Ponto de partida do pesquisador"
-              className="flex-1 min-w-[180px] h-8 px-2.5 rounded-xl text-[11px] font-bold bg-neutral-100 text-neutral-800 border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-orange-500 cursor-pointer"
+            <button
+              type="button"
+              onClick={() => toggleCategory('suv')}
+              className={`h-8.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                categoryFilter === 'suv'
+                  ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                  : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
+              }`}
             >
-              {researcherOrigin.hasHardwareGpsFix && (
-                <option value={selectedHubId}>📡 {researcherOrigin.label}</option>
-              )}
-              {RESEARCHER_REFERENCE_HUBS.map((hub) => (
-                <option key={hub.id} value={hub.id}>
-                  Partir de: {hub.label}
-                </option>
-              ))}
-            </select>
+              <span>🚘</span>
+              <span>SUV Executivo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleCategory('carrinha')}
+              className={`h-8.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                categoryFilter === 'carrinha'
+                  ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                  : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
+              }`}
+            >
+              <span>🛻</span>
+              <span>Carrinhas</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleCategory('economico')}
+              className={`h-8.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                categoryFilter === 'economico'
+                  ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                  : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
+              }`}
+            >
+              <span>🚗</span>
+              <span>Económicos</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setOnlyWithDriver((prev) => !prev)}
+              className={`h-8.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                onlyWithDriver
+                  ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                  : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
+              }`}
+            >
+              <span>👨‍✈️</span>
+              <span>Com Motorista</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setOnlyAutomatic((prev) => !prev)}
+              className={`h-8.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                onlyAutomatic
+                  ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                  : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
+              }`}
+            >
+              <span>⚙️</span>
+              <span>Automático</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSortCheap((prev) => !prev)}
+              className={`col-span-2 sm:col-span-1 h-8.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center justify-center sm:justify-start gap-1.5 whitespace-nowrap transition cursor-pointer ${
+                sortCheap
+                  ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                  : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
+              }`}
+            >
+              <span>💰</span>
+              <span>Mais Baratos</span>
+            </button>
           </div>
 
           {gpsMessage && (
@@ -596,298 +1117,345 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
         </section>
 
         {/* CONTADOR DE VIATURAS */}
-        <div className="text-xs text-neutral-600 px-1 flex items-center justify-between">
+        <div className="flex items-center justify-between px-1 text-xs text-neutral-600">
           <span>
-            <strong className="text-neutral-900 font-bold">{filteredVehicles.length}</strong>{' '}
-            viaturas disponíveis
+            <strong className="text-neutral-900 font-black">
+              {filteredVehicles.length}
+            </strong>{' '}
+            viaturas encontradas
           </span>
           <span className="text-[11px] text-orange-700 font-bold">
-            Livrete &amp; Proprietário Verificados
+            Contacto direto com a frota
           </span>
         </div>
 
-        {/* 3. GRELHA DE VIATURAS */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4 items-stretch">
-          {filteredVehicles.map(({ car, coords, distanceKm }) => (
-            <div
-              key={car.id}
-              onClick={() => handleOpenVehicleDetail(car)}
-              className="bg-white rounded-3xl border border-neutral-200/90 overflow-hidden shadow-2xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between h-full group"
-            >
-              {/* Foto 16:10 */}
-              <div className="relative aspect-[16/10] sm:aspect-[16/9] bg-neutral-100 overflow-hidden shrink-0">
-                <img
-                  src={car.photo}
-                  alt={car.model}
-                  decoding="async"
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/20 pointer-events-none" />
+        {/* 3. GRELHA AMPLA E VISUAL DE VIATURAS (IMAGENS NÍTIDAS SEM TEXTO SOBREPOSTO) */}
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-1">
+          {filteredVehicles.length === 0 ? (
+            <div className="col-span-full bg-white rounded-3xl p-10 border border-neutral-200 text-center space-y-2">
+              <div className="text-3xl">🚗</div>
+              <h3 className="font-semibold text-base text-neutral-800">
+                Nenhuma viatura encontrada
+              </h3>
+              <p className="text-sm text-neutral-500">
+                Tente remover alguns filtros ou selecionar outra província.
+              </p>
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="mt-2 px-5 py-2.5 rounded-xl bg-orange-600 text-white text-xs font-semibold cursor-pointer"
+              >
+                Limpar Filtros
+              </button>
+            </div>
+          ) : (
+            filteredVehicles.map((car) => {
+              const isSaved = savedIds.includes(car.id);
 
-                {/* Top Badges */}
-                <div className="absolute top-2.5 left-2.5 flex gap-1.5 flex-wrap">
-                  <span className="text-[11px] font-extrabold bg-orange-600 text-white px-2.5 py-0.5 rounded-lg shadow-xs">
-                    {car.categoryLabel}
-                  </span>
-                  {car.verified && (
-                    <span className="text-[11px] font-bold bg-emerald-600 text-white px-2 py-0.5 rounded-lg shadow-xs">
-                      ✓ Verificado
-                    </span>
-                  )}
-                  {car.photos && car.photos.length > 1 && (
-                    <span className="text-[10px] font-extrabold bg-black/75 text-white px-2 py-0.5 rounded-lg">
-                      📷 {car.photos.length} fotos
-                    </span>
-                  )}
-                  <span className="text-[10px] font-black bg-black/75 text-white px-2 py-0.5 rounded-lg">
-                    ⭐ {car.vehicleRating.toFixed(1)} ({car.reviewsCount})
-                  </span>
-                </div>
+              return (
+                <article
+                  key={car.id}
+                  className="bg-white rounded-3xl border border-neutral-200/80 hover:border-neutral-300 transition-all overflow-hidden flex flex-col h-full group shadow-xs hover:shadow-lg"
+                >
+                  {/* Fotografia Grande Limpa (Zero Texto Sobreposto) */}
+                  <div
+                    onClick={() => handleOpenVehicleDetail(car)}
+                    className="relative h-68 sm:h-76 bg-neutral-900 overflow-hidden cursor-pointer shrink-0"
+                  >
+                    <img
+                      src={car.photo}
+                      alt={car.model}
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
+                    />
 
-                {/* Tarifa Diária */}
-                <div className="absolute bottom-2.5 right-2.5 bg-black/80 backdrop-blur-xs text-white px-2.5 py-0.5 rounded-lg text-xs font-extrabold shadow-sm">
-                  {car.ratePerDay.toLocaleString('pt-MZ')} MT / dia
-                </div>
-              </div>
-
-              {/* Corpo do Card */}
-              <div className="p-3.5 space-y-2.5 flex-1 flex flex-col justify-between">
-                <div>
-                  <h3 className="font-bold text-base text-neutral-900 leading-snug group-hover:text-orange-600 transition-colors line-clamp-1">
-                    {car.model}
-                  </h3>
-
-                  <div className="flex items-center gap-1.5 text-xs text-neutral-600 mt-1 flex-wrap">
-                    <span>
-                      📍 {car.city}, {car.province}
-                    </span>
-                    <span className="text-neutral-300">·</span>
-                    <span className="font-mono font-bold text-neutral-700 bg-neutral-100 px-1.5 py-0.5 rounded text-[10.5px]">
-                      {car.plateNumber}
-                    </span>
-                    <span className="text-neutral-300">·</span>
-                    <span className="text-neutral-500 text-[11px]">{car.tenure}</span>
-                  </div>
-
-                  {/* Proprietário & Nota do Operador */}
-                  <div className="mt-1.5 flex items-center justify-between gap-1 text-xs text-neutral-600">
-                    <span className="truncate">
-                      🛡️ Proprietário:{' '}
-                      <strong className="text-neutral-800">{car.ownerName}</strong>
-                    </span>
-                    <span className="shrink-0 bg-amber-50 text-amber-800 border border-amber-200/80 px-1.5 py-0.5 rounded-md text-[10px] font-bold">
-                      ⭐ {car.ownerRating.toFixed(1)} operador
-                    </span>
-                  </div>
-
-                  {/* 3 Especificações */}
-                  <div className="grid grid-cols-3 gap-1.5 mt-2.5 text-[11px] font-semibold text-neutral-700">
-                    <div className="bg-neutral-50 p-1.5 rounded-xl border border-neutral-200/80 text-center">
-                      👥 {car.seats} Lugares
-                    </div>
-                    <div className="bg-neutral-50 p-1.5 rounded-xl border border-neutral-200/80 text-center truncate">
-                      ⚙️ {car.transmission}
-                    </div>
-                    <div className="bg-neutral-50 p-1.5 rounded-xl border border-neutral-200/80 text-center truncate">
-                      ⛽ {car.fuel}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Distância do pesquisador & Rodapé com Ligar & WhatsApp */}
-                <div className="pt-2.5 mt-auto border-t border-neutral-100 space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="inline-flex items-center gap-1 font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg tabular-nums">
-                      <Navigation className="w-3 h-3 text-emerald-600 shrink-0" />
-                      <span>
-                        {formatDistanceFromResearcher(
-                          distanceKm,
-                          researcherOrigin.isLiveGps,
-                          researcherOrigin.shortLabel
-                        )}
-                      </span>
-                    </span>
-                    <a
-                      href={buildDirectionsUrl(researcherOrigin, coords)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      className="text-orange-700 font-extrabold hover:underline"
+                    {/* Apenas ícone de Favorito (Sem textos sobrepostos na foto) */}
+                    <button
+                      type="button"
+                      onClick={(e) => toggleSave(car.id, e)}
+                      aria-label={`Guardar ${car.model}`}
+                      className="absolute top-3.5 right-3.5 w-11 h-11 rounded-full bg-black/35 hover:bg-black/60 backdrop-blur-md text-white flex items-center justify-center cursor-pointer transition"
                     >
-                      Ver Rota
-                    </a>
+                      <Heart
+                        className={`w-5 h-5 ${
+                          isSaved ? 'fill-rose-500 text-rose-500' : 'text-white'
+                        }`}
+                      />
+                    </button>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-neutral-700">
-                      {car.withDriverAvailable ? 'Disponível com Motorista' : 'Self-Drive'}
-                    </span>
+                  {/* Miniaturas Nítidas de Pré-visualização Direta no Card */}
+                  {car.photos && car.photos.length > 1 && (
+                    <div className="grid grid-cols-3 gap-1.5 px-3 pt-3">
+                      {car.photos.slice(1, 4).map((thumbUrl, i) => (
+                        <button
+                          key={`${car.id}-thumb-${i}`}
+                          type="button"
+                          onClick={() => {
+                            setActiveVehicle(car);
+                            setActivePhotoIdx(i + 1);
+                          }}
+                          className="h-22 sm:h-26 rounded-2xl overflow-hidden bg-neutral-100 cursor-pointer group/thumb"
+                        >
+                          <img
+                            src={thumbUrl}
+                            alt={`${car.model} ${i + 2}`}
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform duration-300"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={(e) => initiateRentalContact(car, 'call', e)}
-                        className="h-9 px-2.5 rounded-xl bg-neutral-100 hover:bg-neutral-200 border border-neutral-200 text-neutral-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <span>📞</span>
-                        <span>Ligar</span>
-                      </button>
+                  {/* Área Inferior do Card: Modelo, Localização, Distância em km e Acção */}
+                  <div
+                    onClick={() => handleOpenVehicleDetail(car)}
+                    className="p-4 sm:p-5 flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <h3 className="font-bold text-neutral-900 text-lg leading-tight truncate">
+                        {car.model}
+                      </h3>
+                      <p className="text-xs text-neutral-500 truncate mt-0.5">
+                        {car.neighborhood}, {car.city} · {car.transmission} · {car.seats} lug.
+                      </p>
+                      <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                        <span
+                          className={`inline-flex items-center gap-1 text-[11px] font-extrabold px-2 py-0.5 rounded-lg ${
+                            researcherOrigin.isLiveGps
+                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                              : 'bg-neutral-100 text-neutral-700 border border-neutral-200/80'
+                          }`}
+                        >
+                          <Navigation className="w-3 h-3 text-emerald-600 shrink-0" />
+                          <span>
+                            {formatDistanceFromResearcher(
+                              car.distanceKm,
+                              researcherOrigin.isLiveGps,
+                              researcherOrigin.shortLabel
+                            )}
+                          </span>
+                        </span>
+                        <a
+                          href={buildDirectionsUrl(researcherOrigin, {
+                            lat: car.lat ?? -25.9685,
+                            lng: car.lng ?? 32.5832,
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-[11px] font-bold text-orange-700 hover:underline"
+                        >
+                          Rota
+                        </a>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 shrink-0">
+                      <div className="text-right">
+                        <span className="font-black text-base text-neutral-900">
+                          {car.ratePerDay.toLocaleString('pt-MZ')} MT
+                        </span>
+                        <span className="text-[11px] text-neutral-400 block">
+                          / dia
+                        </span>
+                      </div>
+
                       <button
                         type="button"
                         onClick={(e) => initiateRentalContact(car, 'whatsapp', e)}
-                        className="h-9 px-3 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                        className="h-10 px-4 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold flex items-center justify-center transition cursor-pointer"
                       >
-                        <span>💬</span>
-                        <span>WhatsApp</span>
+                        Alugar
                       </button>
                     </div>
                   </div>
-                </div>
-              </div>
-            </div>
-          ))}
+                </article>
+              );
+            })
+          )}
         </section>
       </div>
 
-      {/* 4. MODAL DE DETALHE DA VIATURA (GALERIA DE 5 FOTOS + REPUTAÇÃO) */}
+      {/* 4. MODAL DE DETALHE DA VIATURA (GALERIA INTERATIVA + ROTA GPS + CONTACTO) */}
       {activeVehicle && (
         <div
           role="dialog"
           aria-modal="true"
           onClick={() => setActiveVehicle(null)}
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-neutral-200 relative my-auto"
+            className="bg-white rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl border border-neutral-200 my-auto"
           >
-            <div className="bg-orange-600 text-white p-3.5 sm:p-4 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span>🚗</span>
-                <h3 className="font-extrabold text-base">Detalhes da Viatura</h3>
-              </div>
+            {/* Palco Principal da Foto com Setas */}
+            <div className="relative h-72 sm:h-96 bg-neutral-950 overflow-hidden">
+              <img
+                src={activePhotos[activePhotoIdx] || activeVehicle.photo}
+                alt={`${activeVehicle.model} - Foto ${activePhotoIdx + 1}`}
+                className="w-full h-full object-cover"
+              />
+
               <button
                 type="button"
                 onClick={() => setActiveVehicle(null)}
-                className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 text-white font-bold flex items-center justify-center cursor-pointer"
+                aria-label="Fechar detalhes"
+                className="absolute top-3.5 right-3.5 z-20 w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer transition"
               >
-                ✕
+                <X className="w-5 h-5" />
               </button>
+
+              {activePhotos.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActivePhotoIdx((prev) =>
+                        prev === 0 ? activePhotos.length - 1 : prev - 1
+                      )
+                    }
+                    aria-label="Foto anterior"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/45 hover:bg-black/75 text-white flex items-center justify-center cursor-pointer transition"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActivePhotoIdx((prev) =>
+                        prev === activePhotos.length - 1 ? 0 : prev + 1
+                      )
+                    }
+                    aria-label="Próxima foto"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/45 hover:bg-black/75 text-white flex items-center justify-center cursor-pointer transition"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </>
+              )}
             </div>
 
-            <div className="p-4 space-y-3.5 max-h-[80vh] overflow-y-auto">
-              <div className="space-y-2">
-                <div className="relative aspect-[16/10] rounded-2xl overflow-hidden bg-neutral-100 border border-neutral-200">
-                  <img
-                    src={activePhotos[activePhotoIdx] || activeVehicle.photo}
-                    alt={activeVehicle.model}
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute top-2.5 left-2.5 flex gap-1.5">
-                    <span className="text-xs font-bold bg-orange-600 text-white px-2 py-0.5 rounded-lg">
-                      {activeVehicle.categoryLabel}
-                    </span>
-                    <span className="text-[10px] font-extrabold bg-black/75 text-white px-2 py-0.5 rounded-lg">
-                      {activePhotoIdx + 1}/{activePhotos.length} •{' '}
-                      {ANGLE_LABELS[activePhotoIdx] || 'Foto'}
-                    </span>
-                  </div>
-                  <div className="absolute bottom-2.5 right-2.5 bg-black/80 text-white px-2.5 py-0.5 rounded-lg text-xs font-extrabold">
-                    {activeVehicle.ratePerDay.toLocaleString('pt-MZ')} MT / dia
-                  </div>
-                </div>
-
-                {activePhotos.length > 1 && (
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {activePhotos.map((url, idx) => (
-                      <button
-                        key={`${url}-${idx}`}
-                        type="button"
-                        onClick={() => setActivePhotoIdx(idx)}
-                        className={`relative aspect-[4/3] rounded-xl overflow-hidden border-2 cursor-pointer ${
-                          idx === activePhotoIdx
-                            ? 'border-orange-600'
-                            : 'border-neutral-200 opacity-60'
-                        }`}
-                      >
-                        <img
-                          src={url}
-                          alt={`${activeVehicle.model} ${idx + 1}`}
-                          className="w-full h-full object-cover"
-                        />
-                      </button>
-                    ))}
-                  </div>
-                )}
+            {/* Tira de Miniaturas */}
+            {activePhotos.length > 1 && (
+              <div className="px-4 pt-3 flex items-center gap-2 overflow-x-auto no-scrollbar">
+                {activePhotos.map((url, idx) => (
+                  <button
+                    key={`detail-thumb-${idx}`}
+                    type="button"
+                    onClick={() => setActivePhotoIdx(idx)}
+                    className={`relative w-20 h-14 rounded-xl overflow-hidden shrink-0 cursor-pointer border-2 transition ${
+                      idx === activePhotoIdx
+                        ? 'border-orange-600 scale-[1.02]'
+                        : 'border-transparent opacity-65 hover:opacity-100'
+                    }`}
+                  >
+                    <img
+                      src={url}
+                      alt={`Miniatura ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ))}
               </div>
+            )}
 
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <h2 className="text-base sm:text-lg font-black text-neutral-900">
+            {/* Corpo de Detalhes Limpo */}
+            <div className="p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-bold text-neutral-900">
                     {activeVehicle.model}
                   </h2>
-                  <span className="text-xs font-black text-amber-900 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg">
-                    ⭐ {activeVehicle.vehicleRating.toFixed(1)} ({activeVehicle.reviewsCount})
-                  </span>
+                  <p className="text-xs text-neutral-500 flex items-center gap-1 mt-1 flex-wrap">
+                    <MapPin className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                    <span>
+                      {activeVehicle.neighborhood}, {activeVehicle.city} ({activeVehicle.province})
+                    </span>
+                    <span>•</span>
+                    <strong className="text-emerald-700 font-extrabold">
+                      {formatDistanceFromResearcher(
+                        haversineKm(
+                          researcherOrigin.lat,
+                          researcherOrigin.lng,
+                          activeVehicle.lat ?? -25.9685,
+                          activeVehicle.lng ?? 32.5832
+                        ),
+                        researcherOrigin.isLiveGps,
+                        researcherOrigin.shortLabel
+                      )}
+                    </strong>
+                  </p>
                 </div>
-                <p className="text-xs text-neutral-600 mt-0.5">
-                  📍 {activeVehicle.city}, {activeVehicle.province} • Matrícula:{' '}
-                  <strong className="font-mono">{activeVehicle.plateNumber}</strong>
-                </p>
-              </div>
 
-              <div className="grid grid-cols-3 gap-2 text-xs font-semibold">
-                <div className="bg-neutral-50 p-2 rounded-xl border border-neutral-200 text-center">
-                  <span className="text-neutral-400 text-[10px] block">Lugares</span>
-                  <span className="text-neutral-900 font-extrabold">
-                    {activeVehicle.seats}
-                  </span>
-                </div>
-                <div className="bg-neutral-50 p-2 rounded-xl border border-neutral-200 text-center">
-                  <span className="text-neutral-400 text-[10px] block">Transmissão</span>
-                  <span className="text-neutral-900 font-extrabold">
-                    {activeVehicle.transmission}
-                  </span>
-                </div>
-                <div className="bg-neutral-50 p-2 rounded-xl border border-neutral-200 text-center">
-                  <span className="text-neutral-400 text-[10px] block">Combustível</span>
-                  <span className="text-neutral-900 font-extrabold">
-                    {activeVehicle.fuel}
-                  </span>
-                </div>
-              </div>
-
-              <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-1.5 text-xs">
-                <div className="flex items-center justify-between font-bold text-neutral-900">
-                  <span>🛡️ Proprietário: {activeVehicle.ownerName}</span>
-                  <span className="text-[10px] font-black uppercase text-emerald-700 bg-white px-2 py-0.5 rounded border border-emerald-200">
-                    Facial + BI Ativo
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-2 text-[11px] text-neutral-600 pt-1">
-                  <span>✓ Livrete Verificado (INATRO)</span>
-                  <span>✓ Título de Propriedade Válido</span>
+                <div className="text-right">
+                  <div className="text-2xl font-black text-orange-600">
+                    {activeVehicle.ratePerDay.toLocaleString('pt-MZ')} MT
+                  </div>
+                  <span className="text-[11px] text-neutral-400">por dia</span>
                 </div>
               </div>
 
-              <div className="p-3 rounded-2xl bg-neutral-50 border border-neutral-200 text-xs text-neutral-700 leading-relaxed">
+              <p className="text-sm text-neutral-600 leading-relaxed">
                 {activeVehicle.description}
+              </p>
+
+              {/* Especificações em Chips Limpos */}
+              <div className="flex flex-wrap gap-1.5">
+                <span className="px-3 py-1 rounded-full bg-neutral-100 text-neutral-700 text-xs font-medium">
+                  🚙 {activeVehicle.categoryLabel}
+                </span>
+                <span className="px-3 py-1 rounded-full bg-neutral-100 text-neutral-700 text-xs font-medium">
+                  👥 {activeVehicle.seats} Lugares
+                </span>
+                <span className="px-3 py-1 rounded-full bg-neutral-100 text-neutral-700 text-xs font-medium">
+                  ⚙️ {activeVehicle.transmission}
+                </span>
+                <span className="px-3 py-1 rounded-full bg-neutral-100 text-neutral-700 text-xs font-medium">
+                  ⛽ {activeVehicle.fuel}
+                </span>
+                <span className="px-3 py-1 rounded-full bg-neutral-100 text-neutral-700 text-xs font-medium">
+                  {activeVehicle.withDriverAvailable
+                    ? '👨‍✈️ Com Motorista ou Self-Drive'
+                    : '🔑 Condução Própria (Self-Drive)'}
+                </span>
+                <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold">
+                  ✓ {activeVehicle.ownerName} ({activeVehicle.plateNumber})
+                </span>
               </div>
 
-              <div className="flex items-center gap-2 pt-1">
+              {/* Ações Diretas: Rota GPS, Ligar e WhatsApp */}
+              <div className="pt-2 flex flex-wrap sm:flex-nowrap items-center gap-2.5">
+                <a
+                  href={buildDirectionsUrl(researcherOrigin, {
+                    lat: activeVehicle.lat ?? -25.9685,
+                    lng: activeVehicle.lng ?? 32.5832,
+                  })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-12 px-4 rounded-2xl bg-orange-50 hover:bg-orange-100 border border-orange-200 text-orange-900 font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                >
+                  <Navigation className="w-3.5 h-3.5 text-orange-600" />
+                  <span>Rota GPS</span>
+                </a>
+
                 <button
                   type="button"
                   onClick={(e) => initiateRentalContact(activeVehicle, 'call', e)}
-                  className="h-11 px-4 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-900 font-bold text-xs cursor-pointer"
+                  className="h-12 px-4 rounded-2xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-bold text-xs flex items-center justify-center transition cursor-pointer"
                 >
-                  📞 Ligar
+                  Ligar ({activeVehicle.phone})
                 </button>
+
                 <button
                   type="button"
                   onClick={(e) => initiateRentalContact(activeVehicle, 'whatsapp', e)}
-                  className="flex-1 h-11 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-black text-xs cursor-pointer"
+                  className="flex-1 h-12 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm flex items-center justify-center transition shadow-md cursor-pointer"
                 >
-                  💬 Solicitar Aluguer via WhatsApp
+                  Reservar via WhatsApp
                 </button>
               </div>
             </div>
@@ -895,7 +1463,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
         </div>
       )}
 
-      {/* 5. MODAL DE VERIFICAÇÃO DE LOCATÁRIO (BI + SELF-DRIVE vs COM MOTORISTA) */}
+      {/* 5. MODAL DE REGISTO DE LOCATÁRIO (FUNCIONAL E SEM BLOQUEIOS OCULTOS) */}
       {showRenterVerifyModal && (
         <div
           role="dialog"
@@ -907,19 +1475,14 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-neutral-200 my-auto"
           >
-            <div className="bg-gradient-to-r from-neutral-900 via-neutral-800 to-neutral-900 text-white p-4 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300">
-                  🛡️
-                </div>
-                <div>
-                  <h3 className="font-black text-sm sm:text-base">
-                    Verificação de Locatário (Rent-a-Car)
-                  </h3>
-                  <p className="text-[11px] text-neutral-300">
-                    Bilhete de Identidade (BI) &amp; Modalidade de Aluguer
-                  </p>
-                </div>
+            <div className="bg-neutral-900 text-white p-4 flex items-center justify-between">
+              <div>
+                <h3 className="font-black text-base">
+                  Registo de Locatário Verificado
+                </h3>
+                <p className="text-[11px] text-neutral-300">
+                  Identificação rápida para reserva de viaturas
+                </p>
               </div>
               <button
                 type="button"
@@ -932,139 +1495,43 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
 
             <form
               onSubmit={handleSubmitRenterVerification}
-              className="p-4 space-y-3.5 max-h-[78vh] overflow-y-auto"
+              className="p-4 space-y-3.5 max-h-[80vh] overflow-y-auto"
             >
-              {/* Modalidade: Condução Própria vs Com Motorista */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-extrabold text-neutral-800 block">
-                  Modalidade de Aluguer Desejada *
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setRentalMode('self_drive')}
-                    className={
-                      rentalMode === 'self_drive'
-                        ? 'p-2.5 rounded-2xl border text-left bg-orange-50/90 border-orange-500 ring-2 ring-orange-400/30 cursor-pointer'
-                        : 'p-2.5 rounded-2xl border text-left bg-neutral-50 border-neutral-200 cursor-pointer'
-                    }
-                  >
-                    <span className="font-extrabold text-xs text-neutral-900 block">
-                      🚗 Condução Própria
-                    </span>
-                    <span className="text-[10px] text-neutral-500 block">
-                      Carta de condução obrigatória
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRentalMode('with_driver')}
-                    className={
-                      rentalMode === 'with_driver'
-                        ? 'p-2.5 rounded-2xl border text-left bg-blue-50/90 border-blue-500 ring-2 ring-blue-400/30 cursor-pointer'
-                        : 'p-2.5 rounded-2xl border text-left bg-neutral-50 border-neutral-200 cursor-pointer'
-                    }
-                  >
-                    <span className="font-extrabold text-xs text-neutral-900 block">
-                      👨‍✈️ Com Motorista
-                    </span>
-                    <span className="text-[10px] text-neutral-500 block">
-                      Sem exigência de carta
-                    </span>
-                  </button>
-                </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRentalMode('self_drive')}
+                  className={
+                    rentalMode === 'self_drive'
+                      ? 'p-2.5 rounded-2xl border text-left bg-orange-50 border-orange-500 ring-2 ring-orange-400/30 cursor-pointer'
+                      : 'p-2.5 rounded-2xl border text-left bg-neutral-50 border-neutral-200 cursor-pointer'
+                  }
+                >
+                  <span className="font-extrabold text-xs text-neutral-900 block">
+                    🚗 Condução Própria
+                  </span>
+                  <span className="text-[10px] text-neutral-500 block">
+                    Com Carta de Condução
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRentalMode('with_driver')}
+                  className={
+                    rentalMode === 'with_driver'
+                      ? 'p-2.5 rounded-2xl border text-left bg-orange-50 border-orange-500 ring-2 ring-orange-400/30 cursor-pointer'
+                      : 'p-2.5 rounded-2xl border text-left bg-neutral-50 border-neutral-200 cursor-pointer'
+                  }
+                >
+                  <span className="font-extrabold text-xs text-neutral-900 block">
+                    👨‍✈️ Com Motorista
+                  </span>
+                  <span className="text-[10px] text-neutral-500 block">
+                    Sem exigência de carta
+                  </span>
+                </button>
               </div>
 
-              {/* Upload BI Frente e Verso */}
-              <div className="grid grid-cols-2 gap-2.5">
-                <label className="p-3 rounded-2xl border-2 border-dashed border-neutral-300 hover:border-emerald-500 bg-neutral-50 text-center cursor-pointer flex flex-col items-center justify-center space-y-1">
-                  <span className="text-lg">🪪</span>
-                  <span className="font-bold text-[11px] text-neutral-800">
-                    BI (Frente com Foto) *
-                  </span>
-                  <span
-                    className={
-                      biFrontLoaded
-                        ? 'text-[10px] font-black text-emerald-700'
-                        : 'text-[10px] text-neutral-500'
-                    }
-                  >
-                    {biFrontLoaded ? '✓ Frente Carregada' : 'Anexar foto nítida'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    required={!biFrontLoaded}
-                    onChange={() => setBiFrontLoaded(true)}
-                    className="hidden"
-                  />
-                </label>
-                <label className="p-3 rounded-2xl border-2 border-dashed border-neutral-300 hover:border-emerald-500 bg-neutral-50 text-center cursor-pointer flex flex-col items-center justify-center space-y-1">
-                  <span className="text-lg">🪪</span>
-                  <span className="font-bold text-[11px] text-neutral-800">
-                    BI (Verso) *
-                  </span>
-                  <span
-                    className={
-                      biBackLoaded
-                        ? 'text-[10px] font-black text-emerald-700'
-                        : 'text-[10px] text-neutral-500'
-                    }
-                  >
-                    {biBackLoaded ? '✓ Verso Carregado' : 'Anexar foto do verso'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    required={!biBackLoaded}
-                    onChange={() => setBiBackLoaded(true)}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-
-              {/* Upload Condicional da Carta de Condução (apenas Self-Drive) */}
-              {rentalMode === 'self_drive' && (
-                <div className="space-y-2">
-                  <label className="p-3 rounded-2xl border-2 border-dashed border-orange-300 hover:border-orange-500 bg-orange-50/40 text-center cursor-pointer flex flex-col items-center justify-center space-y-1">
-                    <span className="text-lg">🚗</span>
-                    <span className="font-bold text-xs text-neutral-800">
-                      Carta de Condução (Condução Própria) *
-                    </span>
-                    <span
-                      className={
-                        licenseLoaded
-                          ? 'text-[10px] font-black text-emerald-700'
-                          : 'text-[10px] text-neutral-500'
-                      }
-                    >
-                      {licenseLoaded ? '✓ Carta Carregada' : 'Anexar foto da carta válida'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      required={!licenseLoaded}
-                      onChange={() => setLicenseLoaded(true)}
-                      className="hidden"
-                    />
-                  </label>
-                  <div>
-                    <label className="text-xs font-bold text-neutral-700 block mb-1">
-                      Número da Carta de Condução *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={renterLicenseNumber}
-                      onChange={(e) => setRenterLicenseNumber(e.target.value)}
-                      placeholder="Ex: MZ-89764521"
-                      className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-mono font-bold"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* Dados do BI & Telemóvel */}
               <div className="space-y-2.5">
                 <div>
                   <label className="text-xs font-bold text-neutral-700 block mb-1">
@@ -1079,6 +1546,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                     className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-semibold"
                   />
                 </div>
+
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="text-xs font-bold text-neutral-700 block mb-1">
@@ -1107,20 +1575,87 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                     />
                   </div>
                 </div>
+
+                {rentalMode === 'self_drive' && (
+                  <div>
+                    <label className="text-xs font-bold text-neutral-700 block mb-1">
+                      Número da Carta de Condução *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={renterLicenseNumber}
+                      onChange={(e) => setRenterLicenseNumber(e.target.value)}
+                      placeholder="Ex: MZ-89764521"
+                      className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-mono font-bold uppercase"
+                    />
+                  </div>
+                )}
               </div>
+
+              {/* Anexos Opcionais de Verificação Rápida */}
+              <div className="grid grid-cols-3 gap-2">
+                <label className="p-2.5 rounded-xl border border-dashed border-neutral-300 hover:border-orange-500 bg-neutral-50 text-center cursor-pointer flex flex-col items-center justify-center gap-0.5">
+                  <span className="text-sm">🪪</span>
+                  <span className="font-bold text-[10px] text-neutral-800">BI Frente</span>
+                  <span className="text-[9.5px] font-bold text-emerald-700">
+                    {biFrontLoaded ? '✓ Anexado' : 'Opcional'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={() => setBiFrontLoaded(true)}
+                    className="hidden"
+                  />
+                </label>
+
+                <label className="p-2.5 rounded-xl border border-dashed border-neutral-300 hover:border-orange-500 bg-neutral-50 text-center cursor-pointer flex flex-col items-center justify-center gap-0.5">
+                  <span className="text-sm">🪪</span>
+                  <span className="font-bold text-[10px] text-neutral-800">BI Verso</span>
+                  <span className="text-[9.5px] font-bold text-emerald-700">
+                    {biBackLoaded ? '✓ Anexado' : 'Opcional'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={() => setBiBackLoaded(true)}
+                    className="hidden"
+                  />
+                </label>
+
+                <label className="p-2.5 rounded-xl border border-dashed border-neutral-300 hover:border-orange-500 bg-neutral-50 text-center cursor-pointer flex flex-col items-center justify-center gap-0.5">
+                  <span className="text-sm">🚗</span>
+                  <span className="font-bold text-[10px] text-neutral-800">Carta</span>
+                  <span className="text-[9.5px] font-bold text-emerald-700">
+                    {licenseLoaded ? '✓ Anexada' : 'Opcional'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={() => setLicenseLoaded(true)}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              {renterError && (
+                <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                  {renterError}
+                </div>
+              )}
 
               <button
                 type="submit"
-                className="w-full h-11 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-md cursor-pointer"
+                className="w-full h-11 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white font-black text-xs shadow-md cursor-pointer transition"
               >
-                ✓ Confirmar Identidade e Contactar Viatura
+                ✓ Guardar Registo de Locatário
               </button>
             </form>
           </div>
         </div>
       )}
 
-      {/* 6. MODAL: ANUNCIAR VIATURA (PROPRIETÁRIO) */}
+      {/* 6. MODAL: ANUNCIAR VIATURA (COM CAPTURA DE GPS DO ESTABELECIMENTO/FROTA) */}
       {showOwnerModal && (
         <div
           role="dialog"
@@ -1136,7 +1671,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
               <div>
                 <h3 className="font-black text-base">Anunciar Viatura na Frota</h3>
                 <p className="text-[11px] text-orange-100">
-                  Publicação direta no Rent-a-Car Moçambique
+                  Publicação imediata com localização GPS
                 </p>
               </div>
               <button
@@ -1161,6 +1696,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                   className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-semibold"
                 />
               </div>
+
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-xs font-bold text-neutral-700 block mb-1">
@@ -1172,7 +1708,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                     className="w-full h-10 px-2.5 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-semibold"
                   >
                     <option value="4x4">4x4 Todo-o-Terreno</option>
-                    <option value="suv">SUV Familiar</option>
+                    <option value="suv">SUV Executivo</option>
                     <option value="carrinha">Pickups &amp; Carrinhas</option>
                     <option value="economico">Económicos / Sedans</option>
                   </select>
@@ -1186,13 +1722,44 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                     onChange={(e) => setNewCarProvince(e.target.value)}
                     className="w-full h-10 px-2.5 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-semibold"
                   >
-                    <option value="Maputo Cidade">Maputo Cidade</option>
-                    <option value="Inhambane">Inhambane</option>
-                    <option value="Sofala">Sofala</option>
-                    <option value="Nampula">Nampula</option>
+                    {MOZAMBIQUE_PROVINCES.map((prov) => (
+                      <option key={prov} value={prov}>
+                        {prov}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
+
+              <div>
+                <label className="text-xs font-bold text-neutral-700 block mb-1">
+                  Bairro / Zona de Entrega *
+                </label>
+                <input
+                  required
+                  type="text"
+                  value={newCarNeighborhood}
+                  onChange={(e) => setNewCarNeighborhood(e.target.value)}
+                  placeholder="Ex: Polana Cimento, Sommerschield, Matola A..."
+                  className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-semibold"
+                />
+              </div>
+
+              {/* Captura de GPS */}
+              <div className="p-2.5 rounded-xl bg-orange-50/70 border border-orange-200 flex items-center justify-between gap-2">
+                <div className="text-[11px] text-orange-950 font-semibold truncate">
+                  {newCarGpsStatus || '📍 Capturar localização GPS exata da viatura'}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCaptureOwnerGps}
+                  className="h-8 px-2.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-[11px] font-bold shrink-0 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <LocateFixed className="w-3 h-3" />
+                  <span>Captar GPS</span>
+                </button>
+              </div>
+
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-xs font-bold text-neutral-700 block mb-1">

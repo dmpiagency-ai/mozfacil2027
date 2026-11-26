@@ -338,6 +338,21 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   // Favorites & Floating Hearts Widget State
   const [likedIds, setLikedIds] = useState<string[]>(['hl-1']);
   const [heartsFloatingOn, setHeartsFloatingOn] = useState(true);
+  const [expandedQyfProfileIds, setExpandedQyfProfileIds] = useState<string[]>([]);
+  const [chatQyfOpen, setChatQyfOpen] = useState(false);
+  const [datingRoomQyfOpen, setDatingRoomQyfOpen] = useState(false);
+
+  const toggleCardQyf = (profileId: string) => {
+    setExpandedQyfProfileIds((prev) =>
+      prev.includes(profileId) ? prev.filter((id) => id !== profileId) : [...prev, profileId]
+    );
+  };
+
+  const formatIntentionLabel = (intent: 'amizade' | 'namoro' | 'matrimonio'): string => {
+    if (intent === 'amizade') return '🤝 Amizade';
+    if (intent === 'namoro') return '💞 Namoro';
+    return '💍 Matrimónio';
+  };
 
   // Confirmed Connections Counter & Modal State
   const [confirmedBonds, setConfirmedBonds] = useState<ConfirmedBond[]>(INITIAL_BONDS);
@@ -442,6 +457,10 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   const [datingRoomInput, setDatingRoomInput] = useState<string>('');
   const [datingRoomReaction, setDatingRoomReaction] = useState<string>('💞');
   const [datingRoomMatchConfirmed, setDatingRoomMatchConfirmed] = useState<boolean>(false);
+  const [datingRoomConfirmedType, setDatingRoomConfirmedType] = useState<
+    'amizade' | 'namoro' | 'casamento' | null
+  >(null);
+  const [showConfirmOptionsMenu, setShowConfirmOptionsMenu] = useState<boolean>(false);
   const [datingRoomPausedForCredits, setDatingRoomPausedForCredits] = useState<boolean>(false);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -730,6 +749,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       ];
     });
     setShowNotificationsModal(false);
+    setChatQyfOpen(false);
     setActiveChatContext(ctx);
   };
 
@@ -766,9 +786,12 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     setDatingRoomElapsedSeconds(0);
     setDatingRoomPausedForCredits(false);
     setDatingRoomMatchConfirmed(false);
+    setDatingRoomConfirmedType(null);
+    setShowConfirmOptionsMenu(false);
     setDatingRoomReaction('💞');
     setPipExpanded(false);
     setDatingRoomShowChat(false);
+    setDatingRoomQyfOpen(false);
     setUnreadDatingChatCount(1);
     setShowMobileReactionsMenu(false);
     setDatingRoomMessages([
@@ -785,6 +808,8 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   const handleSwitchDatingPartner = (nextPartner: HeartLinkProfile) => {
     setActiveDatingRoomPartner(nextPartner);
     setDatingRoomMatchConfirmed(false);
+    setDatingRoomConfirmedType(null);
+    setShowConfirmOptionsMenu(false);
     setDatingRoomReaction('💞');
     setDatingRoomElapsedSeconds(0);
     setDatingRoomMessages([
@@ -823,12 +848,29 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     }
   };
 
-  const handleConfirmMatchInDatingRoom = () => {
-    if (!activeDatingRoomPartner || datingRoomMatchConfirmed) return;
+  const handleConfirmMatchInDatingRoom = (
+    category: 'amizade' | 'namoro' | 'casamento'
+  ) => {
+    if (!activeDatingRoomPartner) return;
+    const typeLabel =
+      category === 'casamento'
+        ? 'Casamento Confirmado 💍'
+        : category === 'namoro'
+        ? 'Namoro Confirmado 💞'
+        : 'Amizade Confirmada 🤝';
+    const emoji =
+      category === 'casamento' ? '💍' : category === 'namoro' ? '💞' : '🤝';
+    const noun =
+      category === 'casamento'
+        ? 'Casamento'
+        : category === 'namoro'
+        ? 'Namoro'
+        : 'Amizade';
+
     const created: ConfirmedBond = {
       id: `bond-${Date.now()}`,
-      category: 'namoro',
-      type: 'Namoro Confirmado 💞',
+      category,
+      type: typeLabel,
       user1: currentUserName?.trim() || 'Meu Perfil',
       user2: activeDatingRoomPartner.name,
       city: activeDatingRoomPartner.city,
@@ -836,13 +878,15 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     };
     setConfirmedBonds((prev) => [created, ...prev]);
     setDatingRoomMatchConfirmed(true);
+    setDatingRoomConfirmedType(category);
+    setShowConfirmOptionsMenu(false);
     setDatingRoomMessages((prev) => [
       ...prev,
       {
         id: `dr-match-${Date.now()}`,
         sender: 'other',
         senderName: activeDatingRoomPartner.name,
-        text: `💞 Conexão de Namoro confirmada entre nós em ${activeDatingRoomPartner.city}!`,
+        text: `${emoji} Conexão de ${noun} confirmada entre nós em ${activeDatingRoomPartner.city}!`,
       },
     ]);
     if (!datingRoomShowChat) {
@@ -1304,55 +1348,6 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 </button>
               </div>
             </div>
-
-            {/* Botão Flutuante de Corações Animados (CORAÇÕES ON / OFF) */}
-            <div className="absolute -bottom-1 right-1 sm:right-2 z-20 flex flex-col items-center">
-              {heartsFloatingOn && (
-                <div className="pointer-events-none absolute bottom-14 right-2 w-16 h-28 overflow-visible">
-                  <span
-                    className="absolute bottom-0 right-1 text-xl select-none"
-                    style={{ animation: 'heart-bubble-float 2.6s ease-in-out infinite' }}
-                  >
-                    ❤️
-                  </span>
-                  <span
-                    className="absolute bottom-2 right-7 text-base select-none"
-                    style={{ animation: 'heart-bubble-float 3.1s ease-in-out 0.7s infinite' }}
-                  >
-                    ✨
-                  </span>
-                  <span
-                    className="absolute bottom-1 right-3 text-lg select-none"
-                    style={{ animation: 'heart-bubble-float 2.9s ease-in-out 1.3s infinite' }}
-                  >
-                    💞
-                  </span>
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setHeartsFloatingOn((prev) => !prev)}
-                aria-label="Alternar animação de corações"
-                className="flex flex-col items-center cursor-pointer group"
-              >
-                <div
-                  className={`w-13 h-13 rounded-full bg-gradient-to-b from-[#ff2a6d] to-[#d60646] border-[2.5px] border-white shadow-lg flex items-center justify-center relative transition-transform group-hover:scale-105 ${
-                    heartsFloatingOn ? 'animate-heart-pulse-glow' : 'opacity-85'
-                  }`}
-                >
-                  <Heart className="w-6 h-6 text-white fill-white" />
-                  <span
-                    className={`w-3.5 h-3.5 rounded-full border-2 border-white absolute bottom-0 right-0 ${
-                      heartsFloatingOn ? 'bg-emerald-400' : 'bg-neutral-400'
-                    }`}
-                  />
-                </div>
-                <span className="mt-1 px-2.5 py-0.5 rounded-full bg-white text-[#d60646] font-black text-[9px] uppercase tracking-wider shadow-xs border border-pink-200">
-                  {heartsFloatingOn ? 'CORAÇÕES ON' : 'CORAÇÕES OFF'}
-                </span>
-              </button>
-            </div>
           </div>
         </div>
 
@@ -1419,6 +1414,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
           {filteredProfiles.length > 0 ? (
             filteredProfiles.map((p) => {
               const isLiked = likedIds.includes(p.id);
+              const isQyfOpen = expandedQyfProfileIds.includes(p.id);
 
               return (
                 <div
@@ -1435,7 +1431,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                     <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
 
                     {/* Top-left Online/Offline status */}
-                    <div className="absolute top-2 left-2">
+                    <div className="absolute top-2 left-2 z-10">
                       <span
                         className={`inline-flex items-center gap-1 text-[9px] font-black px-2 py-0.5 rounded-full shadow-xs ${
                           p.isOnline
@@ -1457,23 +1453,74 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       type="button"
                       onClick={() => toggleLike(p.id)}
                       aria-label={`Marcar ${p.name} como favorito`}
-                      className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/45 hover:bg-black/65 active:scale-90 text-white flex items-center justify-center text-xs transition cursor-pointer"
+                      className="absolute top-2 right-2 z-10 w-7 h-7 rounded-full bg-black/45 hover:bg-black/65 active:scale-90 text-white flex items-center justify-center text-xs transition cursor-pointer"
                     >
                       {isLiked ? '❤️' : '🤍'}
                     </button>
 
                     {/* Bottom overlay identity */}
-                    <div className="absolute bottom-2 left-2.5 right-2.5 text-white">
-                      <div className="font-extrabold text-sm leading-tight truncate">
-                        {p.name}, {p.age}
+                    {!isQyfOpen && (
+                      <div className="absolute bottom-2 left-2.5 right-2.5 text-white">
+                        <div className="font-extrabold text-sm leading-tight truncate">
+                          {p.name}, {p.age}
+                        </div>
+                        <div className="text-[11px] text-white/85 truncate mt-0.5">
+                          {p.city} · {p.profession}
+                        </div>
                       </div>
-                      <div className="text-[11px] text-white/85 truncate mt-0.5">
-                        {p.city} · {p.profession}
+                    )}
+
+                    {/* Painel QYF (Know Your Friend) sob clique — recolhível */}
+                    {isQyfOpen && (
+                      <div className="absolute inset-0 z-20 bg-black/85 backdrop-blur-md p-3 flex flex-col justify-between text-white animate-fadeIn">
+                        <div className="flex items-center justify-between gap-1.5 border-b border-white/15 pb-1.5">
+                          <span className="px-2 py-0.5 rounded-md bg-amber-400 text-neutral-950 text-[10px] font-black tracking-wide">
+                            QYF · Perfil
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleCardQyf(p.id)}
+                            aria-label="Fechar descrição QYF"
+                            className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center text-xs cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="my-auto py-1.5 space-y-1.5 overflow-y-auto no-scrollbar">
+                          <div className="font-black text-xs sm:text-sm text-white leading-tight">
+                            {p.name}, {p.age} anos
+                          </div>
+                          <div className="text-[11px] text-amber-300 font-bold">
+                            {p.profession} · {p.city}
+                          </div>
+                          <p className="text-[11px] text-white/90 leading-snug">
+                            {p.bio}
+                          </p>
+                          <div className="pt-1 flex flex-wrap gap-1">
+                            {p.intentions.map((intent) => (
+                              <span
+                                key={intent}
+                                className="px-2 py-0.5 rounded-full bg-white/15 border border-white/20 text-[9.5px] font-extrabold text-rose-100"
+                              >
+                                {formatIntentionLabel(intent)}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleCardQyf(p.id)}
+                          className="w-full h-7 rounded-lg bg-white/15 hover:bg-white/25 text-[10px] font-extrabold text-white cursor-pointer transition shrink-0"
+                        >
+                          Recolher QYF
+                        </button>
                       </div>
-                    </div>
+                    )}
                   </div>
 
-                  {/* Ações diretas: Chat Interno e Vídeo (Sem textos longos ou repetições) */}
+                  {/* Ações diretas: Chat e QYF compacto */}
                   <div className="p-2 grid grid-cols-2 gap-1.5 bg-white">
                     <button
                       type="button"
@@ -1486,11 +1533,17 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => startDatingRoomMeeting(p)}
-                      className="h-8.5 active:scale-95 bg-[#1f0a14] hover:bg-[#341021] text-white text-[11px] font-extrabold rounded-xl cursor-pointer transition flex items-center justify-center gap-1"
+                      onClick={() => toggleCardQyf(p.id)}
+                      aria-expanded={isQyfOpen}
+                      className={`h-8.5 active:scale-95 text-[11px] font-extrabold rounded-xl cursor-pointer transition flex items-center justify-center gap-1 ${
+                        isQyfOpen
+                          ? 'bg-amber-400 text-neutral-950 border border-amber-500 shadow-2xs'
+                          : 'bg-[#1f0a14] hover:bg-[#341021] text-white'
+                      }`}
                     >
-                      <Video className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                      <span>Vídeo</span>
+                      <span className={isQyfOpen ? 'text-neutral-950 font-black' : 'text-amber-300 font-black'}>
+                        QYF
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -2072,27 +2125,132 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   </div>
                 </button>
 
-                {/* Rodapé Esquerdo do Palco: Profissão + Confirmar Namoro (Sem botões de chat repetidos) */}
+                {/* Rodapé do Palco: Botão QYF Compacto + Confirmar Namoro */}
                 {!datingRoomShowChat && (
-                  <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-2">
-                    <div className="px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/15 text-xs font-bold text-white truncate">
-                      {activeDatingRoomPartner.profession} · {activeDatingRoomPartner.city}
-                    </div>
+                  <div className="absolute bottom-3 left-3 right-3 z-20 flex flex-col gap-2">
+                    {datingRoomQyfOpen && (
+                      <div className="p-3 rounded-2xl bg-black/80 backdrop-blur-md border border-white/20 text-white space-y-1.5 max-w-md shadow-xl">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-black text-amber-300">
+                            QYF · {activeDatingRoomPartner.name}, {activeDatingRoomPartner.age}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setDatingRoomQyfOpen(false)}
+                            className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white cursor-pointer"
+                            aria-label="Fechar QYF"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <div className="text-[11px] font-bold text-rose-200">
+                          {activeDatingRoomPartner.profession} · {activeDatingRoomPartner.city}
+                        </div>
+                        <p className="text-xs text-white/90 leading-snug">
+                          {activeDatingRoomPartner.bio}
+                        </p>
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {activeDatingRoomPartner.intentions.map((intent) => (
+                            <span
+                              key={intent}
+                              className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-extrabold text-amber-200"
+                            >
+                              {formatIntentionLabel(intent)}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
-                    <button
-                      type="button"
-                      onClick={handleConfirmMatchInDatingRoom}
-                      className={`h-9 px-3.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition shrink-0 shadow-lg ${
-                        datingRoomMatchConfirmed
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-rose-600 hover:bg-rose-500 text-white'
-                      }`}
-                    >
-                      <Heart className="w-3.5 h-3.5 fill-current shrink-0" />
-                      <span>
-                        {datingRoomMatchConfirmed ? 'Namoro Confirmado ✓' : 'Confirmar Namoro'}
-                      </span>
-                    </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDatingRoomQyfOpen((prev) => !prev)}
+                        className={`h-9 px-3.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition shadow-lg ${
+                          datingRoomQyfOpen
+                            ? 'bg-amber-400 text-neutral-950'
+                            : 'bg-black/65 hover:bg-black/80 backdrop-blur-md border border-white/20 text-amber-300'
+                        }`}
+                      >
+                        <span>QYF</span>
+                        <span className="text-[11px] font-bold text-white/90">
+                          {datingRoomQyfOpen ? 'Fechar' : activeDatingRoomPartner.name.split(' ')[0]}
+                        </span>
+                      </button>
+
+                      <div className="relative">
+                        {showConfirmOptionsMenu && (
+                          <div className="absolute bottom-11 right-0 z-30 w-44 p-1.5 rounded-2xl bg-[#180710]/95 backdrop-blur-xl border border-white/20 shadow-2xl flex flex-col gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleConfirmMatchInDatingRoom('amizade')}
+                              className={`w-full h-9 px-3 rounded-xl text-xs font-black flex items-center justify-between cursor-pointer transition ${
+                                datingRoomConfirmedType === 'amizade'
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-white/10 hover:bg-white/20 text-white'
+                              }`}
+                            >
+                              <span>🤝 Amizade</span>
+                              {datingRoomConfirmedType === 'amizade' && (
+                                <Check className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleConfirmMatchInDatingRoom('namoro')}
+                              className={`w-full h-9 px-3 rounded-xl text-xs font-black flex items-center justify-between cursor-pointer transition ${
+                                datingRoomConfirmedType === 'namoro'
+                                  ? 'bg-rose-600 text-white'
+                                  : 'bg-white/10 hover:bg-white/20 text-white'
+                              }`}
+                            >
+                              <span>💞 Namoro</span>
+                              {datingRoomConfirmedType === 'namoro' && (
+                                <Check className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleConfirmMatchInDatingRoom('casamento')}
+                              className={`w-full h-9 px-3 rounded-xl text-xs font-black flex items-center justify-between cursor-pointer transition ${
+                                datingRoomConfirmedType === 'casamento'
+                                  ? 'bg-amber-500 text-neutral-950'
+                                  : 'bg-white/10 hover:bg-white/20 text-white'
+                              }`}
+                            >
+                              <span>💍 Casamento</span>
+                              {datingRoomConfirmedType === 'casamento' && (
+                                <Check className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setShowConfirmOptionsMenu((prev) => !prev)}
+                          aria-expanded={showConfirmOptionsMenu}
+                          className={`h-9 px-4 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition shrink-0 shadow-lg ${
+                            datingRoomMatchConfirmed
+                              ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                              : 'bg-rose-600 hover:bg-rose-500 text-white'
+                          }`}
+                        >
+                          <Heart className="w-3.5 h-3.5 fill-current shrink-0" />
+                          <span>
+                            {datingRoomConfirmedType === 'amizade'
+                              ? 'Confirmar: Amizade ✓'
+                              : datingRoomConfirmedType === 'namoro'
+                              ? 'Confirmar: Namoro ✓'
+                              : datingRoomConfirmedType === 'casamento'
+                              ? 'Confirmar: Casamento ✓'
+                              : 'Confirmar'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
 
@@ -2429,16 +2587,15 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 {activeChatContext.type === 'direct' && (
                   <button
                     type="button"
-                    onClick={() => {
-                      const prof = activeChatContext.profile;
-                      setActiveChatContext(null);
-                      startDatingRoomMeeting(prof);
-                    }}
-                    title="Ir para Sala de Namoro em Vídeo"
-                    className="px-2.5 h-8 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-[11px] font-black flex items-center gap-1 cursor-pointer"
+                    onClick={() => setChatQyfOpen((prev) => !prev)}
+                    aria-expanded={chatQyfOpen}
+                    className={`px-2.5 h-8 rounded-xl text-[11px] font-black flex items-center gap-1 cursor-pointer transition ${
+                      chatQyfOpen
+                        ? 'bg-amber-400 text-neutral-950'
+                        : 'bg-black/25 hover:bg-black/35 text-amber-300 border border-white/20'
+                    }`}
                   >
-                    <Video className="w-3.5 h-3.5" />
-                    <span>Sala Namoro</span>
+                    <span>QYF</span>
                   </button>
                 )}
                 <button
@@ -2451,6 +2608,69 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 </button>
               </div>
             </div>
+
+            {/* Escolha rápida no Chat: Continuar Conversa ou Entrar na Sala correspondente */}
+            {activeChatContext.type === 'direct' && (
+              <div className="px-3.5 py-2 bg-rose-50/80 border-b border-rose-100 flex items-center justify-between gap-2 shrink-0">
+                <div className="grid grid-cols-2 gap-2 w-full">
+                  <button
+                    type="button"
+                    onClick={() => setChatQyfOpen(false)}
+                    className="h-8.5 px-3 rounded-xl bg-rose-600 text-white text-[11px] font-black flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Conversar no Chat</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const prof = activeChatContext.profile;
+                      setActiveChatContext(null);
+                      startDatingRoomMeeting(prof);
+                    }}
+                    className="h-8.5 px-3 rounded-xl bg-[#1f0a14] hover:bg-[#341021] text-white text-[11px] font-black flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer transition"
+                  >
+                    <Video className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span>Entrar na Sala</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Descrição QYF recolhível dentro do Chat */}
+            {activeChatContext.type === 'direct' && chatQyfOpen && (
+              <div className="px-4 py-3 bg-[#1f0a14] text-white border-b border-rose-900/40 space-y-1.5 shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-amber-300">
+                    QYF · {activeChatContext.profile.name}, {activeChatContext.profile.age} anos
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setChatQyfOpen(false)}
+                    className="text-[11px] font-bold text-rose-200 hover:text-white cursor-pointer"
+                  >
+                    Recolher ✕
+                  </button>
+                </div>
+                <div className="text-[11px] font-bold text-rose-200">
+                  {activeChatContext.profile.profession} · {activeChatContext.profile.city} (
+                  {activeChatContext.profile.province})
+                </div>
+                <p className="text-xs text-white/90 leading-snug">
+                  {activeChatContext.profile.bio}
+                </p>
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {activeChatContext.profile.intentions.map((intent) => (
+                    <span
+                      key={intent}
+                      className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-extrabold text-amber-200"
+                    >
+                      {formatIntentionLabel(intent)}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="flex-1 p-4 overflow-y-auto space-y-2.5 bg-neutral-50">
               {currentChatMessages.map((msg) => (
