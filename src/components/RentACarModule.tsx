@@ -10,7 +10,6 @@ import {
   LocateFixed,
 } from 'lucide-react';
 import {
-  RESEARCHER_REFERENCE_HUBS,
   buildDirectionsUrl,
   detectHubFromSearchQuery,
   formatDistanceFromResearcher,
@@ -377,6 +376,185 @@ const INITIAL_VEHICLES: RentACarVehicle[] = [
       'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=1000&q=85',
     ],
   },
+  {
+    id: 'car-9',
+    model: 'Toyota Hilux D-4D 4x4 Cabine Dupla',
+    brand: 'Toyota',
+    category: '4x4',
+    categoryLabel: '4x4 Todo-o-Terreno',
+    city: 'Xai-Xai',
+    neighborhood: 'Praia de Xai-Xai',
+    province: 'Gaza',
+    lat: -25.0519,
+    lng: 33.6442,
+    plateNumber: 'AGZ-512-GZ',
+    ownerName: 'Limpopo Auto Rent',
+    ownerRating: 4.8,
+    vehicleRating: 4.8,
+    reviewsCount: 18,
+    seats: 5,
+    transmission: 'Automático',
+    fuel: 'Gasóleo',
+    withDriverAvailable: true,
+    ratePerDay: 5800,
+    verified: true,
+    isPremium: true,
+    tenure: 'Na plataforma há 2 anos',
+    phone: '+258 84 602 4411',
+    whatsapp: '258846024411',
+    description:
+      '4x4 ideal para deslocações em Xai-Xai, Bilene e toda a província de Gaza, disponível com ou sem motorista.',
+    photo:
+      'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1000&q=85',
+    photos: [
+      'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=1000&q=85',
+    ],
+  },
+  {
+    id: 'car-10',
+    model: 'Ford Ranger XLT 3.2 4x4',
+    brand: 'Ford',
+    category: '4x4',
+    categoryLabel: '4x4 Todo-o-Terreno',
+    city: 'Tete',
+    neighborhood: 'Chingodzi',
+    province: 'Tete',
+    lat: -16.1564,
+    lng: 33.5867,
+    plateNumber: 'ATT-890-TT',
+    ownerName: 'Zambeze Fleet Lda',
+    ownerRating: 4.9,
+    vehicleRating: 4.8,
+    reviewsCount: 22,
+    seats: 5,
+    transmission: 'Automático',
+    fuel: 'Gasóleo',
+    withDriverAvailable: true,
+    ratePerDay: 6200,
+    verified: true,
+    isPremium: true,
+    tenure: 'Na plataforma há 2 anos',
+    phone: '+258 84 733 1900',
+    whatsapp: '258847331900',
+    description:
+      'Pickup 4x4 preparada para o corredor de Tete, Moatize e Songo com ar condicionado reforçado e assistência técnica.',
+    photo:
+      'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=1000&q=85',
+    photos: [
+      'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=1000&q=85',
+    ],
+  },
+  {
+    id: 'car-11',
+    model: 'Toyota Prado VX Executivo',
+    brand: 'Toyota',
+    category: 'suv',
+    categoryLabel: 'SUV Executivo',
+    city: 'Quelimane',
+    neighborhood: 'Centro Urbano',
+    province: 'Zambézia',
+    lat: -17.8786,
+    lng: 36.8883,
+    plateNumber: 'AZB-304-ZB',
+    ownerName: 'Bons Sinais Rent-a-Car',
+    ownerRating: 4.8,
+    vehicleRating: 4.8,
+    reviewsCount: 15,
+    seats: 7,
+    transmission: 'Automático',
+    fuel: 'Gasóleo',
+    withDriverAvailable: true,
+    ratePerDay: 6800,
+    verified: true,
+    isPremium: false,
+    tenure: 'Na plataforma há 1 ano',
+    phone: '+258 84 519 8200',
+    whatsapp: '258845198200',
+    description:
+      'SUV espaçoso em Quelimane para viagens executivas, missões empresariais e deslocações na Zambézia.',
+    photo:
+      'https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=1000&q=85',
+    photos: [
+      'https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=1000&q=85',
+    ],
+  },
+  {
+    id: 'car-12',
+    model: 'Isuzu D-Max 4x4 Cabine Dupla',
+    brand: 'Isuzu',
+    category: 'carrinha',
+    categoryLabel: 'Pickups & Carrinhas',
+    city: 'Chimoio',
+    neighborhood: 'Bairro 2',
+    province: 'Manica',
+    lat: -19.1164,
+    lng: 33.4833,
+    plateNumber: 'AMN-615-MN',
+    ownerName: 'Chimoio Auto Frota',
+    ownerRating: 4.7,
+    vehicleRating: 4.8,
+    reviewsCount: 14,
+    seats: 5,
+    transmission: 'Automático',
+    fuel: 'Gasóleo',
+    withDriverAvailable: true,
+    ratePerDay: 5400,
+    verified: true,
+    isPremium: false,
+    tenure: 'Na plataforma há 1 ano',
+    phone: '+258 84 490 6711',
+    whatsapp: '258844906711',
+    description:
+      'Carrinha 4x4 económica e potente em Chimoio, excelente para trabalho, turismo e corredor da Beira/Manica.',
+    photo:
+      'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=1000&q=85',
+    photos: [
+      'https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1000&q=85',
+    ],
+  },
+  {
+    id: 'car-13',
+    model: 'Toyota Land Cruiser Hardtop 4x4',
+    brand: 'Toyota',
+    category: '4x4',
+    categoryLabel: '4x4 Todo-o-Terreno',
+    city: 'Lichinga',
+    neighborhood: 'Sanjala',
+    province: 'Niassa',
+    lat: -13.3128,
+    lng: 35.2406,
+    plateNumber: 'ANS-207-NS',
+    ownerName: 'Planalto Rent-a-Car',
+    ownerRating: 4.8,
+    vehicleRating: 4.9,
+    reviewsCount: 12,
+    seats: 5,
+    transmission: 'Manual',
+    fuel: 'Gasóleo',
+    withDriverAvailable: true,
+    ratePerDay: 6100,
+    verified: true,
+    isPremium: false,
+    tenure: 'Na plataforma há 1 ano',
+    phone: '+258 84 890 1244',
+    whatsapp: '258848901244',
+    description:
+      'Viatura 4x4 de alta resistência em Lichinga, preparada para deslocações interdistritais e projetos no Niassa.',
+    photo:
+      'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1000&q=85',
+    photos: [
+      'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1000&q=85',
+      'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=1000&q=85',
+    ],
+  },
 ];
 
 export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore }) => {
@@ -396,8 +574,6 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
     setGpsMessage,
     sortByNearest,
     setSortByNearest,
-    selectedHubId,
-    selectManualHub,
     syncHubWithProvince,
     activateGps,
     researcherOrigin,
@@ -449,14 +625,6 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
     activateGps({ enableSort: true });
   };
 
-  const handleSelectStartingHub = (newHubId: string) => {
-    selectManualHub(newHubId, true);
-    const hub = RESEARCHER_REFERENCE_HUBS.find((h) => h.id === newHubId);
-    if (hub && provinceFilter !== 'all' && provinceFilter !== hub.province) {
-      setProvinceFilter(hub.province);
-    }
-  };
-
   const handleProvinceChange = (newProvince: string) => {
     setProvinceFilter(newProvince);
     if (newProvince !== 'all') {
@@ -467,13 +635,6 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
   const handleSelectRadius = (radius: 'all' | 5 | 15 | 50) => {
     setMaxRadiusKm(radius);
     setSortByNearest(true);
-    if (
-      radius !== 'all' &&
-      provinceFilter !== 'all' &&
-      provinceFilter !== researcherOrigin.province
-    ) {
-      setProvinceFilter('all');
-    }
   };
 
   const resetAllFilters = () => {
@@ -891,13 +1052,13 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
             </button>
           </div>
 
-          {/* Bloco de Localização Inteligente (Partindo de + GPS + Raio) */}
+          {/* Bloco de Localização Inteligente (Apenas Províncias + GPS + Raio) */}
           <div className="bg-orange-50/50 border border-orange-200/80 rounded-xl p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0">
-                <Navigation className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                <MapPin className="w-3.5 h-3.5 text-orange-600 shrink-0" />
                 <span className="text-[11px] font-bold text-orange-950 truncate">
-                  Partindo de
+                  Províncias
                 </span>
                 {closestDistanceLabel && (
                   <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full bg-orange-100/80 text-orange-900 text-[10px] font-extrabold">
@@ -929,19 +1090,15 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
               <div className="sm:col-span-7">
                 <select
-                  value={selectedHubId}
-                  onChange={(e) => handleSelectStartingHub(e.target.value)}
-                  aria-label="Ponto de partida do pesquisador"
+                  value={provinceFilter}
+                  onChange={(e) => handleProvinceChange(e.target.value)}
+                  aria-label="Selecionar província"
                   className="w-full h-9 px-2.5 rounded-lg text-xs font-bold bg-white border border-orange-200 text-orange-950 focus:outline-none focus:ring-2 focus:ring-orange-500 cursor-pointer"
                 >
-                  {researcherOrigin.hasHardwareGpsFix && (
-                    <option value={selectedHubId}>
-                      📡 {researcherOrigin.label}
-                    </option>
-                  )}
-                  {RESEARCHER_REFERENCE_HUBS.map((hub) => (
-                    <option key={hub.id} value={hub.id}>
-                      {hub.label}
+                  <option value="all">📍 Todas as Províncias (Moçambique)</option>
+                  {MOZAMBIQUE_PROVINCES.map((prov) => (
+                    <option key={prov} value={prov}>
+                      📍 {prov}
                     </option>
                   ))}
                 </select>
@@ -964,40 +1121,10 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                 ))}
               </div>
             </div>
-
-            {detectedSearchHub && detectedSearchHub.id !== selectedHubId && (
-              <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-orange-950">
-                <span className="truncate">
-                  📍 A calcular distâncias na zona pesquisada (
-                  <strong>{detectedSearchHub.label}</strong>)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleSelectStartingHub(detectedSearchHub.id)}
-                  className="px-2 py-0.5 rounded-md bg-orange-600 text-white font-bold shrink-0 cursor-pointer"
-                >
-                  Fixar GPS aqui
-                </button>
-              </div>
-            )}
           </div>
 
-          {/* Linha 2: Província & Categoria */}
-          <div className="grid grid-cols-2 gap-2">
-            <select
-              value={provinceFilter}
-              onChange={(e) => handleProvinceChange(e.target.value)}
-              aria-label="Filtrar por província"
-              className="w-full h-10 px-2.5 rounded-xl text-xs font-bold bg-neutral-50 hover:bg-neutral-100 text-neutral-800 border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-orange-500 cursor-pointer"
-            >
-              <option value="all">📍 Província: Todas</option>
-              {MOZAMBIQUE_PROVINCES.map((prov) => (
-                <option key={prov} value={prov}>
-                  📍 {prov}
-                </option>
-              ))}
-            </select>
-
+          {/* Linha 2: Categoria de Viatura */}
+          <div>
             <select
               value={categoryFilter}
               onChange={(e) =>

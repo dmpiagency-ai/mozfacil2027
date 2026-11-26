@@ -22,9 +22,12 @@ import {
   Bell,
 } from 'lucide-react';
 
-type HeartLinkObjective = 'all' | 'amizade' | 'matrimonio';
+type HeartLinkIntention = 'amizade' | 'namoro' | 'matrimonio';
+type HeartLinkObjective = 'all' | HeartLinkIntention;
 type BondCategory = 'all' | 'amizade' | 'namoro' | 'casamento';
 type PayMethod = 'mpesa' | 'emola';
+
+const ALL_HEARTLINK_INTENTIONS: HeartLinkIntention[] = ['amizade', 'namoro', 'matrimonio'];
 
 // Regra Oficial de Preço Único e Créditos HeartLink:
 // - Inscrição Mensal VIP Única: 100 MT = 100 Créditos (Duração: 30 Dias)
@@ -99,7 +102,7 @@ const INITIAL_PROFILES: HeartLinkProfile[] = [
     city: 'Maputo',
     province: 'Maputo Cidade',
     memberSince: 'Membro há 6m',
-    intentions: ['matrimonio', 'namoro'],
+    intentions: ['amizade', 'namoro', 'matrimonio'],
     verified: true,
     isVipHighlight: true,
     isOnline: true,
@@ -117,7 +120,7 @@ const INITIAL_PROFILES: HeartLinkProfile[] = [
     city: 'Maputo',
     province: 'Maputo Cidade',
     memberSince: 'Membro há 1a',
-    intentions: ['amizade', 'matrimonio'],
+    intentions: ['amizade', 'namoro', 'matrimonio'],
     verified: true,
     isVipHighlight: false,
     isOnline: false,
@@ -153,7 +156,7 @@ const INITIAL_PROFILES: HeartLinkProfile[] = [
     city: 'Beira',
     province: 'Sofala',
     memberSince: 'Membro há 2a',
-    intentions: ['amizade', 'matrimonio'],
+    intentions: ['namoro', 'matrimonio'],
     verified: true,
     isVipHighlight: false,
     isOnline: false,
@@ -171,7 +174,7 @@ const INITIAL_PROFILES: HeartLinkProfile[] = [
     city: 'Maxixe',
     province: 'Inhambane',
     memberSince: 'Membro há 4m',
-    intentions: ['namoro', 'matrimonio'],
+    intentions: ['amizade', 'namoro', 'matrimonio'],
     verified: true,
     isVipHighlight: true,
     isOnline: true,
@@ -189,7 +192,7 @@ const INITIAL_PROFILES: HeartLinkProfile[] = [
     city: 'Tofo',
     province: 'Inhambane',
     memberSince: 'Membro há 9m',
-    intentions: ['amizade', 'matrimonio'],
+    intentions: ['amizade', 'namoro'],
     verified: true,
     isVipHighlight: false,
     isOnline: false,
@@ -207,7 +210,7 @@ const INITIAL_PROFILES: HeartLinkProfile[] = [
     city: 'Xai-Xai',
     province: 'Gaza',
     memberSince: 'Membro há 5m',
-    intentions: ['matrimonio'],
+    intentions: ['namoro', 'matrimonio'],
     verified: true,
     isVipHighlight: true,
     isOnline: true,
@@ -225,7 +228,7 @@ const INITIAL_PROFILES: HeartLinkProfile[] = [
     city: 'Matola',
     province: 'Maputo Província',
     memberSince: 'Membro há 1a',
-    intentions: ['amizade', 'matrimonio'],
+    intentions: ['amizade', 'namoro', 'matrimonio'],
     verified: true,
     isVipHighlight: true,
     isOnline: true,
@@ -348,10 +351,22 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     );
   };
 
-  const formatIntentionLabel = (intent: 'amizade' | 'namoro' | 'matrimonio'): string => {
+  const formatIntentionLabel = (intent: HeartLinkIntention): string => {
     if (intent === 'amizade') return '🤝 Amizade';
     if (intent === 'namoro') return '💞 Namoro';
-    return '💍 Matrimónio';
+    return '💍 Matrimônio';
+  };
+
+  const formatIntentionName = (intent: HeartLinkIntention): string => {
+    if (intent === 'amizade') return 'Amizade';
+    if (intent === 'namoro') return 'Namoro';
+    return 'Matrimônio';
+  };
+
+  const formatProfileInterestsSummary = (intentions: HeartLinkIntention[]): string => {
+    const ordered = ALL_HEARTLINK_INTENTIONS.filter((i) => intentions.includes(i));
+    const list = (ordered.length > 0 ? ordered : ALL_HEARTLINK_INTENTIONS).map(formatIntentionName);
+    return list.join(' · ');
   };
 
   // Confirmed Connections Counter & Modal State
@@ -373,9 +388,11 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   const [newProfProvince, setNewProfProvince] = useState('Maputo Cidade');
   const [newProfProfession, setNewProfProfession] = useState('');
   const [newProfBio, setNewProfBio] = useState('');
-  const [newProfIntentions, setNewProfIntentions] = useState<
-    ('amizade' | 'namoro' | 'matrimonio')[]
-  >(['amizade', 'matrimonio']);
+  const [newProfIntentions, setNewProfIntentions] = useState<HeartLinkIntention[]>([
+    'amizade',
+    'namoro',
+    'matrimonio',
+  ]);
   const [createProfileError, setCreateProfileError] = useState<string | null>(null);
 
   // =========================================================================
@@ -1396,12 +1413,13 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               <select
                 value={objectiveFilter}
                 onChange={(e) => setObjectiveFilter(e.target.value as HeartLinkObjective)}
-                aria-label="Filtrar por Objectivo"
+                aria-label="Filtrar por Interesse"
                 className="h-9 px-2.5 bg-[#f8f9fa] rounded-xl text-xs font-semibold border border-neutral-200/90 text-neutral-900 focus:outline-none focus:ring-2 focus:ring-rose-400"
               >
-                <option value="all">Objectivo</option>
+                <option value="all">Interesse</option>
                 <option value="amizade">🤝 Amizade</option>
-                <option value="matrimonio">💍 Matrimónio</option>
+                <option value="namoro">💞 Namoro</option>
+                <option value="matrimonio">💍 Matrimônio</option>
               </select>
             </div>
           </div>
@@ -1467,6 +1485,9 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         <div className="text-[11px] text-white/85 truncate mt-0.5">
                           {p.city} · {p.profession}
                         </div>
+                        <div className="text-[9.5px] font-extrabold text-amber-300 truncate mt-0.5">
+                          Interesse: {formatProfileInterestsSummary(p.intentions)}
+                        </div>
                       </div>
                     )}
 
@@ -1497,15 +1518,28 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                           <p className="text-[11px] text-white/90 leading-snug">
                             {p.bio}
                           </p>
-                          <div className="pt-1 flex flex-wrap gap-1">
-                            {p.intentions.map((intent) => (
-                              <span
-                                key={intent}
-                                className="px-2 py-0.5 rounded-full bg-white/15 border border-white/20 text-[9.5px] font-extrabold text-rose-100"
-                              >
-                                {formatIntentionLabel(intent)}
-                              </span>
-                            ))}
+                          <div className="pt-1 space-y-1">
+                            <div className="text-[10px] font-black text-rose-200">
+                              Interesse: {formatProfileInterestsSummary(p.intentions)}
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {ALL_HEARTLINK_INTENTIONS.map((intent) => {
+                                const isActive = p.intentions.includes(intent);
+                                return (
+                                  <span
+                                    key={intent}
+                                    className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold border inline-flex items-center gap-0.5 ${
+                                      isActive
+                                        ? 'bg-amber-400/20 border-amber-300/60 text-amber-200'
+                                        : 'bg-white/10 border-white/15 text-white/60'
+                                    }`}
+                                  >
+                                    <span>{formatIntentionLabel(intent)}</span>
+                                    {isActive && <span>✓</span>}
+                                  </span>
+                                );
+                              })}
+                            </div>
                           </div>
                         </div>
 
@@ -1865,14 +1899,14 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
 
             <div>
               <label className="text-[11px] font-bold text-neutral-700 block mb-1">
-                Objectivos no HeartLink
+                Interesse no HeartLink (Amizade, Namoro ou Matrimônio)
               </label>
               <div className="flex flex-wrap gap-1.5">
                 {(
                   [
                     { id: 'amizade', label: '🤝 Amizade' },
                     { id: 'namoro', label: '💞 Namoro' },
-                    { id: 'matrimonio', label: '💍 Matrimónio' },
+                    { id: 'matrimonio', label: '💍 Matrimônio' },
                   ] as const
                 ).map((item) => {
                   const selected = newProfIntentions.includes(item.id);
@@ -2149,15 +2183,28 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         <p className="text-xs text-white/90 leading-snug">
                           {activeDatingRoomPartner.bio}
                         </p>
-                        <div className="flex flex-wrap gap-1 pt-0.5">
-                          {activeDatingRoomPartner.intentions.map((intent) => (
-                            <span
-                              key={intent}
-                              className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-extrabold text-amber-200"
-                            >
-                              {formatIntentionLabel(intent)}
-                            </span>
-                          ))}
+                        <div className="space-y-1 pt-0.5">
+                          <div className="text-[10.5px] font-black text-rose-200">
+                            Interesse: {formatProfileInterestsSummary(activeDatingRoomPartner.intentions)}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {ALL_HEARTLINK_INTENTIONS.map((intent) => {
+                              const isActive = activeDatingRoomPartner.intentions.includes(intent);
+                              return (
+                                <span
+                                  key={intent}
+                                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border inline-flex items-center gap-1 ${
+                                    isActive
+                                      ? 'bg-amber-400/20 border-amber-300/60 text-amber-200'
+                                      : 'bg-white/10 border-white/15 text-white/60'
+                                  }`}
+                                >
+                                  <span>{formatIntentionLabel(intent)}</span>
+                                  {isActive && <span>✓</span>}
+                                </span>
+                              );
+                            })}
+                          </div>
                         </div>
                       </div>
                     )}
@@ -2659,15 +2706,28 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 <p className="text-xs text-white/90 leading-snug">
                   {activeChatContext.profile.bio}
                 </p>
-                <div className="flex flex-wrap gap-1 pt-0.5">
-                  {activeChatContext.profile.intentions.map((intent) => (
-                    <span
-                      key={intent}
-                      className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-extrabold text-amber-200"
-                    >
-                      {formatIntentionLabel(intent)}
-                    </span>
-                  ))}
+                <div className="space-y-1 pt-0.5">
+                  <div className="text-[11px] font-black text-rose-200">
+                    Interesse: {formatProfileInterestsSummary(activeChatContext.profile.intentions)}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ALL_HEARTLINK_INTENTIONS.map((intent) => {
+                      const isActive = activeChatContext.profile.intentions.includes(intent);
+                      return (
+                        <span
+                          key={intent}
+                          className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold border inline-flex items-center gap-1 ${
+                            isActive
+                              ? 'bg-amber-400/20 border-amber-300/60 text-amber-200'
+                              : 'bg-white/10 border-white/15 text-white/60'
+                          }`}
+                        >
+                          <span>{formatIntentionLabel(intent)}</span>
+                          {isActive && <span>✓</span>}
+                        </span>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             )}
