@@ -1416,10 +1416,10 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               <select
                 value={objectiveFilter}
                 onChange={(e) => setObjectiveFilter(e.target.value as HeartLinkObjective)}
-                aria-label="Filtrar por Interesse"
+                aria-label="Filtrar por Amizade, Namoro ou Matrimônio"
                 className="h-9 px-2.5 bg-[#f8f9fa] rounded-xl text-xs font-semibold border border-neutral-200/90 text-neutral-900 focus:outline-none focus:ring-2 focus:ring-rose-400"
               >
-                <option value="all">Interesse</option>
+                <option value="all">Todos</option>
                 <option value="amizade">🤝 Amizade</option>
                 <option value="namoro">💞 Namoro</option>
                 <option value="matrimonio">💍 Matrimônio</option>
@@ -1431,7 +1431,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
         {/* ===================================================================== */}
         {/* 3. GRELHA DE PERFIS (UX DOS CARDS IDÊNTICO AO DESIGN DE REFERÊNCIA)   */}
         {/* ===================================================================== */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
           {filteredProfiles.length > 0 ? (
             filteredProfiles.map((p) => {
               const isLiked = likedIds.includes(p.id);
@@ -1444,10 +1444,10 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               return (
                 <div
                   key={p.id}
-                  className="group bg-gradient-to-b from-[#18223d] via-[#11182d] to-[#0b1020] rounded-[26px] sm:rounded-[30px] border border-white/25 overflow-hidden shadow-[0_10px_28px_rgba(11,16,32,0.28)] hover:shadow-[0_14px_34px_rgba(11,16,32,0.42)] transition-all flex flex-col"
+                  className="group bg-gradient-to-b from-[#1a2442] via-[#10172b] to-[#0b1020] rounded-[30px] border-[1.5px] border-white/25 overflow-hidden shadow-[0_14px_34px_rgba(11,16,32,0.34)] hover:shadow-[0_18px_40px_rgba(11,16,32,0.46)] transition-all flex flex-col"
                 >
                   {/* Topo: Fotografia Limpa com Borda Inferior Arredondada */}
-                  <div className="relative aspect-[4/4.1] w-full bg-[#151e36] rounded-b-[22px] sm:rounded-b-[26px] overflow-hidden border-b border-white/15 shrink-0">
+                  <div className="relative aspect-[4/3.85] w-full bg-[#151e36] rounded-b-[28px] overflow-hidden border-b border-white/15 shrink-0">
                     <img
                       src={p.photo}
                       alt={p.name}
@@ -1455,13 +1455,12 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
                     />
 
-                    {/* Ponto de estado Online / Offline no canto superior esquerdo */}
-                    <div className="absolute top-3 left-3 z-10">
+                    {/* Ponto de estado no canto superior esquerdo (sem texto) */}
+                    <div className="absolute top-4 left-4 z-10">
                       <span
-                        title={p.isOnline ? 'Online' : 'Offline'}
-                        className={`block w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full ${
+                        className={`block w-4 h-4 rounded-full ${
                           p.isOnline
-                            ? 'bg-[#00e640] shadow-[0_0_8px_#00e640]'
+                            ? 'bg-[#00e640] shadow-[0_0_10px_#00e640]'
                             : 'bg-neutral-400/85 border border-white/40'
                         }`}
                       />
@@ -1472,104 +1471,99 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       type="button"
                       onClick={() => toggleLike(p.id)}
                       aria-label={`Marcar ${p.name} como favorito`}
-                      className="absolute top-2.5 right-2.5 z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#10172b]/55 hover:bg-[#10172b]/80 active:scale-90 backdrop-blur-xs border border-white/50 text-white flex items-center justify-center transition cursor-pointer"
+                      className="absolute top-3.5 right-3.5 z-10 w-11 h-11 rounded-full bg-[#10172b]/55 hover:bg-[#10172b]/80 active:scale-90 backdrop-blur-xs border-[1.5px] border-white/60 text-white flex items-center justify-center transition cursor-pointer"
                     >
                       <Heart
-                        className={`w-4 h-4 ${
+                        className={`w-5 h-5 ${
                           isLiked ? 'fill-rose-500 text-rose-500' : 'text-white stroke-[2.2]'
                         }`}
                       />
                     </button>
 
-                    {/* Painel QYF (Know Your Friend) sob clique — recolhível */}
+                    {/* Painel KYF (Know Your Friend) sob clique — recolhível */}
                     {isQyfOpen && (
-                      <div className="absolute inset-0 z-20 bg-[#0d1224]/92 backdrop-blur-md p-3 flex flex-col justify-between text-white animate-fadeIn">
-                        <div className="flex items-center justify-between gap-1.5 border-b border-white/15 pb-1.5">
-                          <span className="px-2 py-0.5 rounded-full bg-amber-400 text-neutral-950 text-[10px] font-black tracking-wide inline-flex items-center gap-1">
-                            <Zap className="w-3 h-3 fill-neutral-950" />
-                            <span>QYF · Perfil</span>
+                      <div className="absolute inset-0 z-20 bg-[#0d1224]/92 backdrop-blur-md p-4 flex flex-col justify-between text-white animate-fadeIn">
+                        <div className="flex items-center justify-between gap-2 border-b border-white/15 pb-2">
+                          <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-neutral-950 text-[11px] font-black tracking-wide inline-flex items-center gap-1">
+                            <Zap className="w-3.5 h-3.5 fill-neutral-950" />
+                            <span>KYF · Perfil</span>
                           </span>
                           <button
                             type="button"
                             onClick={() => toggleCardQyf(p.id)}
-                            aria-label="Fechar descrição QYF"
-                            className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center text-xs cursor-pointer"
+                            aria-label="Fechar descrição KYF"
+                            className="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center text-xs cursor-pointer"
                           >
-                            <X className="w-3.5 h-3.5" />
+                            <X className="w-4 h-4" />
                           </button>
                         </div>
 
-                        <div className="my-auto py-1.5 space-y-1.5 overflow-y-auto no-scrollbar">
-                          <div className="font-black text-xs sm:text-sm text-white leading-tight">
+                        <div className="my-auto py-2 space-y-2 overflow-y-auto no-scrollbar">
+                          <div className="font-black text-sm sm:text-base text-white leading-tight">
                             {p.name}, {p.age} anos
                           </div>
-                          <div className="text-[11px] text-amber-300 font-bold">
+                          <div className="text-xs text-amber-300 font-bold">
                             {p.profession} · {p.city}
                           </div>
-                          <p className="text-[11px] text-white/90 leading-snug">
+                          <p className="text-xs text-white/90 leading-relaxed">
                             {p.bio}
                           </p>
-                          <div className="pt-1 space-y-1">
-                            <div className="text-[10px] font-black text-rose-200">
-                              Interesse: {formatProfileInterestsSummary(p.intentions)}
-                            </div>
-                            <div className="flex flex-wrap gap-1">
-                              {ALL_HEARTLINK_INTENTIONS.map((intent) => {
-                                const isActive = p.intentions.includes(intent);
-                                return (
-                                  <span
-                                    key={intent}
-                                    className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold border inline-flex items-center gap-0.5 ${
-                                      isActive
-                                        ? 'bg-amber-400/20 border-amber-300/60 text-amber-200'
-                                        : 'bg-white/10 border-white/15 text-white/60'
-                                    }`}
-                                  >
-                                    <span>{formatIntentionLabel(intent)}</span>
-                                    {isActive && <span>✓</span>}
-                                  </span>
-                                );
-                              })}
-                            </div>
+                          <div className="pt-1 flex flex-wrap gap-1.5">
+                            {ALL_HEARTLINK_INTENTIONS.map((intent) => {
+                              const isActive = p.intentions.includes(intent);
+                              return (
+                                <span
+                                  key={intent}
+                                  className={`px-2.5 py-1 rounded-full text-[10.5px] font-extrabold border inline-flex items-center gap-1 ${
+                                    isActive
+                                      ? 'bg-amber-400/20 border-amber-300/60 text-amber-200'
+                                      : 'bg-white/10 border-white/15 text-white/60'
+                                  }`}
+                                >
+                                  <span>{formatIntentionLabel(intent)}</span>
+                                  {isActive && <span>✓</span>}
+                                </span>
+                              );
+                            })}
                           </div>
                         </div>
 
                         <button
                           type="button"
                           onClick={() => toggleCardQyf(p.id)}
-                          className="w-full h-7 rounded-full bg-white/15 hover:bg-white/25 text-[10px] font-extrabold text-white cursor-pointer transition shrink-0"
+                          className="w-full h-8 rounded-full bg-white/15 hover:bg-white/25 text-xs font-extrabold text-white cursor-pointer transition shrink-0"
                         >
-                          Recolher QYF
+                          Recolher KYF
                         </button>
                       </div>
                     )}
                   </div>
 
-                  {/* Base Escura do Card: Nome + Interesse | Cidade + Profissão | Botões Chat e QYF */}
-                  <div className="p-3 sm:p-3.5 flex flex-col gap-2 sm:gap-2.5 text-white flex-1 justify-between">
-                    <div className="space-y-1.5">
-                      {/* Linha 1: Nome, Idade | Badge de Interesse */}
-                      <div className="flex items-center justify-between gap-1.5">
-                        <div className="font-extrabold text-sm sm:text-[17px] text-white leading-tight truncate">
+                  {/* Base Escura do Card: Espaçamento, Tipografia e Padding Idênticos à Referência */}
+                  <div className="px-5 pt-4 pb-5 flex flex-col gap-3.5 text-white flex-1 justify-between">
+                    <div className="space-y-2.5">
+                      {/* Linha 1: Nome, Idade | Badge do Interesse */}
+                      <div className="flex items-center justify-between gap-2.5">
+                        <div className="font-extrabold text-[22px] sm:text-xl text-white tracking-tight leading-none truncate">
                           {p.name}, {p.age}
                         </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="h-3.5 w-px bg-white/20 hidden sm:inline-block" />
+                        <div className="flex items-center gap-3 shrink-0">
+                          <span className="h-6 w-px bg-white/25 shrink-0" />
                           <button
                             type="button"
                             onClick={() => toggleCardQyf(p.id)}
-                            title={`Interesse: ${formatProfileInterestsSummary(p.intentions)}`}
-                            className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-gradient-to-r from-[#2c1d11] to-[#3d2610] border border-[#f59e0b] shadow-[0_0_10px_rgba(245,158,11,0.22)] inline-flex items-center gap-1 cursor-pointer"
+                            title={formatProfileInterestsSummary(p.intentions)}
+                            className="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#2c1d11] to-[#3f2811] border-[1.5px] border-[#f59e0b] shadow-[0_0_12px_rgba(245,158,11,0.26)] inline-flex items-center gap-1.5 cursor-pointer"
                           >
                             {primaryIntention === 'amizade' ? (
-                              <Users className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#f59e0b] shrink-0" />
+                              <Users className="w-4 h-4 text-[#f59e0b] shrink-0" />
                             ) : primaryIntention === 'namoro' ? (
-                              <Heart className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#f59e0b] shrink-0" />
+                              <Heart className="w-4 h-4 text-[#f59e0b] shrink-0" />
                             ) : (
-                              <Gem className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#f59e0b] shrink-0" />
+                              <Gem className="w-4 h-4 text-[#f59e0b] shrink-0" />
                             )}
-                            <span className="text-[10px] sm:text-[11px] font-bold text-white leading-none">
+                            <span className="text-[13px] font-bold text-white leading-none">
                               {formatIntentionName(primaryIntention)}
                             </span>
                           </button>
@@ -1577,27 +1571,27 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       </div>
 
                       {/* Linha 2: Cidade | Profissão */}
-                      <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-white/90 min-w-0">
-                        <div className="inline-flex items-center gap-1 shrink-0">
-                          <MapPin className="w-3.5 h-3.5 text-[#f97316] shrink-0" />
+                      <div className="flex items-center gap-3 text-[15px] sm:text-sm text-white/95 min-w-0">
+                        <div className="inline-flex items-center gap-1.5 shrink-0">
+                          <MapPin className="w-4 h-4 text-[#f97316] shrink-0" />
                           <span className="font-medium">{p.city}</span>
                         </div>
-                        <span className="h-3 w-px bg-white/25 shrink-0" />
-                        <div className="inline-flex items-center gap-1 min-w-0">
-                          <Briefcase className="w-3.5 h-3.5 text-[#94a3b8] shrink-0" />
+                        <span className="h-4 w-px bg-white/30 shrink-0" />
+                        <div className="inline-flex items-center gap-1.5 min-w-0">
+                          <Briefcase className="w-4 h-4 text-[#94a3b8] shrink-0" />
                           <span className="font-medium truncate">{p.profession}</span>
                         </div>
                       </div>
                     </div>
 
-                    {/* Linha 3: Botões Pill Chat e QYF */}
-                    <div className="grid grid-cols-2 gap-2 pt-0.5">
+                    {/* Linha 3: Botões Pill Chat e KYF com Padding Generoso */}
+                    <div className="grid grid-cols-2 gap-3 pt-1">
                       <button
                         type="button"
                         onClick={() => handleContactClick(p)}
-                        className="h-9 sm:h-10 active:scale-95 rounded-full bg-gradient-to-r from-[#f01951] to-[#d90b42] hover:from-[#ff255e] hover:to-[#e50e48] text-white text-xs sm:text-[13px] font-extrabold border border-rose-400/35 shadow-[0_4px_14px_rgba(240,25,81,0.38)] cursor-pointer transition flex items-center justify-center gap-1.5"
+                        className="h-12 px-5 active:scale-95 rounded-full bg-gradient-to-r from-[#f21b54] to-[#d90b42] hover:from-[#ff255e] hover:to-[#e50e48] text-white text-[15px] font-extrabold border border-rose-400/40 shadow-[0_6px_18px_rgba(240,25,81,0.42)] cursor-pointer transition flex items-center justify-center gap-2"
                       >
-                        <MessageCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.4] shrink-0" />
+                        <MessageCircle className="w-5 h-5 stroke-[2.4] shrink-0" />
                         <span>Chat</span>
                       </button>
 
@@ -1605,20 +1599,20 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         type="button"
                         onClick={() => toggleCardQyf(p.id)}
                         aria-expanded={isQyfOpen}
-                        className={`h-9 sm:h-10 active:scale-95 rounded-full text-xs sm:text-[13px] font-black cursor-pointer transition flex items-center justify-center gap-1.5 border ${
+                        className={`h-12 px-5 active:scale-95 rounded-full text-[15px] font-black cursor-pointer transition flex items-center justify-center gap-2 border-[1.5px] ${
                           isQyfOpen
-                            ? 'bg-[#f59e0b] text-neutral-950 border-amber-300 shadow-[0_0_16px_rgba(245,158,11,0.5)]'
-                            : 'bg-gradient-to-r from-[#1c1926] via-[#2d2217] to-[#1c1926] hover:from-[#26202b] hover:to-[#382919] text-[#fbbf24] border-[#f59e0b] shadow-[0_0_12px_rgba(245,158,11,0.28)]'
+                            ? 'bg-[#f59e0b] text-neutral-950 border-amber-300 shadow-[0_0_18px_rgba(245,158,11,0.55)]'
+                            : 'bg-gradient-to-r from-[#1c1926] via-[#2d2217] to-[#1c1926] hover:from-[#26202b] hover:to-[#382919] text-[#fbbf24] border-[#f59e0b] shadow-[0_0_16px_rgba(245,158,11,0.32)]'
                         }`}
                       >
                         <Zap
-                          className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${
+                          className={`w-4.5 h-4.5 shrink-0 ${
                             isQyfOpen
                               ? 'text-neutral-950 fill-neutral-950'
                               : 'text-[#fbbf24] fill-[#fbbf24]'
                           }`}
                         />
-                        <span>QYF</span>
+                        <span>KYF</span>
                       </button>
                     </div>
                   </div>
@@ -2201,20 +2195,20 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   </div>
                 </button>
 
-                {/* Rodapé do Palco: Botão QYF Compacto + Confirmar Namoro */}
+                {/* Rodapé do Palco: Botão KYF Compacto + Confirmar */}
                 {!datingRoomShowChat && (
                   <div className="absolute bottom-3 left-3 right-3 z-20 flex flex-col gap-2">
                     {datingRoomQyfOpen && (
                       <div className="p-3 rounded-2xl bg-black/80 backdrop-blur-md border border-white/20 text-white space-y-1.5 max-w-md shadow-xl">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-black text-amber-300">
-                            QYF · {activeDatingRoomPartner.name}, {activeDatingRoomPartner.age}
+                            KYF · {activeDatingRoomPartner.name}, {activeDatingRoomPartner.age}
                           </span>
                           <button
                             type="button"
                             onClick={() => setDatingRoomQyfOpen(false)}
                             className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white cursor-pointer"
-                            aria-label="Fechar QYF"
+                            aria-label="Fechar KYF"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -2225,28 +2219,23 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         <p className="text-xs text-white/90 leading-snug">
                           {activeDatingRoomPartner.bio}
                         </p>
-                        <div className="space-y-1 pt-0.5">
-                          <div className="text-[10.5px] font-black text-rose-200">
-                            Interesse: {formatProfileInterestsSummary(activeDatingRoomPartner.intentions)}
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {ALL_HEARTLINK_INTENTIONS.map((intent) => {
-                              const isActive = activeDatingRoomPartner.intentions.includes(intent);
-                              return (
-                                <span
-                                  key={intent}
-                                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border inline-flex items-center gap-1 ${
-                                    isActive
-                                      ? 'bg-amber-400/20 border-amber-300/60 text-amber-200'
-                                      : 'bg-white/10 border-white/15 text-white/60'
-                                  }`}
-                                >
-                                  <span>{formatIntentionLabel(intent)}</span>
-                                  {isActive && <span>✓</span>}
-                                </span>
-                              );
-                            })}
-                          </div>
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {ALL_HEARTLINK_INTENTIONS.map((intent) => {
+                            const isActive = activeDatingRoomPartner.intentions.includes(intent);
+                            return (
+                              <span
+                                key={intent}
+                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border inline-flex items-center gap-1 ${
+                                  isActive
+                                    ? 'bg-amber-400/20 border-amber-300/60 text-amber-200'
+                                    : 'bg-white/10 border-white/15 text-white/60'
+                                }`}
+                              >
+                                <span>{formatIntentionLabel(intent)}</span>
+                                {isActive && <span>✓</span>}
+                              </span>
+                            );
+                          })}
                         </div>
                       </div>
                     )}
@@ -2261,7 +2250,8 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                             : 'bg-black/65 hover:bg-black/80 backdrop-blur-md border border-white/20 text-amber-300'
                         }`}
                       >
-                        <span>QYF</span>
+                        <Zap className="w-3.5 h-3.5 fill-current shrink-0" />
+                        <span>KYF</span>
                         <span className="text-[11px] font-bold text-white/90">
                           {datingRoomQyfOpen ? 'Fechar' : activeDatingRoomPartner.name.split(' ')[0]}
                         </span>
@@ -2653,21 +2643,10 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       : activeChatContext.roomName}
                   </h4>
                   <div className="flex items-center gap-1.5 text-[11px] text-rose-100">
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        activeChatContext.type === 'direct'
-                          ? activeChatContext.profile.isOnline
-                            ? 'bg-emerald-300'
-                            : 'bg-white/60'
-                          : 'bg-emerald-300'
-                      }`}
-                    />
                     <span className="truncate font-semibold">
                       {activeChatContext.type === 'direct'
-                        ? activeChatContext.profile.isOnline
-                          ? 'Online'
-                          : 'Offline'
-                        : 'Sala P2P Ativa'}
+                        ? `${activeChatContext.profile.profession} · ${activeChatContext.profile.city}`
+                        : 'Sala P2P'}
                     </span>
                   </div>
                 </div>
@@ -2684,7 +2663,8 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         : 'bg-black/25 hover:bg-black/35 text-amber-300 border border-white/20'
                     }`}
                   >
-                    <span>QYF</span>
+                    <Zap className="w-3 h-3 fill-current shrink-0" />
+                    <span>KYF</span>
                   </button>
                 )}
                 <button
@@ -2726,12 +2706,12 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               </div>
             )}
 
-            {/* Descrição QYF recolhível dentro do Chat */}
+            {/* Descrição KYF recolhível dentro do Chat */}
             {activeChatContext.type === 'direct' && chatQyfOpen && (
               <div className="px-4 py-3 bg-[#1f0a14] text-white border-b border-rose-900/40 space-y-1.5 shrink-0">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-black text-amber-300">
-                    QYF · {activeChatContext.profile.name}, {activeChatContext.profile.age} anos
+                    KYF · {activeChatContext.profile.name}, {activeChatContext.profile.age} anos
                   </span>
                   <button
                     type="button"
@@ -2748,28 +2728,23 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 <p className="text-xs text-white/90 leading-snug">
                   {activeChatContext.profile.bio}
                 </p>
-                <div className="space-y-1 pt-0.5">
-                  <div className="text-[11px] font-black text-rose-200">
-                    Interesse: {formatProfileInterestsSummary(activeChatContext.profile.intentions)}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {ALL_HEARTLINK_INTENTIONS.map((intent) => {
-                      const isActive = activeChatContext.profile.intentions.includes(intent);
-                      return (
-                        <span
-                          key={intent}
-                          className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold border inline-flex items-center gap-1 ${
-                            isActive
-                              ? 'bg-amber-400/20 border-amber-300/60 text-amber-200'
-                              : 'bg-white/10 border-white/15 text-white/60'
-                          }`}
-                        >
-                          <span>{formatIntentionLabel(intent)}</span>
-                          {isActive && <span>✓</span>}
-                        </span>
-                      );
-                    })}
-                  </div>
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {ALL_HEARTLINK_INTENTIONS.map((intent) => {
+                    const isActive = activeChatContext.profile.intentions.includes(intent);
+                    return (
+                      <span
+                        key={intent}
+                        className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold border inline-flex items-center gap-1 ${
+                          isActive
+                            ? 'bg-amber-400/20 border-amber-300/60 text-amber-200'
+                            : 'bg-white/10 border-white/15 text-white/60'
+                        }`}
+                      >
+                        <span>{formatIntentionLabel(intent)}</span>
+                        {isActive && <span>✓</span>}
+                      </span>
+                    );
+                  })}
                 </div>
               </div>
             )}
