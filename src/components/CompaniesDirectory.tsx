@@ -68,6 +68,7 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
     setSortByNearest,
     selectedHubId,
     selectManualHub,
+    syncHubWithProvince,
     activateGps,
     researcherOrigin,
   } = useSmartResearcherGps('maputo_polana');
@@ -178,7 +179,6 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
     selectedEntityType !== 'all' ||
     selectedProvince !== 'all' ||
     operationalFilter !== 'all' ||
-    sortByNearest ||
     Boolean(searchTerm.trim());
 
   const handleResetFilters = () => {
@@ -187,16 +187,11 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
     setSelectedEntityType('all');
     setSelectedProvince('all');
     setOperationalFilter('all');
-    setSortByNearest(false);
+    setSortByNearest(true);
     setGpsMessage(null);
   };
 
   const handleToggleGps = () => {
-    if (gpsStatus === 'active' && sortByNearest) {
-      setSortByNearest(false);
-      setGpsMessage(null);
-      return;
-    }
     activateGps({ enableSort: true });
   };
 
@@ -311,7 +306,13 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
           <div className="sm:col-span-3">
             <select
               value={selectedProvince}
-              onChange={(e) => setSelectedProvince(e.target.value)}
+              onChange={(e) => {
+                const prov = e.target.value;
+                setSelectedProvince(prov);
+                if (prov !== 'all') {
+                  syncHubWithProvince(prov, true);
+                }
+              }}
               className="w-full h-8 sm:h-9 px-2.5 rounded-xl bg-white/95 text-slate-900 text-[11px] sm:text-xs font-bold focus:outline-hidden focus:ring-2 focus:ring-[#F97316]"
             >
               <option value="all">Toda Moçambique</option>
@@ -416,7 +417,7 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
               aria-label="Ponto de partida do pesquisador"
               className="w-full h-8 px-2.5 rounded-lg bg-white text-[11px] font-semibold"
             >
-              {researcherOrigin.isLiveGps && (
+              {researcherOrigin.hasHardwareGpsFix && (
                 <option value={selectedHubId}>📡 {researcherOrigin.label}</option>
               )}
               {RESEARCHER_REFERENCE_HUBS.map((hub) => (

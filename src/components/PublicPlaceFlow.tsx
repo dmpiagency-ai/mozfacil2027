@@ -221,6 +221,7 @@ export const PublicPlaceInstructionsScreen: React.FC<PublicPlaceInstructionsScre
     setSortByNearest,
     selectedHubId,
     selectManualHub,
+    syncHubWithProvince,
     activateGps,
     researcherOrigin,
   } = useSmartResearcherGps('maputo_polana');
@@ -628,7 +629,13 @@ export const PublicPlaceInstructionsScreen: React.FC<PublicPlaceInstructionsScre
             <div>
               <select
                 value={selectedProvince}
-                onChange={(e) => setSelectedProvince(e.target.value)}
+                onChange={(e) => {
+                  const prov = e.target.value;
+                  setSelectedProvince(prov);
+                  if (prov) {
+                    syncHubWithProvince(prov, true);
+                  }
+                }}
                 aria-label="Filtrar por província"
                 className="w-full min-h-[48px] h-12 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-800 font-semibold focus:outline-none focus:ring-2 focus:ring-[#F97316]"
               >
@@ -645,14 +652,7 @@ export const PublicPlaceInstructionsScreen: React.FC<PublicPlaceInstructionsScre
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                if (gpsStatus === 'active' && sortByNearest) {
-                  setSortByNearest(false);
-                  setGpsMessage(null);
-                } else {
-                  activateGps({ enableSort: true });
-                }
-              }}
+              onClick={() => activateGps({ enableSort: true })}
               className={`h-9 px-3 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition ${
                 gpsStatus === 'active' || sortByNearest
                   ? 'bg-emerald-600 text-white border-emerald-600'
@@ -663,7 +663,7 @@ export const PublicPlaceInstructionsScreen: React.FC<PublicPlaceInstructionsScre
               <span>
                 {gpsStatus === 'locating'
                   ? 'A localizar...'
-                  : gpsStatus === 'active'
+                  : gpsStatus === 'active' || sortByNearest
                   ? 'GPS Ativo'
                   : 'Usar meu GPS'}
               </span>
@@ -675,7 +675,7 @@ export const PublicPlaceInstructionsScreen: React.FC<PublicPlaceInstructionsScre
               aria-label="Ponto de partida do pesquisador"
               className="flex-1 min-w-[180px] h-9 px-2.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-800"
             >
-              {researcherOrigin.isLiveGps && (
+              {researcherOrigin.hasHardwareGpsFix && (
                 <option value={selectedHubId}>📡 {researcherOrigin.label}</option>
               )}
               {RESEARCHER_REFERENCE_HUBS.map((hub) => (

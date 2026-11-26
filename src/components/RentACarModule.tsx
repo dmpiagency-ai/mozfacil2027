@@ -202,6 +202,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
     setSortByNearest,
     selectedHubId,
     selectManualHub,
+    syncHubWithProvince,
     activateGps,
     researcherOrigin,
   } = useSmartResearcherGps('maputo_polana');
@@ -512,7 +513,13 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
           <div className="grid grid-cols-2 gap-2 pt-0.5">
             <select
               value={provinceFilter}
-              onChange={(e) => setProvinceFilter(e.target.value)}
+              onChange={(e) => {
+                const prov = e.target.value;
+                setProvinceFilter(prov);
+                if (prov !== 'all') {
+                  syncHubWithProvince(prov, true);
+                }
+              }}
               className="w-full h-9 px-3 rounded-xl text-xs font-bold bg-neutral-100 hover:bg-neutral-200 text-neutral-800 border border-neutral-200/80 focus:outline-none focus:ring-2 focus:ring-orange-500 cursor-pointer"
             >
               <option value="all">📍 Moçambique (Todas)</option>
@@ -540,14 +547,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <button
               type="button"
-              onClick={() => {
-                if (gpsStatus === 'active' && sortByNearest) {
-                  setSortByNearest(false);
-                  setGpsMessage(null);
-                } else {
-                  activateGps({ enableSort: true });
-                }
-              }}
+              onClick={() => activateGps({ enableSort: true })}
               className={`h-8 px-3 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition ${
                 gpsStatus === 'active' || sortByNearest
                   ? 'bg-orange-600 text-white border-orange-600'
@@ -558,7 +558,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
               <span>
                 {gpsStatus === 'locating'
                   ? 'A localizar...'
-                  : gpsStatus === 'active'
+                  : gpsStatus === 'active' || sortByNearest
                   ? 'GPS Ativo'
                   : 'Meu GPS'}
               </span>
@@ -570,7 +570,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
               aria-label="Ponto de partida do pesquisador"
               className="flex-1 min-w-[180px] h-8 px-2.5 rounded-xl text-[11px] font-bold bg-neutral-100 text-neutral-800 border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-orange-500 cursor-pointer"
             >
-              {researcherOrigin.isLiveGps && (
+              {researcherOrigin.hasHardwareGpsFix && (
                 <option value={selectedHubId}>📡 {researcherOrigin.label}</option>
               )}
               {RESEARCHER_REFERENCE_HUBS.map((hub) => (

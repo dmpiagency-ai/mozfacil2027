@@ -17,7 +17,9 @@ import maputoLoungeImg from '../assets/images/maputo_boutique_lounge_17955328844
 import {
   RESEARCHER_REFERENCE_HUBS,
   buildDirectionsUrl,
+  detectHubFromSearchQuery,
   formatDistanceFromResearcher,
+  formatDistanceKm,
   haversineKm,
   resolveMozambiqueCoords,
   useSmartResearcherGps,
@@ -269,6 +271,254 @@ const INITIAL_ACCOMMODATIONS: AccommodationItem[] = [
       polanaSuiteImg,
     ],
   },
+  {
+    id: 'acc-5',
+    name: 'Guest House Villa Matola Rio',
+    type: 'guest_house',
+    isPremium: true,
+    verified: true,
+    isOpen24h: true,
+    hasVideo: true,
+    videoUrl: DEFAULT_TOUR_VIDEO_URL,
+    rating: 4.7,
+    positivePercentage: 98,
+    reviewsCount: 31,
+    priceMin: 2100,
+    distanceKm: 0.9,
+    province: 'Maputo Província',
+    city: 'Matola',
+    neighborhood: 'Matola A',
+    landmark: 'Próximo ao Cinema 700, Cidade da Matola',
+    lat: -25.9645,
+    lng: 32.4612,
+    phone: '+258 84 612 8890',
+    whatsapp: '258846128890',
+    paymentMethods: ['M-Pesa', 'e-Mola', 'Numerário'],
+    responseTime: 'Resposta < 10 min',
+    platformTenure: 'Na plataforma há 2 anos',
+    amenities: ['double_bed', 'private_bathroom', 'ac', 'wifi', 'parking', 'breakfast'],
+    description:
+      'Guest House moderna no centro da Cidade da Matola com suítes climatizadas, estacionamento privativo fechado, Wi-Fi rápido e atendimento 24 horas.',
+    photo: polanaSuiteImg,
+    photos: [polanaSuiteImg, sommerschieldRoomImg, maputoLoungeImg],
+  },
+  {
+    id: 'acc-6',
+    name: 'Pensão Brisa de Xai-Xai',
+    type: 'pensao',
+    isPremium: false,
+    verified: true,
+    isOpen24h: true,
+    hasVideo: true,
+    videoUrl: DEFAULT_TOUR_VIDEO_URL,
+    rating: 4.6,
+    positivePercentage: 97,
+    reviewsCount: 22,
+    priceMin: 1650,
+    distanceKm: 1.1,
+    province: 'Gaza',
+    city: 'Xai-Xai',
+    neighborhood: 'Xai-Xai',
+    landmark: 'A 400m da EN1 no centro de Xai-Xai',
+    lat: -25.0495,
+    lng: 33.6468,
+    phone: '+258 84 519 4020',
+    whatsapp: '258845194020',
+    paymentMethods: ['M-Pesa', 'e-Mola', 'Numerário'],
+    responseTime: 'Resposta < 10 min',
+    platformTenure: 'Na plataforma há 1 ano',
+    amenities: ['double_bed', 'private_bathroom', 'ac', 'wifi', 'parking'],
+    description:
+      'Alojamento confortável em Xai-Xai para viajantes e famílias, com quartos casal climatizados, casa de banho privativa e segurança 24 horas.',
+    photo: tofoBungalowImg,
+    photos: [tofoBungalowImg, polanaSuiteImg, maputoLoungeImg],
+  },
+  {
+    id: 'acc-7',
+    name: 'Guest House Pérola do Norte',
+    type: 'guest_house',
+    isPremium: true,
+    verified: true,
+    isOpen24h: true,
+    hasVideo: true,
+    videoUrl: DEFAULT_TOUR_VIDEO_URL,
+    rating: 4.8,
+    positivePercentage: 99,
+    reviewsCount: 38,
+    priceMin: 2600,
+    distanceKm: 0.8,
+    province: 'Nampula',
+    city: 'Nampula',
+    neighborhood: 'Muahivire',
+    landmark: 'Próximo à Av. Eduardo Mondlane, Nampula',
+    lat: -15.1135,
+    lng: 39.2695,
+    phone: '+258 84 730 1188',
+    whatsapp: '258847301188',
+    paymentMethods: ['M-Pesa', 'e-Mola', 'Numerário'],
+    responseTime: 'Resposta < 10 min',
+    platformTenure: 'Na plataforma há 2 anos',
+    amenities: ['double_bed', 'private_bathroom', 'ac', 'wifi', 'parking', 'breakfast', 'generator'],
+    description:
+      'Suítes executivas no centro de Nampula com gerador próprio, ar condicionado, pequeno-almoço completo e estacionamento vigiado.',
+    photo: sommerschieldRoomImg,
+    photos: [sommerschieldRoomImg, polanaSuiteImg, maputoLoungeImg],
+  },
+  {
+    id: 'acc-8',
+    name: 'Residencial Zambeze Executivo',
+    type: 'residencial',
+    isPremium: false,
+    verified: true,
+    isOpen24h: true,
+    hasVideo: true,
+    videoUrl: DEFAULT_TOUR_VIDEO_URL,
+    rating: 4.6,
+    positivePercentage: 97,
+    reviewsCount: 25,
+    priceMin: 2200,
+    distanceKm: 1.0,
+    province: 'Tete',
+    city: 'Tete',
+    neighborhood: 'Chingodzi',
+    landmark: 'A 5 minutos da Ponte Samora Machel',
+    lat: -16.151,
+    lng: 33.591,
+    phone: '+258 86 309 5511',
+    whatsapp: '258863095511',
+    paymentMethods: ['M-Pesa', 'e-Mola', 'Numerário'],
+    responseTime: 'Resposta < 10 min',
+    platformTenure: 'Na plataforma há 2 anos',
+    amenities: ['double_bed', 'private_bathroom', 'ac', 'wifi', 'parking', 'generator'],
+    description:
+      'Quartos intensamente climatizados em Tete, com gerador de emergência, Wi-Fi de fibra, estacionamento privativo e recepção 24 horas.',
+    photo: maputoLoungeImg,
+    photos: [maputoLoungeImg, polanaSuiteImg, sommerschieldRoomImg],
+  },
+  {
+    id: 'acc-9',
+    name: 'Guest House Baía do Wimbe',
+    type: 'guest_house',
+    isPremium: true,
+    verified: true,
+    isOpen24h: true,
+    hasVideo: true,
+    videoUrl: DEFAULT_TOUR_VIDEO_URL,
+    rating: 4.9,
+    positivePercentage: 100,
+    reviewsCount: 29,
+    priceMin: 2950,
+    distanceKm: 1.3,
+    province: 'Cabo Delgado',
+    city: 'Pemba',
+    neighborhood: 'Wimbe',
+    landmark: 'A 120m da Marginal da Praia do Wimbe',
+    lat: -12.9695,
+    lng: 40.5485,
+    phone: '+258 84 902 6644',
+    whatsapp: '258849026644',
+    paymentMethods: ['M-Pesa', 'e-Mola', 'Numerário'],
+    responseTime: 'Resposta < 10 min',
+    platformTenure: 'Na plataforma há 2 anos',
+    amenities: ['double_bed', 'private_bathroom', 'ac', 'wifi', 'pool', 'parking', 'breakfast'],
+    description:
+      'Alojamento de charme junto à Praia do Wimbe em Pemba, com quartos casal vista mar, piscina, Wi-Fi e segurança permanente.',
+    photo: tofoBungalowImg,
+    photos: [tofoBungalowImg, sommerschieldRoomImg, polanaSuiteImg],
+  },
+  {
+    id: 'acc-10',
+    name: 'Pensão Bons Sinais Quelimane',
+    type: 'pensao',
+    isPremium: false,
+    verified: true,
+    isOpen24h: true,
+    hasVideo: true,
+    videoUrl: DEFAULT_TOUR_VIDEO_URL,
+    rating: 4.5,
+    positivePercentage: 96,
+    reviewsCount: 18,
+    priceMin: 1550,
+    distanceKm: 0.7,
+    province: 'Zambézia',
+    city: 'Quelimane',
+    neighborhood: 'Quelimane',
+    landmark: 'Centro da Cidade de Quelimane',
+    lat: -17.8765,
+    lng: 36.8895,
+    phone: '+258 84 418 7732',
+    whatsapp: '258844187732',
+    paymentMethods: ['M-Pesa', 'e-Mola', 'Numerário'],
+    responseTime: 'Resposta < 10 min',
+    platformTenure: 'Na plataforma há 1 ano',
+    amenities: ['double_bed', 'private_bathroom', 'ac', 'wifi', 'parking'],
+    description:
+      'Pensão central e acolhedora em Quelimane, com quartos casal climatizados, casa de banho privativa e atendimento 24 horas.',
+    photo: polanaSuiteImg,
+    photos: [polanaSuiteImg, maputoLoungeImg, sommerschieldRoomImg],
+  },
+  {
+    id: 'acc-11',
+    name: 'Residencial Planalto Chimoio',
+    type: 'residencial',
+    isPremium: false,
+    verified: true,
+    isOpen24h: true,
+    hasVideo: true,
+    videoUrl: DEFAULT_TOUR_VIDEO_URL,
+    rating: 4.6,
+    positivePercentage: 97,
+    reviewsCount: 21,
+    priceMin: 1750,
+    distanceKm: 0.9,
+    province: 'Manica',
+    city: 'Chimoio',
+    neighborhood: 'Bairro Cimento',
+    landmark: 'Centro de Chimoio, próximo à estação',
+    lat: -19.1145,
+    lng: 33.4815,
+    phone: '+258 84 670 2210',
+    whatsapp: '258846702210',
+    paymentMethods: ['M-Pesa', 'e-Mola', 'Numerário'],
+    responseTime: 'Resposta < 10 min',
+    platformTenure: 'Na plataforma há 2 anos',
+    amenities: ['double_bed', 'private_bathroom', 'ac', 'wifi', 'parking'],
+    description:
+      'Residencial segura e confortável no Bairro Cimento em Chimoio, com quartos de casal, água quente, AC e estacionamento.',
+    photo: sommerschieldRoomImg,
+    photos: [sommerschieldRoomImg, polanaSuiteImg, maputoLoungeImg],
+  },
+  {
+    id: 'acc-12',
+    name: 'Guest House Planalto de Lichinga',
+    type: 'guest_house',
+    isPremium: false,
+    verified: true,
+    isOpen24h: true,
+    hasVideo: true,
+    videoUrl: DEFAULT_TOUR_VIDEO_URL,
+    rating: 4.7,
+    positivePercentage: 98,
+    reviewsCount: 16,
+    priceMin: 1900,
+    distanceKm: 0.8,
+    province: 'Niassa',
+    city: 'Lichinga',
+    neighborhood: 'Sanjala',
+    landmark: 'Centro de Lichinga',
+    lat: -13.3095,
+    lng: 35.2435,
+    phone: '+258 84 812 9901',
+    whatsapp: '258848129901',
+    paymentMethods: ['M-Pesa', 'e-Mola', 'Numerário'],
+    responseTime: 'Resposta < 10 min',
+    platformTenure: 'Na plataforma há 1 ano',
+    amenities: ['double_bed', 'private_bathroom', 'ac', 'wifi', 'parking', 'breakfast'],
+    description:
+      'Ambiente acolhedor no planalto de Lichinga com água quente permanente, quartos de casal equipados, Wi-Fi e pequeno-almoço.',
+    photo: maputoLoungeImg,
+    photos: [maputoLoungeImg, polanaSuiteImg, sommerschieldRoomImg],
+  },
 ];
 
 const MOZAMBIQUE_PROVINCES = [
@@ -307,6 +557,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
     setSortByNearest,
     selectedHubId,
     selectManualHub,
+    syncHubWithProvince,
     activateGps,
     researcherOrigin,
   } = useSmartResearcherGps('maputo_polana');
@@ -349,13 +600,34 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
   };
 
   const handleToggleNearMeGps = () => {
-    if (gpsStatus === 'active' && sortByNearest) {
-      setSortByNearest(false);
-      setMaxRadiusKm('all');
-      setGpsMessage(null);
-      return;
-    }
     activateGps({ enableSort: true });
+  };
+
+  const handleSelectStartingHub = (newHubId: string) => {
+    selectManualHub(newHubId, true);
+    const hub = RESEARCHER_REFERENCE_HUBS.find((h) => h.id === newHubId);
+    if (hub && provinceFilter !== 'all' && provinceFilter !== hub.province) {
+      setProvinceFilter(hub.province);
+    }
+  };
+
+  const handleProvinceChange = (newProvince: string) => {
+    setProvinceFilter(newProvince);
+    if (newProvince !== 'all') {
+      syncHubWithProvince(newProvince, true);
+    }
+  };
+
+  const handleSelectRadius = (radius: 'all' | 5 | 15 | 50) => {
+    setMaxRadiusKm(radius);
+    setSortByNearest(true);
+    if (
+      radius !== 'all' &&
+      provinceFilter !== 'all' &&
+      provinceFilter !== researcherOrigin.province
+    ) {
+      setProvinceFilter('all');
+    }
   };
 
   const resetAllFilters = () => {
@@ -366,14 +638,29 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
     setOnly24h(false);
     setOnlyVerified(false);
     setSortCheap(false);
-    setSortByNearest(false);
+    setSortByNearest(true);
     setMaxRadiusKm('all');
     setSelectedAmenities([]);
     setGpsMessage(null);
   };
 
+  const detectedSearchHub = useMemo(
+    () => detectHubFromSearchQuery(searchQuery),
+    [searchQuery]
+  );
+
   const filteredAccommodations = useMemo(() => {
     const search = searchQuery.toLowerCase().trim();
+    const effectiveOrigin =
+      search && detectedSearchHub
+        ? {
+            lat: detectedSearchHub.lat,
+            lng: detectedSearchHub.lng,
+          }
+        : {
+            lat: researcherOrigin.lat,
+            lng: researcherOrigin.lng,
+          };
 
     const list = accommodations
       .map((acc) => {
@@ -385,8 +672,8 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
           province: acc.province,
         });
         const dist = haversineKm(
-          researcherOrigin.lat,
-          researcherOrigin.lng,
+          effectiveOrigin.lat,
+          effectiveOrigin.lng,
           resolvedDest.lat,
           resolvedDest.lng
         );
@@ -432,6 +719,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
   }, [
     accommodations,
     searchQuery,
+    detectedSearchHub,
     provinceFilter,
     typeFilter,
     onlyCoupleRooms,
@@ -443,6 +731,12 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
     sortByNearest,
     researcherOrigin,
   ]);
+
+  const closestDistanceLabel = useMemo(() => {
+    if (filteredAccommodations.length === 0) return null;
+    const minKm = Math.min(...filteredAccommodations.map((a) => a.distanceKm));
+    return formatDistanceKm(minKm);
+  }, [filteredAccommodations]);
 
   const handleCaptureRegisterGps = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -672,10 +966,17 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
           {/* Bloco de Localização Inteligente (Partindo de + GPS + Raio) */}
           <div className="bg-emerald-50/50 border border-emerald-200/80 rounded-xl p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-emerald-950 flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
                 <Navigation className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <span>Partindo de</span>
-              </span>
+                <span className="text-[11px] font-bold text-emerald-950 truncate">
+                  Partindo de
+                </span>
+                {closestDistanceLabel && (
+                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100/80 text-emerald-900 text-[10px] font-extrabold">
+                    Mais próximo a {closestDistanceLabel}
+                  </span>
+                )}
+              </div>
 
               <button
                 type="button"
@@ -690,7 +991,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                 <span>
                   {gpsStatus === 'locating'
                     ? 'A localizar...'
-                    : gpsStatus === 'active'
+                    : gpsStatus === 'active' || sortByNearest
                     ? 'GPS Ativo'
                     : 'Meu GPS'}
                 </span>
@@ -701,11 +1002,11 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
               <div className="sm:col-span-7">
                 <select
                   value={selectedHubId}
-                  onChange={(e) => selectManualHub(e.target.value, true)}
+                  onChange={(e) => handleSelectStartingHub(e.target.value)}
                   aria-label="Ponto de partida do pesquisador"
                   className="w-full h-9 px-2.5 rounded-lg text-xs font-bold bg-white border border-emerald-200 text-emerald-950 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
                 >
-                  {researcherOrigin.isLiveGps && (
+                  {researcherOrigin.hasHardwareGpsFix && (
                     <option value={selectedHubId}>
                       📡 {researcherOrigin.label}
                     </option>
@@ -723,7 +1024,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                   <button
                     key={String(radius)}
                     type="button"
-                    onClick={() => setMaxRadiusKm(radius)}
+                    onClick={() => handleSelectRadius(radius)}
                     className={`h-9 px-1.5 rounded-lg text-[11px] font-bold border flex items-center justify-center whitespace-nowrap transition cursor-pointer ${
                       maxRadiusKm === radius
                         ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
@@ -735,13 +1036,29 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                 ))}
               </div>
             </div>
+
+            {detectedSearchHub && detectedSearchHub.id !== selectedHubId && (
+              <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-emerald-900">
+                <span className="truncate">
+                  📍 A calcular distâncias na zona pesquisada (
+                  <strong>{detectedSearchHub.label}</strong>)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleSelectStartingHub(detectedSearchHub.id)}
+                  className="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-bold shrink-0 cursor-pointer"
+                >
+                  Fixar GPS aqui
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Linha 2: Província & Tipo */}
           <div className="grid grid-cols-2 gap-2">
             <select
               value={provinceFilter}
-              onChange={(e) => setProvinceFilter(e.target.value)}
+              onChange={(e) => handleProvinceChange(e.target.value)}
               aria-label="Filtrar por província"
               className="w-full h-10 px-2.5 rounded-xl text-xs font-bold bg-neutral-50 hover:bg-neutral-100 text-neutral-800 border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
             >
