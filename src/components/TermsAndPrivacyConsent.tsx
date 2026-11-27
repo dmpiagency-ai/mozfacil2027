@@ -10,6 +10,7 @@ import {
 import {
   CURRENT_PRIVACY_POLICY_VERSION,
   CURRENT_TERMS_VERSION,
+  PUBLIC_INSTITUTION_HONOR_DECLARATION_TEXT,
   getConsultationCreditCostFormatted,
   getDirectContactCostFormatted,
   getInitialWelcomeCreditsFormatted,
@@ -25,6 +26,9 @@ export interface TermsAndPrivacyConsentProps {
   onAuthorizedPublicationChange?: (authorized: boolean) => void;
   showPublicationAuthorization?: boolean;
   publicationAuthorizationLabel?: string;
+  publicInstitutionDeclarationAccepted?: boolean;
+  onPublicInstitutionDeclarationAcceptedChange?: (accepted: boolean) => void;
+  showPublicInstitutionDeclaration?: boolean;
   marketingConsentAccepted?: boolean;
   onMarketingConsentAcceptedChange?: (accepted: boolean) => void;
   showOptionalMarketingConsent?: boolean;
@@ -45,6 +49,9 @@ export const TermsAndPrivacyConsent: React.FC<TermsAndPrivacyConsentProps> = ({
   onAuthorizedPublicationChange,
   showPublicationAuthorization = false,
   publicationAuthorizationLabel = 'Declaro que as informações prestadas são verdadeiras, que tenho legitimidade sobre este registo e autorizo a sua publicação no diretório MozFácil após validação.',
+  publicInstitutionDeclarationAccepted = false,
+  onPublicInstitutionDeclarationAcceptedChange,
+  showPublicInstitutionDeclaration = false,
   marketingConsentAccepted = false,
   onMarketingConsentAcceptedChange,
   showOptionalMarketingConsent = false,
@@ -167,6 +174,29 @@ export const TermsAndPrivacyConsent: React.FC<TermsAndPrivacyConsentProps> = ({
           </div>
         )}
 
+        {/* 3b. Mandatory Public Institution Declaration under Pledge of Honor (when applicable) */}
+        {showPublicInstitutionDeclaration &&
+          onPublicInstitutionDeclarationAcceptedChange && (
+            <div className="flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200/90">
+              <input
+                id={`${idPrefix}-public-institution-declaration`}
+                type="checkbox"
+                checked={publicInstitutionDeclarationAccepted}
+                onChange={(e) =>
+                  onPublicInstitutionDeclarationAcceptedChange(e.target.checked)
+                }
+                className="w-4 h-4 rounded text-[#E85B0D] focus:ring-[#E85B0D] mt-0.5 shrink-0 cursor-pointer"
+              />
+              <label
+                htmlFor={`${idPrefix}-public-institution-declaration`}
+                className="text-xs font-semibold text-slate-800 leading-relaxed cursor-pointer flex-1"
+              >
+                {PUBLIC_INSTITUTION_HONOR_DECLARATION_TEXT}{' '}
+                <span className="text-red-600 font-extrabold">*</span>
+              </label>
+            </div>
+          )}
+
         {/* 4. Optional Marketing Consent (Kept Strictly Separate from Mandatory Legal Consents) */}
         {shouldShowMarketing && onMarketingConsentAcceptedChange && (
           <div className="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-100/80 border border-slate-200/70">
@@ -250,6 +280,13 @@ export const TermsAndPrivacyConsent: React.FC<TermsAndPrivacyConsentProps> = ({
                     O serviço de Contacto Directo tem o custo de{' '}
                     <strong>{getDirectContactCostFormatted()}</strong> quando aplicável. Perfis e categorias submetidos ficam sujeitos a revisão e moderação administrativa.
                   </p>
+                  <p className="font-bold text-[#0D316E]">
+                    5. Declaração Obrigatória de Instituição Pública
+                  </p>
+                  <p>
+                    No cadastro de instituições públicas é obrigatória a confirmação da declaração:{' '}
+                    <em>&quot;{PUBLIC_INSTITUTION_HONOR_DECLARATION_TEXT}&quot;</em>
+                  </p>
                 </>
               ) : (
                 <>
@@ -257,16 +294,22 @@ export const TermsAndPrivacyConsent: React.FC<TermsAndPrivacyConsentProps> = ({
                     1. Dados Recolhidos e Finalidade (Versão {CURRENT_PRIVACY_POLICY_VERSION})
                   </p>
                   <p>
-                    O MozFácil recolhe os dados estritamente necessários ao funcionamento do diretório e das consultas: identificação do utilizador, contactos telefónicos/WhatsApp (+258), localização geográfica (província, distrito, localidade, bairro e coordenadas GPS quando autorizadas) e dados do perfil profissional ou empresarial.
+                    O MozFácil recolhe os dados estritamente necessários ao funcionamento do diretório e das consultas: identificação do utilizador, contactos telefónicos/WhatsApp (+258), localização geográfica (província, distrito, localidade, bairro e coordenadas GPS quando autorizadas) e dados do perfil profissional, empresarial ou de instituição pública.
                   </p>
                   <p className="font-bold text-[#0D316E]">
                     2. Visibilidade Pública vs. Dados Protegidos
                   </p>
                   <p>
-                    Os dados públicos de perfis aprovados (nome comercial, categoria, localização geral e serviços) são exibidos no diretório. Os contactos diretos de perfis profissionais permanecem restritos às condições de consulta aplicáveis, e os documentos de verificação empresarial são acessíveis apenas ao titular e à administração.
+                    Os dados públicos de perfis aprovados e instituições públicas (denominação oficial, categoria, localização geral, pontos de referência e serviços) são exibidos no diretório. Os contactos diretos de perfis profissionais permanecem restritos às condições de consulta aplicáveis, e os documentos de verificação empresarial são acessíveis apenas ao titular e à administração.
                   </p>
                   <p className="font-bold text-[#0D316E]">
-                    3. Registo de Consentimento e Auditoria
+                    3. Declaração de Instituição Pública sob Compromisso de Honra
+                  </p>
+                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 font-semibold text-slate-800">
+                    ☐ {PUBLIC_INSTITUTION_HONOR_DECLARATION_TEXT}
+                  </div>
+                  <p className="font-bold text-[#0D316E]">
+                    4. Registo de Consentimento e Auditoria
                   </p>
                   <p>
                     Cada submissão de formulário gera um registo de consentimento com versão do documento, identificador da submissão e carimbo temporal gerado pelo servidor para fins de controlo operacional e segurança.

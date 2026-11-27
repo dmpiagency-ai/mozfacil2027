@@ -1458,13 +1458,18 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
         {/* ================================================================= */}
         {(viewAllSteps || activeStep === 1) && (
         <section className="bg-white rounded-xl p-4 sm:p-5 border border-slate-200/90 shadow-xs space-y-4">
-          <div className="flex items-center gap-2.5 border-b border-slate-100 pb-2.5">
-            <span className="w-6 h-6 rounded-full bg-[#EA580C] text-white font-extrabold text-xs flex items-center justify-center shrink-0 shadow-xs">
-              1
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5 flex-wrap">
+            <div className="flex items-center gap-2.5">
+              <span className="w-6 h-6 rounded-full bg-[#EA580C] text-white font-extrabold text-xs flex items-center justify-center shrink-0 shadow-xs">
+                1
+              </span>
+              <h3 className="text-sm sm:text-base font-extrabold text-[#0D316E]">
+                Foto e Dados do Profissional / Serviço
+              </h3>
+            </div>
+            <span className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-extrabold text-[#0D316E]">
+              Cadastro grátis · Visibilidade: 100 créditos/mês
             </span>
-            <h3 className="text-sm sm:text-base font-extrabold text-[#0D316E]">
-              Foto e Dados do Profissional / Serviço
-            </h3>
           </div>
 
           {/* Left Photo Box + Right Core Fields matching reference print */}

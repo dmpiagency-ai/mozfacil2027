@@ -2707,6 +2707,11 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                 authorizedPublication={authorizedPublication}
                 onAuthorizedPublicationChange={setAuthorizedPublication}
                 publicationAuthorizationLabel="Li e aceito a declaração de compromisso e responsabilizo-me pela veracidade e atualização dos dados submetidos."
+                showPublicInstitutionDeclaration={isPublicInstitutionEntityType(entityType)}
+                publicInstitutionDeclarationAccepted={publicInstitutionDeclarationAccepted}
+                onPublicInstitutionDeclarationAcceptedChange={
+                  setPublicInstitutionDeclarationAccepted
+                }
                 showMarketingConsent={false}
                 versionChangeWarning={
                   consentVersionStatus.requiresReconsent
@@ -2714,29 +2719,6 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                     : null
                 }
               />
-
-              {isPublicInstitutionEntityType(entityType) && (
-                <div className="rounded-xl bg-emerald-50/80 border border-emerald-200 p-3.5">
-                  <div className="flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-emerald-200">
-                    <input
-                      id="company-reg-public-institution-declaration"
-                      type="checkbox"
-                      checked={publicInstitutionDeclarationAccepted}
-                      onChange={(e) =>
-                        setPublicInstitutionDeclarationAccepted(e.target.checked)
-                      }
-                      className="w-4 h-4 rounded text-emerald-700 focus:ring-emerald-600 mt-0.5 shrink-0 cursor-pointer"
-                    />
-                    <label
-                      htmlFor="company-reg-public-institution-declaration"
-                      className="text-xs font-semibold text-slate-800 leading-relaxed cursor-pointer flex-1"
-                    >
-                      {PUBLIC_INSTITUTION_HONOR_DECLARATION_TEXT}{' '}
-                      <span className="text-red-600 font-extrabold">*</span>
-                    </label>
-                  </div>
-                </div>
-              )}
 
               {/* Primary CTA Button matching IMG-20261106-WA0036 */}
               <button

@@ -525,8 +525,12 @@ export const PublicPlaceInstructionsScreen: React.FC<PublicPlaceInstructionsScre
             <div>
               <h3 className="font-extrabold text-[#0D316E] text-sm">Para terminar</h3>
               <p className="text-slate-700">
-                Verifique se os dados estão correctos e clique em &quot;Guardar Formulário&quot;.
+                Verifique se os dados estão correctos, confirme os Termos e a Política de Privacidade e a declaração obrigatória abaixo, e clique em &quot;Guardar Formulário&quot;:
               </p>
+            </div>
+
+            <div className="p-3 rounded-xl bg-white border border-orange-200 font-semibold text-xs text-slate-800 leading-relaxed">
+              ☐ {PUBLIC_INSTITUTION_HONOR_DECLARATION_TEXT}
             </div>
 
             <p>
@@ -1158,6 +1162,7 @@ export const PublicPlaceRegistrationScreen: React.FC<PublicPlaceRegistrationScre
         photoUrl,
         termsAccepted: effectiveTermsAccepted,
         privacyPolicyAccepted: effectivePrivacyAccepted,
+        publicInstitutionDeclarationAccepted,
         termsVersion: CURRENT_TERMS_VERSION,
         privacyPolicyVersion: CURRENT_PRIVACY_POLICY_VERSION,
         marketingConsentAccepted,
@@ -1182,6 +1187,7 @@ export const PublicPlaceRegistrationScreen: React.FC<PublicPlaceRegistrationScre
           publicationStatus: 'draft',
           termsAccepted: true,
           privacyPolicyAccepted: true,
+          publicInstitutionDeclarationAccepted,
           province,
           district: effectiveDistrict,
           neighborhood: effectiveNeighborhood,
@@ -1350,6 +1356,7 @@ export const PublicPlaceRegistrationScreen: React.FC<PublicPlaceRegistrationScre
           publicationStatus: 'published',
           termsAccepted: true,
           privacyPolicyAccepted: true,
+          publicInstitutionDeclarationAccepted: true,
           province,
           district: effectiveDistrict,
           neighborhood: effectiveNeighborhood,
@@ -2294,10 +2301,11 @@ export const PublicPlaceRegistrationScreen: React.FC<PublicPlaceRegistrationScre
               onTermsAcceptedChange={setTermsAccepted}
               privacyPolicyAccepted={privacyPolicyAccepted}
               onPrivacyPolicyAcceptedChange={setPrivacyPolicyAccepted}
-              showPublicationAuthorization={true}
-              authorizedPublication={publicInstitutionDeclarationAccepted}
-              onAuthorizedPublicationChange={setPublicInstitutionDeclarationAccepted}
-              publicationAuthorizationLabel={PUBLIC_INSTITUTION_HONOR_DECLARATION_TEXT}
+              showPublicInstitutionDeclaration={true}
+              publicInstitutionDeclarationAccepted={publicInstitutionDeclarationAccepted}
+              onPublicInstitutionDeclarationAcceptedChange={
+                setPublicInstitutionDeclarationAccepted
+              }
               showMarketingConsent={false}
             />
 
