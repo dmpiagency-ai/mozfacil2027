@@ -2206,6 +2206,14 @@ export const MozfacilActionModals: React.FC<MozfacilActionModalsProps> = ({
                 <p className="text-[13px] sm:text-[14px] text-[#1E293B] leading-snug mt-1.5 font-normal">
                   Divulgue a sua profissão, oficina, prestação de serviços ou atividade móvel no diretório público.
                 </p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                    Todos os profissionais: Cadastro grátis
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-orange-100 text-[#C2410C] border border-orange-200">
+                    Visibilidade: 100 créditos por mês
+                  </span>
+                </div>
               </div>
 
               {/* Orange Right Chevron */}
@@ -2278,6 +2286,14 @@ export const MozfacilActionModals: React.FC<MozfacilActionModalsProps> = ({
                 <p className="text-[13px] sm:text-[14px] text-[#1E293B] leading-snug mt-1.5 font-normal">
                   Registe a sua empresa privada, instituição pública, ONG ou agência no diretório nacional de Empresas.
                 </p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
+                  <span className="px-2 py-0.5 rounded-full bg-blue-100 text-[#062356] border border-blue-200">
+                    Empresas privadas: Cadastro grátis · Visibilidade 300 créditos por mês
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                    Instituições e empresas públicas: Cadastro e visibilidade grátis
+                  </span>
+                </div>
               </div>
 
               {/* Orange Right Chevron */}

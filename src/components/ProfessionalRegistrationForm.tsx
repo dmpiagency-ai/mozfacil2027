@@ -1378,6 +1378,18 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
             style={{ width: `${viewAllSteps ? 100 : (activeStep / 5) * 100}%` }}
           />
         </div>
+
+        {/* Official Registration & Monthly Visibility Rule Badge */}
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5 text-[10.5px] sm:text-xs font-extrabold text-amber-200 bg-white/10 border border-white/15 rounded-xl px-2.5 py-1">
+          <span>Todos os Profissionais:</span>
+          <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-200 border border-emerald-400/30">
+            Cadastro grátis
+          </span>
+          <span>·</span>
+          <span className="px-2 py-0.5 rounded-full bg-[#EA580C]/30 text-orange-100 border border-orange-400/30">
+            Visibilidade: 100 créditos por mês
+          </span>
+        </div>
       </div>
 
       {/* Horizontal Scrollable Step Carousel with Full Step Names (SHRINK-0) */}
@@ -2792,6 +2804,20 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
 
           {/* Declaração de compromisso */}
           <div className="space-y-3 pt-3 border-t border-slate-200/80">
+            <div className="p-3.5 rounded-2xl bg-emerald-50/90 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+              <div className="font-extrabold text-[#0D316E]">
+                Regra Oficial — Todos os Profissionais:
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 font-extrabold">
+                <span className="px-2.5 py-1 rounded-full bg-emerald-600 text-white text-xs">
+                  Cadastro grátis
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-[#0D316E] text-white text-xs">
+                  Visibilidade: 100 créditos por mês
+                </span>
+              </div>
+            </div>
+
             <h3 className="text-base sm:text-lg font-extrabold text-[#0D316E]">
               Declaração de compromisso
             </h3>

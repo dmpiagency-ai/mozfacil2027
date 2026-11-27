@@ -242,7 +242,7 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
     return { view: 'home', moduleId: null, profileId: null, editingProfileId: null };
   }
   if (pathname === '/explore' || pathname === '/mais') {
-    return { view: 'explore', moduleId: null, profileId: null, editingProfileId: null };
+    return { view: 'explore', moduleId: 'professionals_services', profileId: null, editingProfileId: null };
   }
   if (pathname === '/profissionais') {
     return { view: 'directory', moduleId: 'professionals_services', profileId: null, editingProfileId: null };
@@ -799,7 +799,7 @@ export default function App() {
     (module: MozfacilModuleDefinition) => {
       if (module.id === 'companies_institutions') {
         navigateTo('companies_directory', { moduleId: 'companies_institutions' });
-      } else if (module.id === 'professionals_services' || module.isAvailable) {
+      } else if (module.id === 'professionals_services') {
         navigateTo('directory', { moduleId: 'professionals_services' });
       } else if (module.id === 's2s_relationships') {
         navigateTo('heartlink', { moduleId: 's2s_relationships' });
@@ -807,16 +807,10 @@ export default function App() {
         navigateTo('onde_dormir', { moduleId: 'real_estate_accommodation' });
       } else if (module.id === 'transport_vehicles') {
         navigateTo('rent_a_car', { moduleId: 'transport_vehicles' });
-      } else {
-        const externalUrl = resolveModuleExternalUrl(module.id, moduleExternalUrls);
-        if (externalUrl) {
-          window.location.assign(externalUrl);
-          return;
-        }
-        navigateTo('module_info', { moduleId: module.id });
       }
+      // Os restantes módulos permanecem inativos por enquanto em produção
     },
-    [navigateTo, moduleExternalUrls]
+    [navigateTo]
   );
 
   const isAdmin = useMemo(() => {
@@ -2091,7 +2085,7 @@ export default function App() {
   );
 
   const selectedModule = useMemo(
-    () => getModuleById(selectedModuleId) || MOZFACIL_MODULES[1],
+    () => getModuleById(selectedModuleId) || MOZFACIL_MODULES[0],
     [selectedModuleId]
   );
 
@@ -2379,7 +2373,9 @@ export default function App() {
               onOpenUserInfo={() => setActiveSidebarModal('user_info')}
               onOpenRegisterChoice={() => setActiveSidebarModal('register_choice')}
               onOpenShareMozfacil={() => navigateTo('public_place_instructions')}
-              onOpenExploreModules={() => navigateTo('explore')}
+              onOpenExploreModules={() =>
+                navigateTo('explore', { moduleId: 'professionals_services' })
+              }
               onOpenProfessionalsDirectory={() =>
                 navigateTo('directory', { moduleId: 'professionals_services' })
               }
@@ -3228,6 +3224,17 @@ export default function App() {
                   <p className="text-xs text-slate-600">
                     Gira o estado de disponibilidade (ON/OFF/STOP), edite serviços, horários ou acompanhe perfis em revisão e rascunhos.
                   </p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                      Todos os profissionais: Cadastro grátis · Visibilidade 100 créditos por mês
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-[#0D316E] border border-blue-200">
+                      Empresas privadas: Cadastro grátis · Visibilidade 300 créditos por mês
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                      Instituições e empresas públicas: Cadastro e visibilidade grátis
+                    </span>
+                  </div>
                 </div>
 
                 <button
@@ -3917,10 +3924,10 @@ export default function App() {
               )}
             </button>
 
-            {/* 4. Mais (Explore 12 Modules) */}
+            {/* 4. Mais (Explore 5 Active Modules starting on Module 1: Profissionais) */}
             <button
               type="button"
-              onClick={() => navigateTo('explore', { moduleId: 'companies_institutions' })}
+              onClick={() => navigateTo('explore', { moduleId: 'professionals_services' })}
               className={`relative py-2.5 px-1 flex flex-col items-center justify-center gap-1 text-xs font-bold transition-colors ${
                 activeView === 'heartlink' ||
                 activeView === 'onde_dormir' ||

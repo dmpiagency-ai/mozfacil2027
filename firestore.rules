@@ -2503,5 +2503,87 @@ service cloud.firestore {
         incoming().externalUrl.size() <= 1000;
       allow delete: if isAdmin() && isValidId(moduleId);
     }
+
+    // =========================================================================
+    // 10. HEARTLINK, ONDE DORMIR & RENT-A-CAR PERSISTENT COLLECTIONS
+    // =========================================================================
+    match /heartlink_profiles/{profileId} {
+      allow get, list: if isValidId(profileId);
+      allow create, update: if isValidId(profileId) &&
+        incoming().id == profileId &&
+        incoming().name is string &&
+        incoming().name.size() >= 2 &&
+        incoming().name.size() <= 120 &&
+        incoming().city is string &&
+        incoming().province is string;
+      allow delete: if isAdmin() && isValidId(profileId);
+    }
+
+    match /heartlink_bonds/{bondId} {
+      allow get, list: if isValidId(bondId);
+      allow create, update: if isValidId(bondId) &&
+        incoming().id == bondId &&
+        incoming().category in ['amizade', 'namoro', 'casamento'] &&
+        incoming().user1 is string &&
+        incoming().user2 is string;
+      allow delete: if isAdmin() && isValidId(bondId);
+    }
+
+    match /heartlink_messages/{messageId} {
+      allow get, list: if isValidId(messageId);
+      allow create, update: if isValidId(messageId) &&
+        incoming().id == messageId &&
+        incoming().conversationKey is string &&
+        incoming().text is string &&
+        incoming().text.size() >= 1 &&
+        incoming().text.size() <= 2000;
+      allow delete: if isAdmin() && isValidId(messageId);
+    }
+
+    match /heartlink_notifications/{notifId} {
+      allow get, list: if isValidId(notifId);
+      allow create, update: if isValidId(notifId) &&
+        incoming().id == notifId &&
+        incoming().profileId is string &&
+        incoming().senderName is string;
+      allow delete: if isAdmin() && isValidId(notifId);
+    }
+
+    match /accommodations/{accId} {
+      allow get, list: if isValidId(accId);
+      allow create, update: if isValidId(accId) &&
+        incoming().id == accId &&
+        incoming().name is string &&
+        incoming().name.size() >= 2 &&
+        incoming().name.size() <= 160 &&
+        incoming().province is string &&
+        incoming().priceMin is number &&
+        incoming().priceMin >= 0;
+      allow delete: if isAdmin() && isValidId(accId);
+    }
+
+    match /rentacar_vehicles/{vehicleId} {
+      allow get, list: if isValidId(vehicleId);
+      allow create, update: if isValidId(vehicleId) &&
+        incoming().id == vehicleId &&
+        incoming().model is string &&
+        incoming().model.size() >= 2 &&
+        incoming().model.size() <= 160 &&
+        incoming().province is string &&
+        incoming().ratePerDay is number &&
+        incoming().ratePerDay >= 0;
+      allow delete: if isAdmin() && isValidId(vehicleId);
+    }
+
+    match /rentacar_renters/{renterId} {
+      allow get: if isValidId(renterId) && (isSignedIn() || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(renterId) &&
+        incoming().code == renterId &&
+        incoming().name is string &&
+        incoming().bi is string &&
+        incoming().phone is string;
+      allow delete: if isAdmin() && isValidId(renterId);
+    }
   }
 }

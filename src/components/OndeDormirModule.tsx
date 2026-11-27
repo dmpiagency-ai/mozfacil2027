@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   ArrowLeft,
   Heart,
@@ -10,6 +10,14 @@ import {
   Navigation,
   LocateFixed,
 } from 'lucide-react';
+import {
+  collection,
+  doc,
+  onSnapshot,
+  setDoc,
+  serverTimestamp,
+} from 'firebase/firestore';
+import { db, auth } from '../firebase';
 import polanaSuiteImg from '../assets/images/guesthouse_polana_suite_1795532883243.jpg';
 import sommerschieldRoomImg from '../assets/images/sommerschield_villa_room_1795532884585.jpg';
 import tofoBungalowImg from '../assets/images/tofo_beach_bungalow_1795532885709.jpg';
@@ -584,6 +592,79 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
     setDetailMediaMode(startWithVideo && acc.hasVideo ? 'video' : 'photo');
   };
 
+  // Persistência em Tempo Real (Firestore) — Alojamentos e Pensões
+  useEffect(() => {
+    const unsub = onSnapshot(
+      collection(db, 'accommodations'),
+      (snap) => {
+        if (snap.empty) return;
+        const remoteAccs: AccommodationItem[] = [];
+        snap.forEach((docSnap) => {
+          const data = docSnap.data() as Partial<AccommodationItem>;
+          if (data && data.name && data.province) {
+            remoteAccs.push({
+              id: data.id || docSnap.id,
+              name: String(data.name),
+              type:
+                data.type === 'guest_house' || data.type === 'residencial'
+                  ? data.type
+                  : 'pensao',
+              isPremium: Boolean(data.isPremium),
+              verified: data.verified !== false,
+              isOpen24h: data.isOpen24h !== false,
+              hasVideo: data.hasVideo !== false,
+              videoUrl: data.videoUrl || DEFAULT_TOUR_VIDEO_URL,
+              rating: Number(data.rating) || 4.8,
+              positivePercentage: Number(data.positivePercentage) || 98,
+              reviewsCount: Number(data.reviewsCount) || 1,
+              priceMin: Number(data.priceMin) || 1500,
+              distanceKm: Number(data.distanceKm) || 1.2,
+              province: String(data.province),
+              city: String(data.city || data.province),
+              neighborhood: String(data.neighborhood || data.city || data.province),
+              landmark: data.landmark ? String(data.landmark) : undefined,
+              lat: typeof data.lat === 'number' ? data.lat : undefined,
+              lng: typeof data.lng === 'number' ? data.lng : undefined,
+              phone: String(data.phone || ''),
+              whatsapp: String(data.whatsapp || ''),
+              paymentMethods:
+                Array.isArray(data.paymentMethods) && data.paymentMethods.length > 0
+                  ? data.paymentMethods
+                  : ['M-Pesa', 'e-Mola', 'Numerário'],
+              responseTime: String(data.responseTime || 'Resposta < 10 min'),
+              platformTenure: String(data.platformTenure || 'Verificado na plataforma'),
+              amenities:
+                Array.isArray(data.amenities) && data.amenities.length > 0
+                  ? (data.amenities as AmenityKey[])
+                  : ['double_bed', 'private_bathroom', 'ac', 'wifi'],
+              description: String(data.description || ''),
+              photo: String(data.photo || polanaSuiteImg),
+              photos:
+                Array.isArray(data.photos) && data.photos.length > 0
+                  ? data.photos
+                  : [String(data.photo || polanaSuiteImg)],
+            });
+          }
+        });
+        if (remoteAccs.length > 0) {
+          setAccommodations((prev) => {
+            const byId = new Map<string, AccommodationItem>();
+            remoteAccs.forEach((a) => byId.set(a.id, a));
+            prev.forEach((a) => {
+              if (!byId.has(a.id)) byId.set(a.id, a);
+            });
+            INITIAL_ACCOMMODATIONS.forEach((a) => {
+              if (!byId.has(a.id)) byId.set(a.id, a);
+            });
+            return Array.from(byId.values());
+          });
+        }
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, []);
+
   const toggleType = (t: AccommodationType) => {
     setTypeFilter((prev) => (prev === t ? 'all' : t));
   };
@@ -816,6 +897,15 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
     };
 
     setAccommodations((prev) => [newAcc, ...prev]);
+    setDoc(
+      doc(db, 'accommodations', newAcc.id),
+      {
+        ...newAcc,
+        ownerId: auth.currentUser?.uid || 'public',
+        createdAt: serverTimestamp(),
+      },
+      { merge: true }
+    ).catch(() => {});
     setShowRegisterModal(false);
     setRegName('');
     setRegNeighborhood('');

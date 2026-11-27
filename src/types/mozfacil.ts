@@ -346,9 +346,86 @@ export const PRICING_CONFIG = {
   CURRENCY_CODE: 'MZN',
   REGISTRATION_FEE_PROFESSIONAL: 0,
   REGISTRATION_FEE_COMPANY: 0,
+  REGISTRATION_FEE_PUBLIC_INSTITUTION: 0,
+  MONTHLY_VISIBILITY_CREDITS_PROFESSIONAL: 100,
+  MONTHLY_VISIBILITY_CREDITS_PRIVATE_COMPANY: 300,
+  MONTHLY_VISIBILITY_CREDITS_PUBLIC_INSTITUTION: 0,
 } as const;
 
 export type PricingConfig = typeof PRICING_CONFIG;
+
+/**
+ * Checks whether an entity type represents a public/state institution or public-interest entity
+ * eligible for 100% free registration AND free monthly visibility (0 credits/month).
+ */
+export function isPublicInstitutionEntityType(
+  entityType?: CompanyEntityType | string | null
+): boolean {
+  return (
+    entityType === 'public_institution' ||
+    entityType === 'state_institution' ||
+    entityType === 'agency' ||
+    entityType === 'ngo'
+  );
+}
+
+/**
+ * Returns the monthly visibility cost in credits for a given entity kind:
+ * - Todos os profissionais: 100 créditos por mês
+ * - Todas as empresas privadas: 300 créditos por mês
+ * - Instituições e empresas públicas: 0 créditos por mês (grátis)
+ */
+export function getMonthlyVisibilityCreditsForEntity(
+  kind: 'professional' | CompanyEntityType
+): number {
+  if (kind === 'professional') {
+    return PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_PROFESSIONAL;
+  }
+  if (kind === 'private_company') {
+    return PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_PRIVATE_COMPANY;
+  }
+  return PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_PUBLIC_INSTITUTION;
+}
+
+/**
+ * Returns a structured summary of the registration and monthly visibility policy
+ * for professionals, private companies, or public institutions.
+ */
+export function getEntityVisibilityPolicySummary(
+  kind: 'professional' | CompanyEntityType
+): {
+  registrationCostCredits: number;
+  monthlyVisibilityCredits: number;
+  registrationLabel: string;
+  visibilityLabel: string;
+  badgeText: string;
+} {
+  if (kind === 'professional') {
+    return {
+      registrationCostCredits: PRICING_CONFIG.REGISTRATION_FEE_PROFESSIONAL,
+      monthlyVisibilityCredits: PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_PROFESSIONAL,
+      registrationLabel: 'Cadastro grátis',
+      visibilityLabel: `${PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_PROFESSIONAL} créditos por mês`,
+      badgeText: `Cadastro grátis · Visibilidade ${PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_PROFESSIONAL} créditos/mês`,
+    };
+  }
+  if (kind === 'private_company') {
+    return {
+      registrationCostCredits: PRICING_CONFIG.REGISTRATION_FEE_COMPANY,
+      monthlyVisibilityCredits: PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_PRIVATE_COMPANY,
+      registrationLabel: 'Cadastro grátis',
+      visibilityLabel: `${PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_PRIVATE_COMPANY} créditos por mês`,
+      badgeText: `Cadastro grátis · Visibilidade ${PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_PRIVATE_COMPANY} créditos/mês`,
+    };
+  }
+  return {
+    registrationCostCredits: PRICING_CONFIG.REGISTRATION_FEE_PUBLIC_INSTITUTION,
+    monthlyVisibilityCredits: PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_PUBLIC_INSTITUTION,
+    registrationLabel: 'Cadastro grátis',
+    visibilityLabel: 'Visibilidade grátis (0 créditos/mês)',
+    badgeText: 'Cadastro e visibilidade grátis',
+  };
+}
 
 /** Returns the standard user-facing representation of consultation cost, e.g. "1 crédito (1 MT)" */
 export function getConsultationCreditCostFormatted(): string {

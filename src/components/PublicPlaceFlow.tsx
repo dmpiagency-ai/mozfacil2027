@@ -395,6 +395,11 @@ export const PublicPlaceInstructionsScreen: React.FC<PublicPlaceInstructionsScre
           <p className="text-xs sm:text-sm font-semibold text-blue-100 pt-1">
             Cadastro feito por cada moçambicano no seu bairro e local de trabalho.
           </p>
+          <div className="pt-1 flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[11px] font-extrabold">
+              Instituições e empresas públicas: Cadastro e visibilidade grátis
+            </span>
+          </div>
         </div>
 
         <div className="p-5 sm:p-6 space-y-5 text-slate-800 text-xs sm:text-sm leading-relaxed">

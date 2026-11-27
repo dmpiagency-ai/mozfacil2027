@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   ArrowLeft,
   Heart,
@@ -9,6 +9,14 @@ import {
   Navigation,
   LocateFixed,
 } from 'lucide-react';
+import {
+  collection,
+  doc,
+  onSnapshot,
+  setDoc,
+  serverTimestamp,
+} from 'firebase/firestore';
+import { db, auth } from '../firebase';
 import {
   buildDirectionsUrl,
   detectHubFromSearchQuery,
@@ -616,6 +624,84 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
     setCategoryFilter((prev) => (prev === cat ? 'all' : cat));
   };
 
+  // Persistência em Tempo Real (Firestore) — Frota Rent-a-Car
+  useEffect(() => {
+    const unsub = onSnapshot(
+      collection(db, 'rentacar_vehicles'),
+      (snap) => {
+        if (snap.empty) return;
+        const remoteCars: RentACarVehicle[] = [];
+        snap.forEach((docSnap) => {
+          const data = docSnap.data() as Partial<RentACarVehicle>;
+          if (data && data.model && data.province) {
+            const cat: VehicleCategory =
+              data.category === 'suv' ||
+              data.category === 'carrinha' ||
+              data.category === 'economico'
+                ? data.category
+                : '4x4';
+            remoteCars.push({
+              id: data.id || docSnap.id,
+              model: String(data.model),
+              brand: String(data.brand || String(data.model).split(' ')[0] || 'Viatura'),
+              category: cat,
+              categoryLabel: String(data.categoryLabel || CATEGORY_LABELS[cat]),
+              city: String(data.city || data.province),
+              neighborhood: String(data.neighborhood || data.city || data.province),
+              province: String(data.province),
+              lat: typeof data.lat === 'number' ? data.lat : undefined,
+              lng: typeof data.lng === 'number' ? data.lng : undefined,
+              plateNumber: String(data.plateNumber || 'AMP-000-MC'),
+              ownerName: String(data.ownerName || 'Frota Verificada'),
+              ownerRating: Number(data.ownerRating) || 4.9,
+              vehicleRating: Number(data.vehicleRating) || 4.9,
+              reviewsCount: Number(data.reviewsCount) || 1,
+              seats: Number(data.seats) || 5,
+              transmission: data.transmission === 'Manual' ? 'Manual' : 'Automático',
+              fuel: data.fuel === 'Gasolina' ? 'Gasolina' : 'Gasóleo',
+              withDriverAvailable: data.withDriverAvailable !== false,
+              ratePerDay: Number(data.ratePerDay) || 4500,
+              verified: data.verified !== false,
+              isPremium: Boolean(data.isPremium),
+              tenure: String(data.tenure || 'Verificado na plataforma'),
+              phone: String(data.phone || ''),
+              whatsapp: String(data.whatsapp || ''),
+              description: String(data.description || ''),
+              photo: String(
+                data.photo ||
+                  'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1000&q=85'
+              ),
+              photos:
+                Array.isArray(data.photos) && data.photos.length > 0
+                  ? data.photos
+                  : [
+                      String(
+                        data.photo ||
+                          'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1000&q=85'
+                      ),
+                    ],
+            });
+          }
+        });
+        if (remoteCars.length > 0) {
+          setVehicles((prev) => {
+            const byId = new Map<string, RentACarVehicle>();
+            remoteCars.forEach((c) => byId.set(c.id, c));
+            prev.forEach((c) => {
+              if (!byId.has(c.id)) byId.set(c.id, c);
+            });
+            INITIAL_VEHICLES.forEach((c) => {
+              if (!byId.has(c.id)) byId.set(c.id, c);
+            });
+            return Array.from(byId.values());
+          });
+        }
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, []);
+
   const toggleSave = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     setSavedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -804,6 +890,16 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
     };
 
     setVerifiedRenter(createdRenter);
+    setDoc(
+      doc(db, 'rentacar_renters', createdRenter.code),
+      {
+        ...createdRenter,
+        id: createdRenter.code,
+        ownerId: auth.currentUser?.uid || 'public',
+        createdAt: serverTimestamp(),
+      },
+      { merge: true }
+    ).catch(() => {});
     setRenterError(null);
     setShowRenterVerifyModal(false);
 
@@ -890,6 +986,15 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
     };
 
     setVehicles((prev) => [createdCar, ...prev]);
+    setDoc(
+      doc(db, 'rentacar_vehicles', createdCar.id),
+      {
+        ...createdCar,
+        ownerId: auth.currentUser?.uid || 'public',
+        createdAt: serverTimestamp(),
+      },
+      { merge: true }
+    ).catch(() => {});
     setShowOwnerModal(false);
     setNewCarModel('');
     setNewCarNeighborhood('');

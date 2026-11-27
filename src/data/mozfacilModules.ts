@@ -192,33 +192,59 @@ export function getModuleByRoutePath(pathname: string): MozfacilModuleDefinition
 }
 
 /**
- * Ordem oficial do carrossel Explore (12 Slides), posicionando o Módulo Heart Link
- * (Relacionamentos — s2s_relationships) no Slide 5 (Crachá 5).
+ * Os 5 módulos ativos visíveis no aplicativo (Prontos para Produção):
+ * 1. Profissionais e Serviços (professionals_services)
+ * 2. Empresas e Instituições (companies_institutions)
+ * 3. Onde Dormir (real_estate_accommodation)
+ * 4. Heart Link (s2s_relationships)
+ * 5. Rent-a-Car (transport_vehicles)
+ */
+export const ACTIVE_PRODUCTION_MODULE_IDS: readonly MozfacilModuleId[] = [
+  'professionals_services',
+  'companies_institutions',
+  'real_estate_accommodation',
+  's2s_relationships',
+  'transport_vehicles',
+] as const;
+
+export function isProductionModuleActive(
+  id: MozfacilModuleId | string | null | undefined
+): boolean {
+  if (!id) return false;
+  return (ACTIVE_PRODUCTION_MODULE_IDS as readonly string[]).includes(id);
+}
+
+/**
+ * Ordem oficial do carrossel Explore (Apenas os 5 Módulos Ativos),
+ * iniciando sempre no Módulo 1 (Profissionais e Serviços).
  */
 export const EXPLORE_CAROUSEL_MODULE_IDS: readonly MozfacilModuleId[] = [
-  'professionals_services',     // Slide 1
-  'companies_institutions',     // Slide 2
-  'shopping_opportunities',     // Slide 3
-  'real_estate_accommodation',  // Slide 4
-  's2s_relationships',          // Slide 5 — Heart Link (RELACIONAMENTOS)
-  'transport_vehicles',         // Slide 6
-  'entertainment_relationships',// Slide 7
-  'lost_and_found',             // Slide 8
-  'mourning_funeral',           // Slide 9
-  'faith_traditional_medicine', // Slide 10
-  'tourism_travel',             // Slide 11
-  'turma_dos_vencedores',       // Slide 12
+  'professionals_services',     // Módulo 1 — Profissionais e Serviços
+  'companies_institutions',     // Módulo 2 — Empresas e Instituições
+  'real_estate_accommodation',  // Módulo 3 — Onde Dormir
+  's2s_relationships',          // Módulo 4 — Heart Link (Relacionamentos)
+  'transport_vehicles',         // Módulo 5 — Rent-a-Car
 ] as const;
 
 export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
   return EXPLORE_CAROUSEL_MODULE_IDS.map((id, idx) => {
-    const base = MOZFACIL_MODULES.find((m) => m.id === id) || MOZFACIL_MODULES[idx];
+    const base = MOZFACIL_MODULES.find((m) => m.id === id) || MOZFACIL_MODULES[0];
     if (base.id === 'real_estate_accommodation') {
       return {
         ...base,
         number: idx + 1,
         title: 'Onde Dormir',
         titleLines: ['Onde Dormir'],
+        isAvailable: true,
+      };
+    }
+    if (base.id === 's2s_relationships') {
+      return {
+        ...base,
+        number: idx + 1,
+        title: 'Heart Link',
+        titleLines: ['Heart Link'],
+        isAvailable: true,
       };
     }
     if (base.id === 'transport_vehicles') {
@@ -227,11 +253,13 @@ export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
         number: idx + 1,
         title: 'Rent-a-Car',
         titleLines: ['Rent-a-Car'],
+        isAvailable: true,
       };
     }
     return {
       ...base,
       number: idx + 1,
+      isAvailable: true,
     };
   });
 }

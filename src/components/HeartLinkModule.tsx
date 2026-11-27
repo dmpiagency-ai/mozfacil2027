@@ -23,7 +23,31 @@ import {
   Briefcase,
   Zap,
   Gem,
+  Image as ImageIcon,
+  Film,
+  Play,
+  Upload,
+  Camera,
+  RefreshCw,
+  Maximize2,
+  ChevronUp,
+  ChevronDown,
+  Gift,
+  Handshake,
+  MoreHorizontal,
+  MonitorUp,
+  ArrowRight,
+  Lock,
+  BadgeCheck,
 } from 'lucide-react';
+import {
+  collection,
+  doc,
+  onSnapshot,
+  setDoc,
+  serverTimestamp,
+} from 'firebase/firestore';
+import { db, auth } from '../firebase';
 
 type HeartLinkIntention = 'amizade' | 'namoro' | 'matrimonio';
 type HeartLinkObjective = 'all' | HeartLinkIntention;
@@ -68,13 +92,68 @@ interface ConfirmedBond {
   date: string;
 }
 
+interface GalleryMediaItem {
+  id: string;
+  type: 'photo' | 'video';
+  category: 'foto' | 'item' | 'video';
+  title: string;
+  url: string;
+  isLocalObjectUrl?: boolean;
+}
+
 interface ChatMessage {
   id: string;
   sender: 'other' | 'me';
   senderName?: string;
   text: string;
   time?: string;
+  media?: GalleryMediaItem;
 }
+
+const DEFAULT_GALLERY_MEDIA_ITEMS: GalleryMediaItem[] = [
+  {
+    id: 'gal-vid-1',
+    type: 'video',
+    category: 'video',
+    title: 'Pôr do Sol na Praia',
+    url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
+  },
+  {
+    id: 'gal-vid-2',
+    type: 'video',
+    category: 'video',
+    title: 'Passeio Costeiro',
+    url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
+  },
+  {
+    id: 'gal-vid-3',
+    type: 'video',
+    category: 'video',
+    title: 'Momentos & Viagem',
+    url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoy.mp4',
+  },
+  {
+    id: 'gal-photo-1',
+    type: 'photo',
+    category: 'foto',
+    title: 'Baía de Maputo',
+    url: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=900&q=80',
+  },
+  {
+    id: 'gal-photo-2',
+    type: 'photo',
+    category: 'item',
+    title: 'Café & Encontro',
+    url: 'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=900&q=80',
+  },
+  {
+    id: 'gal-photo-3',
+    type: 'photo',
+    category: 'item',
+    title: 'Jantar Especial',
+    url: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=900&q=80',
+  },
+];
 
 interface ContactNotification {
   id: string;
@@ -419,30 +498,13 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     | null
   >(null);
 
-  // Chat Modal & Notifications State
+  // Chat Modal & Notifications State (Efêmero — sem retenção persistente de histórico)
   const [activeChatContext, setActiveChatContext] = useState<ChatContext | null>(null);
-  const [chatHistories, setChatHistories] = useState<Record<string, ChatMessage[]>>({
-    'direct_hl-1': [
-      {
-        id: 'init-msg-hl-1',
-        sender: 'other',
-        senderName: 'Ana Sofia',
-        text: 'Olá! Vi o teu perfil e gostava de conversar contigo.',
-        time: 'Agora',
-      },
-    ],
-    'direct_hl-3': [
-      {
-        id: 'init-msg-hl-3',
-        sender: 'other',
-        senderName: 'Teresa Cossa',
-        text: 'Olá! Como estás? Gostei muito do teu perfil.',
-        time: 'Há 3 min',
-      },
-    ],
-  });
+  const [chatHistories, setChatHistories] = useState<Record<string, ChatMessage[]>>({});
   const [chatInput, setChatInput] = useState('');
+  const [chatShowGallery, setChatShowGallery] = useState<boolean>(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const chatGalleryInputRef = useRef<HTMLInputElement | null>(null);
   const [contactNotifications, setContactNotifications] = useState<ContactNotification[]>(
     INITIAL_CONTACT_NOTIFICATIONS
   );
@@ -468,9 +530,24 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     'initializing' | 'live' | 'no_signal' | 'off'
   >('initializing');
   const [cameraRetryCount, setCameraRetryCount] = useState<number>(0);
+  const [cameraFacingMode, setCameraFacingMode] = useState<'user' | 'environment'>('user');
+  const [cameraOnMainStage, setCameraOnMainStage] = useState<boolean>(false);
+  const [datingRoomShowCameraPanel, setDatingRoomShowCameraPanel] = useState<boolean>(false);
+  const [datingRoomShortcutsMenuOpen, setDatingRoomShortcutsMenuOpen] = useState<boolean>(true);
+  const [datingRoomShowGifts, setDatingRoomShowGifts] = useState<boolean>(false);
+  const [datingRoomShowMore, setDatingRoomShowMore] = useState<boolean>(false);
+  const [activeRoomGiftBanner, setActiveRoomGiftBanner] = useState<{
+    emoji: string;
+    label: string;
+    sender: string;
+  } | null>(null);
   const [myVoiceLevel, setMyVoiceLevel] = useState<number>(0);
   const [pipExpanded, setPipExpanded] = useState<boolean>(false);
   const [datingRoomShowChat, setDatingRoomShowChat] = useState<boolean>(false);
+  const [datingRoomShowGallery, setDatingRoomShowGallery] = useState<boolean>(false);
+  const [galleryFilterTab, setGalleryFilterTab] = useState<'all' | 'photo' | 'video'>('all');
+  const [galleryItems, setGalleryItems] = useState<GalleryMediaItem[]>(DEFAULT_GALLERY_MEDIA_ITEMS);
+  const [sharedRoomMedia, setSharedRoomMedia] = useState<GalleryMediaItem | null>(null);
   const [unreadDatingChatCount, setUnreadDatingChatCount] = useState<number>(0);
   const [showMobileReactionsMenu, setShowMobileReactionsMenu] = useState<boolean>(false);
   const [datingRoomMessages, setDatingRoomMessages] = useState<ChatMessage[]>([]);
@@ -485,21 +562,38 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const datingChatEndRef = useRef<HTMLDivElement | null>(null);
+  const roomGalleryInputRef = useRef<HTMLInputElement | null>(null);
+  const roomCameraCaptureInputRef = useRef<HTMLInputElement | null>(null);
+  const roomCameraVideoInputRef = useRef<HTMLInputElement | null>(null);
+  const sharedVideoPlayerRef = useRef<HTMLVideoElement | null>(null);
+  const ephemeralRoomChannelRef = useRef<BroadcastChannel | null>(null);
+  const isSyncingVideoPlaybackRef = useRef<boolean>(false);
+  const localObjectUrlsRef = useRef<string[]>([]);
+  const profilesExploreRef = useRef<HTMLDivElement | null>(null);
 
   const hasValidCredits =
     hasMonthlySubscription &&
     creditsBalance >= DATING_ROOM_CREDITS_PER_MINUTE &&
     subscriptionDaysLeft > 0;
 
-  // Dynamic Confirmed Counts matching tablet/mobile screenshot baseline (3 Amizades, 56 Namoros, 1 Casamentos)
+  // Dynamic Confirmed Counts matching reference design baseline (136 Amizades, 56 Namoros, 18 Casamentos)
   const bondCounts = useMemo(() => {
-    const amizadesCount = confirmedBonds.filter((b) => b.category === 'amizade').length;
-    const extraNamoros = confirmedBonds.filter((b) => b.category === 'namoro').length - 1;
-    const casamentosCount = confirmedBonds.filter((b) => b.category === 'casamento').length;
+    const extraAmizades = Math.max(
+      0,
+      confirmedBonds.filter((b) => b.category === 'amizade').length - 2
+    );
+    const extraNamoros = Math.max(
+      0,
+      confirmedBonds.filter((b) => b.category === 'namoro').length - 1
+    );
+    const extraCasamentos = Math.max(
+      0,
+      confirmedBonds.filter((b) => b.category === 'casamento').length - 1
+    );
     return {
-      amizades: Math.max(3, amizadesCount),
-      namoros: 56 + Math.max(0, extraNamoros),
-      casamentos: Math.max(1, casamentosCount),
+      amizades: 136 + extraAmizades,
+      namoros: 56 + extraNamoros,
+      casamentos: 18 + extraCasamentos,
     };
   }, [confirmedBonds]);
 
@@ -541,6 +635,212 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [currentChatMessages.length, activeChatContext]);
 
+  // =========================================================================
+  // PERSISTÊNCIA REAL EM TEMPO REAL (FIRESTORE) — PERFIS, CONEXÕES E CHAT
+  // =========================================================================
+  useEffect(() => {
+    const unsubProfiles = onSnapshot(
+      collection(db, 'heartlink_profiles'),
+      (snap) => {
+        if (snap.empty) return;
+        const remoteProfiles: HeartLinkProfile[] = [];
+        snap.forEach((docSnap) => {
+          const data = docSnap.data() as Partial<HeartLinkProfile>;
+          if (data && data.name) {
+            remoteProfiles.push({
+              id: data.id || docSnap.id,
+              name: String(data.name),
+              age: Number(data.age) || 25,
+              gender: data.gender === 'masculino' ? 'masculino' : 'feminino',
+              city: String(data.city || 'Maputo'),
+              province: String(data.province || 'Maputo Cidade'),
+              memberSince: String(data.memberSince || 'Membro verificado'),
+              intentions:
+                Array.isArray(data.intentions) && data.intentions.length > 0
+                  ? (data.intentions as HeartLinkIntention[])
+                  : ['amizade', 'namoro', 'matrimonio'],
+              verified: data.verified !== false,
+              isVipHighlight: Boolean(data.isVipHighlight),
+              isOnline: data.isOnline !== false,
+              profession: String(data.profession || 'Profissional'),
+              bio: String(data.bio || ''),
+              availability: String(data.availability || 'Disponível'),
+              photo: String(
+                data.photo ||
+                  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=600&q=80'
+              ),
+            });
+          }
+        });
+        if (remoteProfiles.length > 0) {
+          setProfiles((prev) => {
+            const byId = new Map<string, HeartLinkProfile>();
+            remoteProfiles.forEach((p) => byId.set(p.id, p));
+            prev.forEach((p) => {
+              if (!byId.has(p.id)) byId.set(p.id, p);
+            });
+            INITIAL_PROFILES.forEach((p) => {
+              if (!byId.has(p.id)) byId.set(p.id, p);
+            });
+            return Array.from(byId.values());
+          });
+        }
+      },
+      () => {
+        // Mantém perfis verificados caso leitura anónima esteja restrita
+      }
+    );
+
+    const unsubBonds = onSnapshot(
+      collection(db, 'heartlink_bonds'),
+      (snap) => {
+        if (snap.empty) return;
+        const remoteBonds: ConfirmedBond[] = [];
+        snap.forEach((docSnap) => {
+          const data = docSnap.data() as Partial<ConfirmedBond>;
+          if (data && data.user1 && data.user2) {
+            remoteBonds.push({
+              id: data.id || docSnap.id,
+              category:
+                data.category === 'casamento' || data.category === 'namoro'
+                  ? data.category
+                  : 'amizade',
+              type: String(data.type || 'Amizade Confirmada 🤝'),
+              user1: String(data.user1),
+              user2: String(data.user2),
+              city: String(data.city || 'Maputo'),
+              date: String(data.date || new Date().toLocaleDateString('pt-MZ')),
+            });
+          }
+        });
+        if (remoteBonds.length > 0) {
+          setConfirmedBonds((prev) => {
+            const byId = new Map<string, ConfirmedBond>();
+            remoteBonds.forEach((b) => byId.set(b.id, b));
+            prev.forEach((b) => {
+              if (!byId.has(b.id)) byId.set(b.id, b);
+            });
+            INITIAL_BONDS.forEach((b) => {
+              if (!byId.has(b.id)) byId.set(b.id, b);
+            });
+            return Array.from(byId.values());
+          });
+        }
+      },
+      () => {}
+    );
+
+    const unsubNotifications = onSnapshot(
+      collection(db, 'heartlink_notifications'),
+      (snap) => {
+        if (snap.empty) return;
+        const remoteNotifs: ContactNotification[] = [];
+        snap.forEach((docSnap) => {
+          const data = docSnap.data() as Partial<ContactNotification>;
+          if (data && data.profileId && data.senderName) {
+            remoteNotifs.push({
+              id: data.id || docSnap.id,
+              profileId: String(data.profileId),
+              senderName: String(data.senderName),
+              senderCity: String(data.senderCity || 'Maputo'),
+              senderPhoto: String(data.senderPhoto || ''),
+              previewText: String(data.previewText || 'Nova mensagem no chat.'),
+              time: String(data.time || 'Agora'),
+              read: Boolean(data.read),
+            });
+          }
+        });
+        if (remoteNotifs.length > 0) {
+          setContactNotifications((prev) => {
+            const byId = new Map<string, ContactNotification>();
+            remoteNotifs.forEach((n) => byId.set(n.id, n));
+            prev.forEach((n) => {
+              if (!byId.has(n.id)) byId.set(n.id, n);
+            });
+            return Array.from(byId.values());
+          });
+        }
+      },
+      () => {}
+    );
+
+    return () => {
+      unsubProfiles();
+      unsubBonds();
+      unsubNotifications();
+    };
+  }, []);
+
+  // Canal Efêmero em Tempo Real para a Sala de Vídeo e Conversas (Sem retenção de histórico na base de dados)
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel('heartlink_ephemeral_room');
+    ephemeralRoomChannelRef.current = channel;
+
+    channel.onmessage = (event) => {
+      const payload = event.data;
+      if (!payload || typeof payload !== 'object') return;
+
+      if (payload.type === 'room_media_share') {
+        setSharedRoomMedia(payload.media || null);
+      } else if (payload.type === 'room_media_close') {
+        setSharedRoomMedia(null);
+      } else if (payload.type === 'room_video_sync' && sharedVideoPlayerRef.current) {
+        const videoEl = sharedVideoPlayerRef.current;
+        isSyncingVideoPlaybackRef.current = true;
+        if (
+          typeof payload.currentTime === 'number' &&
+          Math.abs(videoEl.currentTime - payload.currentTime) > 0.8
+        ) {
+          videoEl.currentTime = payload.currentTime;
+        }
+        if (payload.action === 'play') {
+          videoEl.play().catch(() => {});
+        } else if (payload.action === 'pause') {
+          videoEl.pause();
+        }
+        isSyncingVideoPlaybackRef.current = false;
+      } else if (payload.type === 'room_ephemeral_msg' && payload.message) {
+        setDatingRoomMessages((prev) => [
+          ...prev,
+          { ...payload.message, sender: 'other' as const },
+        ]);
+        if (!datingRoomShowChat) {
+          setUnreadDatingChatCount((c) => c + 1);
+        }
+      } else if (payload.type === 'room_gift_event' && payload.gift) {
+        setActiveRoomGiftBanner(payload.gift);
+      } else if (payload.type === 'chat_ephemeral_msg' && payload.key && payload.message) {
+        setChatHistories((prev) => ({
+          ...prev,
+          [payload.key]: [
+            ...(prev[payload.key] || []),
+            { ...payload.message, sender: 'other' as const },
+          ],
+        }));
+      }
+    };
+
+    return () => {
+      channel.close();
+      ephemeralRoomChannelRef.current = null;
+    };
+  }, [datingRoomShowChat]);
+
+  // Limpeza automática de ObjectURLs locais ao desmontar o componente
+  useEffect(() => {
+    return () => {
+      localObjectUrlsRef.current.forEach((url) => {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          // ignore
+        }
+      });
+      localObjectUrlsRef.current = [];
+    };
+  }, []);
+
   // WebRTC Camera + Real Microphone Lifecycle for Sala de Namoro (Meeting)
   useEffect(() => {
     let mounted = true;
@@ -562,7 +862,10 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       setLocalCameraStatus('initializing');
       if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
         navigator.mediaDevices
-          .getUserMedia({ video: true, audio: true })
+          .getUserMedia({
+            video: { facingMode: cameraFacingMode },
+            audio: true,
+          })
           .then((stream) => {
             if (!mounted) {
               stream.getTracks().forEach((t) => t.stop());
@@ -615,7 +918,16 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       mounted = false;
       stopStream();
     };
-  }, [activeDatingRoomPartner, datingRoomCamOn, cameraRetryCount]);
+  }, [activeDatingRoomPartner, datingRoomCamOn, cameraRetryCount, cameraFacingMode]);
+
+  // Mantém o stream da câmara sincronizado com o elemento de vídeo ao alternar entre Palco e PiP
+  useEffect(() => {
+    if (localVideoRef.current && localStreamRef.current && datingRoomCamOn) {
+      if (localVideoRef.current.srcObject !== localStreamRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+      }
+    }
+  }, [cameraOnMainStage, sharedRoomMedia, datingRoomCamOn, localCameraStatus]);
 
   // Toggle audio tracks without restarting camera video stream
   useEffect(() => {
@@ -730,70 +1042,94 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     return `${mm}:${ss}`;
   };
 
+  const clearEphemeralObjectUrls = () => {
+    localObjectUrlsRef.current.forEach((url) => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // ignore
+      }
+    });
+    localObjectUrlsRef.current = [];
+  };
+
+  const clearRoomEphemeralSession = () => {
+    setDatingRoomMessages([]);
+    setDatingRoomInput('');
+    setSharedRoomMedia(null);
+    setDatingRoomShowGallery(false);
+    setDatingRoomShowCameraPanel(false);
+    setDatingRoomShowGifts(false);
+    setDatingRoomShowMore(false);
+    setActiveRoomGiftBanner(null);
+    setCameraOnMainStage(false);
+    setDatingRoomShowChat(false);
+    setDatingRoomQyfOpen(false);
+    setUnreadDatingChatCount(0);
+    setShowMobileReactionsMenu(false);
+    setShowConfirmOptionsMenu(false);
+  };
+
+  const closeAllRoomDrawers = () => {
+    setDatingRoomShowChat(false);
+    setDatingRoomShowCameraPanel(false);
+    setDatingRoomShowGallery(false);
+    setDatingRoomQyfOpen(false);
+    setShowConfirmOptionsMenu(false);
+    setDatingRoomShowGifts(false);
+    setDatingRoomShowMore(false);
+    setShowMobileReactionsMenu(false);
+  };
+
   const openDirectChat = (profile: HeartLinkProfile) => {
     setVisitsCount((v) => v + 1);
     const ctx: ChatContext = { type: 'direct', profile };
     const key = getChatKey(ctx);
-    setChatHistories((prev) => {
-      if (prev[key]) return prev;
-      return {
-        ...prev,
-        [key]: [
-          {
-            id: `welcome-${profile.id}`,
-            sender: 'other',
-            senderName: profile.name,
-            text: `Olá! Sou ${profile.name} (${profile.city}). Como estás?`,
-            time: 'Agora',
-          },
-        ],
-      };
-    });
-    setContactNotifications((prev) => {
-      const exists = prev.some((n) => n.profileId === profile.id);
-      if (exists) {
-        return prev.map((n) => (n.profileId === profile.id ? { ...n, read: true } : n));
-      }
-      return [
-        {
-          id: `notif-${profile.id}-${Date.now()}`,
-          profileId: profile.id,
-          senderName: profile.name,
-          senderCity: profile.city,
-          senderPhoto: profile.photo,
-          previewText: `Conversa iniciada com ${profile.name}.`,
-          time: 'Agora',
-          read: true,
-        },
-        ...prev,
-      ];
-    });
+    // Inicia sessão limpa sem histórico retido de sessões anteriores
+    setChatHistories((prev) => ({
+      ...prev,
+      [key]: [],
+    }));
+    setContactNotifications((prev) =>
+      prev.map((n) => (n.profileId === profile.id ? { ...n, read: true } : n))
+    );
     setShowNotificationsModal(false);
     setChatQyfOpen(false);
+    setChatShowGallery(false);
     setActiveChatContext(ctx);
   };
 
   const openP2PChat = (roomName: string) => {
     const ctx: ChatContext = { type: 'p2p', roomName };
     const key = getChatKey(ctx);
-    setChatHistories((prev) => {
-      if (prev[key]) return prev;
-      return {
-        ...prev,
-        [key]: [
-          {
-            id: `welcome-p2p-${roomName}`,
-            sender: 'other',
-            senderName: roomName,
-            text: 'Bem-vindo(a) ao Chat P2P! Converse livremente ou convide alguém para a Sala de Namoro em vídeo.',
-          },
-        ],
-      };
-    });
+    // Sala sem retenção de histórico persistente
+    setChatHistories((prev) => ({
+      ...prev,
+      [key]: [],
+    }));
+    setChatShowGallery(false);
     setActiveChatContext(ctx);
   };
 
-  const startDatingRoomMeeting = (profile: HeartLinkProfile) => {
+  const closeChatSession = () => {
+    if (activeChatContext) {
+      const key = getChatKey(activeChatContext);
+      setChatHistories((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }
+    setChatInput('');
+    setChatShowGallery(false);
+    setChatQyfOpen(false);
+    setActiveChatContext(null);
+  };
+
+  const startDatingRoomMeeting = (
+    profile: HeartLinkProfile,
+    initialSharedMedia: GalleryMediaItem | null = null
+  ) => {
     if (!hasValidCredits) {
       openSubscriptionModal({ type: 'dating_room', profile });
       return;
@@ -807,62 +1143,236 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     setDatingRoomPausedForCredits(false);
     setDatingRoomMatchConfirmed(false);
     setDatingRoomConfirmedType(null);
-    setShowConfirmOptionsMenu(false);
     setDatingRoomReaction('💞');
     setPipExpanded(false);
-    setDatingRoomShowChat(false);
-    setDatingRoomQyfOpen(false);
-    setUnreadDatingChatCount(1);
-    setShowMobileReactionsMenu(false);
-    setDatingRoomMessages([
-      {
-        id: `dr-welcome-${profile.id}`,
-        sender: 'other',
-        senderName: profile.name,
-        text: `Olá! Estou na Sala de Namoro (${profile.city}). Como estás? 💞`,
-      },
-    ]);
+    setDatingRoomShortcutsMenuOpen(true);
+    clearRoomEphemeralSession();
+    if (initialSharedMedia) {
+      setSharedRoomMedia(initialSharedMedia);
+      ephemeralRoomChannelRef.current?.postMessage({
+        type: 'room_media_share',
+        media: initialSharedMedia,
+      });
+    }
     setActiveDatingRoomPartner(profile);
   };
 
   const handleSwitchDatingPartner = (nextPartner: HeartLinkProfile) => {
+    clearRoomEphemeralSession();
     setActiveDatingRoomPartner(nextPartner);
     setDatingRoomMatchConfirmed(false);
     setDatingRoomConfirmedType(null);
-    setShowConfirmOptionsMenu(false);
     setDatingRoomReaction('💞');
     setDatingRoomElapsedSeconds(0);
-    setDatingRoomMessages([
-      {
-        id: `dr-switch-${nextPartner.id}-${Date.now()}`,
-        sender: 'other',
-        senderName: nextPartner.name,
-        text: `Olá! Sou ${nextPartner.name} (${nextPartner.city}). Como estás? 💞`,
-      },
-    ]);
-    if (!datingRoomShowChat) {
-      setUnreadDatingChatCount((c) => c + 1);
-    }
+    ephemeralRoomChannelRef.current?.postMessage({
+      type: 'room_media_close',
+    });
   };
+
+  const handleShareMediaToRoom = (item: GalleryMediaItem) => {
+    setSharedRoomMedia(item);
+    setDatingRoomShowGallery(false);
+    ephemeralRoomChannelRef.current?.postMessage({
+      type: 'room_media_share',
+      media: item,
+    });
+    const mediaMsg: ChatMessage = {
+      id: `dr-media-${Date.now()}`,
+      sender: 'me',
+      senderName: currentUserName?.trim() || 'Meu Perfil',
+      text: item.type === 'video' ? `🎬 ${item.title}` : `📷 ${item.title}`,
+      media: item,
+    };
+    setDatingRoomMessages((prev) => [...prev, mediaMsg]);
+    ephemeralRoomChannelRef.current?.postMessage({
+      type: 'room_ephemeral_msg',
+      message: mediaMsg,
+    });
+  };
+
+  const handleCloseSharedRoomMedia = () => {
+    setSharedRoomMedia(null);
+    ephemeralRoomChannelRef.current?.postMessage({
+      type: 'room_media_close',
+    });
+  };
+
+  const handleSharedVideoPlaybackEvent = (action: 'play' | 'pause' | 'seek') => {
+    if (isSyncingVideoPlaybackRef.current || !sharedVideoPlayerRef.current) return;
+    ephemeralRoomChannelRef.current?.postMessage({
+      type: 'room_video_sync',
+      action,
+      currentTime: sharedVideoPlayerRef.current.currentTime,
+    });
+  };
+
+  const handleRoomGalleryFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const isVideo = file.type.startsWith('video/');
+    const objectUrl = URL.createObjectURL(file);
+    localObjectUrlsRef.current.push(objectUrl);
+    const cleanTitle = file.name.replace(/\.[^/.]+$/, '') || (isVideo ? 'Vídeo' : 'Foto');
+    const newItem: GalleryMediaItem = {
+      id: `local-room-${Date.now()}`,
+      type: isVideo ? 'video' : 'photo',
+      category: isVideo ? 'video' : 'foto',
+      title: cleanTitle,
+      url: objectUrl,
+      isLocalObjectUrl: true,
+    };
+    setGalleryItems((prev) => [newItem, ...prev]);
+    handleShareMediaToRoom(newItem);
+    setDatingRoomShowCameraPanel(false);
+    e.target.value = '';
+  };
+
+  const handleSwitchCameraFacingMode = () => {
+    setDatingRoomCamOn(true);
+    setCameraFacingMode((prev) => (prev === 'user' ? 'environment' : 'user'));
+  };
+
+  const handleCapturePhotoFromRoomCamera = () => {
+    const videoEl = localVideoRef.current;
+    if (
+      datingRoomCamOn &&
+      localCameraReady &&
+      localCameraStatus === 'live' &&
+      videoEl &&
+      videoEl.videoWidth > 0 &&
+      videoEl.videoHeight > 0
+    ) {
+      const canvas = document.createElement('canvas');
+      canvas.width = videoEl.videoWidth;
+      canvas.height = videoEl.videoHeight;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+        const capturedItem: GalleryMediaItem = {
+          id: `cam-snap-${Date.now()}`,
+          type: 'photo',
+          category: 'foto',
+          title: 'Foto da Câmara',
+          url: dataUrl,
+        };
+        setGalleryItems((prev) => [capturedItem, ...prev]);
+        handleShareMediaToRoom(capturedItem);
+        setDatingRoomShowCameraPanel(false);
+        return;
+      }
+    }
+    roomCameraCaptureInputRef.current?.click();
+  };
+
+  const handleShareMediaInChat = (item: GalleryMediaItem) => {
+    if (!activeChatContext) return;
+    const key = getChatKey(activeChatContext);
+    const nowTime = new Date().toLocaleTimeString('pt-MZ', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const mediaMsg: ChatMessage = {
+      id: `chat-media-${Date.now()}`,
+      sender: 'me',
+      senderName: currentUserName?.trim() || 'Meu Perfil',
+      text: item.type === 'video' ? `🎬 ${item.title}` : `📷 ${item.title}`,
+      time: nowTime,
+      media: item,
+    };
+    setChatHistories((prev) => ({
+      ...prev,
+      [key]: [...(prev[key] || []), mediaMsg],
+    }));
+    ephemeralRoomChannelRef.current?.postMessage({
+      type: 'chat_ephemeral_msg',
+      key,
+      message: mediaMsg,
+    });
+    setChatShowGallery(false);
+  };
+
+  const handleChatGalleryFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const isVideo = file.type.startsWith('video/');
+    const objectUrl = URL.createObjectURL(file);
+    localObjectUrlsRef.current.push(objectUrl);
+    const cleanTitle = file.name.replace(/\.[^/.]+$/, '') || (isVideo ? 'Vídeo' : 'Foto');
+    const newItem: GalleryMediaItem = {
+      id: `local-chat-${Date.now()}`,
+      type: isVideo ? 'video' : 'photo',
+      category: isVideo ? 'video' : 'foto',
+      title: cleanTitle,
+      url: objectUrl,
+      isLocalObjectUrl: true,
+    };
+    setGalleryItems((prev) => [newItem, ...prev]);
+    handleShareMediaInChat(newItem);
+    e.target.value = '';
+  };
+
+  const filteredGalleryItems = useMemo(() => {
+    if (galleryFilterTab === 'all') return galleryItems;
+    return galleryItems.filter((item) => item.type === galleryFilterTab);
+  }, [galleryItems, galleryFilterTab]);
 
   const handleSendReactionInDatingRoom = (emoji: string) => {
     setDatingRoomReaction(emoji);
     setShowMobileReactionsMenu(false);
     if (!activeDatingRoomPartner) return;
-    setDatingRoomMessages((prev) => [
-      ...prev,
-      {
-        id: `dr-react-me-${Date.now()}`,
-        sender: 'me',
-        text: `Enviou ${emoji}`,
-      },
-      {
-        id: `dr-react-partner-${Date.now() + 1}`,
-        sender: 'other',
-        senderName: activeDatingRoomPartner.name,
-        text: `Obrigada pelo carinho ${emoji}!`,
-      },
-    ]);
+    const banner = {
+      emoji,
+      label: emoji === '❤️' ? 'Coração' : 'Reação',
+      sender: currentUserName?.trim() || 'Meu Perfil',
+    };
+    setActiveRoomGiftBanner(banner);
+    ephemeralRoomChannelRef.current?.postMessage({
+      type: 'room_gift_event',
+      gift: banner,
+    });
+    const msgId = `dr-react-me-${Date.now()}`;
+    const newMsg: ChatMessage = {
+      id: msgId,
+      sender: 'me',
+      senderName: currentUserName?.trim() || 'Meu Perfil',
+      text: `${emoji}`,
+    };
+    setDatingRoomMessages((prev) => [...prev, newMsg]);
+    ephemeralRoomChannelRef.current?.postMessage({
+      type: 'room_ephemeral_msg',
+      message: newMsg,
+    });
+    if (!datingRoomShowChat) {
+      setUnreadDatingChatCount((c) => c + 1);
+    }
+  };
+
+  const handleSendGiftInDatingRoom = (gift: { emoji: string; label: string }) => {
+    if (!activeDatingRoomPartner) return;
+    const banner = {
+      emoji: gift.emoji,
+      label: gift.label,
+      sender: currentUserName?.trim() || 'Meu Perfil',
+    };
+    setActiveRoomGiftBanner(banner);
+    setDatingRoomShowGifts(false);
+    ephemeralRoomChannelRef.current?.postMessage({
+      type: 'room_gift_event',
+      gift: banner,
+    });
+    const msgId = `dr-gift-me-${Date.now()}`;
+    const newMsg: ChatMessage = {
+      id: msgId,
+      sender: 'me',
+      senderName: currentUserName?.trim() || 'Meu Perfil',
+      text: `${gift.emoji} Presente: ${gift.label}`,
+    };
+    setDatingRoomMessages((prev) => [...prev, newMsg]);
+    ephemeralRoomChannelRef.current?.postMessage({
+      type: 'room_ephemeral_msg',
+      message: newMsg,
+    });
     if (!datingRoomShowChat) {
       setUnreadDatingChatCount((c) => c + 1);
     }
@@ -897,6 +1407,15 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       date: new Date().toLocaleDateString('pt-MZ'),
     };
     setConfirmedBonds((prev) => [created, ...prev]);
+    setDoc(
+      doc(db, 'heartlink_bonds', created.id),
+      {
+        ...created,
+        ownerId: auth.currentUser?.uid || 'public',
+        createdAt: serverTimestamp(),
+      },
+      { merge: true }
+    ).catch(() => {});
     setDatingRoomMatchConfirmed(true);
     setDatingRoomConfirmedType(category);
     setShowConfirmOptionsMenu(false);
@@ -906,7 +1425,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
         id: `dr-match-${Date.now()}`,
         sender: 'other',
         senderName: activeDatingRoomPartner.name,
-        text: `${emoji} Conexão de ${noun} confirmada entre nós em ${activeDatingRoomPartner.city}!`,
+        text: `${emoji} ${noun} · ${activeDatingRoomPartner.city}`,
       },
     ]);
     if (!datingRoomShowChat) {
@@ -915,6 +1434,11 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   };
 
   const closeDatingRoomMeeting = () => {
+    clearRoomEphemeralSession();
+    clearEphemeralObjectUrls();
+    ephemeralRoomChannelRef.current?.postMessage({
+      type: 'room_media_close',
+    });
     setActiveDatingRoomPartner(null);
     setDatingRoomPausedForCredits(false);
   };
@@ -975,21 +1499,13 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     } else if (action?.type === 'p2p') {
       openP2PChat(action.roomName);
     } else if (action?.type === 'dating_room') {
-      // Inicia a Sala de Namoro com os 100 créditos acabados de ativar
       setVisitsCount((v) => v + 1);
       setCreditsBalance((prev) =>
         Number(Math.max(0, prev - DATING_ROOM_CREDITS_PER_MINUTE).toFixed(1))
       );
       setDatingRoomCreditsUsed(DATING_ROOM_CREDITS_PER_MINUTE);
       setDatingRoomElapsedSeconds(0);
-      setDatingRoomMessages([
-        {
-          id: `dr-welcome-${action.profile.id}`,
-          sender: 'other',
-          senderName: action.profile.name,
-          text: `Olá! Que bom ver-te aqui na Sala de Namoro em vídeo (${action.profile.city}). Vamos conversar! 💞`,
-        },
-      ]);
+      clearRoomEphemeralSession();
       setActiveDatingRoomPartner(action.profile);
     }
   };
@@ -1018,6 +1534,15 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       date: new Date().toLocaleDateString('pt-MZ'),
     };
     setConfirmedBonds((prev) => [created, ...prev]);
+    setDoc(
+      doc(db, 'heartlink_bonds', created.id),
+      {
+        ...created,
+        ownerId: auth.currentUser?.uid || 'public',
+        createdAt: serverTimestamp(),
+      },
+      { merge: true }
+    ).catch(() => {});
     setActiveBondCategory(newBondCategory);
   };
 
@@ -1067,6 +1592,15 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     };
 
     setProfiles((prev) => [createdProfile, ...prev]);
+    setDoc(
+      doc(db, 'heartlink_profiles', createdProfile.id),
+      {
+        ...createdProfile,
+        ownerId: auth.currentUser?.uid || 'public',
+        createdAt: serverTimestamp(),
+      },
+      { merge: true }
+    ).catch(() => {});
     setVisitsCount((v) => v + 1);
     setCreateProfileError(null);
     setShowCreateProfileModal(false);
@@ -1086,29 +1620,20 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     const myMsg: ChatMessage = {
       id: `msg-${Date.now()}`,
       sender: 'me',
+      senderName: currentUserName?.trim() || 'Meu Perfil',
       text,
       time: nowTime,
     };
 
-    if (activeChatContext.type === 'direct' && activeChatContext.profile.isOnline) {
-      const partner = activeChatContext.profile;
-      const replyMsg: ChatMessage = {
-        id: `msg-reply-${Date.now() + 1}`,
-        sender: 'other',
-        senderName: partner.name,
-        text: `Que bom falar contigo! Aqui em ${partner.city} também gosto de boas conversas.`,
-        time: nowTime,
-      };
-      setChatHistories((prev) => ({
-        ...prev,
-        [key]: [...(prev[key] || []), myMsg, replyMsg],
-      }));
-    } else {
-      setChatHistories((prev) => ({
-        ...prev,
-        [key]: [...(prev[key] || []), myMsg],
-      }));
-    }
+    setChatHistories((prev) => ({
+      ...prev,
+      [key]: [...(prev[key] || []), myMsg],
+    }));
+    ephemeralRoomChannelRef.current?.postMessage({
+      type: 'chat_ephemeral_msg',
+      key,
+      message: myMsg,
+    });
     setChatInput('');
   };
 
@@ -1116,26 +1641,23 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     e.preventDefault();
     const text = datingRoomInput.trim();
     if (!text || !activeDatingRoomPartner) return;
-    const partnerReply = `Gostei muito de ouvir isso! Aqui em ${activeDatingRoomPartner.city} também procuro alguém especial como tu. 💞`;
-    setDatingRoomMessages((prev) => [
-      ...prev,
-      {
-        id: `drm-me-${Date.now()}`,
-        sender: 'me',
-        text,
-      },
-      {
-        id: `drm-partner-${Date.now() + 1}`,
-        sender: 'other',
-        senderName: activeDatingRoomPartner.name,
-        text: partnerReply,
-      },
-    ]);
+    const msgId = `drm-me-${Date.now()}`;
+    const myMsg: ChatMessage = {
+      id: msgId,
+      sender: 'me',
+      senderName: currentUserName?.trim() || 'Meu Perfil',
+      text,
+    };
+    setDatingRoomMessages((prev) => [...prev, myMsg]);
+    ephemeralRoomChannelRef.current?.postMessage({
+      type: 'room_ephemeral_msg',
+      message: myMsg,
+    });
     setDatingRoomInput('');
   };
 
   return (
-    <div className="relative bg-[#f7f7f8] text-[#171717] rounded-[28px] overflow-hidden shadow-xl border border-pink-100 max-w-5xl w-full mx-auto mb-6 pb-8">
+    <div className="relative bg-[#fdeef4] text-[#171717] rounded-[30px] overflow-hidden shadow-xl border border-pink-200/80 max-w-5xl w-full mx-auto mb-6 pb-8">
       <style>{`
         @keyframes heart-bubble-float {
           0% { transform: translateY(0) scale(0.55) rotate(-10deg); opacity: 0; }
@@ -1152,229 +1674,341 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
         }
       `}</style>
 
-      <div className="max-w-5xl mx-auto px-2.5 sm:px-4 pt-2.5 space-y-2.5">
-        {/* ===================================================================== */}
-        {/* 1. HEADER HEARTLINK + CONEXÕES CONFIRMADAS & EMOTICONS GRANDES        */}
-        {/* ===================================================================== */}
-        <div className="bg-gradient-to-b from-[#ff0854] via-[#ec094f] to-[#d60646] text-white p-4 sm:p-5 rounded-[28px] shadow-[0_10px_28px_rgba(220,10,75,0.32)] relative overflow-hidden space-y-3.5">
-          {/* Topo: Ícone Duplo Coração + Título HeartLink + Selo Verificado + Botão Voltar */}
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-3 min-w-0">
-              <div className="w-14 h-14 rounded-[18px] bg-white/20 backdrop-blur-md flex items-center justify-center border border-white/35 shrink-0 shadow-inner">
-                <span className="text-2xl select-none drop-shadow-xs">💞</span>
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-none">
-                  Heart<span className="text-[#ffc2d4]">Link</span>
-                </h1>
-                <div className="mt-1.5 inline-flex items-center gap-1 text-[10px] uppercase font-black bg-[#9e0232]/85 text-[#fde047] px-2.5 py-0.5 rounded-full border border-[#fde047]/35">
-                  <ShieldCheck className="w-3 h-3 text-[#fde047] shrink-0" />
-                  <span>VERIFICADO</span>
-                </div>
-                <p className="text-xs sm:text-sm text-white/95 mt-1.5 font-medium leading-snug">
-                  Conexões autênticas com privacidade e segurança.
-                </p>
-              </div>
-            </div>
+      {/* ===================================================================== */}
+      {/* 1. HERO BANNER HEARTLINK COM SILHUETA PÔR-DO-SOL E LINHA CORAÇÃO      */}
+      {/* ===================================================================== */}
+      <div className="relative w-full min-h-[235px] sm:min-h-[260px] bg-gradient-to-r from-[#0a0f2c] via-[#3b1245] to-[#b51a4e] text-white overflow-hidden">
+        {/* Imagem de Fundo Pôr-do-Sol Romântico com Silhueta à Direita */}
+        <img
+          src="https://images.unsplash.com/photo-1518199266791-5375a83190b7?auto=format&fit=crop&w=1200&q=85"
+          alt="HeartLink Conexões Autênticas"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover object-right opacity-55 mix-blend-luminosity pointer-events-none"
+        />
+        {/* Gradientes Atmosféricos (Azul-Noite à Esquerda, Pôr-do-Sol Magenta/Dourado à Direita) */}
+        <div className="absolute inset-0 pointer-events-none bg-[linear-gradient(95deg,rgba(10,14,42,0.96)_0%,rgba(28,14,56,0.88)_46%,rgba(168,24,78,0.55)_76%,rgba(245,98,72,0.35)_100%)]" />
+        {/* Brilho Solar Suave à Direita */}
+        <div className="absolute right-[14%] top-[38%] w-32 h-32 rounded-full pointer-events-none blur-2xl bg-[radial-gradient(circle,rgba(255,210,110,0.85)_0%,rgba(255,65,120,0)_72%)]" />
 
-            {onBackToExplore && (
+        {/* Arco Rosa Superior Esquerdo */}
+        <div className="absolute -top-12 -left-12 w-36 h-36 rounded-full bg-gradient-to-br from-[#ff1e6d] to-[#c8004b] opacity-85 pointer-events-none blur-[1px]" />
+
+        {/* Silhueta Artística do Casal ao Pôr-do-Sol + Fita Luminosa em Forma de Coração */}
+        <svg
+          viewBox="0 0 500 240"
+          className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+          preserveAspectRatio="xMaxYMid slice"
+        >
+          <defs>
+            <linearGradient id="hlRibbonGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#ff4785" stopOpacity="0.2" />
+              <stop offset="50%" stopColor="#ff7aa8" stopOpacity="0.95" />
+              <stop offset="100%" stopColor="#ffffff" stopOpacity="0.95" />
+            </linearGradient>
+            <radialGradient id="hlSunGlow" cx="76%" cy="56%" r="22%">
+              <stop offset="0%" stopColor="#fff3b0" stopOpacity="0.95" />
+              <stop offset="45%" stopColor="#ff8c42" stopOpacity="0.55" />
+              <stop offset="100%" stopColor="#9b0f48" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          {/* Sol no horizonte entre o casal */}
+          <circle cx="385" cy="138" r="52" fill="url(#hlSunGlow)" />
+          {/* Silhueta estilizada do casal frente a frente */}
+          <path
+            d="M312 240 L315 162 C317 142 332 132 350 130 C344 118 344 98 353 86 C363 73 382 75 388 90 C391 98 389 107 386 114 C383 122 374 128 368 134 C381 139 390 156 392 182 L395 240 Z"
+            fill="#140613"
+            opacity="0.92"
+          />
+          <path
+            d="M396 240 L400 174 C402 152 414 142 428 139 C418 131 410 116 413 101 C416 86 432 80 445 88 C458 96 466 118 462 142 C459 158 452 174 454 240 Z"
+            fill="#140613"
+            opacity="0.92"
+          />
+          {/* Linha luminosa com laço de coração na base direita */}
+          <path
+            d="M 275 232 Q 338 190 398 206 T 450 194 C 442 182 436 168 446 160 C 455 153 464 162 464 170 C 464 162 474 154 482 162 C 490 170 482 186 464 198 C 478 202 492 192 500 184"
+            fill="none"
+            stroke="url(#hlRibbonGrad)"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+          />
+        </svg>
+
+        {/* Conteúdo Principal do Hero Banner */}
+        <div className="relative z-10 px-4 sm:px-6 pt-3.5 pb-9 flex flex-col items-start">
+          {/* Botão Voltar Rosa no Canto Superior Esquerdo */}
+          <div className="w-full flex items-center justify-between">
+            {onBackToExplore ? (
               <button
                 type="button"
                 onClick={onBackToExplore}
                 aria-label="Voltar ao Explore"
-                className="w-11 h-11 rounded-2xl bg-white/15 hover:bg-white/25 flex items-center justify-center border border-white/30 text-white shrink-0 transition cursor-pointer"
+                className="w-11 h-9 rounded-xl bg-gradient-to-b from-[#ff2e74] to-[#d90452] hover:from-[#ff4785] hover:to-[#e6005c] border-[1.5px] border-white/85 text-white flex items-center justify-center shadow-[0_4px_12px_rgba(217,4,82,0.5)] cursor-pointer transition"
               >
-                <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
+                <ArrowLeft className="w-5 h-5 stroke-[2.6]" />
               </button>
+            ) : (
+              <div className="h-9" />
             )}
-          </div>
 
-          {/* Badges de Estado e Acesso Rápido (Sem sobreposição) */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-1.5 bg-white/20 backdrop-blur-xs px-3.5 py-1.5 rounded-full text-xs font-extrabold border border-white/30">
-              <Eye className="w-3.5 h-3.5 text-white shrink-0" />
-              <span>{visitsCount} visitas</span>
-            </div>
-
+            {/* Saldo de Créditos Discreto no Topo Direito */}
             <button
               type="button"
               onClick={() => openSubscriptionModal(null)}
-              className="inline-flex items-center gap-1.5 bg-amber-400 hover:bg-amber-300 text-neutral-950 px-3.5 py-1.5 rounded-full text-xs font-black shadow-xs transition cursor-pointer tabular-nums"
+              className="h-8 px-3 rounded-full bg-black/35 hover:bg-black/50 backdrop-blur-md border border-white/25 text-amber-300 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition tabular-nums"
             >
-              <Coins className="w-3.5 h-3.5 text-amber-950 shrink-0" />
-              <span>{creditsBalance.toFixed(1)} Créditos</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowNotificationsModal(true)}
-              className="inline-flex items-center gap-1.5 bg-white/20 hover:bg-white/30 backdrop-blur-xs px-3.5 py-1.5 rounded-full text-xs font-extrabold border border-white/30 text-white transition cursor-pointer"
-            >
-              <Bell className="w-3.5 h-3.5 text-[#fde047] shrink-0" />
-              <span>Conversas</span>
-              {unreadNotificationsCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-neutral-950 text-[10px] font-black">
-                  {unreadNotificationsCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => startDatingRoomMeeting(profiles[0])}
-              className="inline-flex items-center gap-1.5 bg-white/20 hover:bg-white/30 backdrop-blur-xs px-3.5 py-1.5 rounded-full text-xs font-extrabold border border-white/30 text-white transition cursor-pointer"
-            >
-              <Video className="w-3.5 h-3.5 text-[#fde047] shrink-0" />
-              <span>Sala de Namoro</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleOpenP2PRoom('Sala Chat P2P Coração 💚')}
-              className="inline-flex items-center gap-1.5 bg-white/20 hover:bg-white/30 backdrop-blur-xs px-3.5 py-1.5 rounded-full text-xs font-extrabold border border-white/30 text-white transition cursor-pointer"
-            >
-              <MessageCircle className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-              <span>Chat P2P</span>
+              <Coins className="w-3.5 h-3.5 shrink-0" />
+              <span>{creditsBalance.toFixed(1)} Cr</span>
             </button>
           </div>
 
-          {/* Aviso Rápido de Mensagem Recebida no Chat Interno */}
-          {contactNotifications.length > 0 && (
-            <div className="bg-[#9e0232]/75 border border-white/20 rounded-2xl p-2.5 flex items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <img
-                  src={contactNotifications[0].senderPhoto}
-                  alt={contactNotifications[0].senderName}
-                  referrerPolicy="no-referrer"
-                  className="w-10 h-10 rounded-full object-cover border border-white/40 shrink-0"
-                />
-                <div className="min-w-0">
-                  <div className="font-extrabold text-xs text-white truncate">
-                    {contactNotifications[0].senderName} · {contactNotifications[0].senderCity}
-                  </div>
-                  <div className="text-[11px] text-rose-100 truncate">
-                    {contactNotifications[0].previewText}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const targetProfile =
-                    profiles.find((p) => p.id === contactNotifications[0].profileId) || profiles[0];
-                  handleContactClick(targetProfile);
-                }}
-                className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 font-black text-xs shrink-0 cursor-pointer transition shadow-2xs"
-              >
-                Abrir Chat
-              </button>
-            </div>
-          )}
+          {/* Logótipo Duplo Coração + HeartLink + Subtítulo */}
+          <div className="mt-2 flex items-center gap-2.5 sm:gap-3.5 max-w-[78%] sm:max-w-[65%]">
+            {/* Ícone Coração Estilizado Branco e Rosa */}
+            <svg
+              viewBox="0 0 64 60"
+              className="w-14 h-14 sm:w-16 sm:h-16 shrink-0 drop-shadow-[0_4px_10px_rgba(255,20,100,0.45)]"
+            >
+              <path
+                d="M32 52 C32 52 10 38 10 21 C10 12 17 6 25 6 C29 6 33 8 35 12 C37 8 41 6 45 6 C53 6 58 13 56 22 C54 32 39 44 32 52 Z"
+                fill="none"
+                stroke="#ffffff"
+                strokeWidth="4.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M27 54 C35 47 50 36 53 24 C54 18 51 13 46 13 C42 13 38 16 36 20"
+                fill="none"
+                stroke="#ff1668"
+                strokeWidth="4.8"
+                strokeLinecap="round"
+              />
+            </svg>
 
-          {/* Botão Principal: Criar Perfil */}
+            <div>
+              <h1 className="text-3xl sm:text-4xl font-black italic tracking-tight leading-none drop-shadow-sm">
+                <span className="text-white">Heart</span>
+                <span className="text-[#ff1e6d]">Link</span>
+              </h1>
+              <p className="mt-1.5 text-xs sm:text-sm font-medium text-white/95 leading-snug drop-shadow-xs">
+                Conexões autênticas para
+                <br />
+                amizade, namoro e casamento.
+              </p>
+            </div>
+          </div>
+
+          {/* Botão Call-to-Action: Explorar Agora → */}
+          <button
+            type="button"
+            onClick={() =>
+              profilesExploreRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }
+            className="mt-4 ml-4 sm:ml-6 h-10 px-6 rounded-full bg-gradient-to-r from-[#ff4d88] via-[#ff1668] to-[#e6005c] hover:brightness-110 active:scale-95 border border-pink-200/65 text-white font-extrabold text-sm inline-flex items-center gap-2 shadow-[0_6px_18px_rgba(255,22,104,0.55)] cursor-pointer transition"
+          >
+            <span>Explorar Agora</span>
+            <ArrowRight className="w-4 h-4 stroke-[2.6]" />
+          </button>
+        </div>
+      </div>
+
+      {/* ===================================================================== */}
+      {/* CORPO SUPERIOR COM CARTÕES DE ATALHO, CONEXÕES CONFIRMADAS E SELOS    */}
+      {/* ===================================================================== */}
+      <div className="relative z-20 -mt-5 bg-[#fdeef4] rounded-t-[28px] px-2.5 sm:px-4 pt-3.5 space-y-3">
+        {/* 1. FAIXA DE 4 CARTÕES DE ATALHO (Conversas | Sala de Namoro | Chat P2P | Criar Perfil) */}
+        <div className="bg-[#fff7fa] p-2.5 rounded-[26px] border border-pink-100 shadow-[0_8px_22px_rgba(214,6,70,0.08)] grid grid-cols-4 gap-2 sm:gap-3">
+          {/* Conversas */}
+          <button
+            type="button"
+            onClick={() => setShowNotificationsModal(true)}
+            className="relative bg-gradient-to-b from-white to-[#fff0f5] hover:to-[#ffe4ee] border border-pink-200/70 rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center gap-1.5 shadow-xs cursor-pointer transition group"
+          >
+            <span className="absolute -top-1.5 right-1.5 sm:right-2.5 min-w-[22px] h-[22px] px-1 rounded-full bg-[#e6192e] text-white text-[11px] font-black flex items-center justify-center shadow-sm">
+              {Math.max(2, unreadNotificationsCount)}
+            </span>
+            <MessageCircle className="w-6 h-6 text-[#c91248] stroke-[2] group-hover:scale-105 transition-transform" />
+            <span className="text-[11px] sm:text-xs font-extrabold text-[#1c0b12] leading-tight text-center">
+              Conversas
+            </span>
+          </button>
+
+          {/* Sala de Namoro */}
+          <button
+            type="button"
+            onClick={() => startDatingRoomMeeting(profiles[0])}
+            className="bg-gradient-to-b from-white to-[#fff0f5] hover:to-[#ffe4ee] border border-pink-200/70 rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center gap-1.5 shadow-xs cursor-pointer transition group"
+          >
+            <Video className="w-6 h-6 text-[#c91248] stroke-[2] group-hover:scale-105 transition-transform" />
+            <span className="text-[11px] sm:text-xs font-extrabold text-[#1c0b12] leading-tight text-center">
+              Sala de Namoro
+            </span>
+          </button>
+
+          {/* Chat P2P */}
+          <button
+            type="button"
+            onClick={() => handleOpenP2PRoom('Sala Chat P2P Coração 💚')}
+            className="bg-gradient-to-b from-white to-[#fff0f5] hover:to-[#ffe4ee] border border-pink-200/70 rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center gap-1.5 shadow-xs cursor-pointer transition group"
+          >
+            <Users className="w-6 h-6 text-[#5e1127] stroke-[2] group-hover:scale-105 transition-transform" />
+            <span className="text-[11px] sm:text-xs font-extrabold text-[#1c0b12] leading-tight text-center">
+              Chat P2P
+            </span>
+          </button>
+
+          {/* Criar Perfil */}
           <button
             type="button"
             onClick={() => setShowCreateProfileModal(true)}
-            className="w-full h-11 rounded-2xl bg-white hover:bg-rose-50 active:scale-[0.99] text-[#d60646] font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer transition"
+            className="bg-gradient-to-b from-[#ff3b7f] via-[#f50d60] to-[#d4044e] hover:brightness-105 border border-pink-300/60 rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center gap-1.5 shadow-[0_6px_16px_rgba(235,10,85,0.35)] text-white cursor-pointer transition group"
           >
-            <Plus className="w-4 h-4 stroke-[2.8]" />
-            <span>Criar Perfil</span>
+            <Plus className="w-6 h-6 text-white stroke-[2.5] group-hover:scale-105 transition-transform" />
+            <span className="text-[11px] sm:text-xs font-extrabold text-white leading-tight text-center">
+              Criar Perfil
+            </span>
           </button>
+        </div>
 
-          {/* Secção Conexões Confirmadas com Emoticons Grandes + Corações Flutuantes */}
-          <div className="relative pt-1 pb-2">
-            <div className="bg-gradient-to-b from-white/25 to-white/15 backdrop-blur-md p-3.5 sm:p-4 rounded-[26px] border border-white/35 shadow-inner space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-full bg-white/20 border border-white/35 flex items-center justify-center shrink-0">
-                    <span className="text-base select-none">💖</span>
-                  </div>
-                  <h2 className="font-black text-base sm:text-lg text-white tracking-tight">
-                    Conexões Confirmadas
-                  </h2>
-                </div>
+        {/* 2. CARTÃO CONEXÕES CONFIRMADAS (136 Amizades | 56 Namoros | 18 Casamentos) */}
+        <div className="relative rounded-[26px] p-3.5 sm:p-4 text-white shadow-[0_10px_26px_rgba(160,10,75,0.25)] overflow-hidden bg-[linear-gradient(125deg,#0b1336_0%,#261139_42%,#8e0c4e_76%,#ff0f6b_100%)]">
+          {/* Arco luminoso rosa no canto direito */}
+          <div className="absolute -right-10 -bottom-10 w-52 h-52 rounded-full bg-gradient-to-tl from-[#ff2a7a] to-transparent opacity-60 pointer-events-none" />
 
-                <button
-                  type="button"
-                  onClick={() => handleOpenBondsCategory('all')}
-                  aria-label="Ver todas as conexões confirmadas"
-                  className="w-8 h-8 rounded-full bg-[#d60646] border-2 border-white flex items-center justify-center shadow-sm cursor-pointer transition hover:scale-105"
-                >
-                  <span className="text-[11px] leading-none">💞</span>
-                  <Check className="w-3 h-3 text-white stroke-[3] -ml-0.5" />
-                </button>
-              </div>
-
-              {/* 3 Cartões com Emoticons Grandes (Amizades, Namoros, Casamentos) */}
-              <div className="bg-white text-neutral-900 rounded-[22px] p-2.5 sm:p-3 shadow-md grid grid-cols-3 gap-2 sm:gap-3">
-                {/* Amizades */}
-                <button
-                  type="button"
-                  onClick={() => handleOpenBondsCategory('amizade')}
-                  className="bg-[#eefcf6] hover:bg-[#def7ec] border border-emerald-200/80 rounded-2xl p-2.5 sm:p-3 flex flex-col items-center text-center transition cursor-pointer group"
-                >
-                  <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#059669] text-white flex items-center justify-center shadow-sm mb-2 group-hover:scale-105 transition-transform">
-                    <Users className="w-5 h-5 sm:w-6 sm:h-6" />
-                  </div>
-                  <div className="flex items-center justify-center gap-1">
-                    <span className="font-black text-base sm:text-lg text-neutral-900 leading-none">
-                      {bondCounts.amizades}
-                    </span>
-                    <span className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center">
-                      <Check className="w-2.5 h-2.5 stroke-[3.5]" />
-                    </span>
-                  </div>
-                  <span className="text-[11px] font-bold text-neutral-600 mt-1">Amizades</span>
-                </button>
-
-                {/* Namoros */}
-                <button
-                  type="button"
-                  onClick={() => handleOpenBondsCategory('namoro')}
-                  className="bg-[#fdf2f6] hover:bg-[#fce7f0] border border-pink-200/80 rounded-2xl p-2.5 sm:p-3 flex flex-col items-center text-center transition cursor-pointer group"
-                >
-                  <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-[#ec4899] to-[#db2777] text-white flex items-center justify-center shadow-sm mb-2 text-xl sm:text-2xl group-hover:scale-105 transition-transform">
-                    <span className="select-none">💞</span>
-                  </div>
-                  <div className="flex items-center justify-center gap-1">
-                    <span className="font-black text-base sm:text-lg text-neutral-900 leading-none">
-                      {bondCounts.namoros}
-                    </span>
-                    <span className="w-4 h-4 rounded-full bg-pink-500 text-white flex items-center justify-center">
-                      <Check className="w-2.5 h-2.5 stroke-[3.5]" />
-                    </span>
-                  </div>
-                  <span className="text-[11px] font-bold text-neutral-600 mt-1">Namoros</span>
-                </button>
-
-                {/* Casamentos */}
-                <button
-                  type="button"
-                  onClick={() => handleOpenBondsCategory('casamento')}
-                  className="bg-[#fffbeb] hover:bg-[#fef3c7] border border-amber-200/80 rounded-2xl p-2.5 sm:p-3 flex flex-col items-center text-center transition cursor-pointer group"
-                >
-                  <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#d97706] text-white flex items-center justify-center shadow-sm mb-2 text-xl sm:text-2xl group-hover:scale-105 transition-transform">
-                    <span className="select-none">💍</span>
-                  </div>
-                  <div className="flex items-center justify-center gap-1">
-                    <span className="font-black text-base sm:text-lg text-neutral-900 leading-none">
-                      {bondCounts.casamentos}
-                    </span>
-                    <span className="w-4 h-4 rounded-full bg-amber-500 text-white flex items-center justify-center">
-                      <Check className="w-2.5 h-2.5 stroke-[3.5]" />
-                    </span>
-                  </div>
-                  <span className="text-[11px] font-bold text-neutral-600 mt-1">Casamentos</span>
-                </button>
-              </div>
+          <div className="relative z-10 flex items-center gap-3 mb-3">
+            <button
+              type="button"
+              onClick={() => handleOpenBondsCategory('all')}
+              aria-label="Ver conexões confirmadas"
+              className="w-11 h-11 rounded-2xl bg-gradient-to-b from-[#ff3b7f] to-[#d90452] border border-pink-200/70 flex items-center justify-center shadow-[0_0_16px_rgba(255,40,115,0.65)] shrink-0 cursor-pointer"
+            >
+              <ShieldCheck className="w-6 h-6 text-white" />
+            </button>
+            <div>
+              <h2 className="text-lg sm:text-xl font-black text-white tracking-tight leading-tight">
+                Conexões Confirmadas
+              </h2>
+              <p className="text-xs text-pink-100/90 font-medium">
+                Pessoas reais, conexões seguras
+              </p>
             </div>
+          </div>
+
+          <div className="relative z-10 grid grid-cols-3 gap-2.5 sm:gap-3">
+            {/* Amizades (136) */}
+            <button
+              type="button"
+              onClick={() => handleOpenBondsCategory('amizade')}
+              className="bg-[#e3f9f1] hover:bg-[#d3f5e8] rounded-[20px] py-3 px-2 flex flex-col items-center justify-center shadow-md cursor-pointer transition group"
+            >
+              <div className="w-11 h-11 rounded-full bg-[#09b86b] text-white flex items-center justify-center shadow-xs mb-1.5 group-hover:scale-105 transition-transform">
+                <Users className="w-5 h-5" />
+              </div>
+              <div className="font-black text-2xl sm:text-3xl text-[#111827] leading-none tabular-nums">
+                {bondCounts.amizades}
+              </div>
+              <div className="mt-1.5 flex items-center justify-center gap-1">
+                <span className="text-[11px] sm:text-xs font-extrabold text-[#111827]">
+                  Amizades
+                </span>
+                <span className="w-4 h-4 rounded-full bg-[#09b86b] text-white flex items-center justify-center shrink-0">
+                  <Check className="w-2.5 h-2.5 stroke-[3.5]" />
+                </span>
+              </div>
+            </button>
+
+            {/* Namoros (56) */}
+            <button
+              type="button"
+              onClick={() => handleOpenBondsCategory('namoro')}
+              className="bg-[#fceaf0] hover:bg-[#fadce6] rounded-[20px] py-3 px-2 flex flex-col items-center justify-center shadow-md cursor-pointer transition group"
+            >
+              <div className="w-11 h-11 rounded-full bg-[#f50d60] text-white flex items-center justify-center shadow-xs mb-1.5 group-hover:scale-105 transition-transform">
+                <Heart className="w-5 h-5 stroke-[2.4]" />
+              </div>
+              <div className="font-black text-2xl sm:text-3xl text-[#111827] leading-none tabular-nums">
+                {bondCounts.namoros}
+              </div>
+              <div className="mt-1.5 flex items-center justify-center gap-1">
+                <span className="text-[11px] sm:text-xs font-extrabold text-[#111827]">
+                  Namoros
+                </span>
+                <span className="w-4 h-4 rounded-full bg-[#f50d60] text-white flex items-center justify-center shrink-0">
+                  <Check className="w-2.5 h-2.5 stroke-[3.5]" />
+                </span>
+              </div>
+            </button>
+
+            {/* Casamentos (18) */}
+            <button
+              type="button"
+              onClick={() => handleOpenBondsCategory('casamento')}
+              className="bg-[#fdf2f4] hover:bg-[#fbe4e8] rounded-[20px] py-3 px-2 flex flex-col items-center justify-center shadow-md cursor-pointer transition group"
+            >
+              <div className="w-11 h-11 rounded-full bg-[#f50d60] text-white flex items-center justify-center shadow-xs mb-1.5 group-hover:scale-105 transition-transform">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="w-5 h-5 text-white"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M9 4h6l2 3-5 3-5-3 2-3z" />
+                  <circle cx="12" cy="15" r="5" />
+                </svg>
+              </div>
+              <div className="font-black text-2xl sm:text-3xl text-[#111827] leading-none tabular-nums">
+                {bondCounts.casamentos}
+              </div>
+              <div className="mt-1.5 flex items-center justify-center gap-1">
+                <span className="text-[11px] sm:text-xs font-extrabold text-[#111827]">
+                  Casamentos
+                </span>
+                <span className="w-4 h-4 rounded-full bg-[#f50d60] text-white flex items-center justify-center shrink-0">
+                  <Check className="w-2.5 h-2.5 stroke-[3.5]" />
+                </span>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        {/* 3. FAIXA DE CONFIANÇA (Perfis Verificados | Privacidade e Segurança | Pessoas Reais) */}
+        <div className="bg-[#fff7fa] border border-pink-100 rounded-[24px] py-3.5 px-2 shadow-[0_6px_18px_rgba(214,6,70,0.06)] grid grid-cols-3 divide-x divide-pink-200/80">
+          <div className="px-2 flex flex-col items-center justify-center text-center gap-1.5">
+            <ShieldCheck className="w-6 h-6 text-[#f50d60] stroke-[2.2]" />
+            <span className="text-[11px] sm:text-xs font-extrabold text-[#111827] leading-tight">
+              Perfis Verificados
+            </span>
+          </div>
+
+          <div className="px-2 flex flex-col items-center justify-center text-center gap-1.5">
+            <Lock className="w-6 h-6 text-[#f50d60] stroke-[2.2]" />
+            <span className="text-[11px] sm:text-xs font-extrabold text-[#111827] leading-tight">
+              Privacidade
+              <br />e Segurança
+            </span>
+          </div>
+
+          <div className="px-2 flex flex-col items-center justify-center text-center gap-1.5">
+            <BadgeCheck className="w-6 h-6 text-[#f50d60] stroke-[2.2]" />
+            <span className="text-[11px] sm:text-xs font-extrabold text-[#111827] leading-tight">
+              Pessoas
+              <br />
+              Reais
+            </span>
           </div>
         </div>
 
         {/* ===================================================================== */}
-        {/* 2. BARRA COMPACTA DE PESQUISA E FILTROS (UMA SÓ SECÇÃO)               */}
+        {/* 4. BARRA COMPACTA DE PESQUISA E FILTROS (UMA SÓ SECÇÃO)               */}
         {/* ===================================================================== */}
-        <div className="bg-white p-2.5 sm:p-3 rounded-[22px] border border-neutral-200/85 shadow-2xs space-y-2">
+        <div
+          ref={profilesExploreRef}
+          className="bg-white p-2.5 sm:p-3 rounded-[22px] border border-pink-100 shadow-2xs space-y-2"
+        >
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div className="relative sm:col-span-1">
               <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1429,9 +2063,9 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
         </div>
 
         {/* ===================================================================== */}
-        {/* 3. GRELHA DE PERFIS (UX DOS CARDS IDÊNTICO AO DESIGN DE REFERÊNCIA)   */}
+        {/* 3. LISTA VERTICAL DE PERFIS (1 CARD POR LINHA ATÉ ROLAR EM BAIXO)     */}
         {/* ===================================================================== */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+        <div className="grid grid-cols-1 gap-6">
           {filteredProfiles.length > 0 ? (
             filteredProfiles.map((p) => {
               const isLiked = likedIds.includes(p.id);
@@ -2081,103 +2715,440 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
           className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex items-center justify-center p-0 sm:p-3"
         >
           <div className="bg-[#0e0509] text-white sm:rounded-3xl max-w-4xl w-full h-[100dvh] sm:h-[88vh] overflow-hidden shadow-2xl border-0 sm:border border-rose-500/35 flex flex-col relative">
-            {/* Top Bar Limpa (Sem sobreposição no mobile): Seletor de Par | Tempo | Créditos | Fechar */}
-            <div className="h-14 px-3 sm:px-4 bg-[#260412] border-b border-white/10 flex items-center justify-between gap-2 shrink-0 z-30">
-              <select
-                value={activeDatingRoomPartner.id}
-                onChange={(e) => {
-                  const nextPartner = profiles.find((p) => p.id === e.target.value);
-                  if (nextPartner) handleSwitchDatingPartner(nextPartner);
-                }}
-                aria-label="Escolher par na Sala de Namoro"
-                className="h-9 px-3 rounded-xl bg-white/10 border border-white/15 text-xs font-extrabold text-white outline-none cursor-pointer min-w-0 flex-1 max-w-[190px] sm:max-w-xs truncate"
-              >
-                {profiles.map((prof) => (
-                  <option key={prof.id} value={prof.id} className="text-neutral-900">
-                    {prof.name}, {prof.age} · {prof.city}
-                  </option>
-                ))}
-              </select>
+            <input
+              ref={roomGalleryInputRef}
+              type="file"
+              accept="image/*,video/*"
+              onChange={handleRoomGalleryFileUpload}
+              className="hidden"
+            />
+            <input
+              ref={roomCameraCaptureInputRef}
+              type="file"
+              accept="image/*"
+              capture={cameraFacingMode}
+              onChange={handleRoomGalleryFileUpload}
+              className="hidden"
+            />
+            <input
+              ref={roomCameraVideoInputRef}
+              type="file"
+              accept="video/*"
+              capture={cameraFacingMode}
+              onChange={handleRoomGalleryFileUpload}
+              className="hidden"
+            />
+
+            {/* Top Bar da Sala de Namoro: Botão Menu Atalhos | Seletor de Par | Tempo | Participantes/Sala | Fechar */}
+            <div className="h-14 px-2.5 sm:px-4 bg-[#22070d] border-b border-white/10 flex items-center justify-between gap-1.5 sm:gap-2.5 shrink-0 z-30">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={() => setDatingRoomShortcutsMenuOpen((v) => !v)}
+                  aria-label="Menu de atalhos da Sala de Namoro"
+                  aria-expanded={datingRoomShortcutsMenuOpen}
+                  className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full border-2 border-amber-400 flex items-center justify-center cursor-pointer transition shrink-0 shadow-[0_0_12px_rgba(245,158,11,0.35)] ${
+                    datingRoomShortcutsMenuOpen
+                      ? 'bg-[#351018] text-amber-400'
+                      : 'bg-[#280b11] hover:bg-[#351018] text-amber-400'
+                  }`}
+                >
+                  {datingRoomShortcutsMenuOpen ? (
+                    <ChevronUp className="w-5 h-5 stroke-[2.5]" />
+                  ) : (
+                    <ChevronDown className="w-5 h-5 stroke-[2.5]" />
+                  )}
+                </button>
+
+                <select
+                  value={activeDatingRoomPartner.id}
+                  onChange={(e) => {
+                    const nextPartner = profiles.find((p) => p.id === e.target.value);
+                    if (nextPartner) handleSwitchDatingPartner(nextPartner);
+                  }}
+                  aria-label="Escolher par na Sala de Namoro"
+                  className="h-9 sm:h-10 px-3.5 rounded-full bg-[#381820]/90 border border-white/15 text-xs sm:text-sm font-bold text-white outline-none cursor-pointer min-w-0 flex-1 max-w-[165px] sm:max-w-[240px] truncate"
+                >
+                  {profiles.map((prof) => (
+                    <option key={prof.id} value={prof.id} className="text-neutral-900">
+                      {prof.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                <div className="h-8 px-2.5 rounded-xl bg-white/10 border border-white/10 text-xs font-black tabular-nums inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                <div className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-full bg-[#381820]/90 border border-white/15 text-xs font-extrabold text-white tabular-nums inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0" />
                   <span>{formatDuration(datingRoomElapsedSeconds)}</span>
                 </div>
 
                 <button
                   type="button"
-                  onClick={() =>
-                    openSubscriptionModal({
-                      type: 'dating_room',
-                      profile: activeDatingRoomPartner,
-                    })
-                  }
-                  className="h-8 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-xs font-black inline-flex items-center gap-1 cursor-pointer transition tabular-nums"
+                  onClick={() => {
+                    const nextState = !datingRoomShowMore;
+                    closeAllRoomDrawers();
+                    setDatingRoomShowMore(nextState);
+                  }}
+                  aria-label="Participantes e créditos da sala"
+                  className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-full bg-[#381820]/90 hover:bg-[#461e28] border-[1.5px] border-amber-400 text-xs font-extrabold text-white tabular-nums inline-flex items-center gap-1.5 cursor-pointer transition shadow-[0_0_10px_rgba(245,158,11,0.25)]"
                 >
-                  <Coins className="w-3.5 h-3.5 shrink-0" />
-                  <span>{creditsBalance.toFixed(1)}</span>
+                  <Users className="w-3.5 h-3.5 text-white shrink-0" />
+                  <span>{Math.max(12, profiles.filter((p) => p.isOnline).length)}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={closeDatingRoomMeeting}
                   aria-label="Sair da Sala de Namoro"
-                  className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer shrink-0"
+                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#381820]/90 hover:bg-white/20 border border-white/10 text-white flex items-center justify-center cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            {/* Palco Principal de Vídeo (100% Viewport sem textos repetidos) */}
+            {/* Palco Principal de Vídeo & Área de Visualização Compartilhada */}
             <div className="relative flex-1 overflow-hidden bg-black flex">
               <div className="relative flex-1 h-full overflow-hidden flex items-center justify-center">
-                <img
-                  src={activeDatingRoomPartner.photo}
-                  alt={activeDatingRoomPartner.name}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30 pointer-events-none" />
+                {sharedRoomMedia ? (
+                  /* ÁREA DE VISUALIZAÇÃO COMPARTILHADA (FOTOS / ITENS / VÍDEOS EM CONJUNTO) */
+                  <div className="relative w-full h-full bg-[#090306] flex flex-col items-center justify-center">
+                    {sharedRoomMedia.type === 'video' ? (
+                      <video
+                        ref={sharedVideoPlayerRef}
+                        key={sharedRoomMedia.url}
+                        src={sharedRoomMedia.url}
+                        controls
+                        autoPlay
+                        playsInline
+                        onPlay={() => handleSharedVideoPlaybackEvent('play')}
+                        onPause={() => handleSharedVideoPlaybackEvent('pause')}
+                        onSeeked={() => handleSharedVideoPlaybackEvent('seek')}
+                        className="w-full h-full max-h-full object-contain bg-black"
+                      />
+                    ) : (
+                      <img
+                        src={sharedRoomMedia.url}
+                        alt={sharedRoomMedia.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain bg-black"
+                      />
+                    )}
 
-                {/* Janela Picture-in-Picture (PiP) Minimalista no Canto Superior Direito */}
+                    {/* Miniatura do Par no Canto Superior Esquerdo durante Exibição Conjunta */}
+                    <div className="absolute top-3 left-3 z-20 flex items-center gap-2">
+                      <div className="w-20 h-28 sm:w-28 sm:h-36 rounded-2xl overflow-hidden border border-white/30 shadow-xl bg-black/70 relative shrink-0">
+                        <img
+                          src={activeDatingRoomPartner.photo}
+                          alt={activeDatingRoomPartner.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute inset-x-0 bottom-0 px-2 py-1 bg-black/65 text-[10px] font-black text-white truncate">
+                          {activeDatingRoomPartner.name.split(' ')[0]}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 bg-black/75 backdrop-blur-md border border-white/20 rounded-xl px-2.5 py-1.5 shadow-lg">
+                        <span className="text-xs font-black text-white truncate max-w-[120px] sm:max-w-[200px]">
+                          {sharedRoomMedia.title}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setDatingRoomShowGallery(true)}
+                          className="h-7 px-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-[11px] font-black text-amber-300 cursor-pointer transition"
+                        >
+                          Galeria
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCloseSharedRoomMedia}
+                          aria-label="Fechar mídia compartilhada"
+                          className="w-7 h-7 rounded-lg bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer transition"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : cameraOnMainStage ? (
+                  /* CÂMARA DO UTILIZADOR NO PALCO PRINCIPAL */
+                  <div className="relative w-full h-full bg-[#090306] flex items-center justify-center">
+                    {datingRoomCamOn && (
+                      <video
+                        ref={localVideoRef}
+                        autoPlay
+                        playsInline
+                        muted
+                        onLoadedMetadata={() => {
+                          setLocalCameraReady(true);
+                          setLocalCameraStatus('live');
+                        }}
+                        className={`w-full h-full object-cover ${
+                          localCameraReady && localCameraStatus === 'live'
+                            ? 'opacity-100'
+                            : 'opacity-0 pointer-events-none'
+                        }`}
+                      />
+                    )}
+                    {(!datingRoomCamOn || !localCameraReady || localCameraStatus !== 'live') && (
+                      <div className="flex flex-col items-center gap-3">
+                        <div className="w-20 h-20 rounded-full bg-gradient-to-br from-rose-500 to-pink-700 border-2 border-white/40 flex items-center justify-center text-2xl font-black text-white shadow-xl">
+                          {(currentUserName || 'E').slice(0, 1).toUpperCase()}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleCapturePhotoFromRoomCamera}
+                          className="h-9 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition shadow-lg"
+                        >
+                          <Camera className="w-4 h-4" />
+                          <span>Fotografar</span>
+                        </button>
+                      </div>
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/25 pointer-events-none" />
+                  </div>
+                ) : (
+                  <>
+                    <img
+                      src={activeDatingRoomPartner.photo}
+                      alt={activeDatingRoomPartner.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30 pointer-events-none" />
+                  </>
+                )}
+
+                {/* Menu Vertical Flutuante de Atalhos (Canto Superior Esquerdo) */}
+                {datingRoomShortcutsMenuOpen && (
+                  <div className="absolute top-2.5 left-2.5 z-30 w-52 sm:w-56 rounded-3xl bg-[#240910]/95 backdrop-blur-xl border-2 border-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.35)] p-2 flex flex-col gap-1.5">
+                    {/* 1. Chat */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !datingRoomShowChat;
+                        closeAllRoomDrawers();
+                        setDatingRoomShowChat(next);
+                        if (next) setUnreadDatingChatCount(0);
+                      }}
+                      className={`w-full h-10 px-3.5 rounded-2xl text-xs sm:text-sm font-bold flex items-center justify-between cursor-pointer transition ${
+                        datingRoomShowChat
+                          ? 'bg-gradient-to-r from-amber-500/40 via-amber-600/25 to-amber-700/15 border border-amber-400/70 text-white shadow-inner'
+                          : 'bg-[#2f0d15]/90 hover:bg-amber-500/20 border border-white/10 text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-3">
+                        <MessageCircle className="w-4 h-4 text-amber-400 fill-amber-400/20 shrink-0" />
+                        <span>Chat</span>
+                      </span>
+                      {unreadDatingChatCount > 0 && (
+                        <span className="w-5 h-5 rounded-full bg-amber-400 text-neutral-950 text-[10px] font-black flex items-center justify-center">
+                          {unreadDatingChatCount}
+                        </span>
+                      )}
+                    </button>
+
+                    {/* 2. Coração */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleSendReactionInDatingRoom('❤️');
+                        const next = !showMobileReactionsMenu;
+                        closeAllRoomDrawers();
+                        setShowMobileReactionsMenu(next);
+                      }}
+                      className={`w-full h-10 px-3.5 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-3 cursor-pointer transition ${
+                        showMobileReactionsMenu
+                          ? 'bg-gradient-to-r from-amber-500/40 via-amber-600/25 to-amber-700/15 border border-amber-400/70 text-white'
+                          : 'bg-[#2f0d15]/90 hover:bg-amber-500/20 border border-white/10 text-white'
+                      }`}
+                    >
+                      <Heart className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span>Coração</span>
+                    </button>
+
+                    {/* 3. Câmara */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !datingRoomShowCameraPanel;
+                        closeAllRoomDrawers();
+                        setDatingRoomShowCameraPanel(next);
+                      }}
+                      className={`w-full h-10 px-3.5 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-3 cursor-pointer transition ${
+                        datingRoomShowCameraPanel || cameraOnMainStage
+                          ? 'bg-gradient-to-r from-amber-500/40 via-amber-600/25 to-amber-700/15 border border-amber-400/70 text-white'
+                          : 'bg-[#2f0d15]/90 hover:bg-amber-500/20 border border-white/10 text-white'
+                      }`}
+                    >
+                      <Camera className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span>Câmara</span>
+                    </button>
+
+                    {/* 4. Galeria */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !datingRoomShowGallery;
+                        closeAllRoomDrawers();
+                        setDatingRoomShowGallery(next);
+                      }}
+                      className={`w-full h-10 px-3.5 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-3 cursor-pointer transition ${
+                        datingRoomShowGallery || Boolean(sharedRoomMedia)
+                          ? 'bg-gradient-to-r from-amber-500/40 via-amber-600/25 to-amber-700/15 border border-amber-400/70 text-white'
+                          : 'bg-[#2f0d15]/90 hover:bg-amber-500/20 border border-white/10 text-white'
+                      }`}
+                    >
+                      <ImageIcon className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span>Galeria</span>
+                    </button>
+
+                    {/* 5. KYF */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !datingRoomQyfOpen;
+                        closeAllRoomDrawers();
+                        setDatingRoomQyfOpen(next);
+                      }}
+                      className={`w-full h-10 px-3.5 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-3 cursor-pointer transition ${
+                        datingRoomQyfOpen
+                          ? 'bg-gradient-to-r from-amber-500/40 via-amber-600/25 to-amber-700/15 border border-amber-400/70 text-white'
+                          : 'bg-[#2f0d15]/90 hover:bg-amber-500/20 border border-white/10 text-white'
+                      }`}
+                    >
+                      <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span>KYF</span>
+                    </button>
+
+                    {/* 6. Confirmar */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !showConfirmOptionsMenu;
+                        closeAllRoomDrawers();
+                        setShowConfirmOptionsMenu(next);
+                      }}
+                      className={`w-full h-10 px-3.5 rounded-2xl text-xs sm:text-sm font-bold flex items-center justify-between cursor-pointer transition ${
+                        showConfirmOptionsMenu || datingRoomMatchConfirmed
+                          ? 'bg-gradient-to-r from-amber-500/40 via-amber-600/25 to-amber-700/15 border border-amber-400/70 text-white'
+                          : 'bg-[#2f0d15]/90 hover:bg-amber-500/20 border border-white/10 text-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-3">
+                        <Handshake className="w-4 h-4 text-amber-400 shrink-0" />
+                        <span>Confirmar</span>
+                      </span>
+                      {datingRoomConfirmedType && (
+                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      )}
+                    </button>
+
+                    {/* 7. Presentes */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !datingRoomShowGifts;
+                        closeAllRoomDrawers();
+                        setDatingRoomShowGifts(next);
+                      }}
+                      className={`w-full h-10 px-3.5 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-3 cursor-pointer transition ${
+                        datingRoomShowGifts
+                          ? 'bg-gradient-to-r from-amber-500/40 via-amber-600/25 to-amber-700/15 border border-amber-400/70 text-white'
+                          : 'bg-[#2f0d15]/90 hover:bg-amber-500/20 border border-white/10 text-white'
+                      }`}
+                    >
+                      <Gift className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span>Presentes</span>
+                    </button>
+
+                    {/* 8. Mais */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !datingRoomShowMore;
+                        closeAllRoomDrawers();
+                        setDatingRoomShowMore(next);
+                      }}
+                      className={`w-full h-10 px-3.5 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-3 cursor-pointer transition ${
+                        datingRoomShowMore
+                          ? 'bg-gradient-to-r from-amber-500/40 via-amber-600/25 to-amber-700/15 border border-amber-400/70 text-white'
+                          : 'bg-[#2f0d15]/90 hover:bg-amber-500/20 border border-white/10 text-white'
+                      }`}
+                    >
+                      <MoreHorizontal className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span>Mais</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Banner Flutuante Efêmero de Presente / Coração na Sala */}
+                {activeRoomGiftBanner && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveRoomGiftBanner(null)}
+                    className="absolute top-3 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-full bg-[#240910]/90 backdrop-blur-md border-2 border-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.4)] flex items-center gap-2 cursor-pointer"
+                  >
+                    <span className="text-lg">{activeRoomGiftBanner.emoji}</span>
+                    <span className="text-xs font-black text-amber-300">
+                      {activeRoomGiftBanner.label}
+                    </span>
+                  </button>
+                )}
+
+                {/* Janela Picture-in-Picture (PiP) com Moldura Dourada no Canto Superior Direito */}
                 <button
                   type="button"
                   onClick={() => setPipExpanded((v) => !v)}
                   title="Tocar para alternar tamanho da câmara"
-                  className={`absolute top-3 right-3 z-20 rounded-2xl overflow-hidden bg-[#180910]/90 backdrop-blur-md shadow-xl transition-all duration-200 flex items-center justify-center cursor-pointer ${
+                  className={`absolute top-3 right-3 z-20 rounded-2xl overflow-hidden bg-[#180910]/90 backdrop-blur-md transition-all duration-200 flex items-center justify-center cursor-pointer border-2 ${
                     pipExpanded
                       ? 'w-36 h-48 sm:w-52 sm:h-68'
-                      : 'w-24 h-32 sm:w-32 sm:h-44'
+                      : 'w-28 h-36 sm:w-32 sm:h-44'
                   } ${
                     datingRoomMicOn && myVoiceLevel > 12
-                      ? 'border-2 border-emerald-400'
-                      : 'border border-white/25'
+                      ? 'border-emerald-400 shadow-[0_0_16px_rgba(52,211,153,0.45)]'
+                      : 'border-amber-400 shadow-[0_0_16px_rgba(245,158,11,0.35)]'
                   }`}
                 >
-                  {datingRoomCamOn && (
-                    <video
-                      ref={localVideoRef}
-                      autoPlay
-                      playsInline
-                      muted
-                      onLoadedMetadata={() => {
-                        setLocalCameraReady(true);
-                        setLocalCameraStatus('live');
-                      }}
-                      className={`w-full h-full object-cover absolute inset-0 ${
-                        localCameraReady && localCameraStatus === 'live'
-                          ? 'opacity-100'
-                          : 'opacity-0 pointer-events-none'
-                      }`}
-                    />
-                  )}
+                  {/* Ponto Verde Online no Canto Superior Esquerdo do PiP */}
+                  <span className="absolute top-2 left-2 z-10 w-3 h-3 rounded-full bg-emerald-400 shadow-sm" />
 
-                  {(!datingRoomCamOn || !localCameraReady || localCameraStatus !== 'live') && (
-                    <div className="w-11 h-11 sm:w-13 sm:h-13 rounded-full bg-gradient-to-br from-rose-500 to-pink-700 border border-white/40 flex items-center justify-center text-base sm:text-lg font-black text-white shadow-md">
-                      {(currentUserName || 'E').slice(0, 1).toUpperCase()}
-                    </div>
+                  {cameraOnMainStage && !sharedRoomMedia ? (
+                    <img
+                      src={activeDatingRoomPartner.photo}
+                      alt={activeDatingRoomPartner.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <>
+                      {datingRoomCamOn && (
+                        <video
+                          ref={localVideoRef}
+                          autoPlay
+                          playsInline
+                          muted
+                          onLoadedMetadata={() => {
+                            setLocalCameraReady(true);
+                            setLocalCameraStatus('live');
+                          }}
+                          className={`w-full h-full object-cover absolute inset-0 ${
+                            localCameraReady && localCameraStatus === 'live'
+                              ? 'opacity-100'
+                              : 'opacity-0 pointer-events-none'
+                          }`}
+                        />
+                      )}
+
+                      {(!datingRoomCamOn || !localCameraReady || localCameraStatus !== 'live') && (
+                        <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-rose-500 to-pink-700 border border-white/40 flex items-center justify-center text-sm sm:text-base font-black text-white shadow-md">
+                          {(currentUserName || 'E').slice(0, 1).toUpperCase()}
+                        </div>
+                      )}
+                    </>
                   )}
 
                   {/* Indicador discreto de microfone/câmara no canto inferior do PiP */}
@@ -2195,11 +3166,330 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   </div>
                 </button>
 
-                {/* Rodapé do Palco: Botão KYF Compacto + Confirmar */}
-                {!datingRoomShowChat && (
-                  <div className="absolute bottom-3 left-3 right-3 z-20 flex flex-col gap-2">
+                {/* Gaveta Rápida de Câmara na Sala de Namoro */}
+                {datingRoomShowCameraPanel && (
+                  <div className="absolute inset-x-3 bottom-3 z-30 bg-[#14060c]/95 backdrop-blur-xl border border-white/20 rounded-2xl p-3 flex flex-col gap-2.5 shadow-2xl">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+                        <span className="text-xs font-black text-white">Câmara</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDatingRoomShowCameraPanel(false)}
+                        aria-label="Fechar controlos de câmara"
+                        className="w-7 h-7 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                      <button
+                        type="button"
+                        onClick={handleCapturePhotoFromRoomCamera}
+                        className="h-10 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition"
+                      >
+                        <Camera className="w-4 h-4 shrink-0" />
+                        <span>Fotografar</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => roomCameraVideoInputRef.current?.click()}
+                        className="h-10 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition"
+                      >
+                        <Film className="w-4 h-4 shrink-0" />
+                        <span>Gravar Vídeo</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleSwitchCameraFacingMode}
+                        className="h-10 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                        <span>{cameraFacingMode === 'user' ? 'Frontal' : 'Traseira'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSharedRoomMedia(null);
+                          setCameraOnMainStage((v) => !v);
+                        }}
+                        className={`h-10 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                          cameraOnMainStage
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-white/10 hover:bg-white/20 text-white'
+                        }`}
+                      >
+                        <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{cameraOnMainStage ? 'No Palco' : 'Expandir'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (datingRoomCamOn && localCameraStatus === 'no_signal') {
+                            setCameraRetryCount((c) => c + 1);
+                          } else {
+                            setDatingRoomCamOn((v) => !v);
+                          }
+                        }}
+                        className={`h-10 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition col-span-2 sm:col-span-1 ${
+                          datingRoomCamOn
+                            ? 'bg-emerald-600/90 hover:bg-emerald-600 text-white'
+                            : 'bg-red-600/90 hover:bg-red-600 text-white'
+                        }`}
+                      >
+                        {datingRoomCamOn ? (
+                          <>
+                            <Video className="w-3.5 h-3.5 shrink-0" />
+                            <span>Ligada</span>
+                          </>
+                        ) : (
+                          <>
+                            <VideoOff className="w-3.5 h-3.5 shrink-0" />
+                            <span>Desligada</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Gaveta de Galeria na Área de Vídeo (Fotos, Itens e Vídeos para Assistir Juntos) */}
+                {datingRoomShowGallery && (
+                  <div className="absolute inset-x-3 bottom-3 z-30 max-h-[68%] bg-[#14060c]/95 backdrop-blur-xl border border-white/20 rounded-2xl p-3 flex flex-col gap-2.5 shadow-2xl">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        {(
+                          [
+                            { id: 'all', label: 'Todos' },
+                            { id: 'photo', label: 'Fotos / Itens' },
+                            { id: 'video', label: 'Vídeos' },
+                          ] as const
+                        ).map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setGalleryFilterTab(tab.id)}
+                            className={`h-8 px-3 rounded-xl text-xs font-black cursor-pointer transition ${
+                              galleryFilterTab === tab.id
+                                ? 'bg-rose-600 text-white'
+                                : 'bg-white/10 hover:bg-white/20 text-white/80'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleCapturePhotoFromRoomCamera}
+                          className="h-8 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer transition"
+                        >
+                          <Camera className="w-3.5 h-3.5 shrink-0" />
+                          <span>Câmara</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => roomGalleryInputRef.current?.click()}
+                          className="h-8 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-xs font-black flex items-center gap-1.5 cursor-pointer transition"
+                        >
+                          <Upload className="w-3.5 h-3.5 shrink-0" />
+                          <span>Puxar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDatingRoomShowGallery(false)}
+                          aria-label="Fechar galeria"
+                          className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 overflow-y-auto pr-0.5">
+                      {filteredGalleryItems.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleShareMediaToRoom(item)}
+                          className="group relative h-28 sm:h-32 rounded-xl overflow-hidden bg-black/60 border border-white/15 hover:border-amber-400 text-left cursor-pointer transition"
+                        >
+                          {item.type === 'video' ? (
+                            <video
+                              src={item.url}
+                              muted
+                              playsInline
+                              preload="metadata"
+                              className="w-full h-full object-cover opacity-85 group-hover:opacity-100 transition"
+                            />
+                          ) : (
+                            <img
+                              src={item.url}
+                              alt={item.title}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition"
+                            />
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent flex flex-col justify-between p-2">
+                            <span
+                              className={`self-start px-2 py-0.5 rounded-md text-[10px] font-black inline-flex items-center gap-1 ${
+                                item.type === 'video'
+                                  ? 'bg-rose-600 text-white'
+                                  : 'bg-white/20 backdrop-blur-xs text-white'
+                              }`}
+                            >
+                              {item.type === 'video' ? (
+                                <>
+                                  <Play className="w-2.5 h-2.5 fill-current" />
+                                  <span>Vídeo</span>
+                                </>
+                              ) : (
+                                <>
+                                  <ImageIcon className="w-2.5 h-2.5" />
+                                  <span>Foto</span>
+                                </>
+                              )}
+                            </span>
+                            <span className="text-xs font-black text-white truncate">
+                              {item.title}
+                            </span>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Gaveta de Presentes na Sala de Namoro */}
+                {datingRoomShowGifts && (
+                  <div className="absolute inset-x-3 bottom-3 z-30 bg-[#14060c]/95 backdrop-blur-xl border-2 border-amber-400/70 rounded-2xl p-3 flex flex-col gap-2.5 shadow-2xl">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Gift className="w-4 h-4 text-amber-400" />
+                        <span className="text-xs font-black text-white">Presentes</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDatingRoomShowGifts(false)}
+                        aria-label="Fechar presentes"
+                        className="w-7 h-7 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                      {(
+                        [
+                          { emoji: '🌹', label: 'Rosa' },
+                          { emoji: '🍫', label: 'Chocolate' },
+                          { emoji: '🥂', label: 'Brinde' },
+                          { emoji: '🧸', label: 'Peluche' },
+                          { emoji: '💎', label: 'Diamante' },
+                          { emoji: '👑', label: 'Coroa' },
+                        ] as const
+                      ).map((gift) => (
+                        <button
+                          key={gift.label}
+                          type="button"
+                          onClick={() => handleSendGiftInDatingRoom(gift)}
+                          className="h-16 rounded-xl bg-[#2a0c14] hover:bg-amber-500/20 border border-amber-400/30 hover:border-amber-400 flex flex-col items-center justify-center gap-1 cursor-pointer transition"
+                        >
+                          <span className="text-xl">{gift.emoji}</span>
+                          <span className="text-[11px] font-black text-white">{gift.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Gaveta "Mais" (Créditos, Câmara no Palco, Opções da Sala) */}
+                {datingRoomShowMore && (
+                  <div className="absolute inset-x-3 bottom-3 z-30 bg-[#14060c]/95 backdrop-blur-xl border-2 border-amber-400/70 rounded-2xl p-3 flex flex-col gap-2.5 shadow-2xl">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <MoreHorizontal className="w-4 h-4 text-amber-400" />
+                        <span className="text-xs font-black text-white">Mais</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDatingRoomShowMore(false)}
+                        aria-label="Fechar menu Mais"
+                        className="w-7 h-7 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDatingRoomShowMore(false);
+                          openSubscriptionModal({
+                            type: 'dating_room',
+                            profile: activeDatingRoomPartner,
+                          });
+                        }}
+                        className="h-11 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition"
+                      >
+                        <Coins className="w-4 h-4 shrink-0" />
+                        <span>{creditsBalance.toFixed(1)} Cr · Recarregar</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSharedRoomMedia(null);
+                          setCameraOnMainStage((v) => !v);
+                          setDatingRoomShowMore(false);
+                        }}
+                        className="h-11 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition"
+                      >
+                        <Maximize2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span>{cameraOnMainStage ? 'Par no Palco' : 'Câmara no Palco'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleSwitchCameraFacingMode();
+                          setDatingRoomShowMore(false);
+                        }}
+                        className="h-11 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span>Câmara: {cameraFacingMode === 'user' ? 'Frontal' : 'Traseira'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleCloseSharedRoomMedia();
+                          setDatingRoomShowMore(false);
+                        }}
+                        className="h-11 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition"
+                      >
+                        <MonitorUp className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span>Limpar Palco</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Painéis Flutuantes de KYF e Confirmar acionados pelo Menu de Atalhos */}
+                {(datingRoomQyfOpen || showConfirmOptionsMenu) && (
+                  <div className="absolute bottom-3 left-3 right-3 z-30 flex flex-col gap-2 pointer-events-none">
                     {datingRoomQyfOpen && (
-                      <div className="p-3 rounded-2xl bg-black/80 backdrop-blur-md border border-white/20 text-white space-y-1.5 max-w-md shadow-xl">
+                      <div className="p-3.5 rounded-2xl bg-[#180710]/95 backdrop-blur-xl border-2 border-amber-400/70 text-white space-y-1.5 max-w-md shadow-2xl pointer-events-auto">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-black text-amber-300">
                             KYF · {activeDatingRoomPartner.name}, {activeDatingRoomPartner.age}
@@ -2240,96 +3530,64 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setDatingRoomQyfOpen((prev) => !prev)}
-                        className={`h-9 px-3.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition shadow-lg ${
-                          datingRoomQyfOpen
-                            ? 'bg-amber-400 text-neutral-950'
-                            : 'bg-black/65 hover:bg-black/80 backdrop-blur-md border border-white/20 text-amber-300'
-                        }`}
-                      >
-                        <Zap className="w-3.5 h-3.5 fill-current shrink-0" />
-                        <span>KYF</span>
-                        <span className="text-[11px] font-bold text-white/90">
-                          {datingRoomQyfOpen ? 'Fechar' : activeDatingRoomPartner.name.split(' ')[0]}
-                        </span>
-                      </button>
-
-                      <div className="relative">
-                        {showConfirmOptionsMenu && (
-                          <div className="absolute bottom-11 right-0 z-30 w-44 p-1.5 rounded-2xl bg-[#180710]/95 backdrop-blur-xl border border-white/20 shadow-2xl flex flex-col gap-1">
-                            <button
-                              type="button"
-                              onClick={() => handleConfirmMatchInDatingRoom('amizade')}
-                              className={`w-full h-9 px-3 rounded-xl text-xs font-black flex items-center justify-between cursor-pointer transition ${
-                                datingRoomConfirmedType === 'amizade'
-                                  ? 'bg-emerald-600 text-white'
-                                  : 'bg-white/10 hover:bg-white/20 text-white'
-                              }`}
-                            >
-                              <span>🤝 Amizade</span>
-                              {datingRoomConfirmedType === 'amizade' && (
-                                <Check className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleConfirmMatchInDatingRoom('namoro')}
-                              className={`w-full h-9 px-3 rounded-xl text-xs font-black flex items-center justify-between cursor-pointer transition ${
-                                datingRoomConfirmedType === 'namoro'
-                                  ? 'bg-rose-600 text-white'
-                                  : 'bg-white/10 hover:bg-white/20 text-white'
-                              }`}
-                            >
-                              <span>💞 Namoro</span>
-                              {datingRoomConfirmedType === 'namoro' && (
-                                <Check className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleConfirmMatchInDatingRoom('casamento')}
-                              className={`w-full h-9 px-3 rounded-xl text-xs font-black flex items-center justify-between cursor-pointer transition ${
-                                datingRoomConfirmedType === 'casamento'
-                                  ? 'bg-amber-500 text-neutral-950'
-                                  : 'bg-white/10 hover:bg-white/20 text-white'
-                              }`}
-                            >
-                              <span>💍 Casamento</span>
-                              {datingRoomConfirmedType === 'casamento' && (
-                                <Check className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          </div>
-                        )}
+                    {showConfirmOptionsMenu && (
+                      <div className="w-60 p-2 rounded-2xl bg-[#180710]/95 backdrop-blur-xl border-2 border-amber-400/70 shadow-2xl flex flex-col gap-1.5 pointer-events-auto">
+                        <div className="flex items-center justify-between px-1 pb-0.5">
+                          <span className="text-xs font-black text-amber-300">Confirmar</span>
+                          <button
+                            type="button"
+                            onClick={() => setShowConfirmOptionsMenu(false)}
+                            className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleConfirmMatchInDatingRoom('amizade')}
+                          className={`w-full h-9 px-3 rounded-xl text-xs font-black flex items-center justify-between cursor-pointer transition ${
+                            datingRoomConfirmedType === 'amizade'
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-white/10 hover:bg-white/20 text-white'
+                          }`}
+                        >
+                          <span>🤝 Amizade</span>
+                          {datingRoomConfirmedType === 'amizade' && (
+                            <Check className="w-3.5 h-3.5" />
+                          )}
+                        </button>
 
                         <button
                           type="button"
-                          onClick={() => setShowConfirmOptionsMenu((prev) => !prev)}
-                          aria-expanded={showConfirmOptionsMenu}
-                          className={`h-9 px-4 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition shrink-0 shadow-lg ${
-                            datingRoomMatchConfirmed
-                              ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                              : 'bg-rose-600 hover:bg-rose-500 text-white'
+                          onClick={() => handleConfirmMatchInDatingRoom('namoro')}
+                          className={`w-full h-9 px-3 rounded-xl text-xs font-black flex items-center justify-between cursor-pointer transition ${
+                            datingRoomConfirmedType === 'namoro'
+                              ? 'bg-rose-600 text-white'
+                              : 'bg-white/10 hover:bg-white/20 text-white'
                           }`}
                         >
-                          <Heart className="w-3.5 h-3.5 fill-current shrink-0" />
-                          <span>
-                            {datingRoomConfirmedType === 'amizade'
-                              ? 'Confirmar: Amizade ✓'
-                              : datingRoomConfirmedType === 'namoro'
-                              ? 'Confirmar: Namoro ✓'
-                              : datingRoomConfirmedType === 'casamento'
-                              ? 'Confirmar: Casamento ✓'
-                              : 'Confirmar'}
-                          </span>
+                          <span>💞 Namoro</span>
+                          {datingRoomConfirmedType === 'namoro' && (
+                            <Check className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleConfirmMatchInDatingRoom('casamento')}
+                          className={`w-full h-9 px-3 rounded-xl text-xs font-black flex items-center justify-between cursor-pointer transition ${
+                            datingRoomConfirmedType === 'casamento'
+                              ? 'bg-amber-500 text-neutral-950'
+                              : 'bg-white/10 hover:bg-white/20 text-white'
+                          }`}
+                        >
+                          <span>💍 Casamento</span>
+                          {datingRoomConfirmedType === 'casamento' && (
+                            <Check className="w-3.5 h-3.5" />
+                          )}
                         </button>
                       </div>
-                    </div>
+                    )}
                   </div>
                 )}
 
@@ -2352,12 +3610,36 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       {datingRoomMessages.map((m) => (
                         <div
                           key={m.id}
-                          className={`p-2.5 rounded-2xl text-xs ${
+                          className={`p-2.5 rounded-2xl text-xs space-y-1.5 ${
                             m.sender === 'me'
                               ? 'bg-rose-600 text-white ml-8'
                               : 'bg-white/15 text-white mr-8'
                           }`}
                         >
+                          {m.media && (
+                            <button
+                              type="button"
+                              onClick={() => handleShareMediaToRoom(m.media!)}
+                              className="w-full rounded-xl overflow-hidden bg-black/40 border border-white/20 block text-left cursor-pointer"
+                            >
+                              {m.media.type === 'video' ? (
+                                <video
+                                  src={m.media.url}
+                                  muted
+                                  playsInline
+                                  preload="metadata"
+                                  className="w-full h-28 object-cover"
+                                />
+                              ) : (
+                                <img
+                                  src={m.media.url}
+                                  alt={m.media.title}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-28 object-cover"
+                                />
+                              )}
+                            </button>
+                          )}
                           <div>{m.text}</div>
                         </div>
                       ))}
@@ -2368,6 +3650,17 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       onSubmit={handleSendDatingRoomMessage}
                       className="p-2.5 bg-black/60 border-t border-white/10 flex gap-2"
                     >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDatingRoomShowChat(false);
+                          setDatingRoomShowGallery(true);
+                        }}
+                        aria-label="Abrir Galeria na Sala"
+                        className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-amber-300 flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <ImageIcon className="w-4 h-4" />
+                      </button>
                       <input
                         type="text"
                         value={datingRoomInput}
@@ -2427,22 +3720,24 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               </div>
             )}
 
-            {/* Barra Inferior de Controlos Mobile (5 Ações Limpas e Sem Repetições) */}
-            <div className="h-16 px-4 bg-[#14060c] border-t border-white/10 flex items-center justify-between sm:justify-center sm:gap-4 shrink-0 z-30">
+            {/* Barra Inferior Minimalista da Sala de Vídeo (Mic | Câmara | Partilhar/Galeria | Desligar) */}
+            <div className="h-16 px-4 sm:px-8 bg-black border-t border-white/10 flex items-center justify-around shrink-0 z-30">
               <button
                 type="button"
                 onClick={() => setDatingRoomMicOn((v) => !v)}
                 aria-label={datingRoomMicOn ? 'Desligar microfone' : 'Ligar microfone'}
-                className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition ${
+                className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition shrink-0 ${
                   !datingRoomMicOn
-                    ? 'bg-red-600 text-white'
+                    ? 'text-red-500 bg-red-500/15'
                     : myVoiceLevel > 12
-                    ? 'bg-emerald-500 text-neutral-950 ring-4 ring-emerald-400/30'
-                    : 'bg-white/15 hover:bg-white/25 text-white'
+                    ? 'text-emerald-400 bg-emerald-500/15'
+                    : 'text-white hover:bg-white/10'
                 }`}
               >
-                {datingRoomMicOn ? <Mic className="w-5 h-5" /> : <MicOff className="w-5 h-5" />}
+                {datingRoomMicOn ? <Mic className="w-6 h-6" /> : <MicOff className="w-6 h-6" />}
               </button>
+
+              <span className="h-6 w-px bg-white/15" />
 
               <button
                 type="button"
@@ -2454,60 +3749,45 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   }
                 }}
                 aria-label={datingRoomCamOn ? 'Alternar câmara' : 'Ligar câmara'}
-                className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition ${
+                className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition shrink-0 ${
                   !datingRoomCamOn
-                    ? 'bg-red-600 text-white'
-                    : localCameraStatus === 'live'
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-white/15 hover:bg-white/25 text-white'
+                    ? 'text-red-500 bg-red-500/15'
+                    : 'text-white hover:bg-white/10'
                 }`}
               >
                 {datingRoomCamOn ? (
-                  <Video className="w-5 h-5" />
+                  <Video className="w-6 h-6 fill-current" />
                 ) : (
-                  <VideoOff className="w-5 h-5" />
+                  <VideoOff className="w-6 h-6" />
                 )}
               </button>
+
+              <span className="h-6 w-px bg-white/15" />
 
               <button
                 type="button"
                 onClick={() => {
-                  setDatingRoomShowChat((v) => !v);
-                  setUnreadDatingChatCount(0);
+                  const next = !datingRoomShowGallery;
+                  closeAllRoomDrawers();
+                  setDatingRoomShowGallery(next);
                 }}
-                className={`h-11 px-4 rounded-full text-xs font-black flex items-center gap-1.5 cursor-pointer transition ${
-                  datingRoomShowChat
-                    ? 'bg-rose-600 text-white'
-                    : 'bg-white/15 hover:bg-white/25 text-white'
+                aria-label="Partilhar Fotos e Vídeos na Sala"
+                className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer transition shrink-0 ${
+                  datingRoomShowGallery || Boolean(sharedRoomMedia)
+                    ? 'bg-amber-400/20 text-amber-400 ring-2 ring-amber-400/60'
+                    : 'text-amber-400 hover:bg-amber-400/15'
                 }`}
               >
-                <MessageCircle className="w-4 h-4 shrink-0" />
-                <span>Chat</span>
-                {!datingRoomShowChat && unreadDatingChatCount > 0 && (
-                  <span className="w-5 h-5 rounded-full bg-amber-400 text-neutral-950 text-[10px] font-black flex items-center justify-center">
-                    {unreadDatingChatCount}
-                  </span>
-                )}
+                <MonitorUp className="w-6 h-6" />
               </button>
 
-              <button
-                type="button"
-                onClick={() => setShowMobileReactionsMenu((v) => !v)}
-                aria-label="Reações"
-                className={`w-11 h-11 rounded-full text-base flex items-center justify-center cursor-pointer transition ${
-                  showMobileReactionsMenu
-                    ? 'bg-rose-600 text-white'
-                    : 'bg-white/15 hover:bg-white/25 text-white'
-                }`}
-              >
-                {datingRoomReaction}
-              </button>
+              <span className="h-6 w-px bg-white/15" />
 
               <button
                 type="button"
                 onClick={closeDatingRoomMeeting}
                 aria-label="Terminar chamada"
-                className="w-11 h-11 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center cursor-pointer transition"
+                className="w-12 h-12 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center cursor-pointer transition shrink-0 shadow-[0_0_16px_rgba(220,38,38,0.45)]"
               >
                 <PhoneOff className="w-5 h-5" />
               </button>
@@ -2619,6 +3899,14 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
         >
           <div className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-neutral-100 flex flex-col h-[500px] max-h-[88vh]">
+            <input
+              ref={chatGalleryInputRef}
+              type="file"
+              accept="image/*,video/*"
+              onChange={handleChatGalleryFileUpload}
+              className="hidden"
+            />
+
             <div className="p-4 bg-gradient-to-r from-rose-600 to-pink-600 text-white flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 {activeChatContext.type === 'direct' && (
@@ -2669,7 +3957,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 )}
                 <button
                   type="button"
-                  onClick={() => setActiveChatContext(null)}
+                  onClick={closeChatSession}
                   aria-label="Fechar conversa"
                   className="w-8 h-8 rounded-full bg-black/20 hover:bg-black/30 text-white font-bold flex items-center justify-center shrink-0 cursor-pointer"
                 >
@@ -2694,7 +3982,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                     type="button"
                     onClick={() => {
                       const prof = activeChatContext.profile;
-                      setActiveChatContext(null);
+                      closeChatSession();
                       startDatingRoomMeeting(prof);
                     }}
                     className="h-8.5 px-3 rounded-xl bg-[#1f0a14] hover:bg-[#341021] text-white text-[11px] font-black flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer transition"
@@ -2753,7 +4041,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               {currentChatMessages.map((msg) => (
                 <div
                   key={msg.id}
-                  className={`p-3 rounded-2xl text-xs max-w-[85%] ${
+                  className={`p-3 rounded-2xl text-xs max-w-[85%] space-y-2 ${
                     msg.sender === 'me'
                       ? 'bg-rose-600 text-white ml-auto'
                       : 'bg-white border border-neutral-200 text-neutral-800'
@@ -2763,6 +4051,40 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                     <span className="font-black text-rose-600 block mb-0.5">
                       {msg.senderName}
                     </span>
+                  )}
+                  {msg.media && (
+                    <div className="rounded-xl overflow-hidden bg-black/10 border border-white/20 space-y-1.5">
+                      {msg.media.type === 'video' ? (
+                        <video
+                          src={msg.media.url}
+                          controls
+                          playsInline
+                          className="w-full max-h-44 object-cover bg-black"
+                        />
+                      ) : (
+                        <img
+                          src={msg.media.url}
+                          alt={msg.media.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full max-h-44 object-cover"
+                        />
+                      )}
+                      {activeChatContext.type === 'direct' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const prof = activeChatContext.profile;
+                            const mediaToOpen = msg.media!;
+                            closeChatSession();
+                            startDatingRoomMeeting(prof, mediaToOpen);
+                          }}
+                          className="w-full py-1.5 px-2.5 bg-[#1f0a14] hover:bg-[#341021] text-amber-300 text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer transition"
+                        >
+                          <Film className="w-3.5 h-3.5 shrink-0" />
+                          <span>Assistir na Sala</span>
+                        </button>
+                      )}
+                    </div>
                   )}
                   <div>{msg.text}</div>
                   {msg.time && (
@@ -2779,10 +4101,91 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               <div ref={chatEndRef} />
             </div>
 
+            {chatShowGallery && (
+              <div className="p-2.5 bg-neutral-100 border-t border-neutral-200 space-y-2 shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        { id: 'all', label: 'Todos' },
+                        { id: 'photo', label: 'Fotos / Itens' },
+                        { id: 'video', label: 'Vídeos' },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setGalleryFilterTab(tab.id)}
+                        className={`h-7 px-2.5 rounded-lg text-[11px] font-black cursor-pointer transition ${
+                          galleryFilterTab === tab.id
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-white text-neutral-700'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => chatGalleryInputRef.current?.click()}
+                    className="h-7 px-2.5 rounded-lg bg-neutral-900 text-amber-300 text-[11px] font-black flex items-center gap-1 cursor-pointer"
+                  >
+                    <Upload className="w-3 h-3" />
+                    <span>Puxar</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 max-h-28 overflow-y-auto">
+                  {filteredGalleryItems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleShareMediaInChat(item)}
+                      className="relative h-16 rounded-lg overflow-hidden bg-black text-left cursor-pointer border border-neutral-300 hover:border-rose-500"
+                    >
+                      {item.type === 'video' ? (
+                        <video
+                          src={item.url}
+                          muted
+                          playsInline
+                          preload="metadata"
+                          className="w-full h-full object-cover opacity-85"
+                        />
+                      ) : (
+                        <img
+                          src={item.url}
+                          alt={item.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      )}
+                      <span className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-black/70 text-[9.5px] font-black text-white truncate">
+                        {item.title}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <form
               onSubmit={handleSendChatMessage}
               className="p-3 bg-white border-t flex gap-2 shrink-0"
             >
+              <button
+                type="button"
+                onClick={() => setChatShowGallery((v) => !v)}
+                aria-label="Galeria no Chat"
+                className={`h-10 px-3 rounded-xl text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer transition ${
+                  chatShowGallery
+                    ? 'bg-neutral-900 text-amber-300'
+                    : 'bg-neutral-100 hover:bg-neutral-200 text-neutral-800'
+                }`}
+              >
+                <ImageIcon className="w-4 h-4 shrink-0" />
+                <span>Galeria</span>
+              </button>
               <input
                 type="text"
                 value={chatInput}

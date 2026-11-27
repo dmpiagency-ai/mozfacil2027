@@ -45,6 +45,8 @@ import {
   CompanyService,
   CURRENT_PRIVACY_POLICY_VERSION,
   CURRENT_TERMS_VERSION,
+  getEntityVisibilityPolicySummary,
+  isPublicInstitutionEntityType,
   OperationalState,
   PublicationStatus,
 } from '../types/mozfacil';
@@ -1623,6 +1625,55 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                   </select>
                 </div>
               </div>
+
+              {/* Official Registration & Monthly Visibility Rules Card */}
+              <div
+                className={`p-3.5 sm:p-4 rounded-2xl border space-y-2 text-xs sm:text-sm ${
+                  isPublicInstitutionEntityType(entityType)
+                    ? 'bg-emerald-50/90 border-emerald-200'
+                    : 'bg-blue-50/80 border-blue-200'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-extrabold text-[#0D316E]">
+                    {isPublicInstitutionEntityType(entityType)
+                      ? 'Instituições e Empresas Públicas:'
+                      : 'Todas as Empresas Privadas:'}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5 font-extrabold">
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-600 text-white text-xs">
+                      {getEntityVisibilityPolicySummary(entityType).registrationLabel}
+                    </span>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-white text-xs ${
+                        isPublicInstitutionEntityType(entityType)
+                          ? 'bg-emerald-700'
+                          : 'bg-[#0D316E]'
+                      }`}
+                    >
+                      {isPublicInstitutionEntityType(entityType)
+                        ? 'Cadastro e visibilidade grátis'
+                        : `Visibilidade: ${getEntityVisibilityPolicySummary(entityType).visibilityLabel}`}
+                    </span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px] text-slate-700">
+                  <div className="p-2 rounded-xl bg-white/90 border border-slate-200">
+                    <div className="font-extrabold text-[#0D316E]">Todos os profissionais</div>
+                    <div>Cadastro grátis · Visibilidade 100 créditos por mês</div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white/90 border border-slate-200">
+                    <div className="font-extrabold text-[#0D316E]">Todas as empresas privadas</div>
+                    <div>Cadastro grátis · Visibilidade 300 créditos por mês</div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white/90 border border-slate-200">
+                    <div className="font-extrabold text-emerald-800">
+                      Instituições e empresas públicas
+                    </div>
+                    <div>Cadastro e visibilidade grátis</div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -2643,6 +2694,36 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
 
             {/* 8. Declaração de compromisso (Matches IMG-20261106-WA0036) */}
             <div className="space-y-3 pt-3 border-t border-slate-200/80">
+              <div
+                className={`p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm ${
+                  isPublicInstitutionEntityType(entityType)
+                    ? 'bg-emerald-50/90 border-emerald-200'
+                    : 'bg-blue-50/80 border-blue-200'
+                }`}
+              >
+                <div className="font-extrabold text-[#0D316E]">
+                  {isPublicInstitutionEntityType(entityType)
+                    ? 'Instituições e Empresas Públicas:'
+                    : 'Todas as Empresas Privadas:'}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 font-extrabold">
+                  <span className="px-2.5 py-1 rounded-full bg-emerald-600 text-white text-xs">
+                    Cadastro grátis
+                  </span>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-white text-xs ${
+                      isPublicInstitutionEntityType(entityType)
+                        ? 'bg-emerald-700'
+                        : 'bg-[#0D316E]'
+                    }`}
+                  >
+                    {isPublicInstitutionEntityType(entityType)
+                      ? 'Cadastro e visibilidade grátis'
+                      : 'Visibilidade: 300 créditos por mês'}
+                  </span>
+                </div>
+              </div>
+
               <h3 className="text-base sm:text-lg font-extrabold text-slate-900">
                 8. Declaração de compromisso
               </h3>

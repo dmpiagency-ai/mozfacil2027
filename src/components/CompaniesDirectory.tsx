@@ -21,6 +21,8 @@ import {
   CompanyEntityType,
   CompanyProfile,
   CompanyService,
+  getEntityVisibilityPolicySummary,
+  isPublicInstitutionEntityType,
 } from '../types/mozfacil';
 import { getProvinces } from '../data/mozambiqueLocations';
 import { evaluateCompanySearchWithProductAvailability } from '../services/mozfacilService';
@@ -228,6 +230,16 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
             <PlusCircle className="w-3.5 h-3.5" />
             <span>Registar</span>
           </button>
+        </div>
+
+        {/* Official Policy Strip for Private Companies vs Public Institutions */}
+        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] sm:text-[11px] font-extrabold bg-white/10 border border-white/15 rounded-xl px-2.5 py-1.5 text-blue-100">
+          <span className="px-2 py-0.5 rounded-full bg-white/15 text-white">
+            Empresas privadas: Cadastro grátis · Visibilidade 300 créditos por mês
+          </span>
+          <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-200 border border-emerald-400/30">
+            Instituições e empresas públicas: Cadastro e visibilidade grátis
+          </span>
         </div>
 
         {/* Row 2: Search Input + Compact Filter Toggle */}
@@ -488,7 +500,8 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500 truncate">
-                        {ownComp.primaryCategoryName || 'Categoria em definição'}
+                        {ownComp.primaryCategoryName || 'Categoria em definição'} ·{' '}
+                        {getEntityVisibilityPolicySummary(ownComp.entityType).badgeText}
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -587,6 +600,18 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
 
                         <span className="text-slate-600 font-semibold">
                           {entityTypeLabels[c.entityType]}
+                        </span>
+
+                        <span
+                          className={`inline-flex items-center px-1.5 py-0.5 rounded-md font-bold text-[10px] border ${
+                            isPublicInstitutionEntityType(c.entityType)
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : 'bg-blue-50 text-[#0D316E] border-blue-200'
+                          }`}
+                        >
+                          {isPublicInstitutionEntityType(c.entityType)
+                            ? 'Cadastro e visibilidade grátis'
+                            : 'Visibilidade: 300 créditos/mês'}
                         </span>
 
                         {c.videoUrl && (

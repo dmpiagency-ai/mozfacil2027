@@ -19,12 +19,14 @@ import {
   ExternalLink,
   Link2,
   Save,
+  Lock,
 } from 'lucide-react';
 import {
   MOZFACIL_MODULES,
   MozfacilModuleDefinition,
   MozfacilModuleId,
   getExploreCarouselModules,
+  isProductionModuleActive,
   normalizeExternalModuleUrl,
 } from '../data/mozfacilModules';
 
@@ -221,18 +223,30 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
   initialModuleId,
   onActiveModuleChange,
 }) => {
-  // All 12 MozFácil modules ordered for the Explore carousel (with Heart Link at Slide 5)
+  // 5 active MozFácil modules ordered starting with Module 1 (Profissionais e Serviços)
   const allModules = useMemo(() => getExploreCarouselModules(), []);
-  const totalSlides = allModules.length; // 12 modules
+  const totalSlides = allModules.length; // 5 active modules
 
   const [activeIndex, setActiveIndex] = useState<number>(() => {
     if (initialModuleId) {
       const idx = allModules.findIndex((m) => m.id === initialModuleId);
       if (idx >= 0) return idx;
     }
-    // Default to Module 2 (EMPRESAS & INSTITUIÇÕES — Slide 2 de 12) matching reference screen
-    return 1;
+    // Always default to Module 1 (PROFISSIONAIS & SERVIÇOS — Slide 1 de 5)
+    return 0;
   });
+
+  useEffect(() => {
+    if (initialModuleId) {
+      const idx = allModules.findIndex((m) => m.id === initialModuleId);
+      if (idx >= 0) {
+        setActiveIndex(idx);
+      }
+    } else {
+      setActiveIndex(0);
+    }
+  }, [initialModuleId, allModules]);
+
   const [isAutoPlaying, setIsAutoPlaying] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(15);
   const [isPlayingPreviewVideo, setIsPlayingPreviewVideo] = useState(false);
@@ -248,9 +262,10 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const modalVideoRef = useRef<HTMLVideoElement | null>(null);
 
-  const activeModule = allModules[activeIndex] || allModules[1] || allModules[0];
+  const activeModule = allModules[activeIndex] || allModules[0];
+  const isCurrentModuleActive = isProductionModuleActive(activeModule.id);
   const slideMeta =
-    EXPLORE_SLIDE_CONFIG[activeModule.id] || EXPLORE_SLIDE_CONFIG.companies_institutions;
+    EXPLORE_SLIDE_CONFIG[activeModule.id] || EXPLORE_SLIDE_CONFIG.professionals_services;
 
   useEffect(() => {
     if (activeModule?.id && onActiveModuleChange) {
@@ -617,19 +632,32 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
 
           {/* Action Buttons Stack */}
           <div className="space-y-2.5 shrink-0">
-            {/* Primary Orange Pill Button: Acessar módulo / Acessar módulo Heart Link */}
-            <button
-              type="button"
-              onClick={() => onSelectModule(activeModule)}
-              className="w-full min-h-[48px] sm:min-h-[52px] px-4 py-2 rounded-full bg-gradient-to-b from-[#FB923C] via-[#F97316] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] active:scale-[0.99] text-white font-extrabold text-base sm:text-lg shadow-[0_4px_14px_rgba(234,88,12,0.5)] border border-orange-300/40 flex items-center justify-between transition-all"
-            >
-              <span className="w-5" aria-hidden="true" />
-              <span className="flex items-center justify-center gap-2.5">
-                <LayoutGrid className="w-5 h-5 fill-current shrink-0" />
-                <span>{slideMeta.primaryCtaLabel || 'Acessar módulo'}</span>
-              </span>
-              <ChevronRight className="w-5 h-5 stroke-[3] shrink-0" />
-            </button>
+            {isCurrentModuleActive ? (
+              /* Primary Orange Pill Button for Active Production Modules */
+              <button
+                type="button"
+                onClick={() => onSelectModule(activeModule)}
+                className="w-full min-h-[48px] sm:min-h-[52px] px-4 py-2 rounded-full bg-gradient-to-b from-[#FB923C] via-[#F97316] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] active:scale-[0.99] text-white font-extrabold text-base sm:text-lg shadow-[0_4px_14px_rgba(234,88,12,0.5)] border border-orange-300/40 flex items-center justify-between transition-all cursor-pointer"
+              >
+                <span className="w-5" aria-hidden="true" />
+                <span className="flex items-center justify-center gap-2.5">
+                  <LayoutGrid className="w-5 h-5 fill-current shrink-0" />
+                  <span>{slideMeta.primaryCtaLabel || 'Acessar módulo'}</span>
+                </span>
+                <ChevronRight className="w-5 h-5 stroke-[3] shrink-0" />
+              </button>
+            ) : (
+              /* Inactive Module State (Remains Inactive for Production Release) */
+              <button
+                type="button"
+                disabled
+                aria-disabled="true"
+                className="w-full min-h-[48px] sm:min-h-[52px] px-4 py-2 rounded-full bg-slate-800/85 text-slate-300 font-extrabold text-sm sm:text-base border border-slate-600/60 flex items-center justify-center gap-2.5 opacity-85 cursor-not-allowed"
+              >
+                <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>Módulo Inativo por Enquanto</span>
+              </button>
+            )}
 
             {/* Secondary Dark Outlined Pill Button: Ver testemunhos reais / Veja testemunhos reais */}
             <button
@@ -887,17 +915,19 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
               >
                 Fechar
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  handleCloseTestimonialsModal();
-                  onSelectModule(activeModule);
-                }}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#FB923C] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] text-xs font-extrabold text-white shadow-md transition-all flex items-center gap-1.5"
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Acessar {activeModule.title}</span>
-              </button>
+              {isCurrentModuleActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleCloseTestimonialsModal();
+                    onSelectModule(activeModule);
+                  }}
+                  className="min-h-[40px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#FB923C] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] text-xs font-extrabold text-white shadow-md transition-all flex items-center gap-1.5"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span>Acessar {activeModule.title}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -916,7 +946,7 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
               <div className="flex items-center gap-2">
                 <Grid className="w-5 h-5 text-[#F97316]" />
                 <h3 className="text-sm sm:text-base font-extrabold text-white">
-                  12 Módulos da Plataforma MozFácil
+                  5 Módulos Ativos da Plataforma MozFácil
                 </h3>
               </div>
               <button
@@ -930,38 +960,51 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2 pr-1">
-              {MOZFACIL_MODULES.map((mod) => (
-                <button
-                  key={mod.id}
-                  type="button"
-                  onClick={() => {
-                    setShowAllModulesModal(false);
-                    onSelectModule(mod);
-                  }}
-                  className="text-left p-2.5 rounded-xl border border-white/15 bg-[#071D42]/90 hover:bg-[#0D2E68] transition-all flex items-center gap-2.5"
-                >
-                  <span className="w-7 h-7 rounded-lg bg-[#EA580C] text-white font-black text-xs flex items-center justify-center shrink-0 tabular-nums">
-                    {mod.number}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-extrabold text-white truncate">
-                        {mod.title}
-                      </span>
-                      <span
-                        className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${
-                          mod.isAvailable
-                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
-                            : 'bg-white/10 text-blue-200'
-                        }`}
-                      >
-                        {mod.isAvailable ? 'Ativo' : 'Brevemente'}
-                      </span>
+              {allModules.map((mod) => {
+                const modActive = isProductionModuleActive(mod.id);
+                return (
+                  <button
+                    key={mod.id}
+                    type="button"
+                    disabled={!modActive}
+                    onClick={() => {
+                      if (!modActive) return;
+                      setShowAllModulesModal(false);
+                      onSelectModule(mod);
+                    }}
+                    className={`text-left p-2.5 rounded-xl border transition-all flex items-center gap-2.5 ${
+                      modActive
+                        ? 'border-white/15 bg-[#071D42]/90 hover:bg-[#0D2E68] cursor-pointer'
+                        : 'border-white/10 bg-[#04122B]/60 opacity-60 cursor-not-allowed'
+                    }`}
+                  >
+                    <span
+                      className={`w-7 h-7 rounded-lg text-white font-black text-xs flex items-center justify-center shrink-0 tabular-nums ${
+                        modActive ? 'bg-[#EA580C]' : 'bg-slate-700'
+                      }`}
+                    >
+                      {mod.number}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-extrabold text-white truncate">
+                          {mod.title}
+                        </span>
+                        <span
+                          className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${
+                            modActive
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                              : 'bg-white/10 text-slate-300'
+                          }`}
+                        >
+                          {modActive ? 'Ativo' : 'Inativo'}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-blue-200 truncate">{mod.description}</p>
                     </div>
-                    <p className="text-[10px] text-blue-200 truncate">{mod.description}</p>
-                  </div>
-                </button>
-              ))}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
