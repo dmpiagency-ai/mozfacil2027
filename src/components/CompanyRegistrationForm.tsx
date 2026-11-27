@@ -48,8 +48,10 @@ import {
   getEntityVisibilityPolicySummary,
   isPublicInstitutionEntityType,
   OperationalState,
+  PUBLIC_INSTITUTION_HONOR_DECLARATION_TEXT,
   PublicationStatus,
 } from '../types/mozfacil';
+import { TermsAndPrivacyConsent } from './TermsAndPrivacyConsent';
 import {
   getProvinces,
   getDistrictsByProvince,
@@ -502,7 +504,15 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
   const [termsAccepted, setTermsAccepted] = useState<boolean>(false);
   const [privacyPolicyAccepted, setPrivacyPolicyAccepted] = useState<boolean>(false);
   const [authorizedPublication, setAuthorizedPublication] = useState<boolean>(false);
+  const [publicInstitutionDeclarationAccepted, setPublicInstitutionDeclarationAccepted] =
+    useState<boolean>(false);
   const [marketingConsentAccepted, setMarketingConsentAccepted] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!isPublicInstitutionEntityType(entityType)) {
+      setPublicInstitutionDeclarationAccepted(false);
+    }
+  }, [entityType]);
 
   const consentVersionStatus = useMemo(
     () => evaluateExistingEntityConsentVersionStatus({ entity: initialCompany }),
@@ -990,8 +1000,17 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
     if (!finalDistrictValue) missing.push('Distrito');
     if (!finalNeighborhoodValue) missing.push('Bairro');
     if (!effectiveResponsibleName) missing.push('Assinatura do Responsável');
-    if (!termsAccepted || !privacyPolicyAccepted || !authorizedPublication) {
+    if (!termsAccepted) {
+      missing.push('Termos e Condições de Uso');
+    }
+    if (!privacyPolicyAccepted) {
+      missing.push('Política de Privacidade e Tratamento de Dados');
+    }
+    if (!authorizedPublication) {
       missing.push('Declaração de Compromisso');
+    }
+    if (isPublicInstitutionEntityType(entityType) && !publicInstitutionDeclarationAccepted) {
+      missing.push('Declaração de Instituição Pública');
     }
     return missing;
   }, [
@@ -1009,6 +1028,8 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
     termsAccepted,
     privacyPolicyAccepted,
     authorizedPublication,
+    entityType,
+    publicInstitutionDeclarationAccepted,
   ]);
 
   // Submit Handler
@@ -1072,6 +1093,13 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
       }
       if (!effectiveResponsibleName) {
         setErrorMessage('Por favor, preencha o Nome / Assinatura do Responsável.');
+        setActiveStep(6);
+        return;
+      }
+      if (isPublicInstitutionEntityType(entityType) && !publicInstitutionDeclarationAccepted) {
+        setErrorMessage(
+          'É obrigatório confirmar a Declaração de Instituição Pública sob compromisso de honra antes de submeter.'
+        );
         setActiveStep(6);
         return;
       }
@@ -1380,11 +1408,11 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
   const TOTAL_STEPS = companySteps.length;
   const currentStepMeta = companySteps.find((s) => s.num === activeStep) || companySteps[0];
 
-  const handleDeclarationToggle = (checked: boolean) => {
-    setTermsAccepted(checked);
-    setPrivacyPolicyAccepted(checked);
-    setAuthorizedPublication(checked);
-  };
+  const isAllConsentsAccepted =
+    termsAccepted &&
+    privacyPolicyAccepted &&
+    authorizedPublication &&
+    (!isPublicInstitutionEntityType(entityType) || publicInstitutionDeclarationAccepted);
 
   return (
     <div className="max-w-2xl lg:max-w-4xl xl:max-w-5xl w-full mx-auto h-full flex-1 min-h-0 bg-white rounded-3xl shadow-xl border border-slate-200/90 flex flex-col overflow-hidden">
@@ -1626,53 +1654,24 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                 </div>
               </div>
 
-              {/* Official Registration & Monthly Visibility Rules Card */}
+              {/* Clean Contextual Registration & Visibility Summary */}
               <div
-                className={`p-3.5 sm:p-4 rounded-2xl border space-y-2 text-xs sm:text-sm ${
+                className={`px-3.5 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
                   isPublicInstitutionEntityType(entityType)
-                    ? 'bg-emerald-50/90 border-emerald-200'
-                    : 'bg-blue-50/80 border-blue-200'
+                    ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                    : 'bg-slate-50 border-slate-200 text-slate-700'
                 }`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-extrabold text-[#0D316E]">
-                    {isPublicInstitutionEntityType(entityType)
-                      ? 'Instituições e Empresas Públicas:'
-                      : 'Todas as Empresas Privadas:'}
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5 font-extrabold">
-                    <span className="px-2.5 py-1 rounded-full bg-emerald-600 text-white text-xs">
-                      {getEntityVisibilityPolicySummary(entityType).registrationLabel}
-                    </span>
-                    <span
-                      className={`px-2.5 py-1 rounded-full text-white text-xs ${
-                        isPublicInstitutionEntityType(entityType)
-                          ? 'bg-emerald-700'
-                          : 'bg-[#0D316E]'
-                      }`}
-                    >
-                      {isPublicInstitutionEntityType(entityType)
-                        ? 'Cadastro e visibilidade grátis'
-                        : `Visibilidade: ${getEntityVisibilityPolicySummary(entityType).visibilityLabel}`}
-                    </span>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px] text-slate-700">
-                  <div className="p-2 rounded-xl bg-white/90 border border-slate-200">
-                    <div className="font-extrabold text-[#0D316E]">Todos os profissionais</div>
-                    <div>Cadastro grátis · Visibilidade 100 créditos por mês</div>
-                  </div>
-                  <div className="p-2 rounded-xl bg-white/90 border border-slate-200">
-                    <div className="font-extrabold text-[#0D316E]">Todas as empresas privadas</div>
-                    <div>Cadastro grátis · Visibilidade 300 créditos por mês</div>
-                  </div>
-                  <div className="p-2 rounded-xl bg-white/90 border border-slate-200">
-                    <div className="font-extrabold text-emerald-800">
-                      Instituições e empresas públicas
-                    </div>
-                    <div>Cadastro e visibilidade grátis</div>
-                  </div>
-                </div>
+                <span className="font-bold">
+                  {isPublicInstitutionEntityType(entityType)
+                    ? 'Instituição Pública / Interesse Público'
+                    : 'Empresa Privada'}
+                </span>
+                <span className="font-extrabold text-[#0D316E]">
+                  {isPublicInstitutionEntityType(entityType)
+                    ? 'Cadastro grátis · Visibilidade grátis'
+                    : 'Cadastro grátis · Visibilidade: 300 créditos/mês'}
+                </span>
               </div>
             </div>
           </div>
@@ -2694,67 +2693,50 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
 
             {/* 8. Declaração de compromisso (Matches IMG-20261106-WA0036) */}
             <div className="space-y-3 pt-3 border-t border-slate-200/80">
-              <div
-                className={`p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm ${
-                  isPublicInstitutionEntityType(entityType)
-                    ? 'bg-emerald-50/90 border-emerald-200'
-                    : 'bg-blue-50/80 border-blue-200'
-                }`}
-              >
-                <div className="font-extrabold text-[#0D316E]">
-                  {isPublicInstitutionEntityType(entityType)
-                    ? 'Instituições e Empresas Públicas:'
-                    : 'Todas as Empresas Privadas:'}
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5 font-extrabold">
-                  <span className="px-2.5 py-1 rounded-full bg-emerald-600 text-white text-xs">
-                    Cadastro grátis
-                  </span>
-                  <span
-                    className={`px-2.5 py-1 rounded-full text-white text-xs ${
-                      isPublicInstitutionEntityType(entityType)
-                        ? 'bg-emerald-700'
-                        : 'bg-[#0D316E]'
-                    }`}
-                  >
-                    {isPublicInstitutionEntityType(entityType)
-                      ? 'Cadastro e visibilidade grátis'
-                      : 'Visibilidade: 300 créditos por mês'}
-                  </span>
-                </div>
-              </div>
-
               <h3 className="text-base sm:text-lg font-extrabold text-slate-900">
                 8. Declaração de compromisso
               </h3>
 
-              <div className="p-4 rounded-2xl bg-slate-100/90 border border-slate-200/80 text-xs sm:text-sm text-slate-800 leading-relaxed">
-                Ao prosseguir com o registo, declaro que aceito os Termos e Condições e a Política de Privacidade da MOZFÁCIL e responsabilizo-me pela veracidade e atualização dos dados submetidos.
-              </div>
-
-              <label
-                onClick={() =>
-                  handleDeclarationToggle(
-                    !(termsAccepted && privacyPolicyAccepted && authorizedPublication)
-                  )
+              <TermsAndPrivacyConsent
+                idPrefix="company-reg"
+                termsAccepted={termsAccepted}
+                onTermsAcceptedChange={setTermsAccepted}
+                privacyPolicyAccepted={privacyPolicyAccepted}
+                onPrivacyPolicyAcceptedChange={setPrivacyPolicyAccepted}
+                showPublicationAuthorization={true}
+                authorizedPublication={authorizedPublication}
+                onAuthorizedPublicationChange={setAuthorizedPublication}
+                publicationAuthorizationLabel="Li e aceito a declaração de compromisso e responsabilizo-me pela veracidade e atualização dos dados submetidos."
+                showMarketingConsent={false}
+                versionChangeWarning={
+                  consentVersionStatus.requiresReconsent
+                    ? consentVersionStatus.reason
+                    : null
                 }
-                className="flex items-center gap-3 cursor-pointer py-1.5 select-none"
-              >
-                <span
-                  className={`w-6 h-6 rounded-full flex items-center justify-center border transition-all shrink-0 ${
-                    termsAccepted && privacyPolicyAccepted && authorizedPublication
-                      ? 'border-[#0D316E] bg-[#0D316E] text-white'
-                      : 'border-slate-300 bg-white'
-                  }`}
-                >
-                  {termsAccepted && privacyPolicyAccepted && authorizedPublication && (
-                    <CheckCircle2 className="w-4 h-4" />
-                  )}
-                </span>
-                <span className="text-sm sm:text-base font-medium text-slate-900">
-                  Li e aceito a declaração de compromisso.
-                </span>
-              </label>
+              />
+
+              {isPublicInstitutionEntityType(entityType) && (
+                <div className="rounded-xl bg-emerald-50/80 border border-emerald-200 p-3.5">
+                  <div className="flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-emerald-200">
+                    <input
+                      id="company-reg-public-institution-declaration"
+                      type="checkbox"
+                      checked={publicInstitutionDeclarationAccepted}
+                      onChange={(e) =>
+                        setPublicInstitutionDeclarationAccepted(e.target.checked)
+                      }
+                      className="w-4 h-4 rounded text-emerald-700 focus:ring-emerald-600 mt-0.5 shrink-0 cursor-pointer"
+                    />
+                    <label
+                      htmlFor="company-reg-public-institution-declaration"
+                      className="text-xs font-semibold text-slate-800 leading-relaxed cursor-pointer flex-1"
+                    >
+                      {PUBLIC_INSTITUTION_HONOR_DECLARATION_TEXT}{' '}
+                      <span className="text-red-600 font-extrabold">*</span>
+                    </label>
+                  </div>
+                </div>
+              )}
 
               {/* Primary CTA Button matching IMG-20261106-WA0036 */}
               <button
@@ -2762,7 +2744,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                 disabled={isSubmitting}
                 onClick={() => handleSubmit('published')}
                 className={`w-full min-h-[50px] px-5 py-3 rounded-full text-sm sm:text-base font-extrabold flex items-center justify-center gap-2 transition-all shadow-sm ${
-                  termsAccepted && privacyPolicyAccepted && authorizedPublication
+                  isAllConsentsAccepted
                     ? 'bg-[#0D316E] hover:bg-[#092452] text-white'
                     : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
                 }`}

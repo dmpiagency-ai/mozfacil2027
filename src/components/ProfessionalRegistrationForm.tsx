@@ -80,6 +80,7 @@ import {
   validateMandatoryLegalConsent,
 } from '../utils/consentValidation';
 import { DynamicCategorySelector } from './DynamicCategorySelector';
+import { TermsAndPrivacyConsent } from './TermsAndPrivacyConsent';
 import { scanAndVerifyImage, ImageScanResult } from '../utils/imageScannerVerification';
 
 interface ProfessionalRegistrationFormProps {
@@ -996,8 +997,14 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
     const effDist = district === 'Outro' ? customDistrict.trim() : district.trim();
     const effNeigh = neighborhood === 'Outro' ? customNeighborhood.trim() : neighborhood.trim();
     if (!province || !effDist || !effNeigh) missing.push('Localização (Província/Distrito/Bairro)');
-    if (!termsAccepted || !privacyPolicyAccepted || !authorizedPublication) {
-      missing.push('Termos e Autorização (Passo 2)');
+    if (!termsAccepted) {
+      missing.push('Termos e Condições de Uso');
+    }
+    if (!privacyPolicyAccepted) {
+      missing.push('Política de Privacidade e Tratamento de Dados');
+    }
+    if (!authorizedPublication) {
+      missing.push('Declaração de Compromisso');
     }
     return missing;
   }, [
@@ -1302,12 +1309,6 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
     }
   };
 
-  const handleDeclarationToggle = (checked: boolean) => {
-    setTermsAccepted(checked);
-    setPrivacyPolicyAccepted(checked);
-    setAuthorizedPublication(checked);
-  };
-
   const professionalSteps = [
     { num: 1, title: 'Foto e Dados do Profissional', shortLabel: 'Identificação' },
     { num: 2, title: 'Responsável, Contacto e SMS', shortLabel: 'Contacto e SMS' },
@@ -1377,18 +1378,6 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
             className="h-full bg-gradient-to-r from-[#F97316] to-[#FB923C] rounded-full transition-all duration-300"
             style={{ width: `${viewAllSteps ? 100 : (activeStep / 5) * 100}%` }}
           />
-        </div>
-
-        {/* Official Registration & Monthly Visibility Rule Badge */}
-        <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5 text-[10.5px] sm:text-xs font-extrabold text-amber-200 bg-white/10 border border-white/15 rounded-xl px-2.5 py-1">
-          <span>Todos os Profissionais:</span>
-          <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-200 border border-emerald-400/30">
-            Cadastro grátis
-          </span>
-          <span>·</span>
-          <span className="px-2 py-0.5 rounded-full bg-[#EA580C]/30 text-orange-100 border border-orange-400/30">
-            Visibilidade: 100 créditos por mês
-          </span>
         </div>
       </div>
 
@@ -2804,51 +2793,34 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
 
           {/* Declaração de compromisso */}
           <div className="space-y-3 pt-3 border-t border-slate-200/80">
-            <div className="p-3.5 rounded-2xl bg-emerald-50/90 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
-              <div className="font-extrabold text-[#0D316E]">
-                Regra Oficial — Todos os Profissionais:
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5 font-extrabold">
-                <span className="px-2.5 py-1 rounded-full bg-emerald-600 text-white text-xs">
-                  Cadastro grátis
-                </span>
-                <span className="px-2.5 py-1 rounded-full bg-[#0D316E] text-white text-xs">
-                  Visibilidade: 100 créditos por mês
-                </span>
-              </div>
+            <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-slate-700">Profissional / Serviço</span>
+              <span className="font-extrabold text-[#0D316E]">
+                Cadastro grátis · Visibilidade: 100 créditos/mês
+              </span>
             </div>
 
             <h3 className="text-base sm:text-lg font-extrabold text-[#0D316E]">
               Declaração de compromisso
             </h3>
 
-            <div className="p-4 rounded-2xl bg-slate-100/90 border border-slate-200/80 text-xs sm:text-sm text-slate-800 leading-relaxed">
-              Ao prosseguir com o registo, declaro que aceito os Termos e Condições e a Política de Privacidade da MOZFÁCIL e responsabilizo-me pela veracidade e atualização dos dados submetidos.
-            </div>
-
-            <label
-              onClick={() =>
-                handleDeclarationToggle(
-                  !(termsAccepted && privacyPolicyAccepted && authorizedPublication)
-                )
+            <TermsAndPrivacyConsent
+              idPrefix="professional-reg"
+              termsAccepted={termsAccepted}
+              onTermsAcceptedChange={setTermsAccepted}
+              privacyPolicyAccepted={privacyPolicyAccepted}
+              onPrivacyPolicyAcceptedChange={setPrivacyPolicyAccepted}
+              showPublicationAuthorization={true}
+              authorizedPublication={authorizedPublication}
+              onAuthorizedPublicationChange={setAuthorizedPublication}
+              publicationAuthorizationLabel="Li e aceito a declaração de compromisso e responsabilizo-me pela veracidade e atualização dos dados submetidos."
+              showMarketingConsent={false}
+              versionChangeWarning={
+                consentVersionStatus.requiresReconsent
+                  ? consentVersionStatus.reason
+                  : null
               }
-              className="flex items-center gap-3 cursor-pointer py-1.5 select-none"
-            >
-              <span
-                className={`w-6 h-6 rounded-full flex items-center justify-center border transition-all shrink-0 ${
-                  termsAccepted && privacyPolicyAccepted && authorizedPublication
-                    ? 'border-[#0D316E] bg-[#0D316E] text-white'
-                    : 'border-slate-300 bg-white'
-                }`}
-              >
-                {termsAccepted && privacyPolicyAccepted && authorizedPublication && (
-                  <CheckCircle2 className="w-4 h-4" />
-                )}
-              </span>
-              <span className="text-sm sm:text-base font-medium text-slate-900">
-                Li e aceito a declaração de compromisso.
-              </span>
-            </label>
+            />
           </div>
 
           {/* Compact Review Submission Action */}

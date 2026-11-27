@@ -232,16 +232,6 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
           </button>
         </div>
 
-        {/* Official Policy Strip for Private Companies vs Public Institutions */}
-        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] sm:text-[11px] font-extrabold bg-white/10 border border-white/15 rounded-xl px-2.5 py-1.5 text-blue-100">
-          <span className="px-2 py-0.5 rounded-full bg-white/15 text-white">
-            Empresas privadas: Cadastro grátis · Visibilidade 300 créditos por mês
-          </span>
-          <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-200 border border-emerald-400/30">
-            Instituições e empresas públicas: Cadastro e visibilidade grátis
-          </span>
-        </div>
-
         {/* Row 2: Search Input + Compact Filter Toggle */}
         <div className="flex items-center gap-2">
           <div className="relative flex-1 min-w-0">
@@ -327,7 +317,7 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
               }}
               className="w-full h-8 sm:h-9 px-2.5 rounded-xl bg-white/95 text-slate-900 text-[11px] sm:text-xs font-bold focus:outline-hidden focus:ring-2 focus:ring-[#F97316]"
             >
-              <option value="all">Toda Moçambique</option>
+              <option value="all">Todo Moçambique</option>
               {getProvinces().map((p: string) => (
                 <option key={p} value={p}>
                   {p}
@@ -600,18 +590,6 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
 
                         <span className="text-slate-600 font-semibold">
                           {entityTypeLabels[c.entityType]}
-                        </span>
-
-                        <span
-                          className={`inline-flex items-center px-1.5 py-0.5 rounded-md font-bold text-[10px] border ${
-                            isPublicInstitutionEntityType(c.entityType)
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : 'bg-blue-50 text-[#0D316E] border-blue-200'
-                          }`}
-                        >
-                          {isPublicInstitutionEntityType(c.entityType)
-                            ? 'Cadastro e visibilidade grátis'
-                            : 'Visibilidade: 300 créditos/mês'}
                         </span>
 
                         {c.videoUrl && (

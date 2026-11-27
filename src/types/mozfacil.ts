@@ -354,6 +354,9 @@ export const PRICING_CONFIG = {
 
 export type PricingConfig = typeof PRICING_CONFIG;
 
+export const PUBLIC_INSTITUTION_HONOR_DECLARATION_TEXT =
+  'Declaro, sob compromisso de honra, que a instituição que estou a cadastrar no MOZFÁCIL é uma Instituição Pública da República de Moçambique, vinculada ao Estado, e não uma entidade privada ou comercial.';
+
 /**
  * Checks whether an entity type represents a public/state institution or public-interest entity
  * eligible for 100% free registration AND free monthly visibility (0 credits/month).

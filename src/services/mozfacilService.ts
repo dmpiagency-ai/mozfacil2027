@@ -3629,6 +3629,7 @@ export interface SubmitPublicPlacePayload {
   photoUrl?: string;
   termsAccepted: boolean;
   privacyPolicyAccepted: boolean;
+  publicInstitutionDeclarationAccepted?: boolean;
   termsVersion?: string;
   privacyPolicyVersion?: string;
   marketingConsentAccepted?: boolean;
@@ -3914,6 +3915,15 @@ export async function submitPublicPlace(
     }
   }
 
+  if (
+    targetStatus === 'published' &&
+    payload.publicInstitutionDeclarationAccepted === false
+  ) {
+    throw new Error(
+      'É obrigatório confirmar a Declaração de Instituição Pública sob compromisso de honra antes de publicar o cadastro.'
+    );
+  }
+
   const placeConsentCheck = validateMandatoryLegalConsent({
     userId: contributorId,
     entityId: placeId,
@@ -3925,12 +3935,17 @@ export async function submitPublicPlace(
     privacyPolicyVersion:
       payload.privacyPolicyVersion ?? CURRENT_PRIVACY_POLICY_VERSION,
     marketingConsentAccepted: payload.marketingConsentAccepted,
+    authorizedPublication:
+      targetStatus === 'published'
+        ? payload.publicInstitutionDeclarationAccepted !== false
+        : true,
+    requireAuthorizedPublication: targetStatus === 'published',
   });
 
   if (!placeConsentCheck.valid || !placeConsentCheck.consentRecordDraft) {
     throw new Error(
       placeConsentCheck.error ||
-        'É obrigatório aceitar os Termos e Condições e confirmar a leitura da Política de Privacidade antes de guardar o formulário.'
+        'É obrigatório aceitar os Termos e Condições, a Política de Privacidade e a Declaração de Instituição Pública antes de publicar o formulário.'
     );
   }
   const placeConsentDraft = placeConsentCheck.consentRecordDraft;

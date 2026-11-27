@@ -23,6 +23,7 @@ import {
 import {
   CURRENT_PRIVACY_POLICY_VERSION,
   CURRENT_TERMS_VERSION,
+  PUBLIC_INSTITUTION_HONOR_DECLARATION_TEXT,
   PUBLIC_PLACE_CATEGORY_LABELS,
   PublicPlace,
   PublicPlaceCategory,
@@ -395,11 +396,6 @@ export const PublicPlaceInstructionsScreen: React.FC<PublicPlaceInstructionsScre
           <p className="text-xs sm:text-sm font-semibold text-blue-100 pt-1">
             Cadastro feito por cada moçambicano no seu bairro e local de trabalho.
           </p>
-          <div className="pt-1 flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[11px] font-extrabold">
-              Instituições e empresas públicas: Cadastro e visibilidade grátis
-            </span>
-          </div>
         </div>
 
         <div className="p-5 sm:p-6 space-y-5 text-slate-800 text-xs sm:text-sm leading-relaxed">
@@ -902,6 +898,8 @@ export const PublicPlaceRegistrationScreen: React.FC<PublicPlaceRegistrationScre
   // Phase 2: Explicit consent controls must NEVER be preselected
   const [termsAccepted, setTermsAccepted] = useState<boolean>(false);
   const [privacyPolicyAccepted, setPrivacyPolicyAccepted] = useState<boolean>(false);
+  const [publicInstitutionDeclarationAccepted, setPublicInstitutionDeclarationAccepted] =
+    useState<boolean>(false);
   const [marketingConsentAccepted, setMarketingConsentAccepted] = useState<boolean>(false);
 
   const provinces = useMemo(() => getProvinces(), []);
@@ -950,7 +948,17 @@ export const PublicPlaceRegistrationScreen: React.FC<PublicPlaceRegistrationScre
       secretaryPhone,
       publicationStatus: 'published',
     });
-    return check.missingFields;
+    const missing = [...check.missingFields];
+    if (!termsAccepted) {
+      missing.push('Termos e Condições de Uso');
+    }
+    if (!privacyPolicyAccepted) {
+      missing.push('Política de Privacidade e Tratamento de Dados');
+    }
+    if (!publicInstitutionDeclarationAccepted) {
+      missing.push('Declaração de Instituição Pública');
+    }
+    return missing;
   }, [
     placeName,
     placeCategory,
@@ -962,6 +970,9 @@ export const PublicPlaceRegistrationScreen: React.FC<PublicPlaceRegistrationScre
     streetOrAvenue,
     parsedCurrentReferences,
     secretaryPhone,
+    termsAccepted,
+    privacyPolicyAccepted,
+    publicInstitutionDeclarationAccepted,
   ]);
 
   const handleProvinceChange = (nextProv: string) => {
@@ -1263,6 +1274,13 @@ export const PublicPlaceRegistrationScreen: React.FC<PublicPlaceRegistrationScre
       return;
     }
 
+    if (!publicInstitutionDeclarationAccepted) {
+      setErrorMessage(
+        'É obrigatório confirmar a Declaração de Instituição Pública sob compromisso de honra antes de publicar o formulário.'
+      );
+      return;
+    }
+
     const consentValidation = validateMandatoryLegalConsent({
       userId: auth.currentUser?.uid || 'pending_auth',
       submissionType: 'public_place_submission',
@@ -1272,11 +1290,13 @@ export const PublicPlaceRegistrationScreen: React.FC<PublicPlaceRegistrationScre
       termsVersion: CURRENT_TERMS_VERSION,
       privacyPolicyVersion: CURRENT_PRIVACY_POLICY_VERSION,
       marketingConsentAccepted,
+      authorizedPublication: publicInstitutionDeclarationAccepted,
+      requireAuthorizedPublication: true,
     });
     if (!consentValidation.valid) {
       setErrorMessage(
         consentValidation.error ||
-          'Deve confirmar a aceitação dos Termos e Condições e da Política de Privacidade antes de guardar o formulário.'
+          'Deve confirmar a aceitação dos Termos e Condições, da Política de Privacidade e da Declaração de Instituição Pública antes de guardar o formulário.'
       );
       return;
     }
@@ -1306,6 +1326,7 @@ export const PublicPlaceRegistrationScreen: React.FC<PublicPlaceRegistrationScre
         photoUrl,
         termsAccepted,
         privacyPolicyAccepted,
+        publicInstitutionDeclarationAccepted,
         termsVersion: CURRENT_TERMS_VERSION,
         privacyPolicyVersion: CURRENT_PRIVACY_POLICY_VERSION,
         marketingConsentAccepted,
@@ -1375,6 +1396,7 @@ export const PublicPlaceRegistrationScreen: React.FC<PublicPlaceRegistrationScre
     setOperationalState('on');
     setTermsAccepted(false);
     setPrivacyPolicyAccepted(false);
+    setPublicInstitutionDeclarationAccepted(false);
     setMarketingConsentAccepted(false);
     handleClearPhoto();
     setErrorMessage(null);
@@ -2265,13 +2287,17 @@ export const PublicPlaceRegistrationScreen: React.FC<PublicPlaceRegistrationScre
               </div>
             </div>
 
-            {/* Mandatory Terms & Conditions and Privacy Policy Consent Block */}
+            {/* Mandatory Terms & Conditions, Privacy Policy and Public Institution Declaration Block */}
             <TermsAndPrivacyConsent
               idPrefix="public-place-reg"
               termsAccepted={termsAccepted}
               onTermsAcceptedChange={setTermsAccepted}
               privacyPolicyAccepted={privacyPolicyAccepted}
               onPrivacyPolicyAcceptedChange={setPrivacyPolicyAccepted}
+              showPublicationAuthorization={true}
+              authorizedPublication={publicInstitutionDeclarationAccepted}
+              onAuthorizedPublicationChange={setPublicInstitutionDeclarationAccepted}
+              publicationAuthorizationLabel={PUBLIC_INSTITUTION_HONOR_DECLARATION_TEXT}
               showMarketingConsent={false}
             />
 
