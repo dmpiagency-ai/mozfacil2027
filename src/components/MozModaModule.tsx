@@ -35,10 +35,7 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import {
-  PRICING_CONFIG,
-  getEntityVisibilityPolicySummary,
-} from '../types/mozfacil';
+import { PRICING_CONFIG } from '../types/mozfacil';
 import {
   getProvinces,
   getDistrictsByProvince,
@@ -338,7 +335,6 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
     useRef<HTMLInputElement | null>(null),
   ];
 
-  const visibilityPolicy = getEntityVisibilityPolicySummary('moz_moda');
   const allProvinces = getProvinces();
   const availableDistricts = getDistrictsByProvince(province);
   const availableNeighborhoods = district
@@ -694,10 +690,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
             alt="MOZ MODA — Registro de Profissional / Loja"
             className="w-full h-20 sm:h-28 object-cover object-left"
           />
-          <div className="px-3 py-1.5 bg-[#092452] text-white flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <span className="font-extrabold text-amber-300">
-              {visibilityPolicy.badgeText}
-            </span>
+          <div className="px-3 py-1.5 bg-[#092452] text-white flex items-center justify-end gap-2 text-[11px]">
             <button
               type="button"
               onClick={() => setActiveTab('showcase')}
@@ -1374,10 +1367,6 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
             <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
             <span>Registar Profissional / Loja</span>
           </button>
-
-          <span className="px-2.5 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-[10px] font-bold text-amber-200 border border-amber-400/35 shadow-xs">
-            MOZ MODA · {visibilityPolicy.badgeText}
-          </span>
         </div>
 
         {formSuccess && (
