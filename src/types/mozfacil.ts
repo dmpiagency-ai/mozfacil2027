@@ -347,9 +347,11 @@ export const PRICING_CONFIG = {
   REGISTRATION_FEE_PROFESSIONAL: 0,
   REGISTRATION_FEE_COMPANY: 0,
   REGISTRATION_FEE_PUBLIC_INSTITUTION: 0,
+  REGISTRATION_FEE_MOZ_MODA: 0,
   MONTHLY_VISIBILITY_CREDITS_PROFESSIONAL: 100,
   MONTHLY_VISIBILITY_CREDITS_PRIVATE_COMPANY: 300,
   MONTHLY_VISIBILITY_CREDITS_PUBLIC_INSTITUTION: 0,
+  MONTHLY_VISIBILITY_CREDITS_MOZ_MODA: 300,
 } as const;
 
 export type PricingConfig = typeof PRICING_CONFIG;
@@ -376,13 +378,17 @@ export function isPublicInstitutionEntityType(
  * Returns the monthly visibility cost in credits for a given entity kind:
  * - Todos os profissionais: 100 créditos por mês
  * - Todas as empresas privadas: 300 créditos por mês
+ * - MOZ MODA (lojas, estilistas e ateliers de moda): 300 créditos por mês
  * - Instituições e empresas públicas: 0 créditos por mês (grátis)
  */
 export function getMonthlyVisibilityCreditsForEntity(
-  kind: 'professional' | CompanyEntityType
+  kind: 'professional' | 'moz_moda' | CompanyEntityType
 ): number {
   if (kind === 'professional') {
     return PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_PROFESSIONAL;
+  }
+  if (kind === 'moz_moda') {
+    return PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_MOZ_MODA;
   }
   if (kind === 'private_company') {
     return PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_PRIVATE_COMPANY;
@@ -392,10 +398,10 @@ export function getMonthlyVisibilityCreditsForEntity(
 
 /**
  * Returns a structured summary of the registration and monthly visibility policy
- * for professionals, private companies, or public institutions.
+ * for professionals, private companies, MOZ MODA, or public institutions.
  */
 export function getEntityVisibilityPolicySummary(
-  kind: 'professional' | CompanyEntityType
+  kind: 'professional' | 'moz_moda' | CompanyEntityType
 ): {
   registrationCostCredits: number;
   monthlyVisibilityCredits: number;
@@ -410,6 +416,15 @@ export function getEntityVisibilityPolicySummary(
       registrationLabel: 'Cadastro grátis',
       visibilityLabel: `${PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_PROFESSIONAL} créditos por mês`,
       badgeText: `Cadastro grátis · Visibilidade ${PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_PROFESSIONAL} créditos/mês`,
+    };
+  }
+  if (kind === 'moz_moda') {
+    return {
+      registrationCostCredits: PRICING_CONFIG.REGISTRATION_FEE_MOZ_MODA,
+      monthlyVisibilityCredits: PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_MOZ_MODA,
+      registrationLabel: 'Cadastro grátis',
+      visibilityLabel: `${PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_MOZ_MODA} créditos/mês`,
+      badgeText: `Cadastro grátis · Visibilidade: ${PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_MOZ_MODA} créditos/mês`,
     };
   }
   if (kind === 'private_company') {

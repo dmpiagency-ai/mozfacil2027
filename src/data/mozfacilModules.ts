@@ -192,16 +192,18 @@ export function getModuleByRoutePath(pathname: string): MozfacilModuleDefinition
 }
 
 /**
- * Os 5 módulos ativos visíveis no aplicativo (Prontos para Produção):
+ * Os 6 módulos ativos visíveis no aplicativo (Prontos para Produção):
  * 1. Profissionais e Serviços (professionals_services)
  * 2. Empresas e Instituições (companies_institutions)
- * 3. Onde Dormir (real_estate_accommodation)
- * 4. Heart Link (s2s_relationships)
- * 5. Rent-a-Car (transport_vehicles)
+ * 3. MOZ MODA (shopping_opportunities)
+ * 4. Onde Dormir (real_estate_accommodation)
+ * 5. Heart Link (s2s_relationships)
+ * 6. Rent-a-Car (transport_vehicles)
  */
 export const ACTIVE_PRODUCTION_MODULE_IDS: readonly MozfacilModuleId[] = [
   'professionals_services',
   'companies_institutions',
+  'shopping_opportunities',
   'real_estate_accommodation',
   's2s_relationships',
   'transport_vehicles',
@@ -215,20 +217,33 @@ export function isProductionModuleActive(
 }
 
 /**
- * Ordem oficial do carrossel Explore (Apenas os 5 Módulos Ativos),
+ * Ordem oficial do carrossel Explore (Os 6 Módulos Ativos),
  * iniciando sempre no Módulo 1 (Profissionais e Serviços).
  */
 export const EXPLORE_CAROUSEL_MODULE_IDS: readonly MozfacilModuleId[] = [
   'professionals_services',     // Módulo 1 — Profissionais e Serviços
   'companies_institutions',     // Módulo 2 — Empresas e Instituições
-  'real_estate_accommodation',  // Módulo 3 — Onde Dormir
-  's2s_relationships',          // Módulo 4 — Heart Link (Relacionamentos)
-  'transport_vehicles',         // Módulo 5 — Rent-a-Car
+  'shopping_opportunities',     // Módulo 3 — MOZ MODA
+  'real_estate_accommodation',  // Módulo 4 — Onde Dormir
+  's2s_relationships',          // Módulo 5 — Heart Link (Relacionamentos)
+  'transport_vehicles',         // Módulo 6 — Rent-a-Car
 ] as const;
 
 export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
   return EXPLORE_CAROUSEL_MODULE_IDS.map((id, idx) => {
     const base = MOZFACIL_MODULES.find((m) => m.id === id) || MOZFACIL_MODULES[0];
+    if (base.id === 'shopping_opportunities') {
+      return {
+        ...base,
+        number: idx + 1,
+        title: 'MOZ MODA',
+        titleLines: ['MOZ MODA'],
+        description:
+          'Roupas, calçados, estilistas, modistas, alfaiates e clientes, todos na palma da mão.',
+        imagePath: '/assets/aistudio/explore_mod7_moz_moda.jpg',
+        isAvailable: true,
+      };
+    }
     if (base.id === 'real_estate_accommodation') {
       return {
         ...base,

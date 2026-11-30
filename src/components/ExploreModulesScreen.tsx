@@ -45,8 +45,9 @@ export interface TestimonialVideoItem {
 
 interface ExploreSlideRichConfig {
   headerTitle: string;
-  headerVariant?: 'standard' | 'heart_link';
+  headerVariant?: 'standard' | 'heart_link' | 'moz_moda';
   headerBadgeText?: string;
+  badgeNumberOverride?: string;
   bodyCopy: string;
   mediaImageUrl: string;
   videoUrl: string;
@@ -107,12 +108,15 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
     testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   shopping_opportunities: {
-    headerTitle: 'COMPRAS & OPORTUNIDADES',
-    bodyCopy: 'Lojas, vendedores, promoções diárias, produtos variados e clientes,',
-    mediaImageUrl:
-      'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?auto=format&fit=crop&w=900&q=85',
+    headerTitle: 'MOZ MODA',
+    headerVariant: 'moz_moda',
+    badgeNumberOverride: '07',
+    bodyCopy: 'Roupas, calçados, estilistas, modistas, alfaiates e clientes,',
+    mediaImageUrl: '/assets/aistudio/explore_mod7_moz_moda.jpg',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-woman-shopping-for-clothes-in-a-store-41502-large.mp4',
+    primaryCtaLabel: 'Acessar módulo',
+    secondaryCtaLabel: 'Ver testemunhos reais',
     testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   real_estate_accommodation: {
@@ -515,10 +519,20 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
               </svg>
             </div>
           </div>
+        ) : slideMeta.headerVariant === 'moz_moda' ? (
+          <div className="flex items-center justify-center gap-3 px-1">
+            <span className="w-11 h-10 sm:w-12 sm:h-11 rounded-[12px] bg-gradient-to-b from-[#FB923C] to-[#EA580C] text-white font-black text-xl sm:text-2xl flex items-center justify-center shrink-0 shadow-[0_3px_12px_rgba(234,88,12,0.65)] tabular-nums">
+              {slideMeta.badgeNumberOverride || '07'}
+            </span>
+            <h2 className="text-[28px] min-[380px]:text-[32px] sm:text-[38px] font-black uppercase tracking-tight leading-none flex items-center gap-2 drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)]">
+              <span className="text-white">MOZ</span>
+              <span className="text-[#F97316]">MODA</span>
+            </h2>
+          </div>
         ) : (
           <div className="flex items-center justify-center gap-2.5 px-1">
             <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-[10px] bg-gradient-to-b from-[#FB923C] to-[#EA580C] text-white font-black text-lg sm:text-xl flex items-center justify-center shrink-0 shadow-[0_2px_10px_rgba(234,88,12,0.55)] tabular-nums">
-              {activeModule.number}
+              {slideMeta.badgeNumberOverride || activeModule.number}
             </span>
             <h2 className="text-[17px] min-[380px]:text-[19px] sm:text-[23px] font-black uppercase tracking-tight text-[#F97316] leading-tight text-left">
               {slideMeta.headerTitle}
@@ -946,7 +960,7 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
               <div className="flex items-center gap-2">
                 <Grid className="w-5 h-5 text-[#F97316]" />
                 <h3 className="text-sm sm:text-base font-extrabold text-white">
-                  5 Módulos Ativos da Plataforma MozFácil
+                  {allModules.length} Módulos Ativos da Plataforma MozFácil
                 </h3>
               </div>
               <button

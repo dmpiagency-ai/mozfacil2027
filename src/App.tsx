@@ -157,6 +157,7 @@ import { MozFacilMeetingRoom } from './components/meeting/MozFacilMeetingRoom';
 import { HeartLinkModule } from './components/HeartLinkModule';
 import { OndeDormirModule } from './components/OndeDormirModule';
 import { RentACarModule } from './components/RentACarModule';
+import { MozModaModule } from './components/MozModaModule';
 
 type AppView =
   | 'home'
@@ -176,7 +177,8 @@ type AppView =
   | 'meeting'
   | 'heartlink'
   | 'onde_dormir'
-  | 'rent_a_car';
+  | 'rent_a_car'
+  | 'moz_moda';
 
 interface NavigationStateSnapshot {
   view: AppView;
@@ -345,10 +347,21 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
       editingProfileId: null,
     };
   }
+  if (pathname === '/moz-moda' || pathname === '/compras') {
+    return {
+      view: 'moz_moda',
+      moduleId: 'shopping_opportunities',
+      profileId: null,
+      editingProfileId: null,
+    };
+  }
   const matchedModule = getModuleByRoutePath(pathname);
   if (matchedModule) {
     if (matchedModule.id === 'companies_institutions') {
       return { view: 'companies_directory', moduleId: 'companies_institutions', profileId: null, editingProfileId: null };
+    }
+    if (matchedModule.id === 'shopping_opportunities') {
+      return { view: 'moz_moda', moduleId: 'shopping_opportunities', profileId: null, editingProfileId: null };
     }
     if (matchedModule.id === 's2s_relationships') {
       return { view: 'heartlink', moduleId: 's2s_relationships', profileId: null, editingProfileId: null };
@@ -383,6 +396,8 @@ function resolvePathForNavigation(snap: NavigationStateSnapshot): string {
       return '/imoveis';
     case 'rent_a_car':
       return '/transporte';
+    case 'moz_moda':
+      return '/compras';
     case 'companies_directory':
       return '/empresas';
     case 'company_registration':
@@ -801,6 +816,8 @@ export default function App() {
         navigateTo('companies_directory', { moduleId: 'companies_institutions' });
       } else if (module.id === 'professionals_services') {
         navigateTo('directory', { moduleId: 'professionals_services' });
+      } else if (module.id === 'shopping_opportunities') {
+        navigateTo('moz_moda', { moduleId: 'shopping_opportunities' });
       } else if (module.id === 's2s_relationships') {
         navigateTo('heartlink', { moduleId: 's2s_relationships' });
       } else if (module.id === 'real_estate_accommodation') {
@@ -2461,6 +2478,17 @@ export default function App() {
               <RentACarModule
                 onBackToExplore={() =>
                   navigateTo('explore', { moduleId: 'transport_vehicles' })
+                }
+              />
+            </div>
+          )}
+
+          {/* VIEW 0.49: MOZ MODA — MÓDULO NATIVO INTEGRADO (SLIDE 3) */}
+          {activeView === 'moz_moda' && (
+            <div className="pt-0.5">
+              <MozModaModule
+                onBackToExplore={() =>
+                  navigateTo('explore', { moduleId: 'shopping_opportunities' })
                 }
               />
             </div>
