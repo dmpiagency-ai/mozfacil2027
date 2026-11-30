@@ -176,12 +176,14 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
     testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   tourism_travel: {
-    headerTitle: 'TURISMO & VIAGENS',
-    bodyCopy: 'Praias, safaris, roteiros históricos, guias turísticos, ilhas e viajantes,',
-    mediaImageUrl:
-      'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=900&q=85',
+    headerTitle: 'TXOPELA & MOTO TÁXI',
+    badgeNumberOverride: '6',
+    bodyCopy: 'Txopela, moto táxi e clientes,',
+    mediaImageUrl: '/assets/aistudio/explore_mod6_txopela.jpg',
     videoUrl:
-      'https://assets.mixkit.co/videos/preview/mixkit-aerial-view-of-seashore-with-rocks-1090-large.mp4',
+      'https://assets.mixkit.co/videos/preview/mixkit-man-riding-a-motorcycle-on-a-city-street-41547-large.mp4',
+    primaryCtaLabel: 'Acessar módulo',
+    secondaryCtaLabel: 'Ver testemunhos reais',
     testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
   s2s_relationships: {

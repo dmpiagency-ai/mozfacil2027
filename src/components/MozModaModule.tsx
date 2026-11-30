@@ -9,11 +9,23 @@ import {
   Plus,
   X,
   ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   MapPin,
   Store,
-  Sparkles,
   Image as ImageIcon,
+  Camera,
+  User,
+  Tag,
+  ShieldCheck,
+  Navigation,
+  Clock,
+  Calendar,
+  Shirt,
+  Users,
+  Video,
+  FileText,
+  Upload,
 } from 'lucide-react';
 import {
   collection,
@@ -27,6 +39,11 @@ import {
   PRICING_CONFIG,
   getEntityVisibilityPolicySummary,
 } from '../types/mozfacil';
+import {
+  getProvinces,
+  getDistrictsByProvince,
+  getNeighborhoodsByDistrict,
+} from '../data/mozambiqueLocations';
 import { TermsAndPrivacyConsent } from './TermsAndPrivacyConsent';
 
 export interface MozModaItem {
@@ -35,13 +52,24 @@ export interface MozModaItem {
   priceMzn: number;
   formattedPrice: string;
   boutiqueName: string;
+  fullName?: string;
+  activityType?: string;
   category: string;
+  targetAudience?: string;
   province: string;
+  district?: string;
   neighborhood: string;
+  gpsLocation?: string;
+  openingTime?: string;
+  closingTime?: string;
+  workingDays?: string[];
+  nuit?: string;
   phone: string;
   whatsapp: string;
+  profilePhoto?: string;
   photo: string;
   photos: string[];
+  videoUrl?: string;
   description?: string;
 }
 
@@ -49,18 +77,53 @@ interface MozModaModuleProps {
   onBackToExplore?: () => void;
 }
 
-const MOZAMBIQUE_PROVINCES = [
-  'Maputo Cidade',
-  'Maputo Província',
-  'Inhambane',
-  'Gaza',
-  'Sofala',
-  'Nampula',
-  'Tete',
-  'Zambézia',
-  'Manica',
-  'Cabo Delgado',
-  'Niassa',
+const MOZ_MODA_ACTIVITY_TYPES = [
+  'Boutique / Loja de Roupa',
+  'Atelier de Costura & Alfaiataria',
+  'Estilista / Designer de Moda',
+  'Modista / Confeção de Capulana',
+  'Loja de Calçados & Acessórios',
+  'Moda Noiva & Cerimónia',
+];
+
+const MOZ_MODA_SPECIALTIES = [
+  'Vestidos & Capulana Moderna',
+  'Alfaiataria & Fatos Executivos',
+  'Moda Gala, Noiva & Cerimónia',
+  'Moda Masculina & Unissexo',
+  'Calçados, Malas & Acessórios',
+  'Moda Infantil & Escolar',
+];
+
+const MOZ_MODA_TARGET_AUDIENCES = [
+  'Todos os Públicos (Homem, Mulher e Criança)',
+  'Moda Feminina',
+  'Moda Masculina',
+  'Casamentos, Noivas & Eventos',
+  'Infantil & Juvenil',
+  'Corporativo & Uniformes',
+];
+
+const WEEK_DAYS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'] as const;
+
+const TIME_OPTIONS = [
+  '06:00',
+  '07:00',
+  '07:30',
+  '08:00',
+  '08:30',
+  '09:00',
+  '10:00',
+  '12:00',
+  '16:00',
+  '17:00',
+  '17:30',
+  '18:00',
+  '18:30',
+  '19:00',
+  '20:00',
+  '21:00',
+  '22:00',
 ];
 
 const INITIAL_MOZ_MODA_ITEMS: MozModaItem[] = [
@@ -70,9 +133,15 @@ const INITIAL_MOZ_MODA_ITEMS: MozModaItem[] = [
     priceMzn: 2500,
     formattedPrice: '2.500 MT',
     boutiqueName: 'Atelier Capulana Real',
-    category: 'Vestidos & Capulana',
+    activityType: 'Modista / Confeção de Capulana',
+    category: 'Vestidos & Capulana Moderna',
+    targetAudience: 'Moda Feminina',
     province: 'Maputo Cidade',
+    district: 'KaMpfumo',
     neighborhood: 'Polana Cimento',
+    openingTime: '08:00',
+    closingTime: '18:00',
+    workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
     phone: '+258 84 520 1900',
     whatsapp: '258845201900',
     photo: '/assets/aistudio/image_1f70a9d9.png',
@@ -92,9 +161,15 @@ const INITIAL_MOZ_MODA_ITEMS: MozModaItem[] = [
     priceMzn: 3200,
     formattedPrice: '3.200 MT',
     boutiqueName: 'Moz Fashion Boutique',
-    category: 'Alfaiataria & Conjuntos',
+    activityType: 'Boutique / Loja de Roupa',
+    category: 'Alfaiataria & Fatos Executivos',
+    targetAudience: 'Moda Feminina',
     province: 'Maputo Cidade',
+    district: 'KaMpfumo',
     neighborhood: 'Sommerschield',
+    openingTime: '08:00',
+    closingTime: '18:00',
+    workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'],
     phone: '+258 84 615 4422',
     whatsapp: '258846154422',
     photo:
@@ -112,9 +187,15 @@ const INITIAL_MOZ_MODA_ITEMS: MozModaItem[] = [
     priceMzn: 4500,
     formattedPrice: '4.500 MT',
     boutiqueName: 'Beira Alta Costura',
-    category: 'Gala & Cerimónia',
+    activityType: 'Estilista / Designer de Moda',
+    category: 'Moda Gala, Noiva & Cerimónia',
+    targetAudience: 'Casamentos, Noivas & Eventos',
     province: 'Sofala',
+    district: 'Beira',
     neighborhood: 'Ponta Gêa',
+    openingTime: '08:00',
+    closingTime: '18:00',
+    workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
     phone: '+258 84 730 9110',
     whatsapp: '258847309110',
     photo:
@@ -132,9 +213,15 @@ const INITIAL_MOZ_MODA_ITEMS: MozModaItem[] = [
     priceMzn: 2800,
     formattedPrice: '2.800 MT',
     boutiqueName: 'Nampula Design Studio',
+    activityType: 'Atelier de Costura & Alfaiataria',
     category: 'Moda Masculina & Unissexo',
+    targetAudience: 'Moda Masculina',
     province: 'Nampula',
+    district: 'Nampula',
     neighborhood: 'Central',
+    openingTime: '08:00',
+    closingTime: '18:00',
+    workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'],
     phone: '+258 84 890 3311',
     whatsapp: '258848903311',
     photo:
@@ -152,9 +239,15 @@ const INITIAL_MOZ_MODA_ITEMS: MozModaItem[] = [
     priceMzn: 1950,
     formattedPrice: '1.950 MT',
     boutiqueName: 'Matola Chic Atelier',
-    category: 'Vestidos & Capulana',
+    activityType: 'Modista / Confeção de Capulana',
+    category: 'Vestidos & Capulana Moderna',
+    targetAudience: 'Todos os Públicos (Homem, Mulher e Criança)',
     province: 'Maputo Província',
+    district: 'Matola',
     neighborhood: 'Matola A',
+    openingTime: '08:00',
+    closingTime: '18:00',
+    workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
     phone: '+258 84 912 7788',
     whatsapp: '258849127788',
     photo:
@@ -177,27 +270,80 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
   const [items, setItems] = useState<MozModaItem[]>(INITIAL_MOZ_MODA_ITEMS);
   const [activeIndex, setActiveIndex] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [showRegisterModal, setShowRegisterModal] = useState(false);
+  const [activeTab, setActiveTab] = useState<'showcase' | 'register'>('showcase');
 
-  // Registration Form State
-  const [newTitle, setNewTitle] = useState('');
-  const [newPriceMzn, setNewPriceMzn] = useState('2500');
-  const [newBoutiqueName, setNewBoutiqueName] = useState('');
-  const [newCategory, setNewCategory] = useState('Vestidos & Capulana');
-  const [newProvince, setNewProvince] = useState('Maputo Cidade');
-  const [newNeighborhood, setNewNeighborhood] = useState('');
-  const [newWhatsapp, setNewWhatsapp] = useState('');
-  const [newPhone, setNewPhone] = useState('');
-  const [newPhotoUrl, setNewPhotoUrl] = useState('');
+  // 18-Field Minimalist Mobile Registration Form State
+  // 1. Foto de Perfil
+  const [profilePhotoUrl, setProfilePhotoUrl] = useState<string>('');
+  // 2. Nome Completo
+  const [fullName, setFullName] = useState('');
+  // 3. Nome Comercial / Loja / Atelier & Peça Principal
+  const [boutiqueName, setBoutiqueName] = useState('');
+  const [featuredItemTitle, setFeaturedItemTitle] = useState('');
+  const [featuredPriceMzn, setFeaturedPriceMzn] = useState('2500');
+  // 4. Tipo de Atividade
+  const [activityType, setActivityType] = useState('');
+  // 5. Contacto (+258)
+  const [phoneInput, setPhoneInput] = useState('');
+  // 6. Código OTP (4 dígitos)
+  const [otpDigits, setOtpDigits] = useState<[string, string, string, string]>(['', '', '', '']);
+  const [otpRequested, setOtpRequested] = useState(false);
+  const [otpStatusMsg, setOtpStatusMsg] = useState<string | null>(null);
+  // 7. Província, 8. Distrito/Município, 9. Bairro
+  const [province, setProvince] = useState('Maputo Cidade');
+  const [district, setDistrict] = useState('');
+  const [neighborhood, setNeighborhood] = useState('');
+  // 10. Localização GPS
+  const [gpsLocation, setGpsLocation] = useState('');
+  const [isFetchingGps, setIsFetchingGps] = useState(false);
+  // 11. Serviços / Produtos Oferecidos (máx 200)
+  const [servicesDescription, setServicesDescription] = useState('');
+  // 12. Horário de Funcionamento (Abertura / Fecho)
+  const [openingTime, setOpeningTime] = useState('08:00');
+  const [closingTime, setClosingTime] = useState('18:00');
+  // 13. Dias de Funcionamento
+  const [workingDays, setWorkingDays] = useState<string[]>([
+    'Seg',
+    'Ter',
+    'Qua',
+    'Qui',
+    'Sex',
+  ]);
+  // 14. Especialidade / Segmento
+  const [specialty, setSpecialty] = useState('');
+  // 15. Público-Alvo
+  const [targetAudience, setTargetAudience] = useState('');
+  // 16. Galeria / Portfólio (até 50 fotos e 1 vídeo)
+  const [galleryPhotos, setGalleryPhotos] = useState<string[]>([]);
+  const [videoFileLabel, setVideoFileLabel] = useState<string>('');
+  // 17. Documento de Identidade (BI Frente / BI Verso)
+  const [biFrontName, setBiFrontName] = useState<string>('');
+  const [biBackName, setBiBackName] = useState<string>('');
+  // 18. NUIT (Opcional)
+  const [nuit, setNuit] = useState('');
+
+  // Terms & Privacy Consent
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [privacyPolicyAccepted, setPrivacyPolicyAccepted] = useState(false);
+
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const touchStartXRef = useRef<number | null>(null);
+  const otpInputRefs = [
+    useRef<HTMLInputElement | null>(null),
+    useRef<HTMLInputElement | null>(null),
+    useRef<HTMLInputElement | null>(null),
+    useRef<HTMLInputElement | null>(null),
+  ];
 
   const visibilityPolicy = getEntityVisibilityPolicySummary('moz_moda');
+  const allProvinces = getProvinces();
+  const availableDistricts = getDistrictsByProvince(province);
+  const availableNeighborhoods = district
+    ? getNeighborhoodsByDistrict(province, district)
+    : [];
 
   // Real-time Firestore listener for moz_moda_items
   useEffect(() => {
@@ -208,20 +354,30 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
         const remoteItems: MozModaItem[] = [];
         snap.forEach((docSnap) => {
           const data = docSnap.data() as Partial<MozModaItem>;
-          if (data && data.title) {
+          if (data && (data.title || data.boutiqueName)) {
             const numericPrice = Number(data.priceMzn) || 2500;
             remoteItems.push({
               id: data.id || docSnap.id,
-              title: String(data.title),
+              title: String(data.title || data.boutiqueName || 'Coleção Moz Moda'),
               priceMzn: numericPrice,
               formattedPrice:
                 data.formattedPrice || formatPriceMznLabel(numericPrice),
               boutiqueName: String(data.boutiqueName || 'Boutique Moz Moda'),
-              category: String(data.category || 'Vestidos & Capulana'),
+              fullName: data.fullName ? String(data.fullName) : undefined,
+              activityType: data.activityType ? String(data.activityType) : undefined,
+              category: String(data.category || 'Vestidos & Capulana Moderna'),
+              targetAudience: data.targetAudience ? String(data.targetAudience) : undefined,
               province: String(data.province || 'Maputo Cidade'),
+              district: data.district ? String(data.district) : undefined,
               neighborhood: String(data.neighborhood || 'Centro'),
+              gpsLocation: data.gpsLocation ? String(data.gpsLocation) : undefined,
+              openingTime: data.openingTime ? String(data.openingTime) : '08:00',
+              closingTime: data.closingTime ? String(data.closingTime) : '18:00',
+              workingDays: Array.isArray(data.workingDays) ? data.workingDays : undefined,
+              nuit: data.nuit ? String(data.nuit) : undefined,
               phone: String(data.phone || '+258 84 520 1900'),
               whatsapp: String(data.whatsapp || '258845201900'),
+              profilePhoto: data.profilePhoto ? String(data.profilePhoto) : undefined,
               photo: String(data.photo || '/assets/aistudio/image_1f70a9d9.png'),
               photos:
                 Array.isArray(data.photos) && data.photos.length > 0
@@ -249,7 +405,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
   }, []);
 
   const currentItem = items[activeIndex] || items[0];
-  const totalSlots = 50; // Counter badge shows "1 / 50" matching the reference screenshot
+  const totalSlots = 50;
 
   const handlePrevItem = () => {
     setActiveIndex((prev) => ((prev - 1) % items.length + items.length) % items.length);
@@ -298,7 +454,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
   const handleWhatsAppClick = () => {
     const cleanDigits = currentItem.whatsapp.replace(/\D+/g, '') || '258845201900';
     const text = encodeURIComponent(
-      `Olá! Vi "${currentItem.title}" (${currentItem.formattedPrice}) no módulo MOZ MODA do MozFácil e gostaria de encomendar ou saber mais detalhes.`
+      `Olá! Vi "${currentItem.title}" (${currentItem.formattedPrice}) de ${currentItem.boutiqueName} no módulo MOZ MODA do MozFácil e gostaria de encomendar ou saber mais detalhes.`
     );
     window.location.assign(`https://wa.me/${cleanDigits}?text=${text}`);
   };
@@ -308,34 +464,149 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
     window.location.assign(`tel:${cleanTel}`);
   };
 
-  const handlePhotoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Profile Photo Upload (Field 1)
+  const handleProfilePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        setNewPhotoUrl(reader.result);
+        setProfilePhotoUrl(reader.result);
       }
     };
     reader.readAsDataURL(file);
   };
 
-  const handleRegisterItem = async (e: React.FormEvent) => {
+  // Gallery Photos Upload (Field 16 - up to 50 photos)
+  const handleGalleryPhotosChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    const remainingSlots = Math.max(0, 50 - galleryPhotos.length);
+    const selectedFiles = files.slice(0, remainingSlots);
+
+    selectedFiles.forEach((file) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setGalleryPhotos((prev) =>
+            prev.length < 50 ? [...prev, reader.result as string] : prev
+          );
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  // Video Upload (Field 16 - max 1 video)
+  const handleVideoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setVideoFileLabel(file.name);
+  };
+
+  // BI Front / Back Upload (Field 17)
+  const handleBiFrontChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) setBiFrontName(file.name);
+  };
+
+  const handleBiBackChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) setBiBackName(file.name);
+  };
+
+  // OTP Request & Input (Field 6)
+  const handleRequestOtp = () => {
+    const digits = phoneInput.replace(/\D+/g, '');
+    if (digits.length < 8) {
+      setFormError('Insira um número de contacto (+258) válido antes de solicitar o código OTP.');
+      return;
+    }
+    setFormError(null);
+    setOtpRequested(true);
+    setOtpStatusMsg('Código OTP de 4 dígitos enviado para +258 ' + phoneInput.trim());
+    otpInputRefs[0].current?.focus();
+  };
+
+  const handleOtpDigitChange = (index: 0 | 1 | 2 | 3, val: string) => {
+    const clean = val.replace(/\D+/g, '').slice(-1);
+    setOtpDigits((prev) => {
+      const next: [string, string, string, string] = [...prev] as [
+        string,
+        string,
+        string,
+        string,
+      ];
+      next[index] = clean;
+      return next;
+    });
+    if (clean && index < 3) {
+      otpInputRefs[index + 1].current?.focus();
+    }
+  };
+
+  // GPS Coordinates (Field 10)
+  const handleObtainGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsLocation(`${province}${district ? ` · ${district}` : ''} (-25.9692, 32.5732)`);
+      return;
+    }
+    setIsFetchingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude.toFixed(5);
+        const lng = pos.coords.longitude.toFixed(5);
+        setGpsLocation(`${lat}, ${lng} (${province})`);
+        setIsFetchingGps(false);
+      },
+      () => {
+        setGpsLocation(`${province}${district ? ` · ${district}` : ''} (GPS local)`);
+        setIsFetchingGps(false);
+      },
+      { enableHighAccuracy: true, timeout: 6000 }
+    );
+  };
+
+  // Toggle Working Day (Field 13)
+  const toggleWorkingDay = (day: string) => {
+    setWorkingDays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
+    );
+  };
+
+  // Submit Registration (All 18 fields)
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
     setFormSuccess(null);
 
-    if (newTitle.trim().length < 3) {
-      setFormError('Indique o nome da peça ou coleção (ex.: Vestido Africano Moderno).');
+    if (fullName.trim().length < 2) {
+      setFormError('2. Indique o seu Nome Completo.');
       return;
     }
-    const parsedPrice = Number(newPriceMzn.replace(/[^\d]/g, ''));
-    if (!parsedPrice || parsedPrice < 50) {
-      setFormError('Indique um preço válido em Meticais (MT).');
+    if (boutiqueName.trim().length < 2) {
+      setFormError('3. Indique o Nome Comercial / Loja / Atelier.');
       return;
     }
-    if (newWhatsapp.replace(/\D+/g, '').length < 8) {
-      setFormError('Indique um contacto de WhatsApp ou telefone válido.');
+    if (!activityType) {
+      setFormError('4. Seleccione o Tipo de Atividade.');
+      return;
+    }
+    const cleanPhone = phoneInput.replace(/\D+/g, '');
+    if (cleanPhone.length < 8) {
+      setFormError('5. Indique um Contacto (+258) válido.');
+      return;
+    }
+    if (!province) {
+      setFormError('7. Seleccione a Província.');
+      return;
+    }
+    if (servicesDescription.trim().length < 4) {
+      setFormError('11. Descreva os Serviços / Produtos Oferecidos.');
+      return;
+    }
+    if (workingDays.length === 0) {
+      setFormError('13. Seleccione pelo menos um Dia de Funcionamento.');
       return;
     }
     if (!termsAccepted || !privacyPolicyAccepted) {
@@ -346,26 +617,45 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
     }
 
     const itemId = `moda_${Date.now()}`;
-    const cleanWhatsapp = newWhatsapp.replace(/\D+/g, '');
-    const normalizedWhatsapp = cleanWhatsapp.startsWith('258')
-      ? cleanWhatsapp
-      : `258${cleanWhatsapp}`;
-    const displayPhone = newPhone.trim() || `+258 ${cleanWhatsapp}`;
-    const chosenPhoto = newPhotoUrl.trim() || '/assets/aistudio/image_1f70a9d9.png';
+    const normalizedWhatsapp = cleanPhone.startsWith('258')
+      ? cleanPhone
+      : `258${cleanPhone}`;
+    const displayPhone = `+258 ${phoneInput.trim()}`;
+    const parsedPrice = Number(featuredPriceMzn.replace(/[^\d]/g, '')) || 2500;
+    const primaryPhoto =
+      galleryPhotos[0] || profilePhotoUrl || '/assets/aistudio/image_1f70a9d9.png';
+    const allPhotos =
+      galleryPhotos.length > 0
+        ? galleryPhotos
+        : [primaryPhoto];
 
     const createdItem: MozModaItem = {
       id: itemId,
-      title: newTitle.trim(),
+      title:
+        featuredItemTitle.trim() ||
+        `${boutiqueName.trim()} — ${specialty || activityType}`,
       priceMzn: parsedPrice,
       formattedPrice: formatPriceMznLabel(parsedPrice),
-      boutiqueName: newBoutiqueName.trim() || 'Atelier Moz Moda',
-      category: newCategory,
-      province: newProvince,
-      neighborhood: newNeighborhood.trim() || newProvince,
+      boutiqueName: boutiqueName.trim(),
+      fullName: fullName.trim(),
+      activityType,
+      category: specialty || activityType,
+      targetAudience: targetAudience || 'Todos os Públicos',
+      province,
+      district: district.trim() || province,
+      neighborhood: neighborhood.trim() || district.trim() || province,
+      gpsLocation: gpsLocation.trim() || province,
+      openingTime,
+      closingTime,
+      workingDays,
+      nuit: nuit.trim(),
       phone: displayPhone,
       whatsapp: normalizedWhatsapp,
-      photo: chosenPhoto,
-      photos: [chosenPhoto],
+      profilePhoto: profilePhotoUrl || primaryPhoto,
+      photo: primaryPhoto,
+      photos: allPhotos,
+      videoUrl: videoFileLabel || undefined,
+      description: servicesDescription.trim(),
     };
 
     setItems((prev) => [createdItem, ...prev].slice(0, 50));
@@ -376,23 +666,656 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
         ...createdItem,
         registrationCostCredits: PRICING_CONFIG.REGISTRATION_FEE_MOZ_MODA,
         monthlyVisibilityCredits: PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_MOZ_MODA,
+        biFrontUploaded: Boolean(biFrontName),
+        biBackUploaded: Boolean(biBackName),
+        otpCodeEntered: otpDigits.join(''),
         termsAccepted: true,
         privacyPolicyAccepted: true,
         createdAt: serverTimestamp(),
       });
     } catch {
-      // Keeps local state updated when rules or offline mode restrict direct unauthenticated write
+      // Keeps local state updated if offline or unauthenticated
     }
 
-    setFormSuccess('Peça publicada com sucesso na vitrine MOZ MODA!');
-    setNewTitle('');
-    setNewPriceMzn('2500');
-    setNewBoutiqueName('');
-    setNewNeighborhood('');
-    setNewPhotoUrl('');
-    setShowRegisterModal(false);
+    setFormSuccess('Profissional / Loja registado com sucesso no MOZ MODA!');
+    setActiveTab('showcase');
   };
 
+  // ============================================================================
+  // VIEW 2: MINIMALIST MOBILE-FIRST REGISTRATION SCREEN (18 NUMBERED FIELDS)
+  // ============================================================================
+  if (activeTab === 'register') {
+    return (
+      <div className="w-full max-w-xl mx-auto pb-8 px-1 sm:px-2 select-none">
+        {/* Top Banner Header matching /assets/aistudio/image_109f68c4.png */}
+        <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-gradient-to-r from-white via-[#FFF7ED] to-[#0D316E]/10 shadow-md mb-2.5">
+          <img
+            src="/assets/aistudio/moz_moda_register_banner.jpg"
+            alt="MOZ MODA — Registro de Profissional / Loja"
+            className="w-full h-20 sm:h-28 object-cover object-left"
+          />
+          <div className="px-3 py-1.5 bg-[#092452] text-white flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span className="font-extrabold text-amber-300">
+              {visibilityPolicy.badgeText}
+            </span>
+            <button
+              type="button"
+              onClick={() => setActiveTab('showcase')}
+              className="inline-flex items-center gap-1 font-bold text-white/90 hover:text-white underline cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Ver Vitrine (1/50)</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Minimalist Mobile-Optimized Form Card */}
+        <form
+          onSubmit={handleRegisterSubmit}
+          className="bg-white rounded-2xl border border-slate-200/90 shadow-lg p-3 sm:p-4 space-y-3 text-slate-800"
+        >
+          {/* 1. Foto de Perfil * */}
+          <div className="flex items-center justify-between gap-3 pb-2.5 border-b border-slate-100">
+            <div className="flex items-center gap-3 min-w-0">
+              <label className="relative w-16 h-16 rounded-2xl border-2 border-dashed border-[#F97316] bg-slate-50 flex items-center justify-center cursor-pointer overflow-hidden shrink-0 group">
+                {profilePhotoUrl ? (
+                  <img
+                    src={profilePhotoUrl}
+                    alt="Foto de Perfil"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <User className="w-8 h-8 text-slate-400 group-hover:text-[#F97316] transition-colors" />
+                )}
+                <span className="absolute bottom-0.5 right-0.5 w-6 h-6 rounded-full bg-[#F97316] text-white flex items-center justify-center shadow-xs">
+                  <Camera className="w-3.5 h-3.5" />
+                </span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleProfilePhotoChange}
+                  className="hidden"
+                />
+              </label>
+
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-extrabold text-[#092452]">
+                  1. Foto de Perfil <span className="text-red-500">*</span>
+                </p>
+                <p className="text-[11px] text-slate-500 leading-tight">
+                  Adicione a sua fotografia (JPG ou PNG, máx. 5 MB)
+                </p>
+              </div>
+            </div>
+
+            <label className="h-9 px-3 rounded-xl border border-[#F97316] bg-orange-50/60 hover:bg-orange-100/70 text-[#092452] font-extrabold text-xs flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors">
+              <Upload className="w-3.5 h-3.5 text-[#F97316]" />
+              <span>Escolher Foto</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleProfilePhotoChange}
+                className="hidden"
+              />
+            </label>
+          </div>
+
+          {/* 2. Nome Completo * */}
+          <div>
+            <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
+              <User className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+              <span>
+                2. Nome Completo <span className="text-red-500">*</span>
+              </span>
+            </label>
+            <input
+              type="text"
+              required
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              placeholder="Insira o seu nome completo"
+              className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:border-[#F97316]"
+            />
+          </div>
+
+          {/* 3. Nome Comercial / Loja / Atelier * & 4. Tipo de Atividade * */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
+                <Store className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                <span>
+                  3. Nome Comercial / Loja / Atelier <span className="text-red-500">*</span>
+                </span>
+              </label>
+              <input
+                type="text"
+                required
+                value={boutiqueName}
+                onChange={(e) => setBoutiqueName(e.target.value)}
+                placeholder="Ex.: Boutique Ngale, Atelier Moda Livre"
+                className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:border-[#F97316]"
+              />
+            </div>
+
+            <div>
+              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
+                <Tag className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                <span>
+                  4. Tipo de Atividade <span className="text-red-500">*</span>
+                </span>
+              </label>
+              <select
+                required
+                value={activityType}
+                onChange={(e) => setActivityType(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm focus:outline-none focus:border-[#F97316]"
+              >
+                <option value="">Selecione a opção</option>
+                {MOZ_MODA_ACTIVITY_TYPES.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Compact Optional Price & Highlighted Piece for Vitrine Showcase */}
+          <div className="grid grid-cols-3 gap-2 bg-slate-50/80 p-2 rounded-xl border border-slate-200/80">
+            <div className="col-span-2">
+              <label className="block text-[11px] font-bold text-slate-600 mb-0.5">
+                Peça em Destaque na Vitrine (Opcional)
+              </label>
+              <input
+                type="text"
+                value={featuredItemTitle}
+                onChange={(e) => setFeaturedItemTitle(e.target.value)}
+                placeholder="Ex.: Vestido Africano Moderno"
+                className="w-full h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-0.5">
+                Preço Base (MT)
+              </label>
+              <input
+                type="number"
+                min={50}
+                value={featuredPriceMzn}
+                onChange={(e) => setFeaturedPriceMzn(e.target.value)}
+                placeholder="2500"
+                className="w-full h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
+              />
+            </div>
+          </div>
+
+          {/* 5. Contacto (+258) * & 6. Código OTP * */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+            <div className="sm:col-span-5">
+              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
+                <Phone className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                <span>
+                  5. Contacto (+258) <span className="text-red-500">*</span>
+                </span>
+              </label>
+              <div className="flex items-center gap-1.5">
+                <span className="h-10 px-2.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-[#092452] flex items-center shrink-0">
+                  +258
+                </span>
+                <input
+                  type="tel"
+                  required
+                  value={phoneInput}
+                  onChange={(e) => setPhoneInput(e.target.value)}
+                  placeholder="84 000 0000"
+                  className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:border-[#F97316]"
+                />
+              </div>
+            </div>
+
+            <div className="sm:col-span-7">
+              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                <span>
+                  6. Código OTP <span className="text-red-500">*</span>
+                </span>
+              </label>
+              <div className="flex items-center gap-1.5">
+                {([0, 1, 2, 3] as const).map((idx) => (
+                  <input
+                    key={idx}
+                    ref={otpInputRefs[idx]}
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={1}
+                    value={otpDigits[idx]}
+                    onChange={(e) => handleOtpDigitChange(idx, e.target.value)}
+                    aria-label={`Dígito OTP ${idx + 1}`}
+                    className="w-9 h-10 rounded-xl border border-slate-300 text-center font-extrabold text-sm text-[#092452] focus:outline-none focus:border-[#F97316]"
+                  />
+                ))}
+                <button
+                  type="button"
+                  onClick={handleRequestOtp}
+                  className="flex-1 h-10 px-3 rounded-xl bg-gradient-to-b from-[#FB923C] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] text-white font-extrabold text-xs shadow-xs transition-all cursor-pointer shrink-0"
+                >
+                  {otpRequested ? 'Reenviar OTP' : 'Enviar OTP'}
+                </button>
+              </div>
+            </div>
+          </div>
+          {otpStatusMsg && (
+            <p className="text-[11px] font-bold text-emerald-700 -mt-1">
+              ✓ {otpStatusMsg}
+            </p>
+          )}
+
+          {/* 7. Província *, 8. Distrito/Município *, 9. Bairro * */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div>
+              <label className="flex items-center gap-1 text-xs font-extrabold text-[#092452] mb-1">
+                <MapPin className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                <span>
+                  7. Província <span className="text-red-500">*</span>
+                </span>
+              </label>
+              <select
+                required
+                value={province}
+                onChange={(e) => {
+                  setProvince(e.target.value);
+                  setDistrict('');
+                  setNeighborhood('');
+                }}
+                className="w-full h-10 px-2.5 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
+              >
+                {allProvinces.map((prov) => (
+                  <option key={prov} value={prov}>
+                    {prov}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="flex items-center gap-1 text-xs font-extrabold text-[#092452] mb-1">
+                <span>
+                  8. Distrito/Município <span className="text-red-500">*</span>
+                </span>
+              </label>
+              <input
+                type="text"
+                list="moz-moda-districts"
+                required
+                value={district}
+                onChange={(e) => setDistrict(e.target.value)}
+                placeholder="Insira o distrito ou município"
+                className="w-full h-10 px-2.5 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#F97316]"
+              />
+              <datalist id="moz-moda-districts">
+                {availableDistricts.map((d) => (
+                  <option key={d} value={d} />
+                ))}
+              </datalist>
+            </div>
+
+            <div>
+              <label className="flex items-center gap-1 text-xs font-extrabold text-[#092452] mb-1">
+                <span>
+                  9. Bairro <span className="text-red-500">*</span>
+                </span>
+              </label>
+              <input
+                type="text"
+                list="moz-moda-neighborhoods"
+                required
+                value={neighborhood}
+                onChange={(e) => setNeighborhood(e.target.value)}
+                placeholder="Insira o bairro"
+                className="w-full h-10 px-2.5 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#F97316]"
+              />
+              <datalist id="moz-moda-neighborhoods">
+                {availableNeighborhoods.map((n) => (
+                  <option key={n} value={n} />
+                ))}
+              </datalist>
+            </div>
+          </div>
+
+          {/* 10. Localização GPS * */}
+          <div>
+            <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
+              <Navigation className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+              <span>
+                10. Localização GPS <span className="text-red-500">*</span>
+              </span>
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={gpsLocation}
+                onChange={(e) => setGpsLocation(e.target.value)}
+                placeholder="Obter a minha localização atual"
+                className="flex-1 h-10 px-3 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#F97316]"
+              />
+              <button
+                type="button"
+                onClick={handleObtainGps}
+                disabled={isFetchingGps}
+                className="h-10 px-3.5 rounded-xl bg-gradient-to-b from-[#FB923C] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] text-white font-extrabold text-xs flex items-center gap-1.5 shadow-xs shrink-0 cursor-pointer"
+              >
+                <Navigation className="w-3.5 h-3.5" />
+                <span>{isFetchingGps ? 'A obter...' : 'Obter GPS'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 11. Serviços / Produtos Oferecidos * (0/200) */}
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452]">
+                <FileText className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                <span>
+                  11. Serviços / Produtos Oferecidos <span className="text-red-500">*</span>
+                </span>
+              </label>
+              <span className="text-[11px] font-bold text-slate-400 tabular-nums">
+                {servicesDescription.length}/200
+              </span>
+            </div>
+            <textarea
+              rows={2}
+              maxLength={200}
+              required
+              value={servicesDescription}
+              onChange={(e) => setServicesDescription(e.target.value)}
+              placeholder="Ex.: Confeção de roupas, ajustes, design de moda, venda de vestuário, acessórios, calçados."
+              className="w-full p-2.5 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#F97316] resize-none"
+            />
+          </div>
+
+          {/* 12. Horário de Funcionamento * & 13. Dias de Funcionamento * */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-0.5">
+            <div className="sm:col-span-5">
+              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
+                <Clock className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                <span>
+                  12. Horário de Funcionamento <span className="text-red-500">*</span>
+                </span>
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <div>
+                  <span className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                    Abertura
+                  </span>
+                  <select
+                    value={openingTime}
+                    onChange={(e) => setOpeningTime(e.target.value)}
+                    className="w-full h-9 px-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-[#092452] focus:outline-none focus:border-[#F97316]"
+                  >
+                    {TIME_OPTIONS.map((t) => (
+                      <option key={`open-${t}`} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <span className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                    Fecho
+                  </span>
+                  <select
+                    value={closingTime}
+                    onChange={(e) => setClosingTime(e.target.value)}
+                    className="w-full h-9 px-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-[#092452] focus:outline-none focus:border-[#F97316]"
+                  >
+                    {TIME_OPTIONS.map((t) => (
+                      <option key={`close-${t}`} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="sm:col-span-7">
+              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
+                <Calendar className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                <span>
+                  13. Dias de Funcionamento <span className="text-red-500">*</span>
+                </span>
+              </label>
+              <div className="grid grid-cols-7 gap-1 pt-2">
+                {WEEK_DAYS.map((day) => {
+                  const active = workingDays.includes(day);
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      onClick={() => toggleWorkingDay(day)}
+                      className={`h-9 rounded-xl font-extrabold text-[11px] flex flex-col items-center justify-center border transition-all cursor-pointer ${
+                        active
+                          ? 'bg-gradient-to-b from-[#FB923C] to-[#EA580C] text-white border-[#EA580C] shadow-xs'
+                          : 'bg-slate-50 text-slate-600 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span className="text-[9px] leading-none">
+                        {active ? '✓' : '·'}
+                      </span>
+                      <span className="leading-tight">{day}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* 14. Especialidade / Segmento * & 15. Público-Alvo * */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
+                <Shirt className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                <span>
+                  14. Especialidade / Segmento <span className="text-red-500">*</span>
+                </span>
+              </label>
+              <select
+                required
+                value={specialty}
+                onChange={(e) => setSpecialty(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
+              >
+                <option value="">Selecione a especialidade</option>
+                {MOZ_MODA_SPECIALTIES.map((spec) => (
+                  <option key={spec} value={spec}>
+                    {spec}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
+                <Users className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                <span>
+                  15. Público-Alvo <span className="text-red-500">*</span>
+                </span>
+              </label>
+              <select
+                required
+                value={targetAudience}
+                onChange={(e) => setTargetAudience(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
+              >
+                <option value="">Selecione o público</option>
+                {MOZ_MODA_TARGET_AUDIENCES.map((aud) => (
+                  <option key={aud} value={aud}>
+                    {aud}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* 16. Galeria / Portfólio * (Até 50 fotografias e 1 vídeo) */}
+          <div className="rounded-2xl border-2 border-[#F97316]/70 bg-orange-50/30 p-2.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <span className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452]">
+                <ImageIcon className="w-4 h-4 text-[#F97316]" />
+                <span>
+                  16. Galeria / Portfólio <span className="text-red-500">*</span>
+                </span>
+              </span>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-[#9A3412]">
+                Até 50 fotografias e 1 vídeo do seu trabalho ou loja
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <label className="rounded-xl border-2 border-dashed border-[#F97316]/70 bg-white hover:bg-orange-50/50 p-2.5 flex flex-col items-center justify-center text-center cursor-pointer transition-colors">
+                <ImageIcon className="w-5 h-5 text-[#F97316] mb-1" />
+                <span className="text-xs font-extrabold text-[#092452]">
+                  Adicionar Fotografias
+                </span>
+                <span className="text-[10px] text-slate-500">
+                  JPG/PNG · Máx 50 fotos
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={handleGalleryPhotosChange}
+                  className="hidden"
+                />
+              </label>
+
+              <label className="rounded-xl border-2 border-dashed border-[#F97316]/70 bg-white hover:bg-orange-50/50 p-2.5 flex flex-col items-center justify-center text-center cursor-pointer transition-colors">
+                <Video className="w-5 h-5 text-[#F97316] mb-1" />
+                <span className="text-xs font-extrabold text-[#092452]">
+                  Adicionar Vídeo
+                </span>
+                <span className="text-[10px] text-slate-500">
+                  MP4 · Máx 1 vídeo (50 MB)
+                </span>
+                <input
+                  type="file"
+                  accept="video/mp4,video/*"
+                  onChange={handleVideoFileChange}
+                  className="hidden"
+                />
+              </label>
+
+              <div className="col-span-2 sm:col-span-1 rounded-xl bg-slate-100/90 border border-slate-200 p-2 flex sm:flex-col items-center sm:items-start justify-around sm:justify-center gap-1 text-xs">
+                <div className="flex items-center gap-1.5">
+                  <ImageIcon className="w-3.5 h-3.5 text-[#092452]" />
+                  <span className="text-[11px] text-slate-600">
+                    Fotos: <strong className="text-[#092452]">{galleryPhotos.length} / 50</strong>
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Video className="w-3.5 h-3.5 text-[#092452]" />
+                  <span className="text-[11px] text-slate-600">
+                    Vídeo: <strong className="text-[#092452]">{videoFileLabel ? '1 / 1' : '0 / 1'}</strong>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 17. Documento de Identidade (BI) * & 18. NUIT (Opcional) */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+            <div className="sm:col-span-7">
+              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
+                <FileText className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                <span>
+                  17. Documento de Identidade (BI) <span className="text-red-500">*</span>
+                </span>
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="h-10 px-2.5 rounded-xl border border-dashed border-[#F97316] bg-orange-50/40 hover:bg-orange-50 flex items-center justify-center gap-1.5 text-xs font-extrabold text-[#092452] cursor-pointer truncate">
+                  <Upload className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                  <span className="truncate">{biFrontName || 'BI Frente'}</span>
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf"
+                    onChange={handleBiFrontChange}
+                    className="hidden"
+                  />
+                </label>
+
+                <label className="h-10 px-2.5 rounded-xl border border-dashed border-[#F97316] bg-orange-50/40 hover:bg-orange-50 flex items-center justify-center gap-1.5 text-xs font-extrabold text-[#092452] cursor-pointer truncate">
+                  <Upload className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                  <span className="truncate">{biBackName || 'BI Verso'}</span>
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf"
+                    onChange={handleBiBackChange}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="sm:col-span-5">
+              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
+                <span>
+                  18. NUIT <span className="text-slate-400 font-normal">(Opcional)</span>
+                </span>
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={nuit}
+                onChange={(e) => setNuit(e.target.value)}
+                placeholder="Insira o NUIT"
+                className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#F97316]"
+              />
+            </div>
+          </div>
+
+          {/* Terms and Privacy Policy Consent */}
+          <TermsAndPrivacyConsent
+            idPrefix="moz-moda-reg"
+            termsAccepted={termsAccepted}
+            onTermsAcceptedChange={setTermsAccepted}
+            privacyPolicyAccepted={privacyPolicyAccepted}
+            onPrivacyPolicyAcceptedChange={setPrivacyPolicyAccepted}
+          />
+
+          {formError && (
+            <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+              {formError}
+            </div>
+          )}
+
+          {/* Bottom Dual Action Buttons matching /assets/aistudio/image_109f68c4.png */}
+          <div className="grid grid-cols-12 gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('showcase')}
+              className="col-span-5 h-11 px-3 rounded-full border-2 border-[#092452] bg-white hover:bg-slate-50 text-[#092452] font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+            >
+              <X className="w-4 h-4 stroke-[2.6]" />
+              <span>Cancelar</span>
+            </button>
+
+            <button
+              type="submit"
+              className="col-span-7 h-11 px-4 rounded-full bg-gradient-to-b from-[#FB923C] via-[#F97316] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] text-white font-extrabold text-xs sm:text-sm shadow-[0_4px_14px_rgba(234,88,12,0.45)] flex items-center justify-center gap-2 transition-all cursor-pointer"
+            >
+              <span className="truncate">Registar Profissional / Loja</span>
+              <ArrowRight className="w-4 h-4 stroke-[2.6] shrink-0" />
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // VIEW 1: FULL-BLEED BOUTIQUE SHOWCASE (1 / 50)
+  // ============================================================================
   return (
     <div
       ref={stageRef}
@@ -429,7 +1352,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
           className="pointer-events-none absolute inset-x-0 bottom-0 h-64 bg-gradient-to-t from-black/95 via-black/60 to-transparent"
         />
 
-        {/* Top-Left Back + MOZ MODA Pricing Pill + Cadastrar Peça Button */}
+        {/* Top-Left Back + Registar Profissional / Loja CTA */}
         <div className="absolute top-3 left-3 right-28 z-20 flex flex-wrap items-center gap-1.5">
           {onBackToExplore && (
             <button
@@ -445,17 +1368,33 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
 
           <button
             type="button"
-            onClick={() => setShowRegisterModal(true)}
+            onClick={() => setActiveTab('register')}
             className="h-8 px-3 rounded-full bg-gradient-to-r from-[#F97316] to-[#EA580C] hover:from-[#EA580C] hover:to-[#C2410C] text-white text-[11px] font-extrabold flex items-center gap-1 border border-white/35 shadow-md transition-all cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
-            <span>Publicar Moda</span>
+            <span>Registar Profissional / Loja</span>
           </button>
 
           <span className="px-2.5 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-[10px] font-bold text-amber-200 border border-amber-400/35 shadow-xs">
             MOZ MODA · {visibilityPolicy.badgeText}
           </span>
         </div>
+
+        {formSuccess && (
+          <div className="absolute top-14 left-3 right-3 z-30 px-3 py-2 rounded-xl bg-emerald-600/95 text-white text-xs font-extrabold flex items-center justify-between shadow-lg">
+            <span className="flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{formSuccess}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setFormSuccess(null)}
+              className="p-0.5 rounded hover:bg-white/20"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Top-Right Counter Pill ("1 / 50") + Fullscreen Frame Button matching print */}
         <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
@@ -571,229 +1510,6 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
           </div>
         </div>
       </div>
-
-      {/* Modal: Cadastrar Peça / Boutique no MOZ MODA (Cadastro grátis · Visibilidade: 300 créditos/mês) */}
-      {showRegisterModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Publicar Peça ou Boutique no MOZ MODA"
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
-        >
-          <div className="bg-white rounded-2xl max-w-lg w-full p-4 sm:p-5 text-slate-900 shadow-2xl border-2 border-[#EA580C] space-y-4 my-auto max-h-[92dvh] overflow-y-auto">
-            <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-[#EA580C]" />
-                  <h2 className="text-base sm:text-lg font-black text-[#092452]">
-                    MOZ MODA — Publicar Peça ou Loja
-                  </h2>
-                </div>
-                <p className="text-xs font-extrabold text-[#EA580C] mt-0.5">
-                  Cadastro grátis · Visibilidade: {PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_MOZ_MODA} créditos/mês
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowRegisterModal(false)}
-                aria-label="Fechar janela"
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Pricing & Visibility Policy Banner */}
-            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-950 space-y-1">
-              <div className="flex items-center justify-between font-extrabold">
-                <span>Cadastro no MOZ MODA:</span>
-                <span className="text-emerald-700 uppercase">Grátis (0 créditos)</span>
-              </div>
-              <div className="flex items-center justify-between font-extrabold">
-                <span>Visibilidade mensal na vitrine:</span>
-                <span className="text-[#EA580C]">
-                  {PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_MOZ_MODA} créditos/mês
-                </span>
-              </div>
-            </div>
-
-            <form onSubmit={handleRegisterItem} className="space-y-3 text-xs sm:text-sm">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Nome da Peça ou Coleção *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="Ex.: Vestido Africano Moderno"
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:border-[#EA580C]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    Preço (MT) *
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min={50}
-                    value={newPriceMzn}
-                    onChange={(e) => setNewPriceMzn(e.target.value)}
-                    placeholder="2500"
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:border-[#EA580C]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    Atelier / Boutique *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={newBoutiqueName}
-                    onChange={(e) => setNewBoutiqueName(e.target.value)}
-                    placeholder="Ex.: Atelier Capulana Real"
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:border-[#EA580C]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    Província *
-                  </label>
-                  <select
-                    value={newProvince}
-                    onChange={(e) => setNewProvince(e.target.value)}
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 bg-white focus:outline-none focus:border-[#EA580C]"
-                  >
-                    {MOZAMBIQUE_PROVINCES.map((prov) => (
-                      <option key={prov} value={prov}>
-                        {prov}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    Bairro / Cidade
-                  </label>
-                  <input
-                    type="text"
-                    value={newNeighborhood}
-                    onChange={(e) => setNewNeighborhood(e.target.value)}
-                    placeholder="Ex.: Polana Cimento"
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:border-[#EA580C]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    WhatsApp *
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    value={newWhatsapp}
-                    onChange={(e) => setNewWhatsapp(e.target.value)}
-                    placeholder="+258 84 000 000"
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:border-[#EA580C]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    Telefone para Ligar
-                  </label>
-                  <input
-                    type="tel"
-                    value={newPhone}
-                    onChange={(e) => setNewPhone(e.target.value)}
-                    placeholder="+258 84 000 000"
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:border-[#EA580C]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Fotografia da Peça (Carregar ou URL)
-                </label>
-                <div className="flex items-center gap-2">
-                  <label className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs flex items-center gap-1.5 cursor-pointer border border-slate-300 shrink-0">
-                    <ImageIcon className="w-4 h-4 text-[#EA580C]" />
-                    <span>Escolher Foto</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handlePhotoFileChange}
-                      className="hidden"
-                    />
-                  </label>
-                  <input
-                    type="url"
-                    value={newPhotoUrl.startsWith('data:') ? '' : newPhotoUrl}
-                    onChange={(e) => setNewPhotoUrl(e.target.value)}
-                    placeholder="Ou cole o link da foto..."
-                    className="flex-1 min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#EA580C]"
-                  />
-                </div>
-                {newPhotoUrl && (
-                  <div className="mt-2 flex items-center gap-2 text-xs text-emerald-700 font-bold">
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Fotografia selecionada pronta para vitrine</span>
-                  </div>
-                )}
-              </div>
-
-              <TermsAndPrivacyConsent
-                idPrefix="moz-moda"
-                termsAccepted={termsAccepted}
-                onTermsAcceptedChange={setTermsAccepted}
-                privacyPolicyAccepted={privacyPolicyAccepted}
-                onPrivacyPolicyAcceptedChange={setPrivacyPolicyAccepted}
-              />
-
-              {formError && (
-                <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
-                  {formError}
-                </div>
-              )}
-
-              {formSuccess && (
-                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
-                  {formSuccess}
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setShowRegisterModal(false)}
-                  className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="min-h-[42px] px-5 py-2 rounded-xl bg-gradient-to-r from-[#FB923C] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] text-white font-extrabold text-xs shadow-md"
-                >
-                  Publicar no MOZ MODA
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

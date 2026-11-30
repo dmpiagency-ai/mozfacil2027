@@ -158,6 +158,7 @@ import { HeartLinkModule } from './components/HeartLinkModule';
 import { OndeDormirModule } from './components/OndeDormirModule';
 import { RentACarModule } from './components/RentACarModule';
 import { MozModaModule } from './components/MozModaModule';
+import { TxopelaMotoTaxiModule } from './components/TxopelaMotoTaxiModule';
 
 type AppView =
   | 'home'
@@ -178,7 +179,8 @@ type AppView =
   | 'heartlink'
   | 'onde_dormir'
   | 'rent_a_car'
-  | 'moz_moda';
+  | 'moz_moda'
+  | 'txopela_moto_taxi';
 
 interface NavigationStateSnapshot {
   view: AppView;
@@ -355,6 +357,19 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
       editingProfileId: null,
     };
   }
+  if (
+    pathname === '/txopela' ||
+    pathname === '/moto-taxi' ||
+    pathname === '/txopela-moto-taxi' ||
+    pathname === '/turismo'
+  ) {
+    return {
+      view: 'txopela_moto_taxi',
+      moduleId: 'tourism_travel',
+      profileId: null,
+      editingProfileId: null,
+    };
+  }
   const matchedModule = getModuleByRoutePath(pathname);
   if (matchedModule) {
     if (matchedModule.id === 'companies_institutions') {
@@ -362,6 +377,9 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
     }
     if (matchedModule.id === 'shopping_opportunities') {
       return { view: 'moz_moda', moduleId: 'shopping_opportunities', profileId: null, editingProfileId: null };
+    }
+    if (matchedModule.id === 'tourism_travel') {
+      return { view: 'txopela_moto_taxi', moduleId: 'tourism_travel', profileId: null, editingProfileId: null };
     }
     if (matchedModule.id === 's2s_relationships') {
       return { view: 'heartlink', moduleId: 's2s_relationships', profileId: null, editingProfileId: null };
@@ -398,6 +416,8 @@ function resolvePathForNavigation(snap: NavigationStateSnapshot): string {
       return '/transporte';
     case 'moz_moda':
       return '/compras';
+    case 'txopela_moto_taxi':
+      return '/turismo';
     case 'companies_directory':
       return '/empresas';
     case 'company_registration':
@@ -818,6 +838,8 @@ export default function App() {
         navigateTo('directory', { moduleId: 'professionals_services' });
       } else if (module.id === 'shopping_opportunities') {
         navigateTo('moz_moda', { moduleId: 'shopping_opportunities' });
+      } else if (module.id === 'tourism_travel') {
+        navigateTo('txopela_moto_taxi', { moduleId: 'tourism_travel' });
       } else if (module.id === 's2s_relationships') {
         navigateTo('heartlink', { moduleId: 's2s_relationships' });
       } else if (module.id === 'real_estate_accommodation') {
@@ -2489,6 +2511,17 @@ export default function App() {
               <MozModaModule
                 onBackToExplore={() =>
                   navigateTo('explore', { moduleId: 'shopping_opportunities' })
+                }
+              />
+            </div>
+          )}
+
+          {/* VIEW 0.495: TXOPELA & MOTO TÁXI — MÓDULO NATIVO INTEGRADO (SLIDE 6) */}
+          {activeView === 'txopela_moto_taxi' && (
+            <div className="pt-0.5">
+              <TxopelaMotoTaxiModule
+                onBackToExplore={() =>
+                  navigateTo('explore', { moduleId: 'tourism_travel' })
                 }
               />
             </div>

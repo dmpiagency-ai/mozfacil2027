@@ -192,13 +192,14 @@ export function getModuleByRoutePath(pathname: string): MozfacilModuleDefinition
 }
 
 /**
- * Os 6 módulos ativos visíveis no aplicativo (Prontos para Produção):
+ * Os 7 módulos ativos visíveis no aplicativo (Prontos para Produção):
  * 1. Profissionais e Serviços (professionals_services)
  * 2. Empresas e Instituições (companies_institutions)
  * 3. MOZ MODA (shopping_opportunities)
  * 4. Onde Dormir (real_estate_accommodation)
  * 5. Heart Link (s2s_relationships)
- * 6. Rent-a-Car (transport_vehicles)
+ * 6. Txopela & Moto Táxi (tourism_travel)
+ * 7. Rent-a-Car (transport_vehicles)
  */
 export const ACTIVE_PRODUCTION_MODULE_IDS: readonly MozfacilModuleId[] = [
   'professionals_services',
@@ -206,6 +207,7 @@ export const ACTIVE_PRODUCTION_MODULE_IDS: readonly MozfacilModuleId[] = [
   'shopping_opportunities',
   'real_estate_accommodation',
   's2s_relationships',
+  'tourism_travel',
   'transport_vehicles',
 ] as const;
 
@@ -217,7 +219,7 @@ export function isProductionModuleActive(
 }
 
 /**
- * Ordem oficial do carrossel Explore (Os 6 Módulos Ativos),
+ * Ordem oficial do carrossel Explore (Os 7 Módulos Ativos),
  * iniciando sempre no Módulo 1 (Profissionais e Serviços).
  */
 export const EXPLORE_CAROUSEL_MODULE_IDS: readonly MozfacilModuleId[] = [
@@ -226,7 +228,8 @@ export const EXPLORE_CAROUSEL_MODULE_IDS: readonly MozfacilModuleId[] = [
   'shopping_opportunities',     // Módulo 3 — MOZ MODA
   'real_estate_accommodation',  // Módulo 4 — Onde Dormir
   's2s_relationships',          // Módulo 5 — Heart Link (Relacionamentos)
-  'transport_vehicles',         // Módulo 6 — Rent-a-Car
+  'tourism_travel',             // Módulo 6 — Txopela & Moto Táxi
+  'transport_vehicles',         // Módulo 7 — Rent-a-Car
 ] as const;
 
 export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
@@ -259,6 +262,18 @@ export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
         number: idx + 1,
         title: 'Heart Link',
         titleLines: ['Heart Link'],
+        isAvailable: true,
+      };
+    }
+    if (base.id === 'tourism_travel') {
+      return {
+        ...base,
+        number: idx + 1,
+        title: 'Txopela & Moto Táxi',
+        titleLines: ['Txopela & Moto Táxi'],
+        description:
+          'Txopela, moto táxi e clientes, todos na palma da mão.',
+        imagePath: '/assets/aistudio/explore_mod6_txopela.jpg',
         isAvailable: true,
       };
     }
