@@ -168,7 +168,7 @@ const INITIAL_STORES: MozStoreProfile[] = [
     id: 'store-capulana-real',
     name: 'Atelier Capulana Real',
     category: 'Moda e Vestuário',
-    logo: '/assets/aistudio/image_1f70a9d9.png',
+    logo: '/assets/aistudio/explore_mod7_moz_moda.jpg',
     province: 'Maputo Cidade',
     city: 'KaMpfumo',
     neighborhood: 'Polana Cimento',
@@ -184,7 +184,7 @@ const INITIAL_STORES: MozStoreProfile[] = [
     id: 'store-moz-fashion',
     name: 'Moz Fashion & Calçado',
     category: 'Calçado',
-    logo: '/src/assets/images/calcado_couro_artesanal_1796140135409.jpg',
+    logo: '/assets/images/calcado_couro_artesanal_1796140135409.jpg',
     province: 'Maputo Cidade',
     city: 'KaMpfumo',
     neighborhood: 'Sommerschield',
@@ -200,7 +200,7 @@ const INITIAL_STORES: MozStoreProfile[] = [
     id: 'store-indico-tech',
     name: 'Índico Electrónica & Mobile',
     category: 'Electrónica',
-    logo: '/src/assets/images/smartphone_5g_indico_1796140137505.jpg',
+    logo: '/assets/images/smartphone_5g_indico_1796140137505.jpg',
     province: 'Maputo Cidade',
     city: 'KaMpfumo',
     neighborhood: 'Baixa',
@@ -216,7 +216,7 @@ const INITIAL_STORES: MozStoreProfile[] = [
     id: 'store-beira-elegance',
     name: 'Beira Beleza & Cosméticos',
     category: 'Beleza e Cosméticos',
-    logo: '/src/assets/images/kit_beleza_cosmeticos_1796140139944.jpg',
+    logo: '/assets/images/kit_beleza_cosmeticos_1796140139944.jpg',
     province: 'Sofala',
     city: 'Beira',
     neighborhood: 'Ponta Gêa',
@@ -232,7 +232,7 @@ const INITIAL_STORES: MozStoreProfile[] = [
     id: 'store-matola-casa',
     name: 'Matola Design & Mobiliário',
     category: 'Mobiliário',
-    logo: '/src/assets/images/poltrona_madeira_umbila_1796140138319.jpg',
+    logo: '/assets/images/poltrona_madeira_umbila_1796140138319.jpg',
     province: 'Maputo Província',
     city: 'Matola',
     neighborhood: 'Matola A',
@@ -248,7 +248,7 @@ const INITIAL_STORES: MozStoreProfile[] = [
     id: 'store-nampula-acessorios',
     name: 'Nampula Ouro & Acessórios',
     category: 'Acessórios',
-    logo: '/src/assets/images/mala_acessorios_afro_1796140140660.jpg',
+    logo: '/assets/images/mala_acessorios_afro_1796140140660.jpg',
     province: 'Nampula',
     city: 'Nampula',
     neighborhood: 'Central',
@@ -281,9 +281,8 @@ const INITIAL_PRODUCTS: MozModaItem[] = [
     gpsLocation: '-25.9642, 32.5908',
     phone: '+258 84 520 1900',
     whatsapp: '258845201900',
-    photo: '/assets/aistudio/image_1f70a9d9.png',
+    photo: '/assets/aistudio/explore_mod7_moz_moda.jpg',
     photos: [
-      '/assets/aistudio/image_1f70a9d9.png',
       '/assets/aistudio/explore_mod7_moz_moda.jpg',
     ],
     description:
@@ -315,7 +314,6 @@ const INITIAL_PRODUCTS: MozModaItem[] = [
     photo: '/assets/aistudio/explore_mod7_moz_moda.jpg',
     photos: [
       '/assets/aistudio/explore_mod7_moz_moda.jpg',
-      '/assets/aistudio/image_1f70a9d9.png',
     ],
     description:
       'Conjunto executivo com acabamento artesanal moçambicano ideal para eventos corporativos e cerimónias.',
@@ -343,9 +341,9 @@ const INITIAL_PRODUCTS: MozModaItem[] = [
     gpsLocation: '-25.9532, 32.5945',
     phone: '+258 84 615 4422',
     whatsapp: '258846154422',
-    photo: '/src/assets/images/calcado_couro_artesanal_1796140135409.jpg',
+    photo: '/assets/images/calcado_couro_artesanal_1796140135409.jpg',
     photos: [
-      '/src/assets/images/calcado_couro_artesanal_1796140135409.jpg',
+      '/assets/images/calcado_couro_artesanal_1796140135409.jpg',
     ],
     description:
       'Calçado confortável em couro legítimo de alta durabilidade com palmilha anatómica e acabamento artesanal premium.',
@@ -373,9 +371,9 @@ const INITIAL_PRODUCTS: MozModaItem[] = [
     gpsLocation: '-25.9715, 32.5695',
     phone: '+258 84 730 9110',
     whatsapp: '258847309110',
-    photo: '/src/assets/images/smartphone_5g_indico_1796140137505.jpg',
+    photo: '/assets/images/smartphone_5g_indico_1796140137505.jpg',
     photos: [
-      '/src/assets/images/smartphone_5g_indico_1796140137505.jpg',
+      '/assets/images/smartphone_5g_indico_1796140137505.jpg',
     ],
     description:
       'Smartphone 5G desbloqueado com ecrã AMOLED, câmara dupla de alta resolução, bateria de longa duração e garantia oficial da loja em Maputo.',
@@ -403,8 +401,8 @@ const INITIAL_PRODUCTS: MozModaItem[] = [
     gpsLocation: '-19.8392, 34.8415',
     phone: '+258 84 890 3311',
     whatsapp: '258848903311',
-    photo: '/src/assets/images/kit_beleza_cosmeticos_1796140139944.jpg',
-    photos: ['/src/assets/images/kit_beleza_cosmeticos_1796140139944.jpg'],
+    photo: '/assets/images/kit_beleza_cosmeticos_1796140139944.jpg',
+    photos: ['/assets/images/kit_beleza_cosmeticos_1796140139944.jpg'],
     description:
       'Linha completa de hidratação corporal, óleos essenciais botânicos naturais e fragrância de longa duração.',
     availability: 'Disponível',
@@ -431,8 +429,8 @@ const INITIAL_PRODUCTS: MozModaItem[] = [
     gpsLocation: '-25.9645, 32.4635',
     phone: '+258 84 912 7788',
     whatsapp: '258849127788',
-    photo: '/src/assets/images/poltrona_madeira_umbila_1796140138319.jpg',
-    photos: ['/src/assets/images/poltrona_madeira_umbila_1796140138319.jpg'],
+    photo: '/assets/images/poltrona_madeira_umbila_1796140138319.jpg',
+    photos: ['/assets/images/poltrona_madeira_umbila_1796140138319.jpg'],
     description:
       'Mobiliário contemporâneo produzido em madeira nobre moçambicana Umbila com estofos confortáveis e acabamento acetinado.',
     availability: 'Por Encomenda',
@@ -459,8 +457,8 @@ const INITIAL_PRODUCTS: MozModaItem[] = [
     gpsLocation: '-15.1158, 39.2682',
     phone: '+258 84 640 2219',
     whatsapp: '258846402219',
-    photo: '/src/assets/images/mala_acessorios_afro_1796140140660.jpg',
-    photos: ['/src/assets/images/mala_acessorios_afro_1796140140660.jpg'],
+    photo: '/assets/images/mala_acessorios_afro_1796140140660.jpg',
+    photos: ['/assets/images/mala_acessorios_afro_1796140140660.jpg'],
     description:
       'Conjunto de mala estruturada em couro com detalhe capulana e acessórios artesanais dourados feitos à mão.',
     availability: 'Disponível',
@@ -622,16 +620,22 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
               ? data.longitude
               : parsedCoords.lng;
 
-          const rawPhoto = String(data.photo || '/assets/aistudio/image_1f70a9d9.png');
+          const rawPhoto = String(
+            data.photo || '/assets/aistudio/explore_mod7_moz_moda.jpg'
+          ).replace('/src/assets/images/', '/assets/images/');
           const safePhoto =
-            rawPhoto.includes('images.unsplash.com') || rawPhoto.includes('IMG-2026')
-              ? '/assets/aistudio/image_1f70a9d9.png'
+            rawPhoto.includes('images.unsplash.com') ||
+            rawPhoto.includes('IMG-2026') ||
+            rawPhoto.includes('image_1f70a9d9')
+              ? '/assets/aistudio/explore_mod7_moz_moda.jpg'
               : rawPhoto;
           const rawPhotos = Array.isArray(data.photos)
             ? (data.photos as string[]).map((url) => {
-                const u = String(url);
-                return u.includes('images.unsplash.com') || u.includes('IMG-2026')
-                  ? '/assets/aistudio/image_1f70a9d9.png'
+                const u = String(url).replace('/src/assets/images/', '/assets/images/');
+                return u.includes('images.unsplash.com') ||
+                  u.includes('IMG-2026') ||
+                  u.includes('image_1f70a9d9')
+                  ? '/assets/aistudio/explore_mod7_moz_moda.jpg'
                   : u;
               })
             : [safePhoto];
@@ -846,7 +850,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
       viewsCount: (product.viewsCount || 0) + 1,
     });
     setFullscreenPhotoIndex(0);
-    setShowMiniDetail(false);
+    setShowMiniDetail(true);
     setShowBuyModal(false);
     setSelectedVariant(product.variants?.[0] || '');
   };
@@ -1058,7 +1062,10 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
       id: managedStore.id,
       name: storeNameInput.trim(),
       category: storeCategoryInput,
-      logo: storeLogoUrl || managedStore.logo || '/assets/aistudio/image_1f70a9d9.png',
+      logo:
+        storeLogoUrl ||
+        managedStore.logo ||
+        '/assets/aistudio/explore_mod7_moz_moda.jpg',
       province: storeProvinceInput,
       city: storeCityInput.trim() || 'Centro',
       neighborhood: storeNeighborhoodInput.trim() || 'Centro',
@@ -1316,185 +1323,229 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
       <div
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className="fixed inset-0 z-50 w-screen h-screen h-[100dvh] bg-neutral-950 flex items-center justify-center overflow-hidden select-none"
+        className="fixed inset-0 z-[120] bg-neutral-950 flex flex-col overflow-hidden select-none"
       >
-        {/* Fotografia dominante em Tela Cheia com object-fit: contain */}
-        <img
-          src={currentPhotoUrl}
-          alt={fullscreenProduct.title}
-          referrerPolicy="no-referrer"
-          onClick={() => setShowMiniDetail((prev) => !prev)}
-          onError={(e) => {
-            const target = e.currentTarget;
-            if (target.src !== '/assets/aistudio/image_1f70a9d9.png') {
-              target.src = '/assets/aistudio/image_1f70a9d9.png';
-            }
-          }}
-          className="w-full h-full object-contain cursor-pointer transition-opacity duration-200"
-        />
+        {/* TOP STAGE: Fotografia em Tela Cheia ajustada ao viewport visível */}
+        <div className="relative flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden bg-neutral-950">
+          <img
+            src={currentPhotoUrl}
+            alt={fullscreenProduct.title}
+            referrerPolicy="no-referrer"
+            onClick={() => setShowMiniDetail((prev) => !prev)}
+            onError={(e) => {
+              const target = e.currentTarget;
+              if (target.src !== '/assets/aistudio/explore_mod7_moz_moda.jpg') {
+                target.src = '/assets/aistudio/explore_mod7_moz_moda.jpg';
+              }
+            }}
+            className="w-full h-full object-contain cursor-pointer transition-opacity duration-200"
+          />
 
-        {/* Elemento Permanente 1: Botão Voltar (regressa ao catálogo na posição anterior) */}
-        <button
-          type="button"
-          onClick={() => {
-            setFullscreenProduct(null);
-            setShowMiniDetail(false);
-            setShowBuyModal(false);
-          }}
-          aria-label="Voltar ao catálogo"
-          className="absolute top-4 left-4 z-30 h-11 px-4 rounded-full bg-black/55 hover:bg-black/80 backdrop-blur-md text-white text-xs sm:text-sm font-bold flex items-center gap-2 border border-white/15 transition-colors cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Voltar</span>
-        </button>
+          {/* Elemento Permanente 1: Botão Voltar (regressa ao catálogo na posição anterior) */}
+          <button
+            type="button"
+            onClick={() => {
+              setFullscreenProduct(null);
+              setShowMiniDetail(false);
+              setShowBuyModal(false);
+            }}
+            aria-label="Voltar ao catálogo"
+            className="absolute top-3 left-3 z-30 h-10 px-3.5 rounded-full bg-black/65 hover:bg-black/85 backdrop-blur-md text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 border border-white/20 transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Voltar</span>
+          </button>
 
-        {/* Elemento Permanente 2: Indicador de Fotografias (ex.: 1 / 50) */}
-        <div
-          aria-label={`Fotografia ${fullscreenPhotoIndex + 1} de ${totalProductPhotos}`}
-          className="absolute top-4 right-4 z-30 h-11 px-4 rounded-full bg-black/55 backdrop-blur-md text-white font-bold text-xs sm:text-sm flex items-center justify-center border border-white/15 tabular-nums"
-        >
-          {fullscreenPhotoIndex + 1} / {totalProductPhotos}
+          {/* Elemento Permanente 2: Indicador de Fotografias (ex.: 1 / 50) */}
+          <div
+            aria-label={`Fotografia ${fullscreenPhotoIndex + 1} de ${totalProductPhotos}`}
+            className="absolute top-3 right-3 z-30 h-10 px-3.5 rounded-full bg-black/65 backdrop-blur-md text-white font-bold text-xs sm:text-sm flex items-center justify-center border border-white/20 tabular-nums"
+          >
+            {fullscreenPhotoIndex + 1} / {totalProductPhotos}
+          </div>
+
+          {/* Elemento Permanente 3: Setas Discretas para Navegar entre Fotografias */}
+          {totalProductPhotos > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setFullscreenPhotoIndex(
+                    (prev) =>
+                      ((prev - 1) % totalProductPhotos + totalProductPhotos) %
+                      totalProductPhotos
+                  );
+                }}
+                aria-label="Fotografia anterior"
+                className="absolute left-2.5 sm:left-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-black/45 hover:bg-black/75 backdrop-blur-xs text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setFullscreenPhotoIndex((prev) => (prev + 1) % totalProductPhotos);
+                }}
+                aria-label="Próxima fotografia"
+                className="absolute right-2.5 sm:right-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-black/45 hover:bg-black/75 backdrop-blur-xs text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </>
+          )}
+
+          {/* Elemento Permanente 4: Barra Flutuante quando o Mini Detalhe está recolhido */}
+          {!showMiniDetail && (
+            <div className="absolute bottom-3 inset-x-3 z-30 flex items-center justify-between gap-2 max-w-md mx-auto">
+              <div className="px-3.5 py-2 rounded-xl bg-black/75 backdrop-blur-md border border-white/20 text-white font-black text-base sm:text-lg tabular-nums shadow-lg">
+                {fullscreenProduct.formattedPrice}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowMiniDetail(true)}
+                  aria-label="Ver detalhes do produto"
+                  className="h-10 px-3 rounded-xl bg-white/20 hover:bg-white/30 backdrop-blur-md text-white font-bold text-xs flex items-center gap-1.5 border border-white/25 cursor-pointer"
+                >
+                  <Info className="w-3.5 h-3.5" />
+                  <span>Detalhes</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowBuyModal(true)}
+                  aria-label="Comprar produto"
+                  className="h-10 px-4 rounded-xl bg-[#FF6B00] hover:bg-[#e66000] text-white font-extrabold text-xs sm:text-sm flex items-center gap-1.5 shadow-lg transition-colors cursor-pointer"
+                >
+                  <ShoppingBag className="w-4 h-4" />
+                  <span>Comprar</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Elemento Permanente 3: Setas Discretas para Navegar entre Fotografias */}
-        {totalProductPhotos > 1 && (
-          <>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setFullscreenPhotoIndex(
-                  (prev) => ((prev - 1) % totalProductPhotos + totalProductPhotos) % totalProductPhotos
-                );
-              }}
-              aria-label="Fotografia anterior"
-              className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 z-30 w-11 h-11 rounded-full bg-black/40 hover:bg-black/70 backdrop-blur-xs text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
-            >
-              <ChevronLeft className="w-6 h-6" />
-            </button>
-
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setFullscreenPhotoIndex((prev) => (prev + 1) % totalProductPhotos);
-              }}
-              aria-label="Próxima fotografia"
-              className="absolute right-3 sm:right-5 top-1/2 -translate-y-1/2 z-30 w-11 h-11 rounded-full bg-black/40 hover:bg-black/70 backdrop-blur-xs text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
-            >
-              <ChevronRight className="w-6 h-6" />
-            </button>
-          </>
-        )}
-
-        {/* Elemento Permanente 4: Preço do Produto + Controlo Discreto para Mini Detalhe */}
-        {!showMiniDetail && (
-          <div className="absolute bottom-6 inset-x-4 z-30 flex items-center justify-between max-w-md mx-auto pointer-events-none">
-            <div className="px-4 py-2.5 rounded-2xl bg-black/65 backdrop-blur-md border border-white/15 text-white font-black text-lg sm:text-xl tabular-nums shadow-lg pointer-events-auto">
-              {fullscreenProduct.formattedPrice}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowMiniDetail(true)}
-              aria-label="Ver detalhes e comprar"
-              className="h-11 px-4 rounded-2xl bg-[#FF6B00] hover:bg-[#e66000] text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition-colors cursor-pointer pointer-events-auto"
-            >
-              <Info className="w-4 h-4" />
-              <span>Detalhes / Comprar</span>
-            </button>
-          </div>
-        )}
-
-        {/* SECÇÃO 9: MINI DETALHE DO PRODUTO (Bottom Sheet Discreto) */}
+        {/* SECÇÃO 9: MINI DETALHE DO PRODUTO (Bottom Sheet Responsivo ajustado ao Viewport Mobile) */}
         {showMiniDetail && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="absolute inset-x-0 bottom-0 z-40 max-w-lg mx-auto bg-white/95 backdrop-blur-md text-slate-900 rounded-t-3xl shadow-2xl border-t border-slate-200 p-4 sm:p-5 space-y-3.5 animate-in slide-in-from-bottom duration-200"
+            className="shrink-0 w-full max-w-lg mx-auto bg-white text-slate-900 rounded-t-3xl shadow-2xl border-t border-slate-200 flex flex-col max-h-[58%] overflow-hidden z-40"
           >
-            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto -mt-1" />
+            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mt-2 shrink-0" />
 
-            <div className="flex items-start justify-between gap-3">
+            {/* Linha 1: Título, Disponibilidade/SKU, Preço e Fechar */}
+            <div className="shrink-0 px-4 pt-2 pb-1.5 flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <h2 className="text-base sm:text-lg font-extrabold text-[#0A2F5A] leading-snug">
+                <h2 className="text-sm sm:text-base font-extrabold text-[#0A2F5A] leading-tight truncate">
                   {fullscreenProduct.title}
                 </h2>
-                <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500">
-                  <span>{fullscreenProduct.availability}</span>
+                <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-500">
+                  <span className="font-semibold text-emerald-700">
+                    {fullscreenProduct.availability}
+                  </span>
                   <span>·</span>
                   <span className="font-mono">{fullscreenProduct.sku}</span>
                 </div>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <span className="text-lg sm:text-xl font-black text-[#FF6B00] tabular-nums">
+                <span className="text-base sm:text-lg font-black text-[#FF6B00] tabular-nums">
                   {fullscreenProduct.formattedPrice}
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowMiniDetail(false)}
                   aria-label="Fechar detalhe"
-                  className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
+                  className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            {fullscreenProduct.description && (
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                {fullscreenProduct.description}
-              </p>
-            )}
-
-            {/* Tamanhos ou Variantes, quando aplicável */}
-            {fullscreenProduct.variants && fullscreenProduct.variants.length > 0 && (
-              <div className="space-y-1.5">
-                <span className="block text-xs font-bold text-slate-700">
-                  Tamanhos / Variantes:
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {fullscreenProduct.variants.map((variant) => {
-                    const active = selectedVariant === variant;
-                    return (
-                      <button
-                        key={variant}
-                        type="button"
-                        onClick={() => setSelectedVariant(variant)}
-                        className={`h-8 px-3 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-[#0A2F5A] text-white border-[#0A2F5A]'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        {variant}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Botão Comprar + Alerta de Segurança (SOS) */}
-            <div className="pt-1 flex items-center gap-2">
+            {/* Linha 2 (SEMPRE VISÍVEL NO VIEWPORT): Botão Comprar + WhatsApp + Ligar + SOS */}
+            <div className="shrink-0 px-4 py-1.5 flex items-center gap-1.5 border-b border-slate-100">
               <button
                 type="button"
                 onClick={() => setShowBuyModal(true)}
-                className="flex-1 h-12 rounded-xl bg-[#FF6B00] hover:bg-[#e66000] text-white font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer"
+                className="flex-1 h-10 sm:h-11 px-3 rounded-xl bg-[#FF6B00] hover:bg-[#e66000] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md transition-colors cursor-pointer"
               >
-                <ShoppingBag className="w-4 h-4" />
+                <ShoppingBag className="w-4 h-4 shrink-0" />
                 <span>Comprar</span>
               </button>
+
+              {hasValidWhatsapp && (
+                <button
+                  type="button"
+                  onClick={() => handleBuyViaWhatsApp(fullscreenProduct)}
+                  className="h-10 sm:h-11 px-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs flex items-center justify-center gap-1 shadow-xs transition-colors cursor-pointer shrink-0"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>WhatsApp</span>
+                </button>
+              )}
+
+              {hasValidPhone && (
+                <button
+                  type="button"
+                  onClick={() => handleBuyViaCall(fullscreenProduct)}
+                  className="h-10 sm:h-11 px-2.5 rounded-xl bg-[#0A2F5A] hover:bg-[#0d3b70] text-white font-extrabold text-xs flex items-center justify-center gap-1 shadow-xs transition-colors cursor-pointer shrink-0"
+                >
+                  <Phone className="w-3.5 h-3.5 shrink-0" />
+                  <span>Ligar</span>
+                </button>
+              )}
 
               <button
                 type="button"
                 onClick={() => handleShareProductSos(fullscreenProduct)}
                 title="Partilhar dados da loja e produto com um familiar (Alerta de Segurança)"
-                className="h-12 px-3.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-[#0A2F5A] font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                className="h-10 sm:h-11 px-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-[#0A2F5A] font-extrabold text-xs flex items-center justify-center gap-1 transition-colors cursor-pointer shrink-0"
               >
-                <Share2 className="w-4 h-4 text-[#FF6B00]" />
+                <Share2 className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
                 <span>SOS</span>
               </button>
+            </div>
+
+            {/* Linha 3: Descrição curta e Tamanhos / Variantes com scroll interno seguro */}
+            <div className="overflow-y-auto min-h-0 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2">
+              {fullscreenProduct.description && (
+                <p className="text-xs text-slate-600 leading-snug line-clamp-2">
+                  {fullscreenProduct.description}
+                </p>
+              )}
+
+              {/* Tamanhos ou Variantes, quando aplicável */}
+              {fullscreenProduct.variants && fullscreenProduct.variants.length > 0 && (
+                <div className="space-y-1">
+                  <span className="block text-[11px] font-bold text-slate-700">
+                    Tamanhos / Variantes:
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {fullscreenProduct.variants.map((variant) => {
+                      const active = selectedVariant === variant;
+                      return (
+                        <button
+                          key={variant}
+                          type="button"
+                          onClick={() => setSelectedVariant(variant)}
+                          className={`h-7 px-2.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#0A2F5A] text-white border-[#0A2F5A]'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {variant}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1767,25 +1818,39 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
                       referrerPolicy="no-referrer"
                       onError={(e) => {
                         const target = e.currentTarget;
-                        if (target.src !== '/assets/aistudio/image_1f70a9d9.png') {
-                          target.src = '/assets/aistudio/image_1f70a9d9.png';
+                        if (target.src !== '/assets/aistudio/explore_mod7_moz_moda.jpg') {
+                          target.src = '/assets/aistudio/explore_mod7_moz_moda.jpg';
                         }
                       }}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
                   </div>
-                  <div className="p-2.5 flex flex-col justify-between gap-1">
-                    <h3 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                      {product.title}
-                    </h3>
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs sm:text-sm font-black text-[#FF6B00] tabular-nums">
-                        {product.formattedPrice}
-                      </span>
-                      <span className="text-[10px] text-slate-500 truncate">
-                        {product.boutiqueName}
-                      </span>
+                  <div className="p-2.5 flex flex-col justify-between gap-1.5 flex-1">
+                    <div>
+                      <h3 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                        {product.title}
+                      </h3>
+                      <div className="flex items-center justify-between gap-1 mt-0.5">
+                        <span className="text-xs sm:text-sm font-black text-[#FF6B00] tabular-nums">
+                          {product.formattedPrice}
+                        </span>
+                        <span className="text-[10px] text-slate-500 truncate">
+                          {product.boutiqueName}
+                        </span>
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenFullscreenProduct(product);
+                        setShowBuyModal(true);
+                      }}
+                      className="w-full h-8 rounded-lg bg-[#FF6B00] hover:bg-[#e66000] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                    >
+                      <ShoppingBag className="w-3.5 h-3.5" />
+                      <span>Comprar</span>
+                    </button>
                   </div>
                 </div>
               ))}
@@ -1930,8 +1995,8 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
                       referrerPolicy="no-referrer"
                       onError={(e) => {
                         const target = e.currentTarget;
-                        if (target.src !== '/assets/aistudio/image_1f70a9d9.png') {
-                          target.src = '/assets/aistudio/image_1f70a9d9.png';
+                        if (target.src !== '/assets/aistudio/explore_mod7_moz_moda.jpg') {
+                          target.src = '/assets/aistudio/explore_mod7_moz_moda.jpg';
                         }
                       }}
                       className="w-16 h-16 rounded-xl object-cover bg-slate-100 border border-slate-200 shrink-0"
@@ -1993,8 +2058,8 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
                 referrerPolicy="no-referrer"
                 onError={(e) => {
                   const target = e.currentTarget;
-                  if (target.src !== '/assets/aistudio/image_1f70a9d9.png') {
-                    target.src = '/assets/aistudio/image_1f70a9d9.png';
+                  if (target.src !== '/assets/aistudio/explore_mod7_moz_moda.jpg') {
+                    target.src = '/assets/aistudio/explore_mod7_moz_moda.jpg';
                   }
                 }}
                 className="w-16 h-16 rounded-2xl object-cover border border-slate-200 shrink-0"
@@ -2089,30 +2154,45 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
                         onError={(e) => {
                           const target = e.currentTarget;
                           if (
-                            target.src !== '/assets/aistudio/image_1f70a9d9.png'
+                            target.src !== '/assets/aistudio/explore_mod7_moz_moda.jpg'
                           ) {
-                            target.src = '/assets/aistudio/image_1f70a9d9.png';
+                            target.src = '/assets/aistudio/explore_mod7_moz_moda.jpg';
                           }
                         }}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       />
                     </div>
 
-                    {/* Nome Curto, Preço e Indicador de Disponibilidade */}
-                    <div className="p-3 flex flex-col justify-between gap-1">
-                      <h4 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                        {product.title}
-                      </h4>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-black text-[#FF6B00] tabular-nums">
-                          {product.formattedPrice}
-                        </span>
-                        {product.availability !== 'Disponível' && (
-                          <span className="text-[10.5px] text-slate-500 truncate">
-                            {product.availability}
+                    {/* Nome Curto, Preço, Disponibilidade e Botão Comprar */}
+                    <div className="p-3 flex flex-col justify-between gap-2 flex-1">
+                      <div>
+                        <h4 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                          {product.title}
+                        </h4>
+                        <div className="flex items-center justify-between gap-2 mt-0.5">
+                          <span className="text-sm font-black text-[#FF6B00] tabular-nums">
+                            {product.formattedPrice}
                           </span>
-                        )}
+                          {product.availability !== 'Disponível' && (
+                            <span className="text-[10.5px] text-slate-500 truncate">
+                              {product.availability}
+                            </span>
+                          )}
+                        </div>
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenFullscreenProduct(product);
+                          setShowBuyModal(true);
+                        }}
+                        className="w-full h-8 rounded-lg bg-[#FF6B00] hover:bg-[#e66000] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5" />
+                        <span>Comprar</span>
+                      </button>
                     </div>
                   </div>
                 ))}
