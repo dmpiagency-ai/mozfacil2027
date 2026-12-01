@@ -349,7 +349,7 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
       editingProfileId: null,
     };
   }
-  if (pathname === '/moz-moda' || pathname === '/compras') {
+  if (pathname === '/moz-moda' || pathname === '/compras' || pathname === '/lojas') {
     return {
       view: 'moz_moda',
       moduleId: 'shopping_opportunities',

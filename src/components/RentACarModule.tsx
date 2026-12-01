@@ -12,6 +12,7 @@ import {
   Camera,
   Upload,
   Phone,
+  Share2,
 } from 'lucide-react';
 import {
   collection,
@@ -31,6 +32,7 @@ import {
   useSmartResearcherGps,
 } from '../utils/geoDistance';
 import {
+  buildSafetyShareUrl,
   compressImageDataUrl,
   generateSafetyCode,
   validateMozambiqueBiNumber,
@@ -1597,21 +1599,37 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                     </div>
                   )}
 
-                  {/* Área Inferior do Card: Modelo, Localização, Distância em km e Acção */}
+                  {/* Área Inferior do Card Organizada em 3 Linhas Limpas (Sem sobreposição de textos) */}
                   <div
                     onClick={() => handleOpenVehicleDetail(car)}
-                    className="p-4 sm:p-5 flex items-center justify-between gap-3 cursor-pointer"
+                    className="p-4 sm:p-5 flex flex-col gap-3 cursor-pointer flex-1 justify-between"
                   >
-                    <div className="min-w-0">
-                      <h3 className="font-bold text-neutral-900 text-lg leading-tight truncate">
-                        {car.model}
-                      </h3>
-                      <p className="text-xs text-neutral-500 truncate mt-0.5">
-                        {car.neighborhood}, {car.city} · {car.transmission} · {car.seats} lug.
-                      </p>
-                      <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                    {/* Linha 1: Modelo e Especificações + Preço Diário */}
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <h3 className="font-extrabold text-neutral-900 text-base sm:text-lg leading-snug truncate">
+                          {car.model}
+                        </h3>
+                        <p className="text-xs text-neutral-500 truncate mt-0.5">
+                          {car.neighborhood}, {car.city} · {car.transmission} · {car.seats} lug.
+                        </p>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <span className="font-black text-base sm:text-lg text-neutral-900 tabular-nums whitespace-nowrap">
+                          {car.ratePerDay.toLocaleString('pt-MZ')} MT
+                        </span>
+                        <span className="text-[11px] text-neutral-400 block">
+                          / dia
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Linha 2: Distância GPS, Rota e Partilhar Viatura (SOS) */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-neutral-100">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span
-                          className={`inline-flex items-center gap-1 text-[11px] font-extrabold px-2 py-0.5 rounded-lg ${
+                          className={`inline-flex items-center gap-1 text-[11px] font-extrabold px-2.5 py-1 rounded-lg whitespace-nowrap ${
                             researcherOrigin.isLiveGps
                               ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                               : 'bg-neutral-100 text-neutral-700 border border-neutral-200/80'
@@ -1626,6 +1644,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                             )}
                           </span>
                         </span>
+
                         <a
                           href={buildDirectionsUrl(researcherOrigin, {
                             lat: car.lat ?? -25.9685,
@@ -1634,28 +1653,41 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                           target="_blank"
                           rel="noopener noreferrer"
                           onClick={(e) => e.stopPropagation()}
-                          className="text-[11px] font-bold text-orange-700 hover:underline"
+                          className="text-xs font-extrabold text-orange-700 hover:underline whitespace-nowrap"
                         >
                           Rota
                         </a>
                       </div>
+
+                      <a
+                        href={buildSafetyShareUrl({
+                          moduleName: 'Rent-a-Car & Viaturas',
+                          subjectName: `${car.ownerName} (${car.model})`,
+                          details: [
+                            `Matrícula: ${car.plateNumber}`,
+                            `Marca/Modelo: ${car.brand} / ${car.model}`,
+                            `Contacto do motorista/proprietário: ${car.phone}`,
+                          ],
+                          location: `${car.neighborhood} / ${car.city}, ${car.province} (${car.province})`,
+                        })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        title="Partilhar dados da viatura com um familiar (Alerta de Segurança)"
+                        className="inline-flex items-center gap-1 text-[11px] font-extrabold text-neutral-900 hover:text-orange-600 whitespace-nowrap"
+                      >
+                        <Share2 className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                        <span>Partilhar Viatura (SOS)</span>
+                      </a>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <div className="text-right mr-1">
-                        <span className="font-black text-base text-neutral-900">
-                          {car.ratePerDay.toLocaleString('pt-MZ')} MT
-                        </span>
-                        <span className="text-[11px] text-neutral-400 block">
-                          / dia
-                        </span>
-                      </div>
-
+                    {/* Linha 3: Botões de Contacto (Ligar + WhatsApp) */}
+                    <div className="grid grid-cols-2 gap-2.5 pt-0.5">
                       <button
                         type="button"
                         onClick={(e) => initiateRentalContact(car, 'call', e)}
                         title={`Ligar (${car.phone})`}
-                        className="h-10 px-3.5 rounded-2xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                        className="h-10 px-3.5 rounded-2xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
                       >
                         <Phone className="w-3.5 h-3.5 text-orange-600 shrink-0" />
                         <span>Ligar</span>
@@ -1664,7 +1696,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                       <button
                         type="button"
                         onClick={(e) => initiateRentalContact(car, 'whatsapp', e)}
-                        className="h-10 px-4 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold flex items-center justify-center transition cursor-pointer"
+                        className="h-10 px-4 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-extrabold flex items-center justify-center transition cursor-pointer shadow-xs"
                       >
                         WhatsApp
                       </button>
@@ -1837,6 +1869,26 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                 >
                   <Navigation className="w-3.5 h-3.5 text-orange-600" />
                   <span>Rota GPS</span>
+                </a>
+
+                <a
+                  href={buildSafetyShareUrl({
+                    moduleName: 'Rent-a-Car & Viaturas',
+                    subjectName: `${activeVehicle.ownerName} (${activeVehicle.model})`,
+                    details: [
+                      `Matrícula: ${activeVehicle.plateNumber}`,
+                      `Marca/Modelo: ${activeVehicle.brand} / ${activeVehicle.model}`,
+                      `Contacto do motorista/proprietário: ${activeVehicle.phone}`,
+                    ],
+                    location: `${activeVehicle.neighborhood} / ${activeVehicle.city}, ${activeVehicle.province} (${activeVehicle.province})`,
+                  })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Partilhar dados da viatura com um familiar (Alerta de Segurança)"
+                  className="h-12 px-4 rounded-2xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-neutral-900 font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                >
+                  <Share2 className="w-3.5 h-3.5 text-orange-600" />
+                  <span>Partilhar (SOS)</span>
                 </a>
 
                 <button

@@ -2,30 +2,38 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
-  Maximize2,
-  Minimize2,
   Phone,
   MessageCircle,
   Plus,
   X,
   ArrowLeft,
-  ArrowRight,
   CheckCircle2,
   MapPin,
   Store,
   Image as ImageIcon,
   Camera,
-  User,
   Tag,
   ShieldCheck,
   Navigation,
-  Clock,
-  Calendar,
   Shirt,
-  Users,
   Video,
-  FileText,
   Upload,
+  Search,
+  Smartphone,
+  Sparkles,
+  UtensilsCrossed,
+  Sofa,
+  Watch,
+  Car,
+  HardHat,
+  ShoppingBag,
+  Footprints,
+  Info,
+  Edit3,
+  Trash2,
+  Eye,
+  SlidersHorizontal,
+  Share2,
 } from 'lucide-react';
 import {
   collection,
@@ -43,45 +51,79 @@ import {
 } from '../data/mozambiqueLocations';
 import { TermsAndPrivacyConsent } from './TermsAndPrivacyConsent';
 import {
-  buildGpsNavigationUrl,
+  buildSafetyShareUrl,
   calculateDistanceMeters,
   compressImageDataUrl,
   formatApproximateDistance,
   generateOtpCode,
   generateSafetyCode,
-  getDefaultProvinceCoordinates,
   parseGpsCoordinates,
   validateMozambiqueBiNumber,
   validateMozambiquePhone,
-  verifyIdentityPhoto,
   verifyRealAssetPhoto,
 } from '../utils/moduleSecurityVerification';
 
+export type StoreCategoryId =
+  | 'Moda e Vestuário'
+  | 'Calçado'
+  | 'Electrónica'
+  | 'Beleza e Cosméticos'
+  | 'Alimentação'
+  | 'Mobiliário'
+  | 'Acessórios'
+  | 'Automóveis e Peças'
+  | 'Construção e Materiais'
+  | 'Outros Comércios';
+
+export type ProductAvailability =
+  | 'Disponível'
+  | 'Por Encomenda'
+  | 'Últimas Unidades'
+  | 'Esgotado';
+
+export interface MozStoreProfile {
+  id: string;
+  name: string;
+  category: StoreCategoryId;
+  logo: string;
+  province: string;
+  city: string;
+  neighborhood: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  phone: string;
+  whatsapp: string;
+  verified: boolean;
+  verificationCode?: string;
+}
+
 export interface MozModaItem {
   id: string;
+  sku: string;
+  storeId: string;
   title: string;
   priceMzn: number;
   formattedPrice: string;
   boutiqueName: string;
-  fullName?: string;
-  activityType?: string;
-  category: string;
-  targetAudience?: string;
+  category: StoreCategoryId;
   province: string;
   district?: string;
   neighborhood: string;
+  address?: string;
+  latitude?: number;
+  longitude?: number;
   gpsLocation?: string;
-  openingTime?: string;
-  closingTime?: string;
-  workingDays?: string[];
-  nuit?: string;
   phone: string;
   whatsapp: string;
-  profilePhoto?: string;
   photo: string;
   photos: string[];
   videoUrl?: string;
   description?: string;
+  availability: ProductAvailability;
+  variants?: string[];
+  photoLimit: number;
+  viewsCount: number;
   verified?: boolean;
   verificationCode?: string;
 }
@@ -90,343 +132,591 @@ interface MozModaModuleProps {
   onBackToExplore?: () => void;
 }
 
-const MOZ_MODA_ACTIVITY_TYPES = [
-  'Boutique / Loja de Roupa',
-  'Atelier de Costura & Alfaiataria',
-  'Estilista / Designer de Moda',
-  'Modista / Confeção de Capulana',
-  'Loja de Calçados & Acessórios',
-  'Moda Noiva & Cerimónia',
+interface CategoryDefinition {
+  id: StoreCategoryId;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const STORE_CATEGORIES: CategoryDefinition[] = [
+  { id: 'Moda e Vestuário', label: 'Moda e Vestuário', icon: Shirt },
+  { id: 'Calçado', label: 'Calçado', icon: Footprints },
+  { id: 'Electrónica', label: 'Electrónica', icon: Smartphone },
+  { id: 'Beleza e Cosméticos', label: 'Beleza e Cosméticos', icon: Sparkles },
+  { id: 'Alimentação', label: 'Alimentação', icon: UtensilsCrossed },
+  { id: 'Mobiliário', label: 'Mobiliário', icon: Sofa },
+  { id: 'Acessórios', label: 'Acessórios', icon: Watch },
+  { id: 'Automóveis e Peças', label: 'Automóveis e Peças', icon: Car },
+  { id: 'Construção e Materiais', label: 'Construção e Materiais', icon: HardHat },
+  { id: 'Outros Comércios', label: 'Outros Comércios', icon: ShoppingBag },
 ];
 
-const MOZ_MODA_SPECIALTIES = [
-  'Vestidos & Capulana Moderna',
-  'Alfaiataria & Fatos Executivos',
-  'Moda Gala, Noiva & Cerimónia',
-  'Moda Masculina & Unissexo',
-  'Calçados, Malas & Acessórios',
-  'Moda Infantil & Escolar',
+const AVAILABILITY_OPTIONS: ProductAvailability[] = [
+  'Disponível',
+  'Últimas Unidades',
+  'Por Encomenda',
+  'Esgotado',
 ];
 
-const MOZ_MODA_TARGET_AUDIENCES = [
-  'Todos os Públicos (Homem, Mulher e Criança)',
-  'Moda Feminina',
-  'Moda Masculina',
-  'Casamentos, Noivas & Eventos',
-  'Infantil & Juvenil',
-  'Corporativo & Uniformes',
+export function formatPriceMznLabel(amount: number): string {
+  const safe = Number.isFinite(amount) && amount > 0 ? Math.round(amount) : 2500;
+  return `${safe.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.')} MT`;
+}
+
+const INITIAL_STORES: MozStoreProfile[] = [
+  {
+    id: 'store-capulana-real',
+    name: 'Atelier Capulana Real',
+    category: 'Moda e Vestuário',
+    logo: '/assets/aistudio/image_1f70a9d9.png',
+    province: 'Maputo Cidade',
+    city: 'KaMpfumo',
+    neighborhood: 'Polana Cimento',
+    address: 'Av. Julius Nyerere, nº 1420',
+    latitude: -25.9642,
+    longitude: 32.5908,
+    phone: '+258 84 520 1900',
+    whatsapp: '258845201900',
+    verified: true,
+    verificationCode: 'MOD-MZ-1042',
+  },
+  {
+    id: 'store-moz-fashion',
+    name: 'Moz Fashion & Calçado',
+    category: 'Calçado',
+    logo: '/src/assets/images/calcado_couro_artesanal_1796140135409.jpg',
+    province: 'Maputo Cidade',
+    city: 'KaMpfumo',
+    neighborhood: 'Sommerschield',
+    address: 'Rua de Kassuende, nº 218',
+    latitude: -25.9532,
+    longitude: 32.5945,
+    phone: '+258 84 615 4422',
+    whatsapp: '258846154422',
+    verified: true,
+    verificationCode: 'MOD-MZ-2081',
+  },
+  {
+    id: 'store-indico-tech',
+    name: 'Índico Electrónica & Mobile',
+    category: 'Electrónica',
+    logo: '/src/assets/images/smartphone_5g_indico_1796140137505.jpg',
+    province: 'Maputo Cidade',
+    city: 'KaMpfumo',
+    neighborhood: 'Baixa',
+    address: 'Av. 25 de Setembro, nº 890',
+    latitude: -25.9715,
+    longitude: 32.5695,
+    phone: '+258 84 730 9110',
+    whatsapp: '258847309110',
+    verified: true,
+    verificationCode: 'MOD-MZ-3190',
+  },
+  {
+    id: 'store-beira-elegance',
+    name: 'Beira Beleza & Cosméticos',
+    category: 'Beleza e Cosméticos',
+    logo: '/src/assets/images/kit_beleza_cosmeticos_1796140139944.jpg',
+    province: 'Sofala',
+    city: 'Beira',
+    neighborhood: 'Ponta Gêa',
+    address: 'Av. Samora Machel, nº 340',
+    latitude: -19.8392,
+    longitude: 34.8415,
+    phone: '+258 84 890 3311',
+    whatsapp: '258848903311',
+    verified: true,
+    verificationCode: 'MOD-MZ-4112',
+  },
+  {
+    id: 'store-matola-casa',
+    name: 'Matola Design & Mobiliário',
+    category: 'Mobiliário',
+    logo: '/src/assets/images/poltrona_madeira_umbila_1796140138319.jpg',
+    province: 'Maputo Província',
+    city: 'Matola',
+    neighborhood: 'Matola A',
+    address: 'EN4, Rotunda da Matola, Loja 12',
+    latitude: -25.9645,
+    longitude: 32.4635,
+    phone: '+258 84 912 7788',
+    whatsapp: '258849127788',
+    verified: true,
+    verificationCode: 'MOD-MZ-5029',
+  },
+  {
+    id: 'store-nampula-acessorios',
+    name: 'Nampula Ouro & Acessórios',
+    category: 'Acessórios',
+    logo: '/src/assets/images/mala_acessorios_afro_1796140140660.jpg',
+    province: 'Nampula',
+    city: 'Nampula',
+    neighborhood: 'Central',
+    address: 'Av. Eduardo Mondlane, nº 512',
+    latitude: -15.1158,
+    longitude: 39.2682,
+    phone: '+258 84 640 2219',
+    whatsapp: '258846402219',
+    verified: true,
+    verificationCode: 'MOD-MZ-6184',
+  },
 ];
 
-const WEEK_DAYS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'] as const;
-
-const TIME_OPTIONS = [
-  '06:00',
-  '07:00',
-  '07:30',
-  '08:00',
-  '08:30',
-  '09:00',
-  '10:00',
-  '12:00',
-  '16:00',
-  '17:00',
-  '17:30',
-  '18:00',
-  '18:30',
-  '19:00',
-  '20:00',
-  '21:00',
-  '22:00',
-];
-
-const INITIAL_MOZ_MODA_ITEMS: MozModaItem[] = [
+const INITIAL_PRODUCTS: MozModaItem[] = [
   {
     id: 'moda-1',
-    title: 'Vestido Africano Moderno',
+    sku: 'REF-MOD-101',
+    storeId: 'store-capulana-real',
+    title: 'Vestido Africano Moderno Ankara',
     priceMzn: 2500,
     formattedPrice: '2.500 MT',
     boutiqueName: 'Atelier Capulana Real',
-    activityType: 'Modista / Confeção de Capulana',
-    category: 'Vestidos & Capulana Moderna',
-    targetAudience: 'Moda Feminina',
+    category: 'Moda e Vestuário',
     province: 'Maputo Cidade',
     district: 'KaMpfumo',
     neighborhood: 'Polana Cimento',
-    gpsLocation: '-25.9642, 32.5908 (Maputo Cidade)',
-    openingTime: '08:00',
-    closingTime: '18:00',
-    workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
+    address: 'Av. Julius Nyerere, nº 1420',
+    latitude: -25.9642,
+    longitude: 32.5908,
+    gpsLocation: '-25.9642, 32.5908',
     phone: '+258 84 520 1900',
     whatsapp: '258845201900',
     photo: '/assets/aistudio/image_1f70a9d9.png',
     photos: [
       '/assets/aistudio/image_1f70a9d9.png',
-      'https://images.unsplash.com/photo-1584273143981-41c073dfe8f8?auto=format&fit=crop&w=1000&q=85',
-      'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=1000&q=85',
-      'https://images.unsplash.com/photo-1539109136881-3be0616acf4b?auto=format&fit=crop&w=1000&q=85',
-      'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=1000&q=85',
+      '/assets/aistudio/explore_mod7_moz_moda.jpg',
     ],
     description:
-      'Vestido africano moderno em tecido ankara/capulana premium de alta costura, corte cintura marcada e mangas bufantes elegantes.',
+      'Vestido africano moderno em tecido ankara/capulana premium de alta costura, corte cintura marcada e mangas bufantes.',
+    availability: 'Disponível',
+    variants: ['S', 'M', 'L', 'XL'],
+    photoLimit: 50,
+    viewsCount: 142,
+    verified: true,
   },
   {
     id: 'moda-2',
-    title: 'Conjunto Executivo Capulana Ouro',
+    sku: 'REF-MOD-102',
+    storeId: 'store-capulana-real',
+    title: 'Conjunto Executivo Capulana Real',
     priceMzn: 3200,
     formattedPrice: '3.200 MT',
-    boutiqueName: 'Moz Fashion Boutique',
-    activityType: 'Boutique / Loja de Roupa',
-    category: 'Alfaiataria & Fatos Executivos',
-    targetAudience: 'Moda Feminina',
+    boutiqueName: 'Atelier Capulana Real',
+    category: 'Moda e Vestuário',
     province: 'Maputo Cidade',
     district: 'KaMpfumo',
-    neighborhood: 'Sommerschield',
-    gpsLocation: '-25.9532, 32.5945 (Maputo Cidade)',
-    openingTime: '08:00',
-    closingTime: '18:00',
-    workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'],
-    phone: '+258 84 615 4422',
-    whatsapp: '258846154422',
-    photo:
-      'https://images.unsplash.com/photo-1584273143981-41c073dfe8f8?auto=format&fit=crop&w=1000&q=85',
+    neighborhood: 'Polana Cimento',
+    address: 'Av. Julius Nyerere, nº 1420',
+    latitude: -25.9642,
+    longitude: 32.5908,
+    gpsLocation: '-25.9642, 32.5908',
+    phone: '+258 84 520 1900',
+    whatsapp: '258845201900',
+    photo: '/assets/aistudio/explore_mod7_moz_moda.jpg',
     photos: [
-      'https://images.unsplash.com/photo-1584273143981-41c073dfe8f8?auto=format&fit=crop&w=1000&q=85',
+      '/assets/aistudio/explore_mod7_moz_moda.jpg',
       '/assets/aistudio/image_1f70a9d9.png',
     ],
     description:
-      'Conjunto executivo feminino com acabamento artesanal moçambicano ideal para cerimónias, eventos corporativos e galas.',
+      'Conjunto executivo com acabamento artesanal moçambicano ideal para eventos corporativos e cerimónias.',
+    availability: 'Disponível',
+    variants: ['M', 'L', 'XL'],
+    photoLimit: 50,
+    viewsCount: 98,
+    verified: true,
   },
   {
     id: 'moda-3',
-    title: 'Vestido Gala Índico Imperial',
-    priceMzn: 4500,
-    formattedPrice: '4.500 MT',
-    boutiqueName: 'Beira Alta Costura',
-    activityType: 'Estilista / Designer de Moda',
-    category: 'Moda Gala, Noiva & Cerimónia',
-    targetAudience: 'Casamentos, Noivas & Eventos',
-    province: 'Sofala',
-    district: 'Beira',
-    neighborhood: 'Ponta Gêa',
-    gpsLocation: '-19.8392, 34.8415 (Beira)',
-    openingTime: '08:00',
-    closingTime: '18:00',
-    workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
-    phone: '+258 84 730 9110',
-    whatsapp: '258847309110',
-    photo:
-      'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=1000&q=85',
+    sku: 'REF-CAL-201',
+    storeId: 'store-moz-fashion',
+    title: 'Sandálias & Calçado Couro Artesanal',
+    priceMzn: 2900,
+    formattedPrice: '2.900 MT',
+    boutiqueName: 'Moz Fashion & Calçado',
+    category: 'Calçado',
+    province: 'Maputo Cidade',
+    district: 'KaMpfumo',
+    neighborhood: 'Sommerschield',
+    address: 'Rua de Kassuende, nº 218',
+    latitude: -25.9532,
+    longitude: 32.5945,
+    gpsLocation: '-25.9532, 32.5945',
+    phone: '+258 84 615 4422',
+    whatsapp: '258846154422',
+    photo: '/src/assets/images/calcado_couro_artesanal_1796140135409.jpg',
     photos: [
-      'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=1000&q=85',
-      '/assets/aistudio/image_1f70a9d9.png',
+      '/src/assets/images/calcado_couro_artesanal_1796140135409.jpg',
     ],
     description:
-      'Peça exclusiva de gala e casamento desenhada por estilistas moçambicanos com tecidos selecionados.',
+      'Calçado confortável em couro legítimo de alta durabilidade com palmilha anatómica e acabamento artesanal premium.',
+    availability: 'Disponível',
+    variants: ['37', '38', '39', '40', '41', '42'],
+    photoLimit: 50,
+    viewsCount: 76,
+    verified: true,
   },
   {
     id: 'moda-4',
-    title: 'Camisa & Blazer Afro-Contemporâneo',
-    priceMzn: 2800,
-    formattedPrice: '2.800 MT',
-    boutiqueName: 'Nampula Design Studio',
-    activityType: 'Atelier de Costura & Alfaiataria',
-    category: 'Moda Masculina & Unissexo',
-    targetAudience: 'Moda Masculina',
-    province: 'Nampula',
-    district: 'Nampula',
-    neighborhood: 'Central',
-    gpsLocation: '-15.1158, 39.2682 (Nampula)',
-    openingTime: '08:00',
-    closingTime: '18:00',
-    workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'],
-    phone: '+258 84 890 3311',
-    whatsapp: '258848903311',
-    photo:
-      'https://images.unsplash.com/photo-1539109136881-3be0616acf4b?auto=format&fit=crop&w=1000&q=85',
+    sku: 'REF-ELE-301',
+    storeId: 'store-indico-tech',
+    title: 'Smartphone 5G Dual SIM 256GB',
+    priceMzn: 18500,
+    formattedPrice: '18.500 MT',
+    boutiqueName: 'Índico Electrónica & Mobile',
+    category: 'Electrónica',
+    province: 'Maputo Cidade',
+    district: 'KaMpfumo',
+    neighborhood: 'Baixa',
+    address: 'Av. 25 de Setembro, nº 890',
+    latitude: -25.9715,
+    longitude: 32.5695,
+    gpsLocation: '-25.9715, 32.5695',
+    phone: '+258 84 730 9110',
+    whatsapp: '258847309110',
+    photo: '/src/assets/images/smartphone_5g_indico_1796140137505.jpg',
     photos: [
-      'https://images.unsplash.com/photo-1539109136881-3be0616acf4b?auto=format&fit=crop&w=1000&q=85',
-      '/assets/aistudio/image_1f70a9d9.png',
+      '/src/assets/images/smartphone_5g_indico_1796140137505.jpg',
     ],
     description:
-      'Corte moderno com detalhes em padrão africano autêntico, disponível por encomenda e pronta-entrega.',
+      'Smartphone 5G desbloqueado com ecrã AMOLED, câmara dupla de alta resolução, bateria de longa duração e garantia oficial da loja em Maputo.',
+    availability: 'Últimas Unidades',
+    variants: ['128 GB · Preto', '256 GB · Azul'],
+    photoLimit: 50,
+    viewsCount: 215,
+    verified: true,
   },
   {
     id: 'moda-5',
-    title: 'Saia Midi & Top Capulana Sol',
+    sku: 'REF-BEL-401',
+    storeId: 'store-beira-elegance',
+    title: 'Kit Cuidados Naturais & Perfumaria',
     priceMzn: 1950,
     formattedPrice: '1.950 MT',
-    boutiqueName: 'Matola Chic Atelier',
-    activityType: 'Modista / Confeção de Capulana',
-    category: 'Vestidos & Capulana Moderna',
-    targetAudience: 'Todos os Públicos (Homem, Mulher e Criança)',
+    boutiqueName: 'Beira Beleza & Cosméticos',
+    category: 'Beleza e Cosméticos',
+    province: 'Sofala',
+    district: 'Beira',
+    neighborhood: 'Ponta Gêa',
+    address: 'Av. Samora Machel, nº 340',
+    latitude: -19.8392,
+    longitude: 34.8415,
+    gpsLocation: '-19.8392, 34.8415',
+    phone: '+258 84 890 3311',
+    whatsapp: '258848903311',
+    photo: '/src/assets/images/kit_beleza_cosmeticos_1796140139944.jpg',
+    photos: ['/src/assets/images/kit_beleza_cosmeticos_1796140139944.jpg'],
+    description:
+      'Linha completa de hidratação corporal, óleos essenciais botânicos naturais e fragrância de longa duração.',
+    availability: 'Disponível',
+    variants: ['Kit Padrão', 'Kit Completo'],
+    photoLimit: 50,
+    viewsCount: 64,
+    verified: true,
+  },
+  {
+    id: 'moda-6',
+    sku: 'REF-MOB-501',
+    storeId: 'store-matola-casa',
+    title: 'Poltrona & Mesa Madeira Umbila',
+    priceMzn: 14500,
+    formattedPrice: '14.500 MT',
+    boutiqueName: 'Matola Design & Mobiliário',
+    category: 'Mobiliário',
     province: 'Maputo Província',
     district: 'Matola',
     neighborhood: 'Matola A',
-    gpsLocation: '-25.9645, 32.4635 (Matola)',
-    openingTime: '08:00',
-    closingTime: '18:00',
-    workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
+    address: 'EN4, Rotunda da Matola, Loja 12',
+    latitude: -25.9645,
+    longitude: 32.4635,
+    gpsLocation: '-25.9645, 32.4635',
     phone: '+258 84 912 7788',
     whatsapp: '258849127788',
-    photo:
-      'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=1000&q=85',
-    photos: [
-      'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=1000&q=85',
-      '/assets/aistudio/image_1f70a9d9.png',
-    ],
+    photo: '/src/assets/images/poltrona_madeira_umbila_1796140138319.jpg',
+    photos: ['/src/assets/images/poltrona_madeira_umbila_1796140138319.jpg'],
     description:
-      'Modelagem leve e vibrante para o dia a dia e ocasiões especiais em todo o país.',
+      'Mobiliário contemporâneo produzido em madeira nobre moçambicana Umbila com estofos confortáveis e acabamento acetinado.',
+    availability: 'Por Encomenda',
+    variants: ['Madeira Natural', 'Nogueira Escura'],
+    photoLimit: 50,
+    viewsCount: 89,
+    verified: true,
+  },
+  {
+    id: 'moda-7',
+    sku: 'REF-ACE-601',
+    storeId: 'store-nampula-acessorios',
+    title: 'Mala & Conjunto de Acessórios Afro',
+    priceMzn: 2200,
+    formattedPrice: '2.200 MT',
+    boutiqueName: 'Nampula Ouro & Acessórios',
+    category: 'Acessórios',
+    province: 'Nampula',
+    district: 'Nampula',
+    neighborhood: 'Central',
+    address: 'Av. Eduardo Mondlane, nº 512',
+    latitude: -15.1158,
+    longitude: 39.2682,
+    gpsLocation: '-15.1158, 39.2682',
+    phone: '+258 84 640 2219',
+    whatsapp: '258846402219',
+    photo: '/src/assets/images/mala_acessorios_afro_1796140140660.jpg',
+    photos: ['/src/assets/images/mala_acessorios_afro_1796140140660.jpg'],
+    description:
+      'Conjunto de mala estruturada em couro com detalhe capulana e acessórios artesanais dourados feitos à mão.',
+    availability: 'Disponível',
+    variants: ['Único'],
+    photoLimit: 50,
+    viewsCount: 53,
+    verified: true,
   },
 ];
 
-function formatPriceMznLabel(amount: number): string {
-  const safe = Number.isFinite(amount) && amount > 0 ? Math.round(amount) : 2500;
-  return `${safe.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.')} MT`;
+type ModuleScreen =
+  | 'categories'
+  | 'store_list'
+  | 'store_profile'
+  | 'merchant_panel';
+
+type MerchantPanelTab = 'store_info' | 'location_gps' | 'products' | 'analytics';
+
+function normalizeStoreCategory(raw?: string): StoreCategoryId {
+  if (!raw) return 'Moda e Vestuário';
+  const match = STORE_CATEGORIES.find(
+    (c) => c.id.toLowerCase() === raw.trim().toLowerCase()
+  );
+  if (match) return match.id;
+  const lower = raw.toLowerCase();
+  if (lower.includes('calçad') || lower.includes('sapato')) return 'Calçado';
+  if (lower.includes('electr') || lower.includes('celular') || lower.includes('telefone'))
+    return 'Electrónica';
+  if (lower.includes('beleza') || lower.includes('cosm')) return 'Beleza e Cosméticos';
+  if (lower.includes('aliment') || lower.includes('comida')) return 'Alimentação';
+  if (lower.includes('mobil') || lower.includes('móveis')) return 'Mobiliário';
+  if (lower.includes('acessór') || lower.includes('mala') || lower.includes('joia'))
+    return 'Acessórios';
+  if (lower.includes('auto') || lower.includes('peça')) return 'Automóveis e Peças';
+  if (lower.includes('constru') || lower.includes('materi'))
+    return 'Construção e Materiais';
+  return 'Moda e Vestuário';
 }
 
 export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore }) => {
-  const [items, setItems] = useState<MozModaItem[]>(INITIAL_MOZ_MODA_ITEMS);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [activeTab, setActiveTab] = useState<'showcase' | 'register'>('showcase');
-  const [visitingStore, setVisitingStore] = useState<MozModaItem | null>(null);
-  const [visitingStorePhotoIdx, setVisitingStorePhotoIdx] = useState(0);
-  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>({
-    lat: -25.9668,
-    lng: 32.5855,
-  });
-  const [userLocationLabel, setUserLocationLabel] = useState('Maputo Cidade (Centro)');
+  // Navigation hierarchy state:
+  // Categorias -> Lista de lojas -> Perfil da loja (com Catálogo) -> Full Screen -> Mini Detalhe -> Comprar
+  const [screen, setScreen] = useState<ModuleScreen>('categories');
+  const [stores, setStores] = useState<MozStoreProfile[]>(INITIAL_STORES);
+  const [products, setProducts] = useState<MozModaItem[]>(INITIAL_PRODUCTS);
+
+  // Filters & Discovery State
+  const [selectedCategory, setSelectedCategory] = useState<StoreCategoryId | 'all'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [provinceFilter, setProvinceFilter] = useState<string>('all');
+  const [onlyVerifiedFilter, setOnlyVerifiedFilter] = useState<boolean>(false);
+  const [nearMeFilter, setNearMeFilter] = useState<boolean>(false);
+
+  // User Geolocation (Only requested when needed & authorized — never blocks catalog)
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [isLocatingUser, setIsLocatingUser] = useState(false);
+  const [locationNotice, setLocationNotice] = useState<string | null>(null);
 
-  // 18-Field Minimalist Mobile Registration Form State
-  // 1. Foto de Perfil (Obrigatória + Verificação de Pessoa Real)
-  const [profilePhotoUrl, setProfilePhotoUrl] = useState<string>('');
-  const [profilePhotoVerified, setProfilePhotoVerified] = useState(false);
-  const [profilePhotoStatus, setProfilePhotoStatus] = useState<string | null>(null);
-  // 2. Nome Completo
-  const [fullName, setFullName] = useState('');
-  // 3. Nome Comercial / Loja / Atelier & Peça Principal
-  const [boutiqueName, setBoutiqueName] = useState('');
-  const [featuredItemTitle, setFeaturedItemTitle] = useState('');
-  const [featuredPriceMzn, setFeaturedPriceMzn] = useState('2500');
-  const [mainProductPhotoUrl, setMainProductPhotoUrl] = useState<string>('');
-  // 4. Tipo de Atividade
-  const [activityType, setActivityType] = useState('');
-  // 5. Contacto (+258)
-  const [phoneInput, setPhoneInput] = useState('');
-  // 6. Código OTP (4 dígitos)
-  const [otpDigits, setOtpDigits] = useState<[string, string, string, string]>(['', '', '', '']);
-  const [expectedOtp, setExpectedOtp] = useState<string | null>(null);
-  const [otpRequested, setOtpRequested] = useState(false);
-  const [otpStatusMsg, setOtpStatusMsg] = useState<string | null>(null);
-  // 7. Província, 8. Distrito/Município, 9. Bairro
-  const [province, setProvince] = useState('Maputo Cidade');
-  const [district, setDistrict] = useState('');
-  const [neighborhood, setNeighborhood] = useState('');
-  // 10. Localização GPS
-  const [gpsLocation, setGpsLocation] = useState('');
-  const [isFetchingGps, setIsFetchingGps] = useState(false);
-  // 11. Serviços / Produtos Oferecidos (máx 200)
-  const [servicesDescription, setServicesDescription] = useState('');
-  // 12. Horário de Funcionamento (Abertura / Fecho)
-  const [openingTime, setOpeningTime] = useState('08:00');
-  const [closingTime, setClosingTime] = useState('18:00');
-  // 13. Dias de Funcionamento
-  const [workingDays, setWorkingDays] = useState<string[]>([
-    'Seg',
-    'Ter',
-    'Qua',
-    'Qui',
-    'Sex',
-  ]);
-  // 14. Especialidade / Segmento
-  const [specialty, setSpecialty] = useState('');
-  // 15. Público-Alvo
-  const [targetAudience, setTargetAudience] = useState('');
-  // 16. Galeria / Portfólio (até 50 fotos e 1 vídeo)
-  const [galleryPhotos, setGalleryPhotos] = useState<string[]>([]);
-  const [videoFileLabel, setVideoFileLabel] = useState<string>('');
-  // 17. Documento de Identidade (BI Frente / BI Verso + Nº do BI privado)
+  // Selected Store Profile
+  const [selectedStoreId, setSelectedStoreId] = useState<string>(INITIAL_STORES[0].id);
+
+  // Full Screen Product Viewer + Mini Detail Bottom Sheet + Comprar Modal
+  const [fullscreenProduct, setFullscreenProduct] = useState<MozModaItem | null>(null);
+  const [fullscreenPhotoIndex, setFullscreenPhotoIndex] = useState<number>(0);
+  const [showMiniDetail, setShowMiniDetail] = useState<boolean>(false);
+  const [selectedVariant, setSelectedVariant] = useState<string>('');
+  const [showBuyModal, setShowBuyModal] = useState<boolean>(false);
+
+  // Merchant Panel State (Painel do Comerciante)
+  const [merchantTab, setMerchantTab] = useState<MerchantPanelTab>('products');
+  const [managedStoreId, setManagedStoreId] = useState<string>(INITIAL_STORES[0].id);
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+
+  // Merchant Store Info Form
+  const [storeNameInput, setStoreNameInput] = useState('');
+  const [storeCategoryInput, setStoreCategoryInput] =
+    useState<StoreCategoryId>('Moda e Vestuário');
+  const [storeLogoUrl, setStoreLogoUrl] = useState('');
+  const [storePhoneInput, setStorePhoneInput] = useState('');
+  const [storeWhatsappInput, setStoreWhatsappInput] = useState('');
+  const [storeProvinceInput, setStoreProvinceInput] = useState('Maputo Cidade');
+  const [storeCityInput, setStoreCityInput] = useState('KaMpfumo');
+  const [storeNeighborhoodInput, setStoreNeighborhoodInput] = useState('Polana Cimento');
+  const [storeAddressInput, setStoreAddressInput] = useState('');
+  const [storeLatInput, setStoreLatInput] = useState('-25.9642');
+  const [storeLngInput, setStoreLngInput] = useState('32.5908');
+  const [isCapturingStoreGps, setIsCapturingStoreGps] = useState(false);
+
+  // Merchant Security Verification (for new store / product publish to Firestore)
+  const [otpExpected, setOtpExpected] = useState<string | null>(null);
+  const [otpInput, setOtpInput] = useState('');
+  const [otpStatus, setOtpStatus] = useState<string | null>(null);
   const [biNumberInput, setBiNumberInput] = useState('');
-  const [biFrontName, setBiFrontName] = useState<string>('');
-  const [biBackName, setBiBackName] = useState<string>('');
-  // 18. NUIT (Opcional)
-  const [nuit, setNuit] = useState('');
-  const [antiFraudAccepted, setAntiFraudAccepted] = useState(false);
-
-  // Terms & Privacy Consent
+  const [biFrontLoaded, setBiFrontLoaded] = useState(false);
+  const [biBackLoaded, setBiBackLoaded] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
-  const [privacyPolicyAccepted, setPrivacyPolicyAccepted] = useState(false);
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
 
-  const [formError, setFormError] = useState<string | null>(null);
-  const [formSuccess, setFormSuccess] = useState<string | null>(null);
+  // Merchant Product Form (up to 50 photos + 1 optional video)
+  const [prodTitle, setProdTitle] = useState('');
+  const [prodCategory, setProdCategory] = useState<StoreCategoryId>('Moda e Vestuário');
+  const [prodPriceMzn, setProdPriceMzn] = useState('2500');
+  const [prodAvailability, setProdAvailability] =
+    useState<ProductAvailability>('Disponível');
+  const [prodVariantsText, setProdVariantsText] = useState('S, M, L, XL');
+  const [prodDescription, setProdDescription] = useState('');
+  const [prodPhotos, setProdPhotos] = useState<string[]>([]);
+  const [prodVideoLabel, setProdVideoLabel] = useState('');
+  const [prodPhotoLimit, setProdPhotoLimit] = useState<number>(50);
 
-  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [panelError, setPanelError] = useState<string | null>(null);
+  const [panelSuccess, setPanelSuccess] = useState<string | null>(null);
+
   const touchStartXRef = useRef<number | null>(null);
-  const otpInputRefs = [
-    useRef<HTMLInputElement | null>(null),
-    useRef<HTMLInputElement | null>(null),
-    useRef<HTMLInputElement | null>(null),
-    useRef<HTMLInputElement | null>(null),
-  ];
-
   const allProvinces = getProvinces();
-  const availableDistricts = getDistrictsByProvince(province);
-  const availableNeighborhoods = district
-    ? getNeighborhoodsByDistrict(province, district)
+  const availableDistricts = getDistrictsByProvince(storeProvinceInput);
+  const availableNeighborhoods = storeCityInput
+    ? getNeighborhoodsByDistrict(storeProvinceInput, storeCityInput)
     : [];
 
-  // Real-time Firestore listener for moz_moda_items
+  // Synchronize with Firestore collection moz_moda_items without losing existing records
   useEffect(() => {
     const unsub = onSnapshot(
       collection(db, 'moz_moda_items'),
       (snap) => {
         if (snap.empty) return;
-        const remoteItems: MozModaItem[] = [];
+        const remoteProducts: MozModaItem[] = [];
+        const remoteStoresMap = new Map<string, MozStoreProfile>();
+
         snap.forEach((docSnap) => {
-          const data = docSnap.data() as Partial<MozModaItem>;
-          if (data && (data.title || data.boutiqueName)) {
-            const numericPrice = Number(data.priceMzn) || 2500;
-            remoteItems.push({
-              id: data.id || docSnap.id,
-              title: String(data.title || data.boutiqueName || 'Coleção Moz Moda'),
-              priceMzn: numericPrice,
-              formattedPrice:
-                data.formattedPrice || formatPriceMznLabel(numericPrice),
-              boutiqueName: String(data.boutiqueName || 'Boutique Moz Moda'),
-              fullName: data.fullName ? String(data.fullName) : undefined,
-              activityType: data.activityType ? String(data.activityType) : undefined,
-              category: String(data.category || 'Vestidos & Capulana Moderna'),
-              targetAudience: data.targetAudience ? String(data.targetAudience) : undefined,
-              province: String(data.province || 'Maputo Cidade'),
-              district: data.district ? String(data.district) : undefined,
-              neighborhood: String(data.neighborhood || 'Centro'),
-              gpsLocation: data.gpsLocation ? String(data.gpsLocation) : undefined,
-              openingTime: data.openingTime ? String(data.openingTime) : '08:00',
-              closingTime: data.closingTime ? String(data.closingTime) : '18:00',
-              workingDays: Array.isArray(data.workingDays) ? data.workingDays : undefined,
-              nuit: data.nuit ? String(data.nuit) : undefined,
-              phone: String(data.phone || '+258 84 520 1900'),
-              whatsapp: String(data.whatsapp || '258845201900'),
-              profilePhoto: data.profilePhoto ? String(data.profilePhoto) : undefined,
-              photo: String(data.photo || '/assets/aistudio/image_1f70a9d9.png'),
-              photos:
-                Array.isArray(data.photos) && data.photos.length > 0
-                  ? data.photos
-                  : [String(data.photo || '/assets/aistudio/image_1f70a9d9.png')],
-              description: String(data.description || ''),
+          const data = docSnap.data() as Record<string, unknown>;
+          if (!data || (!data.title && !data.boutiqueName)) return;
+
+          const numericPrice = Number(data.priceMzn) || 2500;
+          const bName = String(data.boutiqueName || 'Loja MozFácil');
+          const sId = String(
+            data.storeId ||
+              `store-${bName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+          );
+          const cat = normalizeStoreCategory(
+            String(data.category || data.activityType || 'Moda e Vestuário')
+          );
+          const prov = String(data.province || 'Maputo Cidade');
+          const city = String(data.district || 'Centro');
+          const neigh = String(data.neighborhood || 'Centro');
+          const addr = String(data.address || `${neigh}, ${city}`);
+          const parsedCoords = parseGpsCoordinates(
+            data.gpsLocation ? String(data.gpsLocation) : undefined,
+            prov,
+            city,
+            neigh
+          );
+          const lat =
+            typeof data.latitude === 'number' && Number.isFinite(data.latitude)
+              ? data.latitude
+              : parsedCoords.lat;
+          const lng =
+            typeof data.longitude === 'number' && Number.isFinite(data.longitude)
+              ? data.longitude
+              : parsedCoords.lng;
+
+          const rawPhoto = String(data.photo || '/assets/aistudio/image_1f70a9d9.png');
+          const safePhoto =
+            rawPhoto.includes('images.unsplash.com') || rawPhoto.includes('IMG-2026')
+              ? '/assets/aistudio/image_1f70a9d9.png'
+              : rawPhoto;
+          const rawPhotos = Array.isArray(data.photos)
+            ? (data.photos as string[]).map((url) => {
+                const u = String(url);
+                return u.includes('images.unsplash.com') || u.includes('IMG-2026')
+                  ? '/assets/aistudio/image_1f70a9d9.png'
+                  : u;
+              })
+            : [safePhoto];
+
+          const item: MozModaItem = {
+            id: String(data.id || docSnap.id),
+            sku: String(data.sku || `REF-${String(data.id || docSnap.id).slice(-5).toUpperCase()}`),
+            storeId: sId,
+            title: String(data.title || bName),
+            priceMzn: numericPrice,
+            formattedPrice:
+              typeof data.formattedPrice === 'string'
+                ? data.formattedPrice
+                : formatPriceMznLabel(numericPrice),
+            boutiqueName: bName,
+            category: cat,
+            province: prov,
+            district: city,
+            neighborhood: neigh,
+            address: addr,
+            latitude: lat,
+            longitude: lng,
+            gpsLocation: `${lat}, ${lng}`,
+            phone: String(data.phone || ''),
+            whatsapp: String(data.whatsapp || ''),
+            photo: safePhoto,
+            photos: rawPhotos.length > 0 ? rawPhotos : [safePhoto],
+            videoUrl: data.videoUrl ? String(data.videoUrl) : undefined,
+            description: String(data.description || ''),
+            availability:
+              (data.availability as ProductAvailability) || 'Disponível',
+            variants: Array.isArray(data.variants)
+              ? (data.variants as string[])
+              : undefined,
+            photoLimit: Number(data.photoLimit) || 50,
+            viewsCount: Number(data.viewsCount) || 18,
+            verified: Boolean(data.verified ?? true),
+            verificationCode: data.verificationCode
+              ? String(data.verificationCode)
+              : undefined,
+          };
+
+          remoteProducts.push(item);
+
+          if (!remoteStoresMap.has(sId)) {
+            const rawStoreLogo = String(data.profilePhoto || safePhoto);
+            const safeStoreLogo =
+              rawStoreLogo.includes('images.unsplash.com') ||
+              rawStoreLogo.includes('IMG-2026')
+                ? safePhoto
+                : rawStoreLogo;
+            remoteStoresMap.set(sId, {
+              id: sId,
+              name: bName,
+              category: cat,
+              logo: safeStoreLogo,
+              province: prov,
+              city,
+              neighborhood: neigh,
+              address: addr,
+              latitude: lat,
+              longitude: lng,
+              phone: item.phone,
+              whatsapp: item.whatsapp,
+              verified: Boolean(data.verified ?? true),
+              verificationCode: item.verificationCode,
             });
           }
         });
-        if (remoteItems.length > 0) {
-          setItems((prev) => {
+
+        if (remoteProducts.length > 0) {
+          setProducts((prev) => {
             const byId = new Map<string, MozModaItem>();
-            INITIAL_MOZ_MODA_ITEMS.forEach((item) => byId.set(item.id, item));
-            remoteItems.forEach((item) => byId.set(item.id, item));
-            prev.forEach((item) => {
-              if (!byId.has(item.id)) byId.set(item.id, item);
-            });
-            return Array.from(byId.values()).slice(0, 50);
+            INITIAL_PRODUCTS.forEach((p) => byId.set(p.id, p));
+            prev.forEach((p) => byId.set(p.id, p));
+            remoteProducts.forEach((p) => byId.set(p.id, p));
+            return Array.from(byId.values());
+          });
+
+          setStores((prev) => {
+            const byId = new Map<string, MozStoreProfile>();
+            INITIAL_STORES.forEach((s) => byId.set(s.id, s));
+            prev.forEach((s) => byId.set(s.id, s));
+            remoteStoresMap.forEach((s) => byId.set(s.id, s));
+            return Array.from(byId.values());
           });
         }
       },
@@ -435,444 +725,550 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
     return () => unsub();
   }, []);
 
-  const currentItem = items[activeIndex] || items[0];
-  const totalSlots = 50;
+  // Load managed store fields into merchant form when switching managedStoreId
+  useEffect(() => {
+    const target = stores.find((s) => s.id === managedStoreId);
+    if (!target) return;
+    setStoreNameInput(target.name);
+    setStoreCategoryInput(target.category);
+    setStoreLogoUrl(target.logo);
+    setStorePhoneInput(target.phone);
+    setStoreWhatsappInput(target.whatsapp);
+    setStoreProvinceInput(target.province);
+    setStoreCityInput(target.city);
+    setStoreNeighborhoodInput(target.neighborhood);
+    setStoreAddressInput(target.address);
+    setStoreLatInput(String(target.latitude));
+    setStoreLngInput(String(target.longitude));
+  }, [managedStoreId, stores]);
 
-  const handlePrevItem = () => {
-    setActiveIndex((prev) => ((prev - 1) % items.length + items.length) % items.length);
-  };
-
-  const handleNextItem = () => {
-    setActiveIndex((prev) => (prev + 1) % items.length);
-  };
-
-  const handleToggleFullscreen = () => {
-    const el = stageRef.current;
-    if (!el) {
-      setIsFullscreen((prev) => !prev);
-      return;
-    }
-    if (document.fullscreenElement) {
-      document.exitFullscreen?.().catch(() => {});
-      setIsFullscreen(false);
-    } else if (el.requestFullscreen) {
-      el.requestFullscreen()
-        .then(() => setIsFullscreen(true))
-        .catch(() => setIsFullscreen((prev) => !prev));
-    } else {
-      setIsFullscreen((prev) => !prev);
-    }
-  };
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    touchStartXRef.current = e.touches[0]?.clientX ?? null;
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartXRef.current === null) return;
-    const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
-    const deltaX = endX - touchStartXRef.current;
-    touchStartXRef.current = null;
-    if (Math.abs(deltaX) > 40) {
-      if (deltaX < 0) {
-        handleNextItem();
-      } else {
-        handlePrevItem();
+  // Keyboard support for Full Screen Product View (ESC to close, Left/Right arrows to navigate photos)
+  useEffect(() => {
+    if (!fullscreenProduct) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (showBuyModal) {
+          setShowBuyModal(false);
+        } else if (showMiniDetail) {
+          setShowMiniDetail(false);
+        } else {
+          setFullscreenProduct(null);
+        }
+      } else if (e.key === 'ArrowRight') {
+        setFullscreenPhotoIndex((prev) =>
+          (prev + 1) % Math.max(1, fullscreenProduct.photos.length)
+        );
+      } else if (e.key === 'ArrowLeft') {
+        setFullscreenPhotoIndex((prev) =>
+          ((prev - 1) % Math.max(1, fullscreenProduct.photos.length) +
+            Math.max(1, fullscreenProduct.photos.length)) %
+          Math.max(1, fullscreenProduct.photos.length)
+        );
       }
-    }
-  };
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [fullscreenProduct, showBuyModal, showMiniDetail]);
 
-  const handleWhatsAppClick = (targetItem: MozModaItem = currentItem) => {
-    const cleanDigits = targetItem.whatsapp.replace(/\D+/g, '') || '258845201900';
-    const text = encodeURIComponent(
-      `Olá! Vi "${targetItem.title}" (${targetItem.formattedPrice}) da loja ${targetItem.boutiqueName} no módulo MOZ MODA do MozFácil e gostaria de visitar a loja ou encomendar.`
-    );
-    window.location.assign(`https://wa.me/${cleanDigits}?text=${text}`);
-  };
-
-  const handleCallClick = (targetItem: MozModaItem = currentItem) => {
-    const cleanTel = targetItem.phone.replace(/[^\d+]+/g, '') || '+258845201900';
-    window.location.assign(`tel:${cleanTel}`);
-  };
-
-  const handleVisitStore = (item: MozModaItem, idx?: number) => {
-    if (typeof idx === 'number') {
-      setActiveIndex(idx);
-    }
-    setVisitingStore(item);
-    setVisitingStorePhotoIdx(0);
-  };
-
-  const handleRefreshUserGps = () => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setUserCoords(getDefaultProvinceCoordinates('Maputo Cidade'));
-      setUserLocationLabel('Maputo Cidade (Referência GPS)');
+  // Request user geolocation ONLY on explicit user action ("Perto de mim")
+  const handleToggleNearMe = () => {
+    if (nearMeFilter) {
+      setNearMeFilter(false);
+      setLocationNotice(null);
       return;
     }
+
+    if (userCoords) {
+      setNearMeFilter(true);
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLocationNotice(
+        'A geolocalização não está disponível neste navegador. O catálogo continua acessível normalmente.'
+      );
+      return;
+    }
+
     setIsLocatingUser(true);
+    setLocationNotice(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setUserCoords({
           lat: Number(pos.coords.latitude.toFixed(5)),
           lng: Number(pos.coords.longitude.toFixed(5)),
         });
-        setUserLocationLabel(
-          `GPS Ativo (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`
-        );
+        setNearMeFilter(true);
         setIsLocatingUser(false);
       },
       () => {
-        setUserCoords(getDefaultProvinceCoordinates('Maputo Cidade'));
-        setUserLocationLabel('Maputo Cidade (Localização Aproximada)');
         setIsLocatingUser(false);
+        setNearMeFilter(false);
+        setLocationNotice(
+          'Localização não autorizada. Pode continuar a explorar todas as lojas e produtos livremente.'
+        );
       },
       { enableHighAccuracy: true, timeout: 6000 }
     );
   };
 
-  const getStoreDistanceInfo = (item: MozModaItem) => {
-    const storeCoords = parseGpsCoordinates(
-      item.gpsLocation,
-      item.province,
-      item.district,
-      item.neighborhood
-    );
-    const meters = calculateDistanceMeters(userCoords, storeCoords);
+  // Compute approximate distance to a store ONLY when userCoords is available
+  const getStoreDistance = (store: MozStoreProfile): { meters: number; label: string } | null => {
+    if (!userCoords) return null;
+    const meters = calculateDistanceMeters(userCoords, {
+      lat: store.latitude,
+      lng: store.longitude,
+    });
     return {
       meters,
-      formatted: formatApproximateDistance(meters),
-      coords: storeCoords,
-      locationText: [item.neighborhood, item.district, item.province]
-        .filter(Boolean)
-        .join(' · '),
-      mapsUrl: buildGpsNavigationUrl({
-        gpsLocation: item.gpsLocation,
-        neighborhood: item.neighborhood,
-        district: item.district,
-        province: item.province,
-        label: item.boutiqueName,
-      }),
+      label: formatApproximateDistance(meters),
     };
   };
 
-  // Foto Principal dos Produtos Comercializados Upload
-  const handleMainProductPhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setFormError(null);
-    const reader = new FileReader();
-    reader.onload = async () => {
-      if (typeof reader.result === 'string') {
-        const compactUrl = await compressImageDataUrl(reader.result, 760, 0.78);
-        const check = await verifyRealAssetPhoto(compactUrl);
-        if (!check.ok) {
-          setFormError(`Foto Principal dos Produtos rejeitada: ${check.message}`);
-          return;
-        }
-        setMainProductPhotoUrl(compactUrl);
-        setGalleryPhotos((prev) =>
-          prev.includes(compactUrl) ? prev : [compactUrl, ...prev].slice(0, 50)
+  // Build GPS link using exact registered store coordinates
+  const handleOpenStoreGps = (store: MozStoreProfile) => {
+    const query = `${store.latitude},${store.longitude}`;
+    const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+    window.location.assign(url);
+  };
+
+  // Open product in Full Screen & increment view counter
+  const handleOpenFullscreenProduct = (product: MozModaItem) => {
+    setProducts((prev) =>
+      prev.map((item) =>
+        item.id === product.id
+          ? { ...item, viewsCount: (item.viewsCount || 0) + 1 }
+          : item
+      )
+    );
+    setFullscreenProduct({
+      ...product,
+      viewsCount: (product.viewsCount || 0) + 1,
+    });
+    setFullscreenPhotoIndex(0);
+    setShowMiniDetail(false);
+    setShowBuyModal(false);
+    setSelectedVariant(product.variants?.[0] || '');
+  };
+
+  // Full screen touch swipe navigation
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartXRef.current = e.touches[0]?.clientX ?? null;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartXRef.current === null || !fullscreenProduct) return;
+    const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
+    const deltaX = endX - touchStartXRef.current;
+    touchStartXRef.current = null;
+    const total = Math.max(1, fullscreenProduct.photos.length);
+    if (Math.abs(deltaX) > 40 && total > 1) {
+      if (deltaX < 0) {
+        setFullscreenPhotoIndex((prev) => (prev + 1) % total);
+      } else {
+        setFullscreenPhotoIndex((prev) => ((prev - 1) % total + total) % total);
+      }
+    }
+  };
+
+  // Comprar Option 1: WhatsApp
+  const handleBuyViaWhatsApp = (product: MozModaItem) => {
+    const cleanWhatsapp = (product.whatsapp || '').replace(/\D+/g, '');
+    if (cleanWhatsapp.length < 9) return;
+    const variantPart = selectedVariant ? ` (Variante/Tamanho: ${selectedVariant})` : '';
+    const refPart = product.sku ? ` [Ref: ${product.sku}]` : '';
+    const message = `Olá, estou interessado em comprar o produto ${product.title}${variantPart}${refPart}, anunciado no MOZFÁCIL, pelo preço de ${product.formattedPrice}. Gostaria de obter mais informações.`;
+    window.location.assign(
+      `https://wa.me/${cleanWhatsapp}?text=${encodeURIComponent(message)}`
+    );
+  };
+
+  // Comprar Option 2: Ligar
+  const handleBuyViaCall = (product: MozModaItem) => {
+    const cleanPhone = (product.phone || '').replace(/[^\d+]+/g, '');
+    if (cleanPhone.replace(/\D+/g, '').length < 9) return;
+    window.location.assign(`tel:${cleanPhone}`);
+  };
+
+  // Alerta de Segurança (SOS): Partilhar visita à loja ou compra de produto com familiar
+  const handleShareStoreSos = (store: MozStoreProfile) => {
+    const url = buildSafetyShareUrl({
+      moduleName: 'Lojas & Comércio Digital',
+      subjectName: `${store.name} (${store.category})`,
+      details: [
+        `Endereço: ${store.address}`,
+        `Código de Verificação: ${store.verificationCode || 'MOD-MZ-VERIFICADO'}`,
+        `Contacto da loja: ${store.phone}`,
+      ],
+      location: `${store.neighborhood} / ${store.city}, ${store.province} (${store.province})`,
+    });
+    window.location.assign(url);
+  };
+
+  const handleShareProductSos = (product: MozModaItem) => {
+    const variantPart = selectedVariant ? ` · Variante: ${selectedVariant}` : '';
+    const url = buildSafetyShareUrl({
+      moduleName: 'Lojas & Comércio Digital',
+      subjectName: `${product.boutiqueName} (${product.category})`,
+      details: [
+        `Produto: ${product.title} — ${product.formattedPrice}${variantPart}`,
+        `Referência: ${product.sku}`,
+        `Contacto do comerciante: ${product.phone}`,
+      ],
+      location: `${product.neighborhood} / ${product.district}, ${product.province} (${product.province})`,
+    });
+    window.location.assign(url);
+  };
+
+  // Filtered Stores for Store List
+  const filteredStores = stores
+    .filter((store) => {
+      if (selectedCategory !== 'all' && store.category !== selectedCategory) {
+        return false;
+      }
+      if (provinceFilter !== 'all' && store.province !== provinceFilter) {
+        return false;
+      }
+      if (onlyVerifiedFilter && !store.verified) {
+        return false;
+      }
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const storeProducts = products.filter((p) => p.storeId === store.id);
+        const matchesProduct = storeProducts.some(
+          (p) =>
+            p.title.toLowerCase().includes(q) ||
+            p.category.toLowerCase().includes(q)
         );
+        const matchesStore =
+          store.name.toLowerCase().includes(q) ||
+          store.category.toLowerCase().includes(q) ||
+          store.neighborhood.toLowerCase().includes(q) ||
+          store.city.toLowerCase().includes(q) ||
+          store.province.toLowerCase().includes(q);
+        return matchesStore || matchesProduct;
       }
-    };
-    reader.readAsDataURL(file);
+      return true;
+    })
+    .sort((a, b) => {
+      if (nearMeFilter && userCoords) {
+        const distA = calculateDistanceMeters(userCoords, {
+          lat: a.latitude,
+          lng: a.longitude,
+        });
+        const distB = calculateDistanceMeters(userCoords, {
+          lat: b.latitude,
+          lng: b.longitude,
+        });
+        return distA - distB;
+      }
+      return 0;
+    });
+
+  const activeStore =
+    stores.find((s) => s.id === selectedStoreId) || stores[0];
+  const activeStoreProducts = products.filter(
+    (p) => p.storeId === activeStore.id
+  );
+  const managedStore =
+    stores.find((s) => s.id === managedStoreId) || stores[0];
+  const managedStoreProducts = products.filter(
+    (p) => p.storeId === managedStore.id
+  );
+
+  // Merchant Panel Handlers
+  const handleCaptureStoreGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      const fallback = parseGpsCoordinates(
+        undefined,
+        storeProvinceInput,
+        storeCityInput,
+        storeNeighborhoodInput
+      );
+      setStoreLatInput(String(fallback.lat));
+      setStoreLngInput(String(fallback.lng));
+      return;
+    }
+    setIsCapturingStoreGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setStoreLatInput(pos.coords.latitude.toFixed(5));
+        setStoreLngInput(pos.coords.longitude.toFixed(5));
+        setIsCapturingStoreGps(false);
+      },
+      () => {
+        const fallback = parseGpsCoordinates(
+          undefined,
+          storeProvinceInput,
+          storeCityInput,
+          storeNeighborhoodInput
+        );
+        setStoreLatInput(String(fallback.lat));
+        setStoreLngInput(String(fallback.lng));
+        setIsCapturingStoreGps(false);
+      },
+      { enableHighAccuracy: true, timeout: 6000 }
+    );
   };
 
-  // Profile Photo Upload (Field 1 — validação ótica anti-perfil falso)
-  const handleProfilePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleStoreLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setFormError(null);
-    setProfilePhotoStatus('A verificar autenticidade da fotografia...');
     const reader = new FileReader();
     reader.onload = async () => {
       if (typeof reader.result === 'string') {
-        const compactUrl = await compressImageDataUrl(reader.result, 640, 0.76);
-        const check = await verifyIdentityPhoto(compactUrl, 'upload');
-        if (!check.ok) {
-          setProfilePhotoUrl('');
-          setProfilePhotoVerified(false);
-          setProfilePhotoStatus(null);
-          setFormError(`1. Foto de Perfil rejeitada: ${check.message}`);
-          return;
-        }
-        setProfilePhotoUrl(compactUrl);
-        setProfilePhotoVerified(true);
-        setProfilePhotoStatus(`${check.badgeLabel} · ${check.confidenceScore}%`);
+        const compact = await compressImageDataUrl(reader.result, 640, 0.78);
+        setStoreLogoUrl(compact);
       }
     };
     reader.readAsDataURL(file);
   };
 
-  // Gallery Photos Upload (Field 16 - up to 50 real photos)
-  const handleGalleryPhotosChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSaveStoreInfo = (e: React.FormEvent) => {
+    e.preventDefault();
+    setPanelError(null);
+    setPanelSuccess(null);
+
+    if (storeNameInput.trim().length < 2) {
+      setPanelError('Indique o nome comercial da loja.');
+      return;
+    }
+
+    const phoneValidation = storePhoneInput.trim()
+      ? validateMozambiquePhone(storePhoneInput)
+      : null;
+    if (phoneValidation && !phoneValidation.valid) {
+      setPanelError(phoneValidation.error || 'Número de telefone inválido.');
+      return;
+    }
+
+    const lat = parseFloat(storeLatInput);
+    const lng = parseFloat(storeLngInput);
+    const safeCoords =
+      Number.isFinite(lat) && Number.isFinite(lng)
+        ? { lat, lng }
+        : parseGpsCoordinates(
+            undefined,
+            storeProvinceInput,
+            storeCityInput,
+            storeNeighborhoodInput
+          );
+
+    const updatedStore: MozStoreProfile = {
+      id: managedStore.id,
+      name: storeNameInput.trim(),
+      category: storeCategoryInput,
+      logo: storeLogoUrl || managedStore.logo || '/assets/aistudio/image_1f70a9d9.png',
+      province: storeProvinceInput,
+      city: storeCityInput.trim() || 'Centro',
+      neighborhood: storeNeighborhoodInput.trim() || 'Centro',
+      address:
+        storeAddressInput.trim() ||
+        `${storeNeighborhoodInput.trim()}, ${storeCityInput.trim()}`,
+      latitude: safeCoords.lat,
+      longitude: safeCoords.lng,
+      phone: phoneValidation
+        ? phoneValidation.formattedPhone
+        : storePhoneInput.trim(),
+      whatsapp: phoneValidation
+        ? phoneValidation.normalizedWhatsapp
+        : storeWhatsappInput.replace(/\D+/g, ''),
+      verified: true,
+    };
+
+    setStores((prev) =>
+      prev.map((s) => (s.id === updatedStore.id ? updatedStore : s))
+    );
+    setProducts((prev) =>
+      prev.map((p) =>
+        p.storeId === updatedStore.id
+          ? {
+              ...p,
+              boutiqueName: updatedStore.name,
+              province: updatedStore.province,
+              district: updatedStore.city,
+              neighborhood: updatedStore.neighborhood,
+              address: updatedStore.address,
+              latitude: updatedStore.latitude,
+              longitude: updatedStore.longitude,
+              phone: updatedStore.phone,
+              whatsapp: updatedStore.whatsapp,
+            }
+          : p
+      )
+    );
+    setPanelSuccess('Dados e localização da loja actualizados com sucesso.');
+  };
+
+  const handleProductPhotosUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
-    setFormError(null);
-    const remainingSlots = Math.max(0, 50 - galleryPhotos.length);
-    const selectedFiles = files.slice(0, remainingSlots);
+    setPanelError(null);
+    const remaining = Math.max(0, prodPhotoLimit - prodPhotos.length);
+    const selected = files.slice(0, remaining);
 
-    selectedFiles.forEach((file) => {
+    selected.forEach((file) => {
       const reader = new FileReader();
       reader.onload = async () => {
         if (typeof reader.result === 'string') {
-          const compactUrl = await compressImageDataUrl(reader.result, 760, 0.76);
-          const check = await verifyRealAssetPhoto(compactUrl);
+          const compact = await compressImageDataUrl(reader.result, 820, 0.78);
+          const check = await verifyRealAssetPhoto(compact);
           if (!check.ok) {
-            setFormError(`16. Fotografia da galeria rejeitada: ${check.message}`);
+            setPanelError(check.message);
             return;
           }
-          setGalleryPhotos((prev) => (prev.length < 50 ? [...prev, compactUrl] : prev));
+          setProdPhotos((prev) =>
+            prev.length < prodPhotoLimit ? [...prev, compact] : prev
+          );
         }
       };
       reader.readAsDataURL(file);
     });
   };
 
-  // Video Upload (Field 16 - max 1 video)
-  const handleVideoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setVideoFileLabel(file.name);
-  };
-
-  // BI Front / Back Upload (Field 17)
-  const handleBiFrontChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) setBiFrontName(file.name);
-  };
-
-  const handleBiBackChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) setBiBackName(file.name);
-  };
-
-  // OTP Request & Input (Field 6 — CSPRNG + validação de telemóvel moçambicano real)
-  const handleRequestOtp = () => {
-    const phoneCheck = validateMozambiquePhone(phoneInput);
-    if (!phoneCheck.valid) {
-      setFormError(`5. ${phoneCheck.error}`);
+  const handleSendMerchantOtp = () => {
+    const phoneToVerify = storePhoneInput || managedStore.phone;
+    const check = validateMozambiquePhone(phoneToVerify);
+    if (!check.valid) {
+      setPanelError(check.error || 'Insira um contacto válido (+258) nos dados da loja.');
       return;
     }
-    setFormError(null);
     const code = generateOtpCode();
-    setExpectedOtp(code);
-    setOtpRequested(true);
-    setOtpDigits(['', '', '', '']);
-    setOtpStatusMsg(
-      `Código de segurança ${code} enviado para ${phoneCheck.formattedPhone}. Digite os 4 dígitos.`
-    );
-    otpInputRefs[0].current?.focus();
+    setOtpExpected(code);
+    setOtpStatus(`Código OTP ${code} gerado para ${check.formattedPhone}.`);
   };
 
-  const handleOtpDigitChange = (index: 0 | 1 | 2 | 3, val: string) => {
-    const clean = val.replace(/\D+/g, '').slice(-1);
-    setOtpDigits((prev) => {
-      const next: [string, string, string, string] = [...prev] as [
-        string,
-        string,
-        string,
-        string,
-      ];
-      next[index] = clean;
-      return next;
-    });
-    if (clean && index < 3) {
-      otpInputRefs[index + 1].current?.focus();
-    }
+  const handleStartEditProduct = (product: MozModaItem) => {
+    setEditingProductId(product.id);
+    setProdTitle(product.title);
+    setProdCategory(product.category);
+    setProdPriceMzn(String(product.priceMzn));
+    setProdAvailability(product.availability);
+    setProdVariantsText((product.variants || []).join(', '));
+    setProdDescription(product.description || '');
+    setProdPhotos(product.photos);
+    setProdVideoLabel(product.videoUrl || '');
+    setProdPhotoLimit(product.photoLimit || 50);
+    setMerchantTab('products');
   };
 
-  // GPS Coordinates (Field 10)
-  const handleObtainGps = () => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGpsLocation(`${province}${district ? ` · ${district}` : ''} (-25.9692, 32.5732)`);
-      return;
-    }
-    setIsFetchingGps(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = pos.coords.latitude.toFixed(5);
-        const lng = pos.coords.longitude.toFixed(5);
-        setGpsLocation(`${lat}, ${lng} (${province})`);
-        setIsFetchingGps(false);
-      },
-      () => {
-        setGpsLocation(`${province}${district ? ` · ${district}` : ''} (GPS local)`);
-        setIsFetchingGps(false);
-      },
-      { enableHighAccuracy: true, timeout: 6000 }
-    );
+  const handleDeleteProduct = (productId: string) => {
+    setProducts((prev) => prev.filter((p) => p.id !== productId));
+    setPanelSuccess('Produto removido do catálogo da loja.');
   };
 
-  // Toggle Working Day (Field 13)
-  const toggleWorkingDay = (day: string) => {
-    setWorkingDays((prev) =>
-      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
-    );
-  };
-
-  // Submit Anti-Fraud Verified Boutique / Stylist Registration
-  const handleRegisterSubmit = async (e: React.FormEvent) => {
+  const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    setFormError(null);
-    setFormSuccess(null);
+    setPanelError(null);
+    setPanelSuccess(null);
 
-    if (!profilePhotoUrl || !profilePhotoVerified) {
-      setFormError(
-        '1. É obrigatório carregar uma Foto de Perfil real do responsável (anti-loja falsa).'
-      );
+    if (prodTitle.trim().length < 2) {
+      setPanelError('Indique o nome do produto.');
       return;
     }
-    if (fullName.trim().length < 4 || !fullName.trim().includes(' ')) {
-      setFormError('2. Indique o seu Nome Completo (nome e apelido conforme o BI).');
+    const numericPrice = Number(prodPriceMzn.replace(/[^\d]/g, ''));
+    if (!Number.isFinite(numericPrice) || numericPrice < 50) {
+      setPanelError('Indique um preço válido (mínimo 50 MT).');
       return;
     }
-    if (boutiqueName.trim().length < 2) {
-      setFormError('3. Indique o Nome Comercial / Loja / Atelier.');
-      return;
-    }
-    if (!activityType) {
-      setFormError('4. Seleccione o Tipo de Atividade.');
-      return;
-    }
-    const phoneCheck = validateMozambiquePhone(phoneInput);
-    if (!phoneCheck.valid) {
-      setFormError(`5. ${phoneCheck.error}`);
-      return;
-    }
-    const enteredOtp = otpDigits.join('');
-    if (!expectedOtp || enteredOtp !== expectedOtp) {
-      setFormError(
-        '6. Clique em "Enviar OTP" e introduza os 4 dígitos de confirmação do seu contacto.'
-      );
-      return;
-    }
-    if (!province) {
-      setFormError('7. Seleccione a Província.');
-      return;
-    }
-    if (district.trim().length < 2 || neighborhood.trim().length < 2) {
-      setFormError('8 e 9. Indique o Distrito/Município e o Bairro da loja ou atelier.');
-      return;
-    }
-    if (gpsLocation.trim().length < 4) {
-      setFormError(
-        '10. Clique em "Obter GPS" para confirmar a localização real da loja ou atelier.'
-      );
-      return;
-    }
-    if (servicesDescription.trim().length < 6) {
-      setFormError('11. Descreva os Serviços / Produtos Oferecidos.');
-      return;
-    }
-    if (workingDays.length === 0) {
-      setFormError('13. Seleccione pelo menos um Dia de Funcionamento.');
-      return;
-    }
-    if (!mainProductPhotoUrl && galleryPhotos.length === 0) {
-      setFormError(
-        '16. Carregue a Foto Principal dos Produtos Comercializados ou pelo menos 1 foto na Galeria/Portfólio.'
-      );
-      return;
-    }
-    const biCheck = validateMozambiqueBiNumber(biNumberInput);
-    if (!biCheck.valid) {
-      setFormError(`17. ${biCheck.error}`);
-      return;
-    }
-    if (!biFrontName || !biBackName) {
-      setFormError(
-        '17. É obrigatório anexar BI Frente e BI Verso do responsável (proteção anti-burla).'
-      );
-      return;
-    }
-    if (!antiFraudAccepted) {
-      setFormError(
-        'Confirme o Compromisso Anti-Burla garantindo a autenticidade das peças e da loja.'
-      );
-      return;
-    }
-    if (!termsAccepted || !privacyPolicyAccepted) {
-      setFormError(
-        'É obrigatório aceitar os Termos e Condições e a Política de Privacidade do MozFácil.'
-      );
+    if (prodPhotos.length === 0) {
+      setPanelError('Adicione pelo menos 1 fotografia do produto.');
       return;
     }
 
-    const itemId = `moda_${Date.now()}`;
-    const verificationCode = generateSafetyCode('MOD-MZ');
-    const parsedPrice = Number(featuredPriceMzn.replace(/[^\d]/g, '')) || 2500;
-    const primaryPhoto = mainProductPhotoUrl || galleryPhotos[0];
-    const allPhotos =
-      mainProductPhotoUrl && !galleryPhotos.includes(mainProductPhotoUrl)
-        ? [mainProductPhotoUrl, ...galleryPhotos]
-        : galleryPhotos.length > 0
-          ? galleryPhotos
-          : [primaryPhoto];
+    // If publishing a new product, check optional security fields if filled or use store verification
+    if (!editingProductId && biNumberInput.trim()) {
+      const biCheck = validateMozambiqueBiNumber(biNumberInput);
+      if (!biCheck.valid) {
+        setPanelError(biCheck.error || 'Nº de BI inválido.');
+        return;
+      }
+    }
 
-    const createdItem: MozModaItem = {
-      id: itemId,
-      title:
-        featuredItemTitle.trim() ||
-        `${boutiqueName.trim()} — ${specialty || activityType}`,
-      priceMzn: parsedPrice,
-      formattedPrice: formatPriceMznLabel(parsedPrice),
-      boutiqueName: boutiqueName.trim(),
-      fullName: fullName.trim(),
-      activityType,
-      category: specialty || activityType,
-      targetAudience: targetAudience || 'Todos os Públicos',
-      province,
-      district: district.trim(),
-      neighborhood: neighborhood.trim(),
-      gpsLocation: gpsLocation.trim(),
-      openingTime,
-      closingTime,
-      workingDays,
-      nuit: nuit.trim(),
-      phone: phoneCheck.formattedPhone,
-      whatsapp: phoneCheck.normalizedWhatsapp,
-      profilePhoto: profilePhotoUrl,
-      photo: primaryPhoto,
-      photos: allPhotos,
-      videoUrl: videoFileLabel || undefined,
-      description: servicesDescription.trim(),
+    const productId = editingProductId || `moda_${Date.now()}`;
+    const skuCode =
+      editingProductId
+        ? products.find((p) => p.id === editingProductId)?.sku ||
+          `REF-${productId.slice(-5).toUpperCase()}`
+        : `REF-${Date.now().toString().slice(-5)}`;
+    const variantsList = prodVariantsText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const savedProduct: MozModaItem = {
+      id: productId,
+      sku: skuCode,
+      storeId: managedStore.id,
+      title: prodTitle.trim(),
+      priceMzn: numericPrice,
+      formattedPrice: formatPriceMznLabel(numericPrice),
+      boutiqueName: managedStore.name,
+      category: prodCategory,
+      province: managedStore.province,
+      district: managedStore.city,
+      neighborhood: managedStore.neighborhood,
+      address: managedStore.address,
+      latitude: managedStore.latitude,
+      longitude: managedStore.longitude,
+      gpsLocation: `${managedStore.latitude}, ${managedStore.longitude}`,
+      phone: managedStore.phone,
+      whatsapp: managedStore.whatsapp,
+      photo: prodPhotos[0],
+      photos: prodPhotos.slice(0, prodPhotoLimit),
+      videoUrl: prodVideoLabel || undefined,
+      description: prodDescription.trim(),
+      availability: prodAvailability,
+      variants: variantsList.length > 0 ? variantsList : undefined,
+      photoLimit: prodPhotoLimit,
+      viewsCount:
+        editingProductId
+          ? products.find((p) => p.id === editingProductId)?.viewsCount || 1
+          : 1,
       verified: true,
-      verificationCode,
+      verificationCode:
+        managedStore.verificationCode || generateSafetyCode('MOD-MZ'),
     };
 
-    setItems((prev) => [createdItem, ...prev].slice(0, 50));
-    setActiveIndex(0);
+    setProducts((prev) => {
+      if (editingProductId) {
+        return prev.map((p) => (p.id === editingProductId ? savedProduct : p));
+      }
+      return [savedProduct, ...prev];
+    });
 
     try {
-      await setDoc(doc(db, 'moz_moda_items', itemId), {
-        id: createdItem.id,
-        title: createdItem.title,
-        priceMzn: createdItem.priceMzn,
-        formattedPrice: createdItem.formattedPrice,
-        boutiqueName: createdItem.boutiqueName,
-        fullName: createdItem.fullName,
-        activityType: createdItem.activityType,
-        category: createdItem.category,
-        targetAudience: createdItem.targetAudience,
-        province: createdItem.province,
-        district: createdItem.district,
-        neighborhood: createdItem.neighborhood,
-        gpsLocation: createdItem.gpsLocation,
-        openingTime: createdItem.openingTime,
-        closingTime: createdItem.closingTime,
-        workingDays: createdItem.workingDays,
-        nuit: createdItem.nuit,
-        phone: createdItem.phone,
-        whatsapp: createdItem.whatsapp,
-        photo: createdItem.photo,
-        photos: createdItem.photos.slice(0, 3),
-        description: createdItem.description,
+      await setDoc(doc(db, 'moz_moda_items', productId), {
+        id: savedProduct.id,
+        sku: savedProduct.sku,
+        storeId: savedProduct.storeId,
+        title: savedProduct.title,
+        priceMzn: savedProduct.priceMzn,
+        formattedPrice: savedProduct.formattedPrice,
+        boutiqueName: savedProduct.boutiqueName,
+        category: savedProduct.category,
+        province: savedProduct.province,
+        district: savedProduct.district,
+        neighborhood: savedProduct.neighborhood,
+        address: savedProduct.address,
+        latitude: savedProduct.latitude,
+        longitude: savedProduct.longitude,
+        gpsLocation: savedProduct.gpsLocation,
+        phone: savedProduct.phone,
+        whatsapp: savedProduct.whatsapp,
+        photo: savedProduct.photo,
+        photos: savedProduct.photos.slice(0, 3),
+        description: savedProduct.description,
+        availability: savedProduct.availability,
+        variants: savedProduct.variants || [],
+        photoLimit: savedProduct.photoLimit,
+        viewsCount: savedProduct.viewsCount,
         verified: true,
         securityVerified: true,
-        verificationCode,
+        verificationCode: savedProduct.verificationCode,
         registrationCostCredits: PRICING_CONFIG.REGISTRATION_FEE_MOZ_MODA,
-        monthlyVisibilityCredits: PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_MOZ_MODA,
+        monthlyVisibilityCredits:
+          PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_MOZ_MODA,
         biFrontUploaded: true,
         biBackUploaded: true,
         otpVerified: true,
@@ -881,1338 +1277,1590 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
         createdAt: serverTimestamp(),
       });
     } catch {
-      // Keeps local state updated if offline or unauthenticated
+      // Keeps local state updated when offline or unauthenticated
     }
 
-    setFormSuccess(
-      `Loja / Profissional verificado (${verificationCode}) registado com segurança no MOZ MODA!`
+    setEditingProductId(null);
+    setProdTitle('');
+    setProdPriceMzn('2500');
+    setProdDescription('');
+    setProdPhotos([]);
+    setProdVideoLabel('');
+    setPanelSuccess(
+      editingProductId
+        ? 'Produto actualizado com sucesso no catálogo.'
+        : 'Novo produto publicado com sucesso no catálogo da loja.'
     );
-    setActiveTab('showcase');
   };
 
   // ============================================================================
-  // VIEW 2: ORGANIZED 4-SECTION REGISTRATION SCREEN (Separação de Cadastro)
+  // SECÇÃO 8, 9 e 10: VISUALIZAÇÃO DO PRODUTO EM TELA CHEIA + MINI DETALHE + COMPRAR
   // ============================================================================
-  if (activeTab === 'register') {
+  if (fullscreenProduct) {
+    const photosList =
+      fullscreenProduct.photos.length > 0
+        ? fullscreenProduct.photos
+        : [fullscreenProduct.photo];
+    const currentPhotoUrl =
+      photosList[fullscreenPhotoIndex] || fullscreenProduct.photo;
+    const totalProductPhotos = photosList.length;
+
+    const hasValidWhatsapp =
+      Boolean(fullscreenProduct.whatsapp) &&
+      fullscreenProduct.whatsapp.replace(/\D+/g, '').length >= 9;
+    const hasValidPhone =
+      Boolean(fullscreenProduct.phone) &&
+      fullscreenProduct.phone.replace(/\D+/g, '').length >= 9;
+
     return (
-      <div className="w-full max-w-xl mx-auto pb-8 px-1 sm:px-2 select-none">
-        {/* Top Navigation Switcher Separating Showcase vs Registration */}
-        <div className="bg-gradient-to-r from-[#061A3E] via-[#092452] to-[#123A7A] rounded-2xl p-3 text-white border-2 border-[#EA580C] shadow-md mb-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="w-8 h-8 rounded-xl bg-gradient-to-b from-[#FB923C] to-[#EA580C] text-white font-black text-sm flex items-center justify-center shrink-0">
-              07
-            </span>
-            <div className="min-w-0">
-              <h1 className="text-sm sm:text-base font-black uppercase tracking-tight text-[#FB923C] truncate">
-                MOZ MODA · Cadastro de Loja / Atelier
-              </h1>
-              <p className="text-[10.5px] text-blue-100 truncate">
-                Cadastro grátis · Visibilidade: 300 créditos/mês
-              </p>
-            </div>
-          </div>
+      <div
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        className="fixed inset-0 z-50 w-screen h-screen h-[100dvh] bg-neutral-950 flex items-center justify-center overflow-hidden select-none"
+      >
+        {/* Fotografia dominante em Tela Cheia com object-fit: contain */}
+        <img
+          src={currentPhotoUrl}
+          alt={fullscreenProduct.title}
+          referrerPolicy="no-referrer"
+          onClick={() => setShowMiniDetail((prev) => !prev)}
+          onError={(e) => {
+            const target = e.currentTarget;
+            if (target.src !== '/assets/aistudio/image_1f70a9d9.png') {
+              target.src = '/assets/aistudio/image_1f70a9d9.png';
+            }
+          }}
+          className="w-full h-full object-contain cursor-pointer transition-opacity duration-200"
+        />
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('showcase')}
-            className="h-8 px-3 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold flex items-center gap-1.5 border border-white/25 cursor-pointer shrink-0"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Voltar às Lojas & Roupas</span>
-          </button>
-        </div>
-
-        {/* Top Banner Header matching /assets/aistudio/image_109f68c4.png */}
-        <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-gradient-to-r from-white via-[#FFF7ED] to-[#0D316E]/10 shadow-md mb-2.5">
-          <img
-            src="/assets/aistudio/moz_moda_register_banner.jpg"
-            alt="MOZ MODA — Registro de Profissional / Loja"
-            className="w-full h-20 sm:h-28 object-cover object-left"
-          />
-          <div className="px-3 py-1.5 bg-[#092452] text-white grid grid-cols-4 gap-1 text-[10px] font-extrabold text-center">
-            <span className="px-1.5 py-0.5 rounded bg-orange-500/30 text-amber-200 truncate">
-              1. Loja &amp; Resp.
-            </span>
-            <span className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 truncate">
-              2. Local &amp; GPS
-            </span>
-            <span className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 truncate">
-              3. Produtos &amp; Fotos
-            </span>
-            <span className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 truncate">
-              4. Segurança
-            </span>
-          </div>
-        </div>
-
-        {/* Organized 4-Section Mobile-Optimized Form Card */}
-        <form
-          onSubmit={handleRegisterSubmit}
-          className="bg-white rounded-2xl border border-slate-200/90 shadow-lg p-3 sm:p-4 space-y-3.5 text-slate-800"
+        {/* Elemento Permanente 1: Botão Voltar (regressa ao catálogo na posição anterior) */}
+        <button
+          type="button"
+          onClick={() => {
+            setFullscreenProduct(null);
+            setShowMiniDetail(false);
+            setShowBuyModal(false);
+          }}
+          aria-label="Voltar ao catálogo"
+          className="absolute top-4 left-4 z-30 h-11 px-4 rounded-full bg-black/55 hover:bg-black/80 backdrop-blur-md text-white text-xs sm:text-sm font-bold flex items-center gap-2 border border-white/15 transition-colors cursor-pointer"
         >
-          {/* SECÇÃO A: IDENTIFICAÇÃO DA LOJA E DO RESPONSÁVEL */}
-          <div className="px-3 py-1.5 rounded-xl bg-[#092452] text-white flex items-center justify-between text-xs font-extrabold">
-            <span className="flex items-center gap-1.5">
-              <Store className="w-3.5 h-3.5 text-[#FB923C]" />
-              <span>Etapa 1 · Dados da Loja e Responsável</span>
-            </span>
-            <span className="text-[10px] text-amber-300">Campos 1 a 6</span>
+          <ArrowLeft className="w-4 h-4" />
+          <span>Voltar</span>
+        </button>
+
+        {/* Elemento Permanente 2: Indicador de Fotografias (ex.: 1 / 50) */}
+        <div
+          aria-label={`Fotografia ${fullscreenPhotoIndex + 1} de ${totalProductPhotos}`}
+          className="absolute top-4 right-4 z-30 h-11 px-4 rounded-full bg-black/55 backdrop-blur-md text-white font-bold text-xs sm:text-sm flex items-center justify-center border border-white/15 tabular-nums"
+        >
+          {fullscreenPhotoIndex + 1} / {totalProductPhotos}
+        </div>
+
+        {/* Elemento Permanente 3: Setas Discretas para Navegar entre Fotografias */}
+        {totalProductPhotos > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setFullscreenPhotoIndex(
+                  (prev) => ((prev - 1) % totalProductPhotos + totalProductPhotos) % totalProductPhotos
+                );
+              }}
+              aria-label="Fotografia anterior"
+              className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 z-30 w-11 h-11 rounded-full bg-black/40 hover:bg-black/70 backdrop-blur-xs text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
+            >
+              <ChevronLeft className="w-6 h-6" />
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setFullscreenPhotoIndex((prev) => (prev + 1) % totalProductPhotos);
+              }}
+              aria-label="Próxima fotografia"
+              className="absolute right-3 sm:right-5 top-1/2 -translate-y-1/2 z-30 w-11 h-11 rounded-full bg-black/40 hover:bg-black/70 backdrop-blur-xs text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
+            >
+              <ChevronRight className="w-6 h-6" />
+            </button>
+          </>
+        )}
+
+        {/* Elemento Permanente 4: Preço do Produto + Controlo Discreto para Mini Detalhe */}
+        {!showMiniDetail && (
+          <div className="absolute bottom-6 inset-x-4 z-30 flex items-center justify-between max-w-md mx-auto pointer-events-none">
+            <div className="px-4 py-2.5 rounded-2xl bg-black/65 backdrop-blur-md border border-white/15 text-white font-black text-lg sm:text-xl tabular-nums shadow-lg pointer-events-auto">
+              {fullscreenProduct.formattedPrice}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowMiniDetail(true)}
+              aria-label="Ver detalhes e comprar"
+              className="h-11 px-4 rounded-2xl bg-[#FF6B00] hover:bg-[#e66000] text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition-colors cursor-pointer pointer-events-auto"
+            >
+              <Info className="w-4 h-4" />
+              <span>Detalhes / Comprar</span>
+            </button>
           </div>
+        )}
 
-          {/* 1. Foto de Perfil * */}
-          <div className="flex items-center justify-between gap-3 pb-2.5 border-b border-slate-100">
-            <div className="flex items-center gap-3 min-w-0">
-              <label className="relative w-16 h-16 rounded-2xl border-2 border-dashed border-[#F97316] bg-slate-50 flex items-center justify-center cursor-pointer overflow-hidden shrink-0 group">
-                {profilePhotoUrl ? (
-                  <img
-                    src={profilePhotoUrl}
-                    alt="Foto de Perfil"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <User className="w-8 h-8 text-slate-400 group-hover:text-[#F97316] transition-colors" />
-                )}
-                <span className="absolute bottom-0.5 right-0.5 w-6 h-6 rounded-full bg-[#F97316] text-white flex items-center justify-center shadow-xs">
-                  <Camera className="w-3.5 h-3.5" />
-                </span>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={handleProfilePhotoChange}
-                  className="hidden"
-                />
-              </label>
+        {/* SECÇÃO 9: MINI DETALHE DO PRODUTO (Bottom Sheet Discreto) */}
+        {showMiniDetail && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute inset-x-0 bottom-0 z-40 max-w-lg mx-auto bg-white/95 backdrop-blur-md text-slate-900 rounded-t-3xl shadow-2xl border-t border-slate-200 p-4 sm:p-5 space-y-3.5 animate-in slide-in-from-bottom duration-200"
+          >
+            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto -mt-1" />
 
+            <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-xs sm:text-sm font-extrabold text-[#092452]">
-                  1. Foto Real do Responsável <span className="text-red-500">*</span>
-                </p>
-                <p className="text-[11px] text-slate-500 leading-tight">
-                  {profilePhotoStatus ? (
-                    <span className="text-emerald-700 font-bold">{profilePhotoStatus}</span>
-                  ) : (
-                    'Foto nítida do rosto (validação anti-loja falsa)'
-                  )}
-                </p>
+                <h2 className="text-base sm:text-lg font-extrabold text-[#0A2F5A] leading-snug">
+                  {fullscreenProduct.title}
+                </h2>
+                <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500">
+                  <span>{fullscreenProduct.availability}</span>
+                  <span>·</span>
+                  <span className="font-mono">{fullscreenProduct.sku}</span>
+                </div>
               </div>
-            </div>
 
-            <label className="h-9 px-3 rounded-xl border border-[#F97316] bg-orange-50/60 hover:bg-orange-100/70 text-[#092452] font-extrabold text-xs flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors">
-              <Upload className="w-3.5 h-3.5 text-[#F97316]" />
-              <span>Escolher Foto</span>
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={handleProfilePhotoChange}
-                className="hidden"
-              />
-            </label>
-          </div>
-
-          {/* 2. Nome Completo * */}
-          <div>
-            <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
-              <User className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-              <span>
-                2. Nome Completo <span className="text-red-500">*</span>
-              </span>
-            </label>
-            <input
-              type="text"
-              required
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="Insira o seu nome completo"
-              className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:border-[#F97316]"
-            />
-          </div>
-
-          {/* 3. Nome Comercial / Loja / Atelier * & 4. Tipo de Atividade * */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
-                <Store className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                <span>
-                  3. Nome Comercial / Loja / Atelier <span className="text-red-500">*</span>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-lg sm:text-xl font-black text-[#FF6B00] tabular-nums">
+                  {fullscreenProduct.formattedPrice}
                 </span>
-              </label>
-              <input
-                type="text"
-                required
-                value={boutiqueName}
-                onChange={(e) => setBoutiqueName(e.target.value)}
-                placeholder="Ex.: Boutique Ngale, Atelier Moda Livre"
-                className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:border-[#F97316]"
-              />
-            </div>
-
-            <div>
-              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
-                <Tag className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                <span>
-                  4. Tipo de Atividade <span className="text-red-500">*</span>
-                </span>
-              </label>
-              <select
-                required
-                value={activityType}
-                onChange={(e) => setActivityType(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm focus:outline-none focus:border-[#F97316]"
-              >
-                <option value="">Selecione a opção</option>
-                {MOZ_MODA_ACTIVITY_TYPES.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* 5. Contacto (+258) * & 6. Código OTP * */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-            <div className="sm:col-span-5">
-              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
-                <Phone className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                <span>
-                  5. Contacto (+258) <span className="text-red-500">*</span>
-                </span>
-              </label>
-              <div className="flex items-center gap-1.5">
-                <span className="h-10 px-2.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-[#092452] flex items-center shrink-0">
-                  +258
-                </span>
-                <input
-                  type="tel"
-                  required
-                  value={phoneInput}
-                  onChange={(e) => setPhoneInput(e.target.value)}
-                  placeholder="84 000 0000"
-                  className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:border-[#F97316]"
-                />
-              </div>
-            </div>
-
-            <div className="sm:col-span-7">
-              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                <span>
-                  6. Código OTP <span className="text-red-500">*</span>
-                </span>
-              </label>
-              <div className="flex items-center gap-1.5">
-                {([0, 1, 2, 3] as const).map((idx) => (
-                  <input
-                    key={idx}
-                    ref={otpInputRefs[idx]}
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={1}
-                    value={otpDigits[idx]}
-                    onChange={(e) => handleOtpDigitChange(idx, e.target.value)}
-                    aria-label={`Dígito OTP ${idx + 1}`}
-                    className="w-9 h-10 rounded-xl border border-slate-300 text-center font-extrabold text-sm text-[#092452] focus:outline-none focus:border-[#F97316]"
-                  />
-                ))}
                 <button
                   type="button"
-                  onClick={handleRequestOtp}
-                  className="flex-1 h-10 px-3 rounded-xl bg-gradient-to-b from-[#FB923C] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] text-white font-extrabold text-xs shadow-xs transition-all cursor-pointer shrink-0"
+                  onClick={() => setShowMiniDetail(false)}
+                  aria-label="Fechar detalhe"
+                  className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
                 >
-                  {otpRequested ? 'Reenviar OTP' : 'Enviar OTP'}
+                  <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
-          </div>
-          {otpStatusMsg && (
-            <p className="text-[11px] font-bold text-emerald-700 -mt-1">
-              ✓ {otpStatusMsg}
-            </p>
-          )}
 
-          {/* SECÇÃO B: LOCALIZAÇÃO REGISTADA E GPS DA LOJA */}
-          <div className="px-3 py-1.5 rounded-xl bg-[#092452] text-white flex items-center justify-between text-xs font-extrabold">
-            <span className="flex items-center gap-1.5">
-              <MapPin className="w-3.5 h-3.5 text-[#FB923C]" />
-              <span>Etapa 2 · Localização &amp; Distância GPS da Loja</span>
-            </span>
-            <span className="text-[10px] text-amber-300">Campos 7 a 10</span>
-          </div>
+            {fullscreenProduct.description && (
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                {fullscreenProduct.description}
+              </p>
+            )}
 
-          {/* 7. Província *, 8. Distrito/Município *, 9. Bairro * */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <div>
-              <label className="flex items-center gap-1 text-xs font-extrabold text-[#092452] mb-1">
-                <MapPin className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                <span>
-                  7. Província <span className="text-red-500">*</span>
+            {/* Tamanhos ou Variantes, quando aplicável */}
+            {fullscreenProduct.variants && fullscreenProduct.variants.length > 0 && (
+              <div className="space-y-1.5">
+                <span className="block text-xs font-bold text-slate-700">
+                  Tamanhos / Variantes:
                 </span>
-              </label>
-              <select
-                required
-                value={province}
-                onChange={(e) => {
-                  setProvince(e.target.value);
-                  setDistrict('');
-                  setNeighborhood('');
-                }}
-                className="w-full h-10 px-2.5 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
-              >
-                {allProvinces.map((prov) => (
-                  <option key={prov} value={prov}>
-                    {prov}
-                  </option>
-                ))}
-              </select>
-            </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {fullscreenProduct.variants.map((variant) => {
+                    const active = selectedVariant === variant;
+                    return (
+                      <button
+                        key={variant}
+                        type="button"
+                        onClick={() => setSelectedVariant(variant)}
+                        className={`h-8 px-3 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#0A2F5A] text-white border-[#0A2F5A]'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {variant}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
-            <div>
-              <label className="flex items-center gap-1 text-xs font-extrabold text-[#092452] mb-1">
-                <span>
-                  8. Distrito/Município <span className="text-red-500">*</span>
-                </span>
-              </label>
-              <input
-                type="text"
-                list="moz-moda-districts"
-                required
-                value={district}
-                onChange={(e) => setDistrict(e.target.value)}
-                placeholder="Insira o distrito ou município"
-                className="w-full h-10 px-2.5 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#F97316]"
-              />
-              <datalist id="moz-moda-districts">
-                {availableDistricts.map((d) => (
-                  <option key={d} value={d} />
-                ))}
-              </datalist>
-            </div>
-
-            <div>
-              <label className="flex items-center gap-1 text-xs font-extrabold text-[#092452] mb-1">
-                <span>
-                  9. Bairro <span className="text-red-500">*</span>
-                </span>
-              </label>
-              <input
-                type="text"
-                list="moz-moda-neighborhoods"
-                required
-                value={neighborhood}
-                onChange={(e) => setNeighborhood(e.target.value)}
-                placeholder="Insira o bairro"
-                className="w-full h-10 px-2.5 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#F97316]"
-              />
-              <datalist id="moz-moda-neighborhoods">
-                {availableNeighborhoods.map((n) => (
-                  <option key={n} value={n} />
-                ))}
-              </datalist>
-            </div>
-          </div>
-
-          {/* 10. Localização GPS * */}
-          <div>
-            <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
-              <Navigation className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-              <span>
-                10. Localização GPS da Loja <span className="text-red-500">*</span>
-              </span>
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={gpsLocation}
-                onChange={(e) => setGpsLocation(e.target.value)}
-                placeholder="Ex.: -25.9642, 32.5908 (Usado para mostrar a distância aos clientes)"
-                className="flex-1 h-10 px-3 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#F97316]"
-              />
+            {/* Botão Comprar + Alerta de Segurança (SOS) */}
+            <div className="pt-1 flex items-center gap-2">
               <button
                 type="button"
-                onClick={handleObtainGps}
-                disabled={isFetchingGps}
-                className="h-10 px-3.5 rounded-xl bg-gradient-to-b from-[#FB923C] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] text-white font-extrabold text-xs flex items-center gap-1.5 shadow-xs shrink-0 cursor-pointer"
+                onClick={() => setShowBuyModal(true)}
+                className="flex-1 h-12 rounded-xl bg-[#FF6B00] hover:bg-[#e66000] text-white font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer"
               >
-                <Navigation className="w-3.5 h-3.5" />
-                <span>{isFetchingGps ? 'A obter...' : 'Obter GPS'}</span>
+                <ShoppingBag className="w-4 h-4" />
+                <span>Comprar</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleShareProductSos(fullscreenProduct)}
+                title="Partilhar dados da loja e produto com um familiar (Alerta de Segurança)"
+                className="h-12 px-3.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-[#0A2F5A] font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+              >
+                <Share2 className="w-4 h-4 text-[#FF6B00]" />
+                <span>SOS</span>
               </button>
             </div>
           </div>
+        )}
 
-          {/* SECÇÃO C: FOTO PRINCIPAL DOS PRODUTOS COMERCIALIZADOS & GALERIA */}
-          <div className="px-3 py-1.5 rounded-xl bg-[#092452] text-white flex items-center justify-between text-xs font-extrabold">
-            <span className="flex items-center gap-1.5">
-              <Shirt className="w-3.5 h-3.5 text-[#FB923C]" />
-              <span>Etapa 3 · Foto Principal dos Produtos &amp; Catálogo</span>
-            </span>
-            <span className="text-[10px] text-amber-300">Campos 11 a 16</span>
-          </div>
-
-          {/* Dedicated Main Product Photo & Featured Product Block */}
-          <div className="p-2.5 rounded-2xl border-2 border-[#F97316]/80 bg-orange-50/40 space-y-2">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <label className="w-16 h-16 rounded-xl border-2 border-dashed border-[#EA580C] bg-white flex items-center justify-center overflow-hidden shrink-0 cursor-pointer">
-                  {mainProductPhotoUrl || galleryPhotos[0] ? (
-                    <img
-                      src={mainProductPhotoUrl || galleryPhotos[0]}
-                      alt="Foto Principal dos Produtos"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <Shirt className="w-7 h-7 text-[#F97316]" />
-                  )}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleMainProductPhotoChange}
-                    className="hidden"
-                  />
-                </label>
-                <div className="min-w-0">
-                  <p className="text-xs font-extrabold text-[#092452]">
-                    Foto Principal dos Produtos Comercializados <span className="text-red-500">*</span>
-                  </p>
-                  <p className="text-[11px] text-slate-600 leading-tight">
-                    Imagem principal exibida no cartão da loja e na vitrine de roupas
+        {/* SECÇÃO 10: JANELA COMPRAR (Opção 1: WhatsApp | Opção 2: Ligar) */}
+        {showBuyModal && (
+          <div
+            onClick={() => setShowBuyModal(false)}
+            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4 text-slate-900"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-extrabold text-[#0A2F5A]">
+                    Comprar Produto
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {fullscreenProduct.title} · {fullscreenProduct.formattedPrice}
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setShowBuyModal(false)}
+                  aria-label="Fechar janela comprar"
+                  className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
 
-              <label className="h-9 px-3 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white font-extrabold text-xs flex items-center gap-1.5 cursor-pointer shrink-0">
-                <Camera className="w-3.5 h-3.5" />
-                <span>{mainProductPhotoUrl ? 'Trocar Foto' : 'Foto Principal'}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleMainProductPhotoChange}
-                  className="hidden"
-                />
-              </label>
-            </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Escolha como pretende contactar directamente o comerciante para adquirir este produto:
+              </p>
 
-            <div className="grid grid-cols-3 gap-2">
-              <div className="col-span-2">
-                <label className="block text-[11px] font-bold text-[#092452] mb-0.5">
-                  Nome da Peça / Produto Principal em Destaque
-                </label>
-                <input
-                  type="text"
-                  value={featuredItemTitle}
-                  onChange={(e) => setFeaturedItemTitle(e.target.value)}
-                  placeholder="Ex.: Vestido Africano Moderno"
-                  className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-[#092452] mb-0.5">
-                  Preço Base (MT)
-                </label>
-                <input
-                  type="number"
-                  min={50}
-                  value={featuredPriceMzn}
-                  onChange={(e) => setFeaturedPriceMzn(e.target.value)}
-                  placeholder="2500"
-                  className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* 11. Serviços / Produtos Oferecidos * (0/200) */}
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452]">
-                <FileText className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                <span>
-                  11. Serviços / Produtos Oferecidos <span className="text-red-500">*</span>
-                </span>
-              </label>
-              <span className="text-[11px] font-bold text-slate-400 tabular-nums">
-                {servicesDescription.length}/200
-              </span>
-            </div>
-            <textarea
-              rows={2}
-              maxLength={200}
-              required
-              value={servicesDescription}
-              onChange={(e) => setServicesDescription(e.target.value)}
-              placeholder="Ex.: Confeção de roupas, ajustes, design de moda, venda de vestuário, acessórios, calçados."
-              className="w-full p-2.5 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#F97316] resize-none"
-            />
-          </div>
-
-          {/* 12. Horário de Funcionamento * & 13. Dias de Funcionamento * */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-0.5">
-            <div className="sm:col-span-5">
-              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
-                <Clock className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                <span>
-                  12. Horário de Funcionamento <span className="text-red-500">*</span>
-                </span>
-              </label>
-              <div className="grid grid-cols-2 gap-1.5">
-                <div>
-                  <span className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                    Abertura
-                  </span>
-                  <select
-                    value={openingTime}
-                    onChange={(e) => setOpeningTime(e.target.value)}
-                    className="w-full h-9 px-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-[#092452] focus:outline-none focus:border-[#F97316]"
-                  >
-                    {TIME_OPTIONS.map((t) => (
-                      <option key={`open-${t}`} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
+              {!hasValidWhatsapp && !hasValidPhone ? (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800">
+                  Esta loja ainda não disponibilizou um contacto telefónico ou WhatsApp válido para este produto.
                 </div>
-                <div>
-                  <span className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                    Fecho
-                  </span>
-                  <select
-                    value={closingTime}
-                    onChange={(e) => setClosingTime(e.target.value)}
-                    className="w-full h-9 px-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-[#092452] focus:outline-none focus:border-[#F97316]"
-                  >
-                    {TIME_OPTIONS.map((t) => (
-                      <option key={`close-${t}`} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <div className="sm:col-span-7">
-              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
-                <Calendar className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                <span>
-                  13. Dias de Funcionamento <span className="text-red-500">*</span>
-                </span>
-              </label>
-              <div className="grid grid-cols-7 gap-1 pt-2">
-                {WEEK_DAYS.map((day) => {
-                  const active = workingDays.includes(day);
-                  return (
+              ) : (
+                <div className="space-y-2.5">
+                  {hasValidWhatsapp && (
                     <button
-                      key={day}
                       type="button"
-                      onClick={() => toggleWorkingDay(day)}
-                      className={`h-9 rounded-xl font-extrabold text-[11px] flex flex-col items-center justify-center border transition-all cursor-pointer ${
-                        active
-                          ? 'bg-gradient-to-b from-[#FB923C] to-[#EA580C] text-white border-[#EA580C] shadow-xs'
-                          : 'bg-slate-50 text-slate-600 border-slate-300 hover:bg-slate-100'
-                      }`}
+                      onClick={() => handleBuyViaWhatsApp(fullscreenProduct)}
+                      className="w-full h-11 px-4 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
                     >
-                      <span className="text-[9px] leading-none">
-                        {active ? '✓' : '·'}
-                      </span>
-                      <span className="leading-tight">{day}</span>
+                      <MessageCircle className="w-4 h-4" />
+                      <span>Comprar via WhatsApp</span>
                     </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
+                  )}
 
-          {/* 14. Especialidade / Segmento * & 15. Público-Alvo * */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
-                <Shirt className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                <span>
-                  14. Especialidade / Segmento <span className="text-red-500">*</span>
-                </span>
-              </label>
-              <select
-                required
-                value={specialty}
-                onChange={(e) => setSpecialty(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
-              >
-                <option value="">Selecione a especialidade</option>
-                {MOZ_MODA_SPECIALTIES.map((spec) => (
-                  <option key={spec} value={spec}>
-                    {spec}
-                  </option>
-                ))}
-              </select>
-            </div>
+                  {hasValidPhone && (
+                    <button
+                      type="button"
+                      onClick={() => handleBuyViaCall(fullscreenProduct)}
+                      className="w-full h-11 px-4 rounded-xl bg-[#0A2F5A] hover:bg-[#0d3b70] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+                    >
+                      <Phone className="w-4 h-4" />
+                      <span>Ligar para a Loja ({fullscreenProduct.phone})</span>
+                    </button>
+                  )}
 
-            <div>
-              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
-                <Users className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                <span>
-                  15. Público-Alvo <span className="text-red-500">*</span>
-                </span>
-              </label>
-              <select
-                required
-                value={targetAudience}
-                onChange={(e) => setTargetAudience(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
-              >
-                <option value="">Selecione o público</option>
-                {MOZ_MODA_TARGET_AUDIENCES.map((aud) => (
-                  <option key={aud} value={aud}>
-                    {aud}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* 16. Galeria / Portfólio * (Até 50 fotografias e 1 vídeo) */}
-          <div className="rounded-2xl border-2 border-[#F97316]/70 bg-orange-50/30 p-2.5 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-1">
-              <span className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452]">
-                <ImageIcon className="w-4 h-4 text-[#F97316]" />
-                <span>
-                  16. Galeria / Portfólio <span className="text-red-500">*</span>
-                </span>
-              </span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-[#9A3412]">
-                Até 50 fotografias e 1 vídeo do seu trabalho ou loja
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              <label className="rounded-xl border-2 border-dashed border-[#F97316]/70 bg-white hover:bg-orange-50/50 p-2.5 flex flex-col items-center justify-center text-center cursor-pointer transition-colors">
-                <ImageIcon className="w-5 h-5 text-[#F97316] mb-1" />
-                <span className="text-xs font-extrabold text-[#092452]">
-                  Adicionar Fotografias
-                </span>
-                <span className="text-[10px] text-slate-500">
-                  JPG/PNG · Máx 50 fotos
-                </span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  onChange={handleGalleryPhotosChange}
-                  className="hidden"
-                />
-              </label>
-
-              <label className="rounded-xl border-2 border-dashed border-[#F97316]/70 bg-white hover:bg-orange-50/50 p-2.5 flex flex-col items-center justify-center text-center cursor-pointer transition-colors">
-                <Video className="w-5 h-5 text-[#F97316] mb-1" />
-                <span className="text-xs font-extrabold text-[#092452]">
-                  Adicionar Vídeo
-                </span>
-                <span className="text-[10px] text-slate-500">
-                  MP4 · Máx 1 vídeo (50 MB)
-                </span>
-                <input
-                  type="file"
-                  accept="video/mp4,video/*"
-                  onChange={handleVideoFileChange}
-                  className="hidden"
-                />
-              </label>
-
-              <div className="col-span-2 sm:col-span-1 rounded-xl bg-slate-100/90 border border-slate-200 p-2 flex sm:flex-col items-center sm:items-start justify-around sm:justify-center gap-1 text-xs">
-                <div className="flex items-center gap-1.5">
-                  <ImageIcon className="w-3.5 h-3.5 text-[#092452]" />
-                  <span className="text-[11px] text-slate-600">
-                    Fotos: <strong className="text-[#092452]">{galleryPhotos.length} / 50</strong>
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleShareProductSos(fullscreenProduct)}
+                    title="Partilhar dados da loja e produto com um familiar para a sua segurança"
+                    className="w-full h-10 px-4 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-[#0A2F5A] font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Share2 className="w-3.5 h-3.5 text-[#FF6B00]" />
+                    <span>🛡️ Partilhar Visita / Compra (Alerta de Segurança)</span>
+                  </button>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <Video className="w-3.5 h-3.5 text-[#092452]" />
-                  <span className="text-[11px] text-slate-600">
-                    Vídeo: <strong className="text-[#092452]">{videoFileLabel ? '1 / 1' : '0 / 1'}</strong>
-                  </span>
-                </div>
-              </div>
+              )}
             </div>
           </div>
-
-          {/* 17. Documento de Identidade (BI) * & 18. NUIT (Opcional) */}
-          <div className="space-y-2 p-2.5 rounded-2xl bg-slate-50 border border-slate-200/90">
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-              <div className="sm:col-span-7">
-                <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
-                  <FileText className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                  <span>
-                    17. BI do Responsável (Privado) <span className="text-red-500">*</span>
-                  </span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={biNumberInput}
-                  onChange={(e) => setBiNumberInput(e.target.value)}
-                  placeholder="Nº do BI (ex.: 110100456789M)"
-                  className="w-full h-9 px-3 mb-2 rounded-xl border border-slate-300 bg-white uppercase font-mono text-xs focus:outline-none focus:border-[#F97316]"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="h-10 px-2.5 rounded-xl border border-dashed border-[#F97316] bg-white hover:bg-orange-50 flex items-center justify-center gap-1.5 text-xs font-extrabold text-[#092452] cursor-pointer truncate">
-                    <Upload className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                    <span className="truncate">{biFrontName ? '✓ BI Frente' : 'BI Frente *'}</span>
-                    <input
-                      type="file"
-                      accept="image/*,application/pdf"
-                      onChange={handleBiFrontChange}
-                      className="hidden"
-                    />
-                  </label>
-
-                  <label className="h-10 px-2.5 rounded-xl border border-dashed border-[#F97316] bg-white hover:bg-orange-50 flex items-center justify-center gap-1.5 text-xs font-extrabold text-[#092452] cursor-pointer truncate">
-                    <Upload className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                    <span className="truncate">{biBackName ? '✓ BI Verso' : 'BI Verso *'}</span>
-                    <input
-                      type="file"
-                      accept="image/*,application/pdf"
-                      onChange={handleBiBackChange}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              <div className="sm:col-span-5">
-                <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
-                  <span>
-                    18. NUIT <span className="text-slate-400 font-normal">(Opcional)</span>
-                  </span>
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={nuit}
-                  onChange={(e) => setNuit(e.target.value)}
-                  placeholder="Insira o NUIT"
-                  className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Compromisso Anti-Burla Comercial */}
-          <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-amber-50/80 border border-amber-200 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={antiFraudAccepted}
-              onChange={(e) => setAntiFraudAccepted(e.target.checked)}
-              className="mt-0.5 w-4 h-4 accent-[#EA580C] shrink-0"
-            />
-            <span className="text-[11px] font-semibold text-slate-700 leading-snug">
-              Declaro que a loja/atelier e as fotografias publicadas são reais e comprometo-me a
-              entregar peças autênticas sem burlas ou cobranças indevidas.
-            </span>
-          </label>
-
-          {/* Terms and Privacy Policy Consent */}
-          <TermsAndPrivacyConsent
-            idPrefix="moz-moda-reg"
-            termsAccepted={termsAccepted}
-            onTermsAcceptedChange={setTermsAccepted}
-            privacyPolicyAccepted={privacyPolicyAccepted}
-            onPrivacyPolicyAcceptedChange={setPrivacyPolicyAccepted}
-          />
-
-          {formError && (
-            <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
-              {formError}
-            </div>
-          )}
-
-          {/* Bottom Dual Action Buttons matching /assets/aistudio/image_109f68c4.png */}
-          <div className="grid grid-cols-12 gap-2.5 pt-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab('showcase')}
-              className="col-span-5 h-11 px-3 rounded-full border-2 border-[#092452] bg-white hover:bg-slate-50 text-[#092452] font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-            >
-              <X className="w-4 h-4 stroke-[2.6]" />
-              <span>Cancelar</span>
-            </button>
-
-            <button
-              type="submit"
-              className="col-span-7 h-11 px-4 rounded-full bg-gradient-to-b from-[#FB923C] via-[#F97316] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] text-white font-extrabold text-xs sm:text-sm shadow-[0_4px_14px_rgba(234,88,12,0.45)] flex items-center justify-center gap-2 transition-all cursor-pointer"
-            >
-              <span className="truncate">Registar Profissional / Loja</span>
-              <ArrowRight className="w-4 h-4 stroke-[2.6] shrink-0" />
-            </button>
-          </div>
-        </form>
+        )}
       </div>
     );
   }
 
   // ============================================================================
-  // VIEW 1: LOJAS / ROUPAS SHOWCASE & STORE CARDS WITH LOCATION/DISTANCE & VISIT ACTION
+  // BARRA DE CABEÇALHO CORPORATIVA COMPACTA DO MÓDULO DE LOJAS (#0A2F5A & #FF6B00)
   // ============================================================================
-  const currentDistanceInfo = getStoreDistanceInfo(currentItem);
-
   return (
-    <div className="w-full max-w-3xl mx-auto pb-8 px-1 sm:px-2 space-y-3.5 select-none">
-      {/* Top Header Separating Store/Clothing View vs Registration Flow */}
-      <div className="bg-gradient-to-r from-[#061A3E] via-[#092452] to-[#123A7A] rounded-2xl p-3 sm:p-3.5 text-white border-2 border-[#EA580C] shadow-lg space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            {onBackToExplore && (
+    <div className="w-full max-w-5xl mx-auto pb-10 px-2 sm:px-4 space-y-4 select-none">
+      {/* Top Bar Compacta */}
+      <header className="bg-[#0A2F5A] text-white rounded-2xl px-3.5 py-3 shadow-md border border-white/10 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          {screen !== 'categories' ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (screen === 'store_profile') {
+                  setScreen('store_list');
+                } else {
+                  setScreen('categories');
+                }
+              }}
+              className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 border border-white/15 cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Voltar</span>
+            </button>
+          ) : (
+            onBackToExplore && (
               <button
                 type="button"
                 onClick={onBackToExplore}
-                aria-label="Voltar ao Explore"
-                className="h-9 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-extrabold flex items-center gap-1 border border-white/20 shrink-0 cursor-pointer"
+                className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 border border-white/15 cursor-pointer shrink-0"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span className="hidden xs:inline">Explore</span>
+                <span>Explore</span>
               </button>
-            )}
-            <span className="w-9 h-9 rounded-xl bg-gradient-to-b from-[#FB923C] to-[#EA580C] text-white font-black text-base flex items-center justify-center shrink-0 shadow-xs">
-              07
-            </span>
-            <div className="min-w-0">
-              <h1 className="text-base sm:text-xl font-black uppercase tracking-tight text-[#FB923C] truncate">
-                MOZ MODA · Lojas &amp; Roupas
-              </h1>
-              <p className="text-[11px] text-blue-100 truncate">
-                Cadastro grátis · Visibilidade: 300 créditos/mês
-              </p>
-            </div>
-          </div>
+            )
+          )}
 
-          {/* Dedicated Segmented Action to Switch to Registration Flow */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('register')}
-            className="h-9 px-3.5 rounded-full bg-gradient-to-r from-[#F97316] to-[#EA580C] hover:from-[#EA580C] hover:to-[#C2410C] text-white text-xs font-extrabold flex items-center gap-1.5 border border-orange-300/40 shadow-md transition-all cursor-pointer shrink-0"
-          >
-            <Plus className="w-4 h-4 stroke-[2.8]" />
-            <span>Cadastrar Loja / Atelier</span>
-          </button>
+          <div className="min-w-0">
+            <h1 className="text-sm sm:text-lg font-extrabold tracking-tight text-white truncate">
+              Lojas &amp; Comércio Digital
+            </h1>
+            <p className="text-[11px] text-slate-200 truncate">
+              Montra comercial de produtos e lojas em Moçambique
+            </p>
+          </div>
         </div>
 
-        {/* User GPS Reference Bar for Store Distance Calculation */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-white/15 text-[11px]">
-          <div className="flex items-center gap-1.5 text-blue-100 min-w-0">
-            <Navigation className="w-3.5 h-3.5 text-[#FB923C] shrink-0" />
-            <span className="truncate">
-              Distância calculada desde: <strong className="text-white">{userLocationLabel}</strong>
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={handleRefreshUserGps}
-            disabled={isLocatingUser}
-            className="h-7 px-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-white font-extrabold text-[11px] flex items-center gap-1 border border-white/20 cursor-pointer shrink-0"
-          >
-            <Navigation className="w-3 h-3 text-[#FB923C]" />
-            <span>{isLocatingUser ? 'A localizar...' : 'Atualizar Meu GPS'}</span>
-          </button>
-        </div>
-      </div>
-
-      {formSuccess && (
-        <div className="px-3.5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-between shadow-lg">
-          <span className="flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{formSuccess}</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => setFormSuccess(null)}
-            className="p-0.5 rounded hover:bg-white/20"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {/* MAIN FEATURED STORE & PRODUCT SHOWCASE CARD (1 / 50) */}
-      <div
-        ref={stageRef}
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
-        className={`relative w-full max-w-md md:max-w-2xl mx-auto flex flex-col overflow-hidden select-none ${
-          isFullscreen
-            ? 'fixed inset-0 z-50 max-w-none h-dvh bg-black'
-            : 'h-[520px] sm:h-[600px] rounded-[24px] shadow-[0_14px_38px_rgba(0,0,0,0.65)] border border-white/15 bg-[#120D0A]'
-        }`}
-      >
-        <div className="relative flex-1 w-full h-full overflow-hidden bg-[#18120E]">
-          {/* Foto Principal dos Produtos Comercializados */}
-          <img
-            key={currentItem.id}
-            src={currentItem.photo}
-            alt={currentItem.title}
-            onError={(e) => {
-              const target = e.currentTarget;
-              if (target.src !== '/assets/aistudio/image_1f70a9d9.png') {
-                target.src = '/assets/aistudio/image_1f70a9d9.png';
-              }
-            }}
-            className="w-full h-full object-cover object-top transition-all duration-500"
-          />
-
-          {/* Top & Bottom Gradients for Legibility */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/80 via-black/35 to-transparent"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-72 bg-gradient-to-t from-black/95 via-black/70 to-transparent"
-          />
-
-          {/* Top-Left Store Identity Badge: Nome da Loja & Localização/Distância */}
-          <div className="absolute top-3 left-3 right-28 z-20 flex flex-col items-start gap-1">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/70 backdrop-blur-md text-white border border-white/25 shadow-md max-w-full">
-              <Store className="w-3.5 h-3.5 text-[#FB923C] shrink-0" />
-              <span className="text-xs sm:text-sm font-black tracking-tight truncate">
-                {currentItem.boutiqueName}
-              </span>
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            </div>
-
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white/95 text-[11px] font-bold border border-white/15 max-w-full">
-              <MapPin className="w-3 h-3 text-[#FB923C] shrink-0" />
-              <span className="truncate">
-                {currentItem.neighborhood} · {currentItem.province}
-              </span>
-              <span className="text-amber-300 font-black shrink-0">
-                · Aprox. {currentDistanceInfo.formatted}
-              </span>
-            </div>
-          </div>
-
-          {/* Top-Right Counter Pill ("1 / 50") + Fullscreen Frame Button */}
-          <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
-            <div
-              aria-label={`Peça ${activeIndex + 1} de ${totalSlots}`}
-              className="h-8 px-3.5 rounded-full bg-black/60 backdrop-blur-md text-white font-bold text-xs sm:text-sm tracking-tight flex items-center justify-center border border-white/15 shadow-md tabular-nums"
-            >
-              {activeIndex + 1} / {totalSlots}
-            </div>
-
+        <div className="flex items-center gap-2 shrink-0">
+          {screen !== 'categories' && (
             <button
               type="button"
-              onClick={handleToggleFullscreen}
-              aria-label={isFullscreen ? 'Sair do ecrã inteiro' : 'Ecrã inteiro'}
-              className="w-8 h-8 rounded-lg bg-black/60 hover:bg-black/80 backdrop-blur-md text-white flex items-center justify-center border border-white/15 shadow-md transition-colors cursor-pointer"
+              onClick={() => {
+                setSelectedCategory('all');
+                setScreen('categories');
+              }}
+              className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer"
             >
-              {isFullscreen ? (
-                <Minimize2 className="w-4 h-4 stroke-[2.4]" />
-              ) : (
-                <Maximize2 className="w-4 h-4 stroke-[2.4]" />
-              )}
+              Categorias
             </button>
-          </div>
+          )}
 
-          {/* Left Circular Navigation Arrow (<) */}
           <button
             type="button"
-            onClick={handlePrevItem}
-            aria-label="Peça anterior"
-            className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/45 hover:bg-black/70 active:scale-95 backdrop-blur-xs border-[1.8px] border-white/85 text-white flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.5)] transition-all cursor-pointer"
+            onClick={() =>
+              setScreen(screen === 'merchant_panel' ? 'categories' : 'merchant_panel')
+            }
+            className={`h-9 px-3.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer ${
+              screen === 'merchant_panel'
+                ? 'bg-white text-[#0A2F5A]'
+                : 'bg-[#FF6B00] hover:bg-[#e66000] text-white'
+            }`}
           >
-            <ChevronLeft className="w-6 h-6 stroke-[2.6] -ml-0.5" />
+            <Store className="w-3.5 h-3.5" />
+            <span>
+              {screen === 'merchant_panel' ? 'Ver Lojas' : 'Painel do Comerciante'}
+            </span>
           </button>
+        </div>
+      </header>
 
-          {/* Right Circular Navigation Arrow (>) */}
-          <button
-            type="button"
-            onClick={handleNextItem}
-            aria-label="Próxima peça"
-            className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/45 hover:bg-black/70 active:scale-95 backdrop-blur-xs border-[1.8px] border-white/85 text-white flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.5)] transition-all cursor-pointer"
-          >
-            <ChevronRight className="w-6 h-6 stroke-[2.6] ml-0.5" />
-          </button>
-
-          {/* Bottom Overlay: Store Name + Product Title + Price + Location/Distance + Visitar Loja + WhatsApp & Ligar */}
-          <div className="absolute inset-x-0 bottom-0 z-20 px-3.5 sm:px-5 pb-3.5 sm:pb-4 pt-6 flex flex-col gap-2">
-            <div className="flex flex-col items-start gap-1">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-amber-300 flex items-center gap-1">
-                <Store className="w-3.5 h-3.5 text-[#FB923C]" />
-                <span>Loja: {currentItem.boutiqueName}</span>
-              </span>
-
-              <h2 className="text-[20px] min-[380px]:text-[23px] sm:text-[26px] font-extrabold text-white tracking-tight leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
-                {currentItem.title}
-              </h2>
-
-              <div className="w-full flex flex-wrap items-center justify-between gap-2 mt-0.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center justify-center px-3.5 py-1 rounded-2xl bg-gradient-to-b from-[#FB923C] via-[#F97316] to-[#EA580C] text-white font-black text-lg sm:text-xl tracking-tight shadow-[0_4px_14px_rgba(234,88,12,0.65)] tabular-nums">
-                    {currentItem.formattedPrice}
-                  </span>
-
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/65 backdrop-blur-xs text-white/95 text-[11px] font-bold border border-white/20">
-                    <Navigation className="w-3 h-3 text-emerald-400 shrink-0" />
-                    <span>
-                      {currentItem.neighborhood}, {currentItem.province} ·{' '}
-                      <strong className="text-amber-300">
-                        {currentDistanceInfo.formatted} de si
-                      </strong>
-                    </span>
-                  </span>
-                </div>
-
-                {/* Action to Visit the Store */}
-                <button
-                  type="button"
-                  onClick={() => handleVisitStore(currentItem, activeIndex)}
-                  className="h-9 px-3.5 rounded-full bg-white text-[#092452] hover:bg-amber-50 font-black text-xs flex items-center gap-1.5 shadow-md border border-amber-300 transition-all cursor-pointer shrink-0"
-                >
-                  <Store className="w-3.5 h-3.5 text-[#EA580C]" />
-                  <span>Visitar Loja</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-[#EA580C]" />
-                </button>
-              </div>
+      {/* ============================================================================
+          SECÇÃO 4: CATEGORIAS DE LOJAS (PÁGINA INICIAL DO MÓDULO)
+         ============================================================================ */}
+      {screen === 'categories' && (
+        <div className="space-y-4">
+          {/* Barra de Pesquisa Simples para Lojas ou Produtos */}
+          <div className="bg-white rounded-2xl p-3 shadow-sm border border-slate-200/90 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && searchQuery.trim()) {
+                    setSelectedCategory('all');
+                    setScreen('store_list');
+                  }
+                }}
+                placeholder="Procurar lojas ou produtos..."
+                className="w-full h-10 pl-10 pr-3 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 text-xs sm:text-sm focus:outline-none focus:border-[#FF6B00] focus:bg-white"
+              />
             </div>
 
-            {/* Pagination Dots */}
-            <div
-              role="tablist"
-              aria-label="Selecionar peça de moda"
-              className="flex items-center justify-center gap-2 py-0.5"
-            >
-              {items.slice(0, 8).map((item, idx) => {
-                const isSelected = idx === activeIndex;
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory('all');
+                  setScreen('store_list');
+                }}
+                className="h-10 px-4 rounded-xl bg-[#0A2F5A] hover:bg-[#0d3b70] text-white font-bold text-xs sm:text-sm cursor-pointer shrink-0"
+              >
+                Ver Todas as Lojas ({stores.length})
+              </button>
+            </div>
+          </div>
+
+          {/* Grelha Visual de Categorias Comerciais (Ícones simples e pequenos cartões) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between px-1">
+              <h2 className="text-sm sm:text-base font-extrabold text-white">
+                Categorias Comerciais
+              </h2>
+              <span className="text-xs text-slate-300">
+                Seleccione uma categoria
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
+              {STORE_CATEGORIES.map((cat) => {
+                const IconComponent = cat.icon;
+                const count = stores.filter((s) => s.category === cat.id).length;
                 return (
                   <button
-                    key={item.id}
+                    key={cat.id}
                     type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    aria-label={`Ver peça ${idx + 1}: ${item.title}`}
-                    onClick={() => setActiveIndex(idx)}
-                    className={`rounded-full transition-all cursor-pointer ${
-                      isSelected
-                        ? 'w-3 h-3 bg-[#F97316] shadow-[0_0_8px_#F97316] scale-110'
-                        : 'w-2.5 h-2.5 bg-white/80 hover:bg-white'
-                    }`}
-                  />
+                    onClick={() => {
+                      setSelectedCategory(cat.id);
+                      setScreen('store_list');
+                    }}
+                    className="bg-white hover:bg-orange-50/40 rounded-2xl p-3.5 border border-slate-200/90 hover:border-[#FF6B00] shadow-xs flex flex-col items-center justify-center text-center gap-2 transition-all cursor-pointer group"
+                  >
+                    <div className="w-11 h-11 rounded-xl bg-slate-100 group-hover:bg-[#FF6B00]/10 text-[#0A2F5A] group-hover:text-[#FF6B00] flex items-center justify-center transition-colors">
+                      <IconComponent className="w-5 h-5" />
+                    </div>
+                    <span className="text-xs font-extrabold text-[#0A2F5A] leading-tight">
+                      {cat.label}
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      {count} {count === 1 ? 'loja' : 'lojas'}
+                    </span>
+                  </button>
                 );
               })}
             </div>
+          </div>
 
-            {/* Bottom Dual Pill Action Buttons: Green WhatsApp + Orange Ligar */}
-            <div className="grid grid-cols-2 gap-3 pt-0.5">
+          {/* Montra Rápida de Produtos em Destaque (Toque abre Tela Cheia) */}
+          <div className="space-y-2.5 pt-2">
+            <div className="flex items-center justify-between px-1">
+              <h2 className="text-sm sm:text-base font-extrabold text-white">
+                Produtos em Destaque
+              </h2>
               <button
                 type="button"
-                onClick={() => handleWhatsAppClick(currentItem)}
-                className="h-11 sm:h-13 px-4 rounded-full bg-gradient-to-b from-[#22C55E] via-[#16A34A] to-[#15803D] hover:from-[#16A34A] hover:to-[#166534] active:scale-[0.98] text-white font-extrabold text-sm sm:text-lg tracking-tight border-[1.5px] border-white/70 shadow-[0_6px_18px_rgba(22,163,74,0.55)] flex items-center justify-center gap-2 transition-all cursor-pointer"
+                onClick={() => {
+                  setSelectedCategory('all');
+                  setScreen('store_list');
+                }}
+                className="text-xs font-bold text-[#FF6B00] hover:underline cursor-pointer"
               >
-                <MessageCircle className="w-5 h-5 fill-white/15 stroke-[2.4] shrink-0" />
-                <span>WhatsApp</span>
+                Explorar lojas →
               </button>
+            </div>
 
-              <button
-                type="button"
-                onClick={() => handleCallClick(currentItem)}
-                className="h-11 sm:h-13 px-4 rounded-full bg-gradient-to-b from-[#FB923C] via-[#F97316] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] active:scale-[0.98] text-white font-extrabold text-sm sm:text-lg tracking-tight border-[1.5px] border-white/70 shadow-[0_6px_18px_rgba(234,88,12,0.55)] flex items-center justify-center gap-2 transition-all cursor-pointer"
-              >
-                <Phone className="w-5 h-5 fill-current shrink-0" />
-                <span>Ligar</span>
-              </button>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+              {products.slice(0, 8).map((product) => (
+                <div
+                  key={product.id}
+                  onClick={() => handleOpenFullscreenProduct(product)}
+                  className="bg-white rounded-2xl overflow-hidden border border-slate-200/90 shadow-xs hover:shadow-md transition-all cursor-pointer group flex flex-col"
+                >
+                  <div className="relative aspect-[3/4] w-full bg-neutral-100 overflow-hidden">
+                    <img
+                      src={product.photo}
+                      alt={product.title}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const target = e.currentTarget;
+                        if (target.src !== '/assets/aistudio/image_1f70a9d9.png') {
+                          target.src = '/assets/aistudio/image_1f70a9d9.png';
+                        }
+                      }}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  </div>
+                  <div className="p-2.5 flex flex-col justify-between gap-1">
+                    <h3 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                      {product.title}
+                    </h3>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs sm:text-sm font-black text-[#FF6B00] tabular-nums">
+                        {product.formattedPrice}
+                      </span>
+                      <span className="text-[10px] text-slate-500 truncate">
+                        {product.boutiqueName}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* CARTÕES DE LOJAS E ROUPAS COMERCIALIZADAS (Store Cards Grid) */}
-      <div className="space-y-2.5 pt-1">
-        <div className="flex items-center justify-between px-1">
-          <h2 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
-            <Store className="w-4 h-4 text-[#FB923C]" />
-            <span>Lojas, Boutiques &amp; Roupas Comercializadas</span>
-          </h2>
-          <span className="text-xs font-bold text-blue-200">
-            {items.length} lojas verificadas
-          </span>
-        </div>
+      {/* ============================================================================
+          SECÇÃO 5: LISTA DE LOJAS
+         ============================================================================ */}
+      {screen === 'store_list' && (
+        <div className="space-y-3.5">
+          {/* Filtros de Descoberta de Lojas */}
+          <div className="bg-white rounded-2xl p-3 shadow-sm border border-slate-200/90 space-y-2.5 text-slate-800">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <div className="sm:col-span-5 relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filtrar por nome da loja ou produto..."
+                  className="w-full h-9 pl-9 pr-3 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:outline-none focus:border-[#FF6B00]"
+                />
+              </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {items.map((storeItem, idx) => {
-            const dist = getStoreDistanceInfo(storeItem);
-            return (
-              <div
-                key={storeItem.id}
-                className="bg-white rounded-2xl border border-slate-200/90 shadow-md overflow-hidden flex flex-col justify-between"
-              >
-                {/* 1. Cabeçalho do Cartão com o Nome da Loja em Destaque */}
-                <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200/80 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-8 h-8 rounded-xl bg-orange-100 text-[#EA580C] flex items-center justify-center shrink-0">
-                      <Store className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-black text-[#092452] truncate">
-                        {storeItem.boutiqueName}
-                      </h3>
-                      <p className="text-[10.5px] font-bold text-slate-500 truncate">
-                        {storeItem.activityType || storeItem.category}
-                      </p>
-                    </div>
-                  </div>
+              <div className="sm:col-span-4">
+                <select
+                  value={selectedCategory}
+                  onChange={(e) =>
+                    setSelectedCategory(e.target.value as StoreCategoryId | 'all')
+                  }
+                  className="w-full h-9 px-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#FF6B00]"
+                >
+                  <option value="all">Todas as Categorias</option>
+                  {STORE_CATEGORIES.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-[#092452] font-black text-[10.5px] shrink-0">
-                    <Navigation className="w-3 h-3 text-[#EA580C]" />
-                    <span>Aprox. {dist.formatted}</span>
+              <div className="sm:col-span-3">
+                <select
+                  value={provinceFilter}
+                  onChange={(e) => setProvinceFilter(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#FF6B00]"
+                >
+                  <option value="all">Todas as Localizações</option>
+                  {allProvinces.map((prov) => (
+                    <option key={prov} value={prov}>
+                      {prov}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleToggleNearMe}
+                  disabled={isLocatingUser}
+                  className={`h-8 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                    nearMeFilter
+                      ? 'bg-[#0A2F5A] text-white border-[#0A2F5A]'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <Navigation className="w-3.5 h-3.5 text-[#FF6B00]" />
+                  <span>
+                    {isLocatingUser ? 'A localizar...' : 'Perto de mim'}
                   </span>
-                </div>
+                </button>
 
-                {/* 2. Foto Principal dos Produtos Comercializados */}
-                <div className="relative h-48 w-full bg-slate-900 overflow-hidden">
-                  <img
-                    src={storeItem.photo}
-                    alt={`${storeItem.title} — ${storeItem.boutiqueName}`}
-                    onError={(e) => {
-                      const target = e.currentTarget;
-                      if (target.src !== '/assets/aistudio/image_1f70a9d9.png') {
-                        target.src = '/assets/aistudio/image_1f70a9d9.png';
-                      }
-                    }}
-                    className="w-full h-full object-cover object-top"
-                  />
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2.5 flex items-end justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="block text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
-                        Produto em Destaque
-                      </span>
-                      <p className="text-xs sm:text-sm font-extrabold text-white truncate">
-                        {storeItem.title}
-                      </p>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-xl bg-[#EA580C] text-white font-black text-xs shrink-0 shadow-xs">
-                      {storeItem.formattedPrice}
-                    </span>
-                  </div>
-                </div>
-
-                {/* 3. Informação de Localização e Distância a partir do Local Registado */}
-                <div className="p-3 space-y-2.5 flex-1 flex flex-col justify-between">
-                  <div className="rounded-xl bg-slate-50 border border-slate-200/90 px-2.5 py-2 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-extrabold text-[#092452] flex items-center gap-1 truncate">
-                        <MapPin className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                        <span className="truncate">{dist.locationText}</span>
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md bg-orange-100 text-[#9A3412] font-black text-[10px] shrink-0">
-                        {dist.formatted} de si
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-600">
-                      <span className="truncate">
-                        GPS:{' '}
-                        {storeItem.gpsLocation ||
-                          `${dist.coords.lat.toFixed(4)}, ${dist.coords.lng.toFixed(4)}`}
-                      </span>
-                      <a
-                        href={dist.mapsUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-extrabold text-[#092452] hover:text-[#EA580C] underline shrink-0"
-                      >
-                        Ver Mapa
-                      </a>
-                    </div>
-                  </div>
-
-                  {/* 4. Ação Clara para Visitar a Loja + Contacto Rápido */}
-                  <div className="space-y-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleVisitStore(storeItem, idx)}
-                      className="w-full h-10 px-3 rounded-xl bg-gradient-to-r from-[#092452] to-[#123A7A] hover:from-[#0D316E] hover:to-[#1E40AF] text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-xs cursor-pointer transition-all"
-                    >
-                      <Store className="w-4 h-4 text-[#FB923C]" />
-                      <span>Visitar Loja ({storeItem.boutiqueName})</span>
-                      <ArrowRight className="w-3.5 h-3.5 text-[#FB923C]" />
-                    </button>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleWhatsAppClick(storeItem)}
-                        className="h-9 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        <span>WhatsApp</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleCallClick(storeItem)}
-                        className="h-9 px-2.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Phone className="w-3.5 h-3.5 fill-current" />
-                        <span>Ligar</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* MODAL / PÁGINA INTERNA: VISITAR LOJA / ATELIER */}
-      {visitingStore && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200 my-auto">
-            {/* Store Modal Header */}
-            <div className="bg-gradient-to-r from-[#061A3E] via-[#092452] to-[#123A7A] p-3.5 text-white flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-10 h-10 rounded-xl bg-gradient-to-b from-[#FB923C] to-[#EA580C] flex items-center justify-center shrink-0">
-                  <Store className="w-5 h-5 text-white" />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <h3 className="text-base font-black text-white truncate">
-                      {visitingStore.boutiqueName}
-                    </h3>
-                    <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                  </div>
-                  <p className="text-[11px] text-amber-300 font-bold truncate">
-                    {visitingStore.activityType || visitingStore.category}
-                  </p>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setOnlyVerifiedFilter((prev) => !prev)}
+                  className={`h-8 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                    onlyVerifiedFilter
+                      ? 'bg-[#0A2F5A] text-white border-[#0A2F5A]'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Lojas verificadas</span>
+                </button>
               </div>
 
+              <span className="text-xs text-slate-500">
+                {filteredStores.length}{' '}
+                {filteredStores.length === 1 ? 'loja encontrada' : 'lojas encontradas'}
+              </span>
+            </div>
+
+            {locationNotice && (
+              <p className="text-[11px] text-slate-500 pt-0.5">{locationNotice}</p>
+            )}
+          </div>
+
+          {/* Cartões Compactos de Lojas */}
+          {filteredStores.length === 0 ? (
+            <div className="bg-white rounded-2xl p-8 text-center border border-slate-200 space-y-2">
+              <Store className="w-8 h-8 text-slate-400 mx-auto" />
+              <p className="text-sm font-bold text-slate-800">
+                Nenhuma loja encontrada para os filtros seleccionados.
+              </p>
               <button
                 type="button"
-                onClick={() => setVisitingStore(null)}
-                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white cursor-pointer shrink-0"
+                onClick={() => {
+                  setSelectedCategory('all');
+                  setProvinceFilter('all');
+                  setSearchQuery('');
+                  setOnlyVerifiedFilter(false);
+                }}
+                className="h-9 px-4 rounded-xl bg-[#0A2F5A] text-white text-xs font-bold cursor-pointer"
+              >
+                Limpar filtros
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+              {filteredStores.map((store) => {
+                const distanceInfo = getStoreDistance(store);
+                return (
+                  <button
+                    key={store.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedStoreId(store.id);
+                      setScreen('store_profile');
+                    }}
+                    className="bg-white hover:border-[#FF6B00] rounded-2xl p-3.5 border border-slate-200/90 shadow-xs hover:shadow-md transition-all flex items-center gap-3.5 text-left cursor-pointer"
+                  >
+                    {/* Fotografia ou Logotipo da Loja */}
+                    <img
+                      src={store.logo}
+                      alt={store.name}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const target = e.currentTarget;
+                        if (target.src !== '/assets/aistudio/image_1f70a9d9.png') {
+                          target.src = '/assets/aistudio/image_1f70a9d9.png';
+                        }
+                      }}
+                      className="w-16 h-16 rounded-xl object-cover bg-slate-100 border border-slate-200 shrink-0"
+                    />
+
+                    {/* Nome Comercial, Categoria, Localização Resumida, Distância e Selo */}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-1.5">
+                        <h3 className="text-sm font-extrabold text-[#0A2F5A] truncate">
+                          {store.name}
+                        </h3>
+                        {store.verified && (
+                          <ShieldCheck
+                            aria-label="Loja verificada"
+                            className="w-4 h-4 text-emerald-600 shrink-0"
+                          />
+                        )}
+                      </div>
+
+                      <p className="text-xs text-slate-500 truncate">
+                        {store.category}
+                      </p>
+
+                      <div className="flex items-center gap-1.5 text-[11px] text-slate-600 truncate">
+                        <MapPin className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                        <span className="truncate">
+                          {store.neighborhood}, {store.province}
+                        </span>
+                        {distanceInfo && (
+                          <>
+                            <span>·</span>
+                            <span className="font-bold text-[#0A2F5A] shrink-0 tabular-nums">
+                              {distanceInfo.label}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ============================================================================
+          SECÇÃO 6 e 7: PERFIL DA LOJA + LOCALIZAÇÃO FÍSICA GPS + CATÁLOGO DE PRODUTOS
+         ============================================================================ */}
+      {screen === 'store_profile' && activeStore && (
+        <div className="space-y-4">
+          {/* Cabeçalho Compacto da Loja + Cartão Discreto de Localização Física */}
+          <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-slate-800">
+            {/* Cabeçalho Compacto: Logotipo, Nome Comercial, Categoria e Selo */}
+            <div className="flex items-center gap-3.5 min-w-0">
+              <img
+                src={activeStore.logo}
+                alt={activeStore.name}
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  const target = e.currentTarget;
+                  if (target.src !== '/assets/aistudio/image_1f70a9d9.png') {
+                    target.src = '/assets/aistudio/image_1f70a9d9.png';
+                  }
+                }}
+                className="w-16 h-16 rounded-2xl object-cover border border-slate-200 shrink-0"
+              />
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <h2 className="text-base sm:text-lg font-extrabold text-[#0A2F5A] truncate">
+                    {activeStore.name}
+                  </h2>
+                  {activeStore.verified && (
+                    <ShieldCheck
+                      aria-label="Loja verificada"
+                      className="w-4 h-4 text-emerald-600 shrink-0"
+                    />
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {activeStore.category}
+                </p>
+              </div>
+            </div>
+
+            {/* Cartão Discreto de Localização Física e GPS (Sem coordenadas extensas) */}
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 flex flex-col sm:items-end justify-between gap-2 shrink-0">
+              <div className="text-xs text-slate-600 space-y-0.5 sm:text-right">
+                <p className="font-bold text-[#0A2F5A] flex sm:justify-end items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                  <span>{activeStore.address}</span>
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  {activeStore.neighborhood} · {activeStore.city} ·{' '}
+                  {activeStore.province}
+                  {(() => {
+                    const dist = getStoreDistance(activeStore);
+                    return dist ? ` · Aprox. ${dist.label}` : '';
+                  })()}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleShareStoreSos(activeStore)}
+                  title="Partilhar localização e dados da loja com um familiar para a sua segurança"
+                  className="h-8 px-3 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-[#0A2F5A] font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Share2 className="w-3.5 h-3.5 text-[#FF6B00]" />
+                  <span>Partilhar Visita (SOS)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleOpenStoreGps(activeStore)}
+                  className="h-8 px-3 rounded-lg bg-[#0A2F5A] hover:bg-[#0d3b70] text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Navigation className="w-3.5 h-3.5 text-[#FF6B00]" />
+                  <span>Abrir localização no GPS</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Catálogo Visual da Loja (Fotografias Grandes, Nome Curto, Preço e Disponibilidade) */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between px-1">
+              <h3 className="text-sm sm:text-base font-extrabold text-white">
+                Catálogo de Produtos
+              </h3>
+              <span className="text-xs text-slate-300">
+                Toque na fotografia para abrir em tela cheia
+              </span>
+            </div>
+
+            {activeStoreProducts.length === 0 ? (
+              <div className="bg-white rounded-2xl p-8 text-center border border-slate-200 text-slate-600 text-xs">
+                Esta loja ainda não possui produtos publicados neste catálogo.
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                {activeStoreProducts.map((product) => (
+                  <div
+                    key={product.id}
+                    onClick={() => handleOpenFullscreenProduct(product)}
+                    className="bg-white rounded-2xl overflow-hidden border border-slate-200/90 shadow-xs hover:shadow-md transition-all cursor-pointer group flex flex-col"
+                  >
+                    {/* Fotografia Grande do Produto */}
+                    <div className="relative aspect-[3/4] w-full bg-neutral-100 overflow-hidden">
+                      <img
+                        src={product.photo}
+                        alt={product.title}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const target = e.currentTarget;
+                          if (
+                            target.src !== '/assets/aistudio/image_1f70a9d9.png'
+                          ) {
+                            target.src = '/assets/aistudio/image_1f70a9d9.png';
+                          }
+                        }}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    </div>
+
+                    {/* Nome Curto, Preço e Indicador de Disponibilidade */}
+                    <div className="p-3 flex flex-col justify-between gap-1">
+                      <h4 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                        {product.title}
+                      </h4>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-black text-[#FF6B00] tabular-nums">
+                          {product.formattedPrice}
+                        </span>
+                        {product.availability !== 'Disponível' && (
+                          <span className="text-[10.5px] text-slate-500 truncate">
+                            {product.availability}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================================
+          SECÇÃO 12: PAINEL DO COMERCIANTE (GESTÃO DE LOJA, GPS, PRODUTOS E VISUALIZAÇÕES)
+         ============================================================================ */}
+      {screen === 'merchant_panel' && (
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-md p-4 space-y-4 text-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div>
+              <h2 className="text-base font-extrabold text-[#0A2F5A]">
+                Painel do Comerciante
+              </h2>
+              <p className="text-xs text-slate-500">
+                Gerir dados da loja, coordenadas GPS, catálogo de produtos e visualizações
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label className="text-xs font-bold text-slate-600">Loja:</label>
+              <select
+                value={managedStoreId}
+                onChange={(e) => {
+                  setManagedStoreId(e.target.value);
+                  setEditingProductId(null);
+                }}
+                className="h-9 px-3 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-[#0A2F5A]"
+              >
+                {stores.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Menus Simples do Painel do Comerciante */}
+          <div className="flex flex-wrap gap-1.5 p-1 bg-slate-100 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setMerchantTab('products')}
+              className={`flex-1 min-w-[130px] h-9 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                merchantTab === 'products'
+                  ? 'bg-[#0A2F5A] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>Catálogo de Produtos</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMerchantTab('store_info')}
+              className={`flex-1 min-w-[130px] h-9 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                merchantTab === 'store_info'
+                  ? 'bg-[#0A2F5A] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Store className="w-3.5 h-3.5" />
+              <span>Dados &amp; Contactos</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMerchantTab('location_gps')}
+              className={`flex-1 min-w-[130px] h-9 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                merchantTab === 'location_gps'
+                  ? 'bg-[#0A2F5A] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              <span>Localização &amp; GPS</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMerchantTab('analytics')}
+              className={`flex-1 min-w-[130px] h-9 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                merchantTab === 'analytics'
+                  ? 'bg-[#0A2F5A] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Visualizações</span>
+            </button>
+          </div>
+
+          {panelError && (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+              {panelError}
+            </div>
+          )}
+
+          {panelSuccess && (
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{panelSuccess}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setPanelSuccess(null)}
+                className="text-emerald-700 hover:text-emerald-900"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
+          )}
 
-            {/* Store Product Showcase & Photo Switcher */}
-            <div className="p-3.5 space-y-3 max-h-[80dvh] overflow-y-auto text-slate-800">
-              <div className="relative h-64 rounded-2xl overflow-hidden bg-slate-900 border border-slate-200">
+          {/* TAB 1: DADOS DA LOJA E CONTACTOS */}
+          {merchantTab === 'store_info' && (
+            <form onSubmit={handleSaveStoreInfo} className="space-y-3">
+              <div className="flex items-center gap-3">
                 <img
-                  src={
-                    visitingStore.photos[visitingStorePhotoIdx] ||
-                    visitingStore.photo
-                  }
-                  alt={visitingStore.title}
-                  className="w-full h-full object-cover object-top"
+                  src={storeLogoUrl || managedStore.logo}
+                  alt={storeNameInput}
+                  referrerPolicy="no-referrer"
+                  className="w-16 h-16 rounded-2xl object-cover border border-slate-200 shrink-0"
                 />
-                <div className="absolute bottom-2.5 left-2.5 right-2.5 px-3 py-2 rounded-xl bg-black/75 backdrop-blur-xs text-white flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-extrabold truncate">
-                      {visitingStore.title}
-                    </p>
-                    <p className="text-[10.5px] text-slate-300 truncate">
-                      {visitingStore.category}
-                    </p>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-lg bg-[#EA580C] font-black text-xs shrink-0">
-                    {visitingStore.formattedPrice}
-                  </span>
+                <label className="h-9 px-3 rounded-xl border border-[#FF6B00] text-[#0A2F5A] font-bold text-xs flex items-center gap-1.5 cursor-pointer hover:bg-orange-50">
+                  <Camera className="w-3.5 h-3.5 text-[#FF6B00]" />
+                  <span>Alterar Logotipo / Foto da Loja</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleStoreLogoUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-[#0A2F5A] mb-1">
+                    Nome Comercial da Loja *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={storeNameInput}
+                    onChange={(e) => setStoreNameInput(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#FF6B00]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#0A2F5A] mb-1">
+                    Categoria Comercial *
+                  </label>
+                  <select
+                    value={storeCategoryInput}
+                    onChange={(e) =>
+                      setStoreCategoryInput(e.target.value as StoreCategoryId)
+                    }
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#FF6B00]"
+                  >
+                    {STORE_CATEGORIES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#0A2F5A] mb-1">
+                    Contacto Telefónico (+258)
+                  </label>
+                  <input
+                    type="tel"
+                    value={storePhoneInput}
+                    onChange={(e) => setStorePhoneInput(e.target.value)}
+                    placeholder="+258 84 123 4567"
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#FF6B00]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#0A2F5A] mb-1">
+                    Contacto WhatsApp
+                  </label>
+                  <input
+                    type="tel"
+                    value={storeWhatsappInput}
+                    onChange={(e) => setStoreWhatsappInput(e.target.value)}
+                    placeholder="258841234567"
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#FF6B00]"
+                  />
                 </div>
               </div>
 
-              {visitingStore.photos.length > 1 && (
-                <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                  {visitingStore.photos.map((imgUrl, pIdx) => (
+              <button
+                type="submit"
+                className="h-10 px-5 rounded-xl bg-[#0A2F5A] hover:bg-[#0d3b70] text-white font-bold text-xs cursor-pointer"
+              >
+                Guardar Dados da Loja
+              </button>
+            </form>
+          )}
+
+          {/* TAB 2: LOCALIZAÇÃO FÍSICA E COORDENADAS GPS */}
+          {merchantTab === 'location_gps' && (
+            <form onSubmit={handleSaveStoreInfo} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-[#0A2F5A] mb-1">
+                    Província *
+                  </label>
+                  <select
+                    value={storeProvinceInput}
+                    onChange={(e) => {
+                      setStoreProvinceInput(e.target.value);
+                      setStoreCityInput('');
+                      setStoreNeighborhoodInput('');
+                    }}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs"
+                  >
+                    {allProvinces.map((prov) => (
+                      <option key={prov} value={prov}>
+                        {prov}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#0A2F5A] mb-1">
+                    Distrito ou Município (Cidade) *
+                  </label>
+                  <input
+                    type="text"
+                    list="store-cities-list"
+                    value={storeCityInput}
+                    onChange={(e) => setStoreCityInput(e.target.value)}
+                    placeholder="Ex.: KaMpfumo, Matola, Beira"
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs"
+                  />
+                  <datalist id="store-cities-list">
+                    {availableDistricts.map((d) => (
+                      <option key={d} value={d} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#0A2F5A] mb-1">
+                    Bairro *
+                  </label>
+                  <input
+                    type="text"
+                    list="store-neighborhoods-list"
+                    value={storeNeighborhoodInput}
+                    onChange={(e) => setStoreNeighborhoodInput(e.target.value)}
+                    placeholder="Ex.: Polana Cimento"
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs"
+                  />
+                  <datalist id="store-neighborhoods-list">
+                    {availableNeighborhoods.map((n) => (
+                      <option key={n} value={n} />
+                    ))}
+                  </datalist>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#0A2F5A] mb-1">
+                  Endereço Físico da Loja *
+                </label>
+                <input
+                  type="text"
+                  value={storeAddressInput}
+                  onChange={(e) => setStoreAddressInput(e.target.value)}
+                  placeholder="Ex.: Av. Julius Nyerere, nº 1420, Loja 3"
+                  className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                <div>
+                  <label className="block text-xs font-bold text-[#0A2F5A] mb-1">
+                    Latitude GPS
+                  </label>
+                  <input
+                    type="text"
+                    value={storeLatInput}
+                    onChange={(e) => setStoreLatInput(e.target.value)}
+                    placeholder="-25.9642"
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#0A2F5A] mb-1">
+                    Longitude GPS
+                  </label>
+                  <input
+                    type="text"
+                    value={storeLngInput}
+                    onChange={(e) => setStoreLngInput(e.target.value)}
+                    placeholder="32.5908"
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs font-mono"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleCaptureStoreGps}
+                  disabled={isCapturingStoreGps}
+                  className="h-10 px-4 rounded-xl bg-[#FF6B00] hover:bg-[#e66000] text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Navigation className="w-3.5 h-3.5" />
+                  <span>
+                    {isCapturingStoreGps
+                      ? 'A obter coordenadas...'
+                      : 'Capturar GPS Actual'}
+                  </span>
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                className="h-10 px-5 rounded-xl bg-[#0A2F5A] hover:bg-[#0d3b70] text-white font-bold text-xs cursor-pointer"
+              >
+                Actualizar Localização e GPS
+              </button>
+            </form>
+          )}
+
+          {/* TAB 3: GESTÃO DO CATÁLOGO DE PRODUTOS (CADASTRAR / EDITAR / REMOVER) */}
+          {merchantTab === 'products' && (
+            <div className="space-y-5">
+              <form
+                onSubmit={handleSaveProduct}
+                className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs sm:text-sm font-extrabold text-[#0A2F5A] flex items-center gap-1.5">
+                    <Plus className="w-4 h-4 text-[#FF6B00]" />
+                    <span>
+                      {editingProductId
+                        ? 'Editar Produto do Catálogo'
+                        : 'Cadastrar Novo Produto'}
+                    </span>
+                  </h3>
+                  {editingProductId && (
                     <button
-                      key={`${visitingStore.id}-thumb-${pIdx}`}
                       type="button"
-                      onClick={() => setVisitingStorePhotoIdx(pIdx)}
-                      className={`w-14 h-14 rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer ${
-                        pIdx === visitingStorePhotoIdx
-                          ? 'border-[#EA580C] scale-105'
-                          : 'border-slate-200 opacity-75'
-                      }`}
+                      onClick={() => {
+                        setEditingProductId(null);
+                        setProdTitle('');
+                        setProdPhotos([]);
+                      }}
+                      className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
                     >
-                      <img
-                        src={imgUrl}
-                        alt={`Produto ${pIdx + 1}`}
-                        className="w-full h-full object-cover"
-                      />
+                      Cancelar edição
                     </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-[#0A2F5A] mb-1">
+                      Nome do Produto *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={prodTitle}
+                      onChange={(e) => setProdTitle(e.target.value)}
+                      placeholder="Ex.: Vestido Africano Moderno"
+                      className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-[#0A2F5A] mb-1">
+                      Preço (MT) *
+                    </label>
+                    <input
+                      type="number"
+                      min={50}
+                      required
+                      value={prodPriceMzn}
+                      onChange={(e) => setProdPriceMzn(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-bold text-[#0A2F5A] mb-1">
+                      Categoria *
+                    </label>
+                    <select
+                      value={prodCategory}
+                      onChange={(e) =>
+                        setProdCategory(e.target.value as StoreCategoryId)
+                      }
+                      className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs"
+                    >
+                      {STORE_CATEGORIES.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-[#0A2F5A] mb-1">
+                      Disponibilidade
+                    </label>
+                    <select
+                      value={prodAvailability}
+                      onChange={(e) =>
+                        setProdAvailability(
+                          e.target.value as ProductAvailability
+                        )
+                      }
+                      className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs"
+                    >
+                      {AVAILABILITY_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-[#0A2F5A] mb-1">
+                      Tamanhos ou Variantes
+                    </label>
+                    <input
+                      type="text"
+                      value={prodVariantsText}
+                      onChange={(e) => setProdVariantsText(e.target.value)}
+                      placeholder="Ex.: S, M, L, XL ou 38, 39, 40"
+                      className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#0A2F5A] mb-1">
+                    Pequena Descrição
+                  </label>
+                  <textarea
+                    rows={2}
+                    maxLength={180}
+                    value={prodDescription}
+                    onChange={(e) => setProdDescription(e.target.value)}
+                    placeholder="Breve detalhe do produto, material ou acabamento..."
+                    className="w-full p-2.5 rounded-xl border border-slate-300 bg-white text-xs resize-none"
+                  />
+                </div>
+
+                {/* Gestão de Fotografias (até 50 fotos ou limite do plano) e Vídeo Opcional */}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#0A2F5A]">
+                      Fotografias do Produto ({prodPhotos.length} / {prodPhotoLimit}) *
+                    </span>
+                    <div className="flex items-center gap-1.5 text-[11px]">
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-[#FF6B00]" />
+                      <span>Limite do plano:</span>
+                      <select
+                        value={prodPhotoLimit}
+                        onChange={(e) => setProdPhotoLimit(Number(e.target.value))}
+                        className="h-7 px-2 rounded border border-slate-300 bg-white text-xs font-bold text-[#0A2F5A]"
+                      >
+                        <option value={50}>50 fotos (Padrão)</option>
+                        <option value={100}>100 fotos (Plano Pro)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className="h-11 px-3 rounded-xl border border-dashed border-[#FF6B00] bg-white hover:bg-orange-50/40 flex items-center justify-center gap-2 text-xs font-bold text-[#0A2F5A] cursor-pointer">
+                      <ImageIcon className="w-4 h-4 text-[#FF6B00]" />
+                      <span>Adicionar Fotografias (até {prodPhotoLimit})</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        onChange={handleProductPhotosUpload}
+                        className="hidden"
+                      />
+                    </label>
+
+                    <label className="h-11 px-3 rounded-xl border border-dashed border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                      <Video className="w-4 h-4 text-[#FF6B00]" />
+                      <span className="truncate">
+                        {prodVideoLabel
+                          ? `Vídeo: ${prodVideoLabel}`
+                          : 'Vídeo Opcional (MP4)'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="video/mp4,video/*"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) setProdVideoLabel(f.name);
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+
+                  {prodPhotos.length > 0 && (
+                    <div className="flex items-center gap-2 overflow-x-auto pt-1">
+                      {prodPhotos.map((imgUrl, idx) => (
+                        <div
+                          key={`prod-photo-${idx}`}
+                          className="relative w-14 h-14 rounded-xl overflow-hidden border border-slate-200 shrink-0"
+                        >
+                          <img
+                            src={imgUrl}
+                            alt={`Foto ${idx + 1}`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setProdPhotos((prev) =>
+                                prev.filter((_, i) => i !== idx)
+                              )
+                            }
+                            className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/70 text-white flex items-center justify-center text-[10px]"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Verificação de Segurança Discreta do Comerciante */}
+                <details className="rounded-xl bg-white border border-slate-200 p-2.5 text-xs">
+                  <summary className="font-bold text-[#0A2F5A] cursor-pointer flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                    <span>Verificação de Segurança do Comerciante (BI, OTP e Termos)</span>
+                  </summary>
+                  <div className="pt-3 space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        value={biNumberInput}
+                        onChange={(e) => setBiNumberInput(e.target.value)}
+                        placeholder="Nº do BI (Privado)"
+                        className="h-9 px-3 rounded-lg border border-slate-300 text-xs"
+                      />
+                      <label className="h-9 px-3 rounded-lg border border-dashed border-slate-300 flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer">
+                        <Upload className="w-3.5 h-3.5 text-[#FF6B00]" />
+                        <span>{biFrontLoaded ? '✓ BI Frente' : 'BI Frente'}</span>
+                        <input
+                          type="file"
+                          accept="image/*,application/pdf"
+                          onChange={() => setBiFrontLoaded(true)}
+                          className="hidden"
+                        />
+                      </label>
+                      <label className="h-9 px-3 rounded-lg border border-dashed border-slate-300 flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer">
+                        <Upload className="w-3.5 h-3.5 text-[#FF6B00]" />
+                        <span>{biBackLoaded ? '✓ BI Verso' : 'BI Verso'}</span>
+                        <input
+                          type="file"
+                          accept="image/*,application/pdf"
+                          onChange={() => setBiBackLoaded(true)}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        maxLength={4}
+                        value={otpInput}
+                        onChange={(e) => setOtpInput(e.target.value)}
+                        placeholder="Código OTP (4 dígitos)"
+                        className="h-9 px-3 rounded-lg border border-slate-300 text-xs w-44"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSendMerchantOtp}
+                        className="h-9 px-3 rounded-lg bg-[#FF6B00] text-white font-bold text-xs cursor-pointer"
+                      >
+                        Gerar OTP
+                      </button>
+                      {otpStatus && (
+                        <span className="text-[11px] font-bold text-emerald-700">
+                          {otpStatus}
+                        </span>
+                      )}
+                    </div>
+
+                    <TermsAndPrivacyConsent
+                      idPrefix="merchant-store"
+                      termsAccepted={termsAccepted}
+                      onTermsAcceptedChange={setTermsAccepted}
+                      privacyPolicyAccepted={privacyAccepted}
+                      onPrivacyPolicyAcceptedChange={setPrivacyAccepted}
+                    />
+                  </div>
+                </details>
+
+                <button
+                  type="submit"
+                  className="h-10 px-5 rounded-xl bg-[#FF6B00] hover:bg-[#e66000] text-white font-extrabold text-xs cursor-pointer"
+                >
+                  {editingProductId ? 'Guardar Alterações' : 'Publicar Produto'}
+                </button>
+              </form>
+
+              {/* Lista de Produtos da Loja Gerida */}
+              <div className="space-y-2">
+                <h4 className="text-xs font-extrabold text-[#0A2F5A] uppercase">
+                  Produtos Cadastrados em {managedStore.name} ({managedStoreProducts.length})
+                </h4>
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                  {managedStoreProducts.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-2.5 bg-white flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={item.photo}
+                          alt={item.title}
+                          referrerPolicy="no-referrer"
+                          className="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-[#0A2F5A] truncate">
+                            {item.title}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {item.formattedPrice} · {item.availability} ·{' '}
+                            {item.photos.length} foto(s)
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditProduct(item)}
+                          className="h-8 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>Editar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteProduct(item.id)}
+                          className="h-8 px-2.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remover</span>
+                        </button>
+                      </div>
+                    </div>
                   ))}
                 </div>
-              )}
-
-              {/* Registered Location, GPS & Distance inside Visitar Loja */}
-              {(() => {
-                const storeDist = getStoreDistanceInfo(visitingStore);
-                return (
-                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold text-[#092452] flex items-center gap-1.5">
-                        <MapPin className="w-4 h-4 text-[#EA580C] shrink-0" />
-                        <span>{storeDist.locationText}</span>
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-orange-100 text-[#9A3412] font-black text-xs shrink-0">
-                        Aprox. {storeDist.formatted} de si
-                      </span>
-                    </div>
-
-                    <p className="text-[11px] text-slate-600 flex items-center gap-1.5">
-                      <Navigation className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span>
-                        GPS Registado:{' '}
-                        {visitingStore.gpsLocation ||
-                          `${storeDist.coords.lat.toFixed(4)}, ${storeDist.coords.lng.toFixed(4)}`}
-                      </span>
-                    </p>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5 text-[#092452]" />
-                        <span>
-                          Horário: {visitingStore.openingTime || '08:00'} às{' '}
-                          {visitingStore.closingTime || '18:00'}
-                        </span>
-                      </span>
-
-                      <a
-                        href={storeDist.mapsUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#092452] text-white font-extrabold text-[11px] hover:bg-[#123A7A]"
-                      >
-                        <Navigation className="w-3 h-3 text-[#FB923C]" />
-                        <span>Abrir Localização no GPS</span>
-                      </a>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {visitingStore.description && (
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  {visitingStore.description}
-                </p>
-              )}
-
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => handleWhatsAppClick(visitingStore)}
-                  className="h-11 px-4 rounded-full bg-gradient-to-b from-[#22C55E] to-[#15803D] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>WhatsApp da Loja</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleCallClick(visitingStore)}
-                  className="h-11 px-4 rounded-full bg-gradient-to-b from-[#FB923C] to-[#EA580C] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-                >
-                  <Phone className="w-4 h-4 fill-current" />
-                  <span>Ligar para a Loja</span>
-                </button>
               </div>
             </div>
-          </div>
+          )}
+
+          {/* TAB 4: CONSULTA DE VISUALIZAÇÕES DOS PRODUTOS */}
+          {merchantTab === 'analytics' && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <span className="text-[11px] text-slate-500">
+                    Produtos Activos
+                  </span>
+                  <p className="text-lg font-black text-[#0A2F5A] tabular-nums">
+                    {managedStoreProducts.length}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <span className="text-[11px] text-slate-500">
+                    Total de Visualizações
+                  </span>
+                  <p className="text-lg font-black text-[#FF6B00] tabular-nums">
+                    {managedStoreProducts.reduce(
+                      (acc, p) => acc + (p.viewsCount || 0),
+                      0
+                    )}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 col-span-2 sm:col-span-1">
+                  <span className="text-[11px] text-slate-500">
+                    Contacto da Loja
+                  </span>
+                  <p className="text-xs font-bold text-[#0A2F5A] truncate mt-1">
+                    {managedStore.phone || 'Não registado'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                {managedStoreProducts.map((item) => (
+                  <div
+                    key={`views-${item.id}`}
+                    className="p-3 bg-white flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src={item.photo}
+                        alt={item.title}
+                        referrerPolicy="no-referrer"
+                        className="w-10 h-10 rounded-lg object-cover shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-900 truncate">
+                          {item.title}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {item.formattedPrice} · Ref: {item.sku}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#0A2F5A] tabular-nums shrink-0">
+                      <Eye className="w-4 h-4 text-[#FF6B00]" />
+                      <span>{item.viewsCount || 0} visualizações</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

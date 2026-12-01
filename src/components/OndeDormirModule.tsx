@@ -1569,21 +1569,37 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                     </div>
                   )}
 
-                  {/* Área Inferior do Estabelecimento: Nome, Localização, Distância em km e Acção */}
+                  {/* Área Inferior do Estabelecimento Organizada em 3 Linhas Limpas (Sem sobreposição de textos) */}
                   <div
                     onClick={() => openAccommodationDetail(acc, false)}
-                    className="p-4 sm:p-5 flex items-center justify-between gap-3 cursor-pointer"
+                    className="p-4 sm:p-5 flex flex-col gap-3 cursor-pointer flex-1 justify-between"
                   >
-                    <div className="min-w-0">
-                      <h3 className="font-bold text-neutral-900 text-lg leading-tight truncate">
-                        {acc.name}
-                      </h3>
-                      <p className="text-xs text-neutral-500 truncate mt-0.5">
-                        {acc.neighborhood}, {acc.city}
-                      </p>
-                      <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                    {/* Linha 1: Nome e Localização + Preço */}
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <h3 className="font-extrabold text-neutral-900 text-base sm:text-lg leading-snug truncate">
+                          {acc.name}
+                        </h3>
+                        <p className="text-xs text-neutral-500 truncate mt-0.5">
+                          {acc.neighborhood}, {acc.city}
+                        </p>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <span className="text-base sm:text-lg font-black text-emerald-700 tabular-nums whitespace-nowrap">
+                          {acc.priceMin.toLocaleString('pt-MZ')} MT
+                        </span>
+                        <span className="text-[11px] text-neutral-400 block">
+                          / noite
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Linha 2: Distância GPS, Rota e SOS Local */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-neutral-100">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span
-                          className={`inline-flex items-center gap-1 text-[11px] font-extrabold px-2 py-0.5 rounded-lg ${
+                          className={`inline-flex items-center gap-1 text-[11px] font-extrabold px-2.5 py-1 rounded-lg whitespace-nowrap ${
                             researcherOrigin.isLiveGps
                               ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                               : 'bg-neutral-100 text-neutral-700 border border-neutral-200'
@@ -1607,24 +1623,42 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
-                            className="text-[11px] font-bold text-emerald-700 hover:underline inline-flex items-center gap-0.5"
+                            className="text-xs font-extrabold text-emerald-700 hover:underline inline-flex items-center gap-0.5 whitespace-nowrap"
                           >
                             <MapPin className="w-3 h-3 shrink-0" />
                             <span>Rota</span>
                           </a>
                         )}
                       </div>
+
+                      <a
+                        href={buildSafetyShareUrl({
+                          moduleName: 'Onde Dormir',
+                          subjectName: acc.name,
+                          details: [
+                            `Recepção: ${acc.phone}`,
+                            `Tarifa: ${acc.priceMin.toLocaleString('pt-MZ')} MT/noite`,
+                          ],
+                          location: `${acc.neighborhood} / ${acc.city}, ${acc.province} (${acc.province})`,
+                        })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        title="Partilhar local de hospedagem com um familiar (SOS)"
+                        className="inline-flex items-center gap-1 text-[11px] font-extrabold text-neutral-900 hover:text-emerald-700 whitespace-nowrap"
+                      >
+                        <Share2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Partilhar Local (SOS)</span>
+                      </a>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-base font-bold text-emerald-700 tabular-nums mr-1">
-                        {acc.priceMin.toLocaleString('pt-MZ')} MT
-                      </span>
+                    {/* Linha 3: Botões Ligar e WhatsApp */}
+                    <div className="grid grid-cols-2 gap-2.5 pt-0.5">
                       <a
                         href={`tel:${acc.phone.replace(/\s+/g, '')}`}
                         onClick={(e) => e.stopPropagation()}
                         title={`Ligar para ${acc.name} (${acc.phone})`}
-                        className="h-10 px-3.5 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+                        className="h-10 px-3.5 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition whitespace-nowrap"
                       >
                         <Phone className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                         <span>Ligar</span>
@@ -1634,7 +1668,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
-                        className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center transition whitespace-nowrap"
+                        className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center transition whitespace-nowrap shadow-xs"
                       >
                         WhatsApp
                       </a>
