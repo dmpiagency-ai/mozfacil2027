@@ -321,3 +321,172 @@ export function buildSafetyShareUrl(params: {
 
   return `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
 }
+
+export interface GpsCoordinatePoint {
+  lat: number;
+  lng: number;
+  source: 'gps' | 'locality';
+}
+
+const MOZAMBIQUE_LOCALITY_COORDS: Record<string, { lat: number; lng: number }> = {
+  'maputo cidade': { lat: -25.9692, lng: 32.5732 },
+  'kampfumo': { lat: -25.968, lng: 32.581 },
+  'baixa': { lat: -25.9715, lng: 32.5695 },
+  'alto maé': { lat: -25.9635, lng: 32.5678 },
+  'polana': { lat: -25.9628, lng: 32.5924 },
+  'polana cimento': { lat: -25.9642, lng: 32.5908 },
+  'sommerschield': { lat: -25.9532, lng: 32.5945 },
+  'coop': { lat: -25.9564, lng: 32.5881 },
+  'malhangalene': { lat: -25.9578, lng: 32.5792 },
+  'maxaquene': { lat: -25.9485, lng: 32.5825 },
+  'zimpeto': { lat: -25.8345, lng: 32.5692 },
+  'maputo província': { lat: -25.9622, lng: 32.4589 },
+  'matola': { lat: -25.9622, lng: 32.4589 },
+  'matola a': { lat: -25.9645, lng: 32.4635 },
+  'machava': { lat: -25.9218, lng: 32.4875 },
+  'boane': { lat: -26.0462, lng: 32.3268 },
+  'gaza': { lat: -25.0519, lng: 33.6442 },
+  'xai-xai': { lat: -25.0519, lng: 33.6442 },
+  'chókwè': { lat: -24.5333, lng: 32.9833 },
+  'inhambane': { lat: -23.865, lng: 35.3833 },
+  'maxixe': { lat: -23.8597, lng: 35.3472 },
+  'sofala': { lat: -19.8316, lng: 34.837 },
+  'beira': { lat: -19.8316, lng: 34.837 },
+  'ponta gêa': { lat: -19.8392, lng: 34.8415 },
+  'maquinino': { lat: -19.8284, lng: 34.8398 },
+  'macuti': { lat: -19.8435, lng: 34.8685 },
+  'manica': { lat: -19.1164, lng: 33.4833 },
+  'chimoio': { lat: -19.1164, lng: 33.4833 },
+  'tete': { lat: -16.1564, lng: 33.5867 },
+  'zambézia': { lat: -17.8786, lng: 36.8883 },
+  'quelimane': { lat: -17.8786, lng: 36.8883 },
+  'nampula': { lat: -15.1165, lng: 39.2666 },
+  'muhala': { lat: -15.1224, lng: 39.2612 },
+  'central': { lat: -15.1158, lng: 39.2682 },
+  'nacala': { lat: -14.5626, lng: 40.6853 },
+  'cabo delgado': { lat: -12.9732, lng: 40.5178 },
+  'pemba': { lat: -12.9732, lng: 40.5178 },
+  'niassa': { lat: -13.3128, lng: 35.2406 },
+  'lichinga': { lat: -13.3128, lng: 35.2406 },
+};
+
+/**
+ * Returns default reference coordinates for a Mozambican province or Maputo Cidade by default.
+ */
+export function getDefaultProvinceCoordinates(province?: string): { lat: number; lng: number } {
+  const key = (province || '').trim().toLowerCase();
+  if (key && MOZAMBIQUE_LOCALITY_COORDS[key]) {
+    return MOZAMBIQUE_LOCALITY_COORDS[key];
+  }
+  return MOZAMBIQUE_LOCALITY_COORDS['maputo cidade'];
+}
+
+/**
+ * Extracts latitude/longitude from a registered GPS string (e.g. "-25.9662, 32.5738 (Maputo Cidade)")
+ * or resolves coordinates from the registered neighborhood, district, and province.
+ */
+export function parseGpsCoordinates(
+  gpsLocation?: string,
+  province?: string,
+  district?: string,
+  neighborhood?: string
+): GpsCoordinatePoint {
+  if (gpsLocation) {
+    const match = gpsLocation.match(/(-?\d{1,2}\.\d+)\s*[,;/]\s*(-?\d{1,3}\.\d+)/);
+    if (match) {
+      const lat = parseFloat(match[1]);
+      const lng = parseFloat(match[2]);
+      if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+        return { lat, lng, source: 'gps' };
+      }
+    }
+  }
+
+  const candidates = [neighborhood, district, province]
+    .map((s) => (s || '').trim().toLowerCase())
+    .filter(Boolean);
+
+  for (const candidate of candidates) {
+    if (MOZAMBIQUE_LOCALITY_COORDS[candidate]) {
+      return { ...MOZAMBIQUE_LOCALITY_COORDS[candidate], source: 'locality' };
+    }
+    const partialKey = Object.keys(MOZAMBIQUE_LOCALITY_COORDS).find(
+      (k) => candidate.includes(k) || k.includes(candidate)
+    );
+    if (partialKey) {
+      return { ...MOZAMBIQUE_LOCALITY_COORDS[partialKey], source: 'locality' };
+    }
+  }
+
+  const base = getDefaultProvinceCoordinates(province);
+  return { ...base, source: 'locality' };
+}
+
+/**
+ * Calculates the Haversine distance in meters between two GPS coordinate points.
+ */
+export function calculateDistanceMeters(
+  from: { lat: number; lng: number },
+  to: { lat: number; lng: number }
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371000; // Earth radius in meters
+  const dLat = toRad(to.lat - from.lat);
+  const dLng = toRad(to.lng - from.lng);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(from.lat)) *
+      Math.cos(toRad(to.lat)) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.max(25, Math.round(R * c));
+}
+
+/**
+ * Formats an approximate distance in meters ("450 m") or kilometers ("1,4 km" / "18 km").
+ */
+export function formatApproximateDistance(distanceMeters: number): string {
+  const safeMeters = Number.isFinite(distanceMeters) && distanceMeters > 0 ? distanceMeters : 350;
+  if (safeMeters < 1000) {
+    const roundedTen = Math.max(50, Math.round(safeMeters / 10) * 10);
+    return `${roundedTen} m`;
+  }
+  const km = safeMeters / 1000;
+  if (km < 20) {
+    return `${km.toFixed(1).replace('.', ',')} km`;
+  }
+  return `${Math.round(km)} km`;
+}
+
+/**
+ * Builds a Google Maps navigation / location URL from registered GPS coordinates or address.
+ */
+export function buildGpsNavigationUrl(params: {
+  gpsLocation?: string;
+  neighborhood?: string;
+  district?: string;
+  province?: string;
+  label?: string;
+}): string {
+  const coords = parseGpsCoordinates(
+    params.gpsLocation,
+    params.province,
+    params.district,
+    params.neighborhood
+  );
+  if (coords.source === 'gps') {
+    return `https://www.google.com/maps/search/?api=1&query=${coords.lat},${coords.lng}`;
+  }
+  const addressQuery = [
+    params.label,
+    params.neighborhood,
+    params.district,
+    params.province,
+    'Moçambique',
+  ]
+    .filter(Boolean)
+    .join(', ');
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addressQuery)}`;
+}
+

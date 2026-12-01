@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Camera,
   Upload,
+  Phone,
 } from 'lucide-react';
 import {
   collection,
@@ -1640,8 +1641,8 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3 shrink-0">
-                      <div className="text-right">
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right mr-1">
                         <span className="font-black text-base text-neutral-900">
                           {car.ratePerDay.toLocaleString('pt-MZ')} MT
                         </span>
@@ -1652,10 +1653,20 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
 
                       <button
                         type="button"
+                        onClick={(e) => initiateRentalContact(car, 'call', e)}
+                        title={`Ligar (${car.phone})`}
+                        className="h-10 px-3.5 rounded-2xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                      >
+                        <Phone className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                        <span>Ligar</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={(e) => initiateRentalContact(car, 'whatsapp', e)}
                         className="h-10 px-4 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold flex items-center justify-center transition cursor-pointer"
                       >
-                        Alugar
+                        WhatsApp
                       </button>
                     </div>
                   </div>

@@ -43,9 +43,14 @@ import {
 } from '../data/mozambiqueLocations';
 import { TermsAndPrivacyConsent } from './TermsAndPrivacyConsent';
 import {
+  buildGpsNavigationUrl,
+  calculateDistanceMeters,
   compressImageDataUrl,
+  formatApproximateDistance,
   generateOtpCode,
   generateSafetyCode,
+  getDefaultProvinceCoordinates,
+  parseGpsCoordinates,
   validateMozambiqueBiNumber,
   validateMozambiquePhone,
   verifyIdentityPhoto,
@@ -147,6 +152,7 @@ const INITIAL_MOZ_MODA_ITEMS: MozModaItem[] = [
     province: 'Maputo Cidade',
     district: 'KaMpfumo',
     neighborhood: 'Polana Cimento',
+    gpsLocation: '-25.9642, 32.5908 (Maputo Cidade)',
     openingTime: '08:00',
     closingTime: '18:00',
     workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
@@ -175,6 +181,7 @@ const INITIAL_MOZ_MODA_ITEMS: MozModaItem[] = [
     province: 'Maputo Cidade',
     district: 'KaMpfumo',
     neighborhood: 'Sommerschield',
+    gpsLocation: '-25.9532, 32.5945 (Maputo Cidade)',
     openingTime: '08:00',
     closingTime: '18:00',
     workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'],
@@ -201,6 +208,7 @@ const INITIAL_MOZ_MODA_ITEMS: MozModaItem[] = [
     province: 'Sofala',
     district: 'Beira',
     neighborhood: 'Ponta Gêa',
+    gpsLocation: '-19.8392, 34.8415 (Beira)',
     openingTime: '08:00',
     closingTime: '18:00',
     workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
@@ -227,6 +235,7 @@ const INITIAL_MOZ_MODA_ITEMS: MozModaItem[] = [
     province: 'Nampula',
     district: 'Nampula',
     neighborhood: 'Central',
+    gpsLocation: '-15.1158, 39.2682 (Nampula)',
     openingTime: '08:00',
     closingTime: '18:00',
     workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'],
@@ -253,6 +262,7 @@ const INITIAL_MOZ_MODA_ITEMS: MozModaItem[] = [
     province: 'Maputo Província',
     district: 'Matola',
     neighborhood: 'Matola A',
+    gpsLocation: '-25.9645, 32.4635 (Matola)',
     openingTime: '08:00',
     closingTime: '18:00',
     workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
@@ -279,6 +289,14 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
   const [activeIndex, setActiveIndex] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeTab, setActiveTab] = useState<'showcase' | 'register'>('showcase');
+  const [visitingStore, setVisitingStore] = useState<MozModaItem | null>(null);
+  const [visitingStorePhotoIdx, setVisitingStorePhotoIdx] = useState(0);
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>({
+    lat: -25.9668,
+    lng: 32.5855,
+  });
+  const [userLocationLabel, setUserLocationLabel] = useState('Maputo Cidade (Centro)');
+  const [isLocatingUser, setIsLocatingUser] = useState(false);
 
   // 18-Field Minimalist Mobile Registration Form State
   // 1. Foto de Perfil (Obrigatória + Verificação de Pessoa Real)
@@ -291,6 +309,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
   const [boutiqueName, setBoutiqueName] = useState('');
   const [featuredItemTitle, setFeaturedItemTitle] = useState('');
   const [featuredPriceMzn, setFeaturedPriceMzn] = useState('2500');
+  const [mainProductPhotoUrl, setMainProductPhotoUrl] = useState<string>('');
   // 4. Tipo de Atividade
   const [activityType, setActivityType] = useState('');
   // 5. Contacto (+258)
@@ -463,17 +482,100 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
     }
   };
 
-  const handleWhatsAppClick = () => {
-    const cleanDigits = currentItem.whatsapp.replace(/\D+/g, '') || '258845201900';
+  const handleWhatsAppClick = (targetItem: MozModaItem = currentItem) => {
+    const cleanDigits = targetItem.whatsapp.replace(/\D+/g, '') || '258845201900';
     const text = encodeURIComponent(
-      `Olá! Vi "${currentItem.title}" (${currentItem.formattedPrice}) de ${currentItem.boutiqueName} no módulo MOZ MODA do MozFácil e gostaria de encomendar ou saber mais detalhes.`
+      `Olá! Vi "${targetItem.title}" (${targetItem.formattedPrice}) da loja ${targetItem.boutiqueName} no módulo MOZ MODA do MozFácil e gostaria de visitar a loja ou encomendar.`
     );
     window.location.assign(`https://wa.me/${cleanDigits}?text=${text}`);
   };
 
-  const handleCallClick = () => {
-    const cleanTel = currentItem.phone.replace(/[^\d+]+/g, '') || '+258845201900';
+  const handleCallClick = (targetItem: MozModaItem = currentItem) => {
+    const cleanTel = targetItem.phone.replace(/[^\d+]+/g, '') || '+258845201900';
     window.location.assign(`tel:${cleanTel}`);
+  };
+
+  const handleVisitStore = (item: MozModaItem, idx?: number) => {
+    if (typeof idx === 'number') {
+      setActiveIndex(idx);
+    }
+    setVisitingStore(item);
+    setVisitingStorePhotoIdx(0);
+  };
+
+  const handleRefreshUserGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setUserCoords(getDefaultProvinceCoordinates('Maputo Cidade'));
+      setUserLocationLabel('Maputo Cidade (Referência GPS)');
+      return;
+    }
+    setIsLocatingUser(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserCoords({
+          lat: Number(pos.coords.latitude.toFixed(5)),
+          lng: Number(pos.coords.longitude.toFixed(5)),
+        });
+        setUserLocationLabel(
+          `GPS Ativo (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`
+        );
+        setIsLocatingUser(false);
+      },
+      () => {
+        setUserCoords(getDefaultProvinceCoordinates('Maputo Cidade'));
+        setUserLocationLabel('Maputo Cidade (Localização Aproximada)');
+        setIsLocatingUser(false);
+      },
+      { enableHighAccuracy: true, timeout: 6000 }
+    );
+  };
+
+  const getStoreDistanceInfo = (item: MozModaItem) => {
+    const storeCoords = parseGpsCoordinates(
+      item.gpsLocation,
+      item.province,
+      item.district,
+      item.neighborhood
+    );
+    const meters = calculateDistanceMeters(userCoords, storeCoords);
+    return {
+      meters,
+      formatted: formatApproximateDistance(meters),
+      coords: storeCoords,
+      locationText: [item.neighborhood, item.district, item.province]
+        .filter(Boolean)
+        .join(' · '),
+      mapsUrl: buildGpsNavigationUrl({
+        gpsLocation: item.gpsLocation,
+        neighborhood: item.neighborhood,
+        district: item.district,
+        province: item.province,
+        label: item.boutiqueName,
+      }),
+    };
+  };
+
+  // Foto Principal dos Produtos Comercializados Upload
+  const handleMainProductPhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFormError(null);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      if (typeof reader.result === 'string') {
+        const compactUrl = await compressImageDataUrl(reader.result, 760, 0.78);
+        const check = await verifyRealAssetPhoto(compactUrl);
+        if (!check.ok) {
+          setFormError(`Foto Principal dos Produtos rejeitada: ${check.message}`);
+          return;
+        }
+        setMainProductPhotoUrl(compactUrl);
+        setGalleryPhotos((prev) =>
+          prev.includes(compactUrl) ? prev : [compactUrl, ...prev].slice(0, 50)
+        );
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   // Profile Photo Upload (Field 1 — validação ótica anti-perfil falso)
@@ -667,9 +769,9 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
       setFormError('13. Seleccione pelo menos um Dia de Funcionamento.');
       return;
     }
-    if (galleryPhotos.length === 0) {
+    if (!mainProductPhotoUrl && galleryPhotos.length === 0) {
       setFormError(
-        '16. Carregue pelo menos 1 fotografia real das suas peças ou loja na Galeria/Portfólio.'
+        '16. Carregue a Foto Principal dos Produtos Comercializados ou pelo menos 1 foto na Galeria/Portfólio.'
       );
       return;
     }
@@ -700,8 +802,13 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
     const itemId = `moda_${Date.now()}`;
     const verificationCode = generateSafetyCode('MOD-MZ');
     const parsedPrice = Number(featuredPriceMzn.replace(/[^\d]/g, '')) || 2500;
-    const primaryPhoto = galleryPhotos[0];
-    const allPhotos = galleryPhotos;
+    const primaryPhoto = mainProductPhotoUrl || galleryPhotos[0];
+    const allPhotos =
+      mainProductPhotoUrl && !galleryPhotos.includes(mainProductPhotoUrl)
+        ? [mainProductPhotoUrl, ...galleryPhotos]
+        : galleryPhotos.length > 0
+          ? galleryPhotos
+          : [primaryPhoto];
 
     const createdItem: MozModaItem = {
       id: itemId,
@@ -784,11 +891,37 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
   };
 
   // ============================================================================
-  // VIEW 2: MINIMALIST MOBILE-FIRST REGISTRATION SCREEN (18 NUMBERED FIELDS)
+  // VIEW 2: ORGANIZED 4-SECTION REGISTRATION SCREEN (Separação de Cadastro)
   // ============================================================================
   if (activeTab === 'register') {
     return (
       <div className="w-full max-w-xl mx-auto pb-8 px-1 sm:px-2 select-none">
+        {/* Top Navigation Switcher Separating Showcase vs Registration */}
+        <div className="bg-gradient-to-r from-[#061A3E] via-[#092452] to-[#123A7A] rounded-2xl p-3 text-white border-2 border-[#EA580C] shadow-md mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-8 h-8 rounded-xl bg-gradient-to-b from-[#FB923C] to-[#EA580C] text-white font-black text-sm flex items-center justify-center shrink-0">
+              07
+            </span>
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-base font-black uppercase tracking-tight text-[#FB923C] truncate">
+                MOZ MODA · Cadastro de Loja / Atelier
+              </h1>
+              <p className="text-[10.5px] text-blue-100 truncate">
+                Cadastro grátis · Visibilidade: 300 créditos/mês
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('showcase')}
+            className="h-8 px-3 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold flex items-center gap-1.5 border border-white/25 cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Voltar às Lojas & Roupas</span>
+          </button>
+        </div>
+
         {/* Top Banner Header matching /assets/aistudio/image_109f68c4.png */}
         <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-gradient-to-r from-white via-[#FFF7ED] to-[#0D316E]/10 shadow-md mb-2.5">
           <img
@@ -796,23 +929,36 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
             alt="MOZ MODA — Registro de Profissional / Loja"
             className="w-full h-20 sm:h-28 object-cover object-left"
           />
-          <div className="px-3 py-1.5 bg-[#092452] text-white flex items-center justify-end gap-2 text-[11px]">
-            <button
-              type="button"
-              onClick={() => setActiveTab('showcase')}
-              className="inline-flex items-center gap-1 font-bold text-white/90 hover:text-white underline cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Ver Vitrine (1/50)</span>
-            </button>
+          <div className="px-3 py-1.5 bg-[#092452] text-white grid grid-cols-4 gap-1 text-[10px] font-extrabold text-center">
+            <span className="px-1.5 py-0.5 rounded bg-orange-500/30 text-amber-200 truncate">
+              1. Loja &amp; Resp.
+            </span>
+            <span className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 truncate">
+              2. Local &amp; GPS
+            </span>
+            <span className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 truncate">
+              3. Produtos &amp; Fotos
+            </span>
+            <span className="px-1.5 py-0.5 rounded bg-white/10 text-white/90 truncate">
+              4. Segurança
+            </span>
           </div>
         </div>
 
-        {/* Minimalist Mobile-Optimized Form Card */}
+        {/* Organized 4-Section Mobile-Optimized Form Card */}
         <form
           onSubmit={handleRegisterSubmit}
-          className="bg-white rounded-2xl border border-slate-200/90 shadow-lg p-3 sm:p-4 space-y-3 text-slate-800"
+          className="bg-white rounded-2xl border border-slate-200/90 shadow-lg p-3 sm:p-4 space-y-3.5 text-slate-800"
         >
+          {/* SECÇÃO A: IDENTIFICAÇÃO DA LOJA E DO RESPONSÁVEL */}
+          <div className="px-3 py-1.5 rounded-xl bg-[#092452] text-white flex items-center justify-between text-xs font-extrabold">
+            <span className="flex items-center gap-1.5">
+              <Store className="w-3.5 h-3.5 text-[#FB923C]" />
+              <span>Etapa 1 · Dados da Loja e Responsável</span>
+            </span>
+            <span className="text-[10px] text-amber-300">Campos 1 a 6</span>
+          </div>
+
           {/* 1. Foto de Perfil * */}
           <div className="flex items-center justify-between gap-3 pb-2.5 border-b border-slate-100">
             <div className="flex items-center gap-3 min-w-0">
@@ -923,35 +1069,6 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
             </div>
           </div>
 
-          {/* Compact Optional Price & Highlighted Piece for Vitrine Showcase */}
-          <div className="grid grid-cols-3 gap-2 bg-slate-50/80 p-2 rounded-xl border border-slate-200/80">
-            <div className="col-span-2">
-              <label className="block text-[11px] font-bold text-slate-600 mb-0.5">
-                Peça em Destaque na Vitrine (Opcional)
-              </label>
-              <input
-                type="text"
-                value={featuredItemTitle}
-                onChange={(e) => setFeaturedItemTitle(e.target.value)}
-                placeholder="Ex.: Vestido Africano Moderno"
-                className="w-full h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-0.5">
-                Preço Base (MT)
-              </label>
-              <input
-                type="number"
-                min={50}
-                value={featuredPriceMzn}
-                onChange={(e) => setFeaturedPriceMzn(e.target.value)}
-                placeholder="2500"
-                className="w-full h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
-              />
-            </div>
-          </div>
-
           {/* 5. Contacto (+258) * & 6. Código OTP * */}
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
             <div className="sm:col-span-5">
@@ -1012,6 +1129,15 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
               ✓ {otpStatusMsg}
             </p>
           )}
+
+          {/* SECÇÃO B: LOCALIZAÇÃO REGISTADA E GPS DA LOJA */}
+          <div className="px-3 py-1.5 rounded-xl bg-[#092452] text-white flex items-center justify-between text-xs font-extrabold">
+            <span className="flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-[#FB923C]" />
+              <span>Etapa 2 · Localização &amp; Distância GPS da Loja</span>
+            </span>
+            <span className="text-[10px] text-amber-300">Campos 7 a 10</span>
+          </div>
 
           {/* 7. Província *, 8. Distrito/Município *, 9. Bairro * */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -1090,7 +1216,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
             <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
               <Navigation className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
               <span>
-                10. Localização GPS <span className="text-red-500">*</span>
+                10. Localização GPS da Loja <span className="text-red-500">*</span>
               </span>
             </label>
             <div className="flex items-center gap-2">
@@ -1098,7 +1224,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
                 type="text"
                 value={gpsLocation}
                 onChange={(e) => setGpsLocation(e.target.value)}
-                placeholder="Obter a minha localização atual"
+                placeholder="Ex.: -25.9642, 32.5908 (Usado para mostrar a distância aos clientes)"
                 className="flex-1 h-10 px-3 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#F97316]"
               />
               <button
@@ -1110,6 +1236,87 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
                 <Navigation className="w-3.5 h-3.5" />
                 <span>{isFetchingGps ? 'A obter...' : 'Obter GPS'}</span>
               </button>
+            </div>
+          </div>
+
+          {/* SECÇÃO C: FOTO PRINCIPAL DOS PRODUTOS COMERCIALIZADOS & GALERIA */}
+          <div className="px-3 py-1.5 rounded-xl bg-[#092452] text-white flex items-center justify-between text-xs font-extrabold">
+            <span className="flex items-center gap-1.5">
+              <Shirt className="w-3.5 h-3.5 text-[#FB923C]" />
+              <span>Etapa 3 · Foto Principal dos Produtos &amp; Catálogo</span>
+            </span>
+            <span className="text-[10px] text-amber-300">Campos 11 a 16</span>
+          </div>
+
+          {/* Dedicated Main Product Photo & Featured Product Block */}
+          <div className="p-2.5 rounded-2xl border-2 border-[#F97316]/80 bg-orange-50/40 space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <label className="w-16 h-16 rounded-xl border-2 border-dashed border-[#EA580C] bg-white flex items-center justify-center overflow-hidden shrink-0 cursor-pointer">
+                  {mainProductPhotoUrl || galleryPhotos[0] ? (
+                    <img
+                      src={mainProductPhotoUrl || galleryPhotos[0]}
+                      alt="Foto Principal dos Produtos"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Shirt className="w-7 h-7 text-[#F97316]" />
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleMainProductPhotoChange}
+                    className="hidden"
+                  />
+                </label>
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-[#092452]">
+                    Foto Principal dos Produtos Comercializados <span className="text-red-500">*</span>
+                  </p>
+                  <p className="text-[11px] text-slate-600 leading-tight">
+                    Imagem principal exibida no cartão da loja e na vitrine de roupas
+                  </p>
+                </div>
+              </div>
+
+              <label className="h-9 px-3 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white font-extrabold text-xs flex items-center gap-1.5 cursor-pointer shrink-0">
+                <Camera className="w-3.5 h-3.5" />
+                <span>{mainProductPhotoUrl ? 'Trocar Foto' : 'Foto Principal'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleMainProductPhotoChange}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div className="col-span-2">
+                <label className="block text-[11px] font-bold text-[#092452] mb-0.5">
+                  Nome da Peça / Produto Principal em Destaque
+                </label>
+                <input
+                  type="text"
+                  value={featuredItemTitle}
+                  onChange={(e) => setFeaturedItemTitle(e.target.value)}
+                  placeholder="Ex.: Vestido Africano Moderno"
+                  className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[#092452] mb-0.5">
+                  Preço Base (MT)
+                </label>
+                <input
+                  type="number"
+                  min={50}
+                  value={featuredPriceMzn}
+                  onChange={(e) => setFeaturedPriceMzn(e.target.value)}
+                  placeholder="2500"
+                  className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
+                />
+              </div>
             </div>
           </div>
 
@@ -1441,199 +1648,573 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
   }
 
   // ============================================================================
-  // VIEW 1: FULL-BLEED BOUTIQUE SHOWCASE (1 / 50)
+  // VIEW 1: LOJAS / ROUPAS SHOWCASE & STORE CARDS WITH LOCATION/DISTANCE & VISIT ACTION
   // ============================================================================
+  const currentDistanceInfo = getStoreDistanceInfo(currentItem);
+
   return (
-    <div
-      ref={stageRef}
-      onTouchStart={handleTouchStart}
-      onTouchEnd={handleTouchEnd}
-      className={`relative w-full max-w-md md:max-w-2xl mx-auto flex flex-col overflow-hidden select-none ${
-        isFullscreen
-          ? 'fixed inset-0 z-50 max-w-none h-dvh bg-black'
-          : 'h-[calc(100dvh-124px)] min-h-[480px] max-h-[820px] rounded-[24px] shadow-[0_14px_38px_rgba(0,0,0,0.65)] border border-white/15 bg-[#120D0A]'
-      }`}
-    >
-      {/* Full-bleed Boutique Fashion Showcase Image matching /assets/aistudio/image_1f70a9d9.png */}
-      <div className="relative flex-1 w-full h-full overflow-hidden bg-[#18120E]">
-        <img
-          key={currentItem.id}
-          src={currentItem.photo}
-          alt={currentItem.title}
-          onError={(e) => {
-            const target = e.currentTarget;
-            if (target.src !== '/assets/aistudio/image_1f70a9d9.png') {
-              target.src = '/assets/aistudio/image_1f70a9d9.png';
-            }
-          }}
-          className="w-full h-full object-cover object-top transition-all duration-500"
-        />
+    <div className="w-full max-w-3xl mx-auto pb-8 px-1 sm:px-2 space-y-3.5 select-none">
+      {/* Top Header Separating Store/Clothing View vs Registration Flow */}
+      <div className="bg-gradient-to-r from-[#061A3E] via-[#092452] to-[#123A7A] rounded-2xl p-3 sm:p-3.5 text-white border-2 border-[#EA580C] shadow-lg space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            {onBackToExplore && (
+              <button
+                type="button"
+                onClick={onBackToExplore}
+                aria-label="Voltar ao Explore"
+                className="h-9 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-extrabold flex items-center gap-1 border border-white/20 shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span className="hidden xs:inline">Explore</span>
+              </button>
+            )}
+            <span className="w-9 h-9 rounded-xl bg-gradient-to-b from-[#FB923C] to-[#EA580C] text-white font-black text-base flex items-center justify-center shrink-0 shadow-xs">
+              07
+            </span>
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-xl font-black uppercase tracking-tight text-[#FB923C] truncate">
+                MOZ MODA · Lojas &amp; Roupas
+              </h1>
+              <p className="text-[11px] text-blue-100 truncate">
+                Cadastro grátis · Visibilidade: 300 créditos/mês
+              </p>
+            </div>
+          </div>
 
-        {/* Subtle Top & Bottom Cinematic Gradients for Legibility */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/55 via-black/20 to-transparent"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-64 bg-gradient-to-t from-black/95 via-black/60 to-transparent"
-        />
-
-        {/* Top-Left Back + Registar Profissional / Loja CTA */}
-        <div className="absolute top-3 left-3 right-28 z-20 flex flex-wrap items-center gap-1.5">
-          {onBackToExplore && (
-            <button
-              type="button"
-              onClick={onBackToExplore}
-              aria-label="Voltar ao Explore"
-              className="h-8 px-2.5 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white text-xs font-extrabold flex items-center gap-1 border border-white/25 shadow-md transition-all cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span className="hidden min-[380px]:inline">Explore</span>
-            </button>
-          )}
-
+          {/* Dedicated Segmented Action to Switch to Registration Flow */}
           <button
             type="button"
             onClick={() => setActiveTab('register')}
-            className="h-8 px-3 rounded-full bg-gradient-to-r from-[#F97316] to-[#EA580C] hover:from-[#EA580C] hover:to-[#C2410C] text-white text-[11px] font-extrabold flex items-center gap-1 border border-white/35 shadow-md transition-all cursor-pointer"
+            className="h-9 px-3.5 rounded-full bg-gradient-to-r from-[#F97316] to-[#EA580C] hover:from-[#EA580C] hover:to-[#C2410C] text-white text-xs font-extrabold flex items-center gap-1.5 border border-orange-300/40 shadow-md transition-all cursor-pointer shrink-0"
           >
-            <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
-            <span>Registar Profissional / Loja</span>
+            <Plus className="w-4 h-4 stroke-[2.8]" />
+            <span>Cadastrar Loja / Atelier</span>
           </button>
         </div>
 
-        {formSuccess && (
-          <div className="absolute top-14 left-3 right-3 z-30 px-3 py-2 rounded-xl bg-emerald-600/95 text-white text-xs font-extrabold flex items-center justify-between shadow-lg">
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{formSuccess}</span>
+        {/* User GPS Reference Bar for Store Distance Calculation */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-white/15 text-[11px]">
+          <div className="flex items-center gap-1.5 text-blue-100 min-w-0">
+            <Navigation className="w-3.5 h-3.5 text-[#FB923C] shrink-0" />
+            <span className="truncate">
+              Distância calculada desde: <strong className="text-white">{userLocationLabel}</strong>
             </span>
-            <button
-              type="button"
-              onClick={() => setFormSuccess(null)}
-              className="p-0.5 rounded hover:bg-white/20"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
           </div>
-        )}
-
-        {/* Top-Right Counter Pill ("1 / 50") + Fullscreen Frame Button matching print */}
-        <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
-          <div
-            aria-label={`Peça ${activeIndex + 1} de ${totalSlots}`}
-            className="h-8 px-3.5 rounded-full bg-black/60 backdrop-blur-md text-white font-bold text-xs sm:text-sm tracking-tight flex items-center justify-center border border-white/15 shadow-md tabular-nums"
-          >
-            {activeIndex + 1} / {totalSlots}
-          </div>
-
           <button
             type="button"
-            onClick={handleToggleFullscreen}
-            aria-label={isFullscreen ? 'Sair do ecrã inteiro' : 'Ecrã inteiro'}
-            className="w-8 h-8 rounded-lg bg-black/60 hover:bg-black/80 backdrop-blur-md text-white flex items-center justify-center border border-white/15 shadow-md transition-colors cursor-pointer"
+            onClick={handleRefreshUserGps}
+            disabled={isLocatingUser}
+            className="h-7 px-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-white font-extrabold text-[11px] flex items-center gap-1 border border-white/20 cursor-pointer shrink-0"
           >
-            {isFullscreen ? (
-              <Minimize2 className="w-4 h-4 stroke-[2.4]" />
-            ) : (
-              <Maximize2 className="w-4 h-4 stroke-[2.4]" />
-            )}
+            <Navigation className="w-3 h-3 text-[#FB923C]" />
+            <span>{isLocatingUser ? 'A localizar...' : 'Atualizar Meu GPS'}</span>
           </button>
         </div>
+      </div>
 
-        {/* Left Circular Navigation Arrow (<) matching print */}
-        <button
-          type="button"
-          onClick={handlePrevItem}
-          aria-label="Peça anterior"
-          className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/45 hover:bg-black/70 active:scale-95 backdrop-blur-xs border-[1.8px] border-white/85 text-white flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.5)] transition-all cursor-pointer"
-        >
-          <ChevronLeft className="w-6 h-6 stroke-[2.6] -ml-0.5" />
-        </button>
+      {formSuccess && (
+        <div className="px-3.5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-between shadow-lg">
+          <span className="flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{formSuccess}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setFormSuccess(null)}
+            className="p-0.5 rounded hover:bg-white/20"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
-        {/* Right Circular Navigation Arrow (>) matching print */}
-        <button
-          type="button"
-          onClick={handleNextItem}
-          aria-label="Próxima peça"
-          className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/45 hover:bg-black/70 active:scale-95 backdrop-blur-xs border-[1.8px] border-white/85 text-white flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.5)] transition-all cursor-pointer"
-        >
-          <ChevronRight className="w-6 h-6 stroke-[2.6] ml-0.5" />
-        </button>
+      {/* MAIN FEATURED STORE & PRODUCT SHOWCASE CARD (1 / 50) */}
+      <div
+        ref={stageRef}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        className={`relative w-full max-w-md md:max-w-2xl mx-auto flex flex-col overflow-hidden select-none ${
+          isFullscreen
+            ? 'fixed inset-0 z-50 max-w-none h-dvh bg-black'
+            : 'h-[520px] sm:h-[600px] rounded-[24px] shadow-[0_14px_38px_rgba(0,0,0,0.65)] border border-white/15 bg-[#120D0A]'
+        }`}
+      >
+        <div className="relative flex-1 w-full h-full overflow-hidden bg-[#18120E]">
+          {/* Foto Principal dos Produtos Comercializados */}
+          <img
+            key={currentItem.id}
+            src={currentItem.photo}
+            alt={currentItem.title}
+            onError={(e) => {
+              const target = e.currentTarget;
+              if (target.src !== '/assets/aistudio/image_1f70a9d9.png') {
+                target.src = '/assets/aistudio/image_1f70a9d9.png';
+              }
+            }}
+            className="w-full h-full object-cover object-top transition-all duration-500"
+          />
 
-        {/* Bottom Overlay: Item Title + Orange Price Pill + Pagination Dots + WhatsApp & Ligar Buttons */}
-        <div className="absolute inset-x-0 bottom-0 z-20 px-3.5 sm:px-5 pb-3.5 sm:pb-4 pt-6 flex flex-col gap-2.5">
-          {/* Title & Price Pill */}
-          <div className="flex flex-col items-start gap-1.5">
-            <h1 className="text-[22px] min-[380px]:text-[25px] sm:text-[28px] font-extrabold text-white tracking-tight leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
-              {currentItem.title}
-            </h1>
+          {/* Top & Bottom Gradients for Legibility */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/80 via-black/35 to-transparent"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-72 bg-gradient-to-t from-black/95 via-black/70 to-transparent"
+          />
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center justify-center px-4 py-1 rounded-2xl bg-gradient-to-b from-[#FB923C] via-[#F97316] to-[#EA580C] text-white font-black text-xl sm:text-2xl tracking-tight shadow-[0_4px_14px_rgba(234,88,12,0.65)] tabular-nums">
-                {currentItem.formattedPrice}
+          {/* Top-Left Store Identity Badge: Nome da Loja & Localização/Distância */}
+          <div className="absolute top-3 left-3 right-28 z-20 flex flex-col items-start gap-1">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/70 backdrop-blur-md text-white border border-white/25 shadow-md max-w-full">
+              <Store className="w-3.5 h-3.5 text-[#FB923C] shrink-0" />
+              <span className="text-xs sm:text-sm font-black tracking-tight truncate">
+                {currentItem.boutiqueName}
               </span>
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            </div>
 
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-xs text-white/90 text-[11px] font-semibold border border-white/15">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <Store className="w-3 h-3 text-[#FB923C]" />
-                <span>{currentItem.boutiqueName}</span>
-                <span className="text-white/50">·</span>
-                <MapPin className="w-3 h-3 text-emerald-400" />
-                <span>{currentItem.province}</span>
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white/95 text-[11px] font-bold border border-white/15 max-w-full">
+              <MapPin className="w-3 h-3 text-[#FB923C] shrink-0" />
+              <span className="truncate">
+                {currentItem.neighborhood} · {currentItem.province}
+              </span>
+              <span className="text-amber-300 font-black shrink-0">
+                · Aprox. {currentDistanceInfo.formatted}
               </span>
             </div>
           </div>
 
-          {/* Pagination Dots (Orange active dot + white inactive dots matching print) */}
-          <div
-            role="tablist"
-            aria-label="Selecionar peça de moda"
-            className="flex items-center justify-center gap-2 py-0.5"
-          >
-            {items.slice(0, 8).map((item, idx) => {
-              const isSelected = idx === activeIndex;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  aria-label={`Ver peça ${idx + 1}: ${item.title}`}
-                  onClick={() => setActiveIndex(idx)}
-                  className={`rounded-full transition-all cursor-pointer ${
-                    isSelected
-                      ? 'w-3 h-3 bg-[#F97316] shadow-[0_0_8px_#F97316] scale-110'
-                      : 'w-2.5 h-2.5 bg-white/80 hover:bg-white'
-                  }`}
-                />
-              );
-            })}
+          {/* Top-Right Counter Pill ("1 / 50") + Fullscreen Frame Button */}
+          <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
+            <div
+              aria-label={`Peça ${activeIndex + 1} de ${totalSlots}`}
+              className="h-8 px-3.5 rounded-full bg-black/60 backdrop-blur-md text-white font-bold text-xs sm:text-sm tracking-tight flex items-center justify-center border border-white/15 shadow-md tabular-nums"
+            >
+              {activeIndex + 1} / {totalSlots}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              aria-label={isFullscreen ? 'Sair do ecrã inteiro' : 'Ecrã inteiro'}
+              className="w-8 h-8 rounded-lg bg-black/60 hover:bg-black/80 backdrop-blur-md text-white flex items-center justify-center border border-white/15 shadow-md transition-colors cursor-pointer"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-4 h-4 stroke-[2.4]" />
+              ) : (
+                <Maximize2 className="w-4 h-4 stroke-[2.4]" />
+              )}
+            </button>
           </div>
 
-          {/* Bottom Dual Pill Action Buttons: Green WhatsApp + Orange Ligar matching print */}
-          <div className="grid grid-cols-2 gap-3 pt-0.5">
-            <button
-              type="button"
-              onClick={handleWhatsAppClick}
-              className="h-12 sm:h-14 px-4 rounded-full bg-gradient-to-b from-[#22C55E] via-[#16A34A] to-[#15803D] hover:from-[#16A34A] hover:to-[#166534] active:scale-[0.98] text-white font-extrabold text-base sm:text-xl tracking-tight border-[1.5px] border-white/70 shadow-[0_6px_18px_rgba(22,163,74,0.55)] flex items-center justify-center gap-2.5 transition-all cursor-pointer"
-            >
-              <MessageCircle className="w-6 h-6 fill-white/15 stroke-[2.4] shrink-0" />
-              <span>WhatsApp</span>
-            </button>
+          {/* Left Circular Navigation Arrow (<) */}
+          <button
+            type="button"
+            onClick={handlePrevItem}
+            aria-label="Peça anterior"
+            className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/45 hover:bg-black/70 active:scale-95 backdrop-blur-xs border-[1.8px] border-white/85 text-white flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.5)] transition-all cursor-pointer"
+          >
+            <ChevronLeft className="w-6 h-6 stroke-[2.6] -ml-0.5" />
+          </button>
 
-            <button
-              type="button"
-              onClick={handleCallClick}
-              className="h-12 sm:h-14 px-4 rounded-full bg-gradient-to-b from-[#FB923C] via-[#F97316] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] active:scale-[0.98] text-white font-extrabold text-base sm:text-xl tracking-tight border-[1.5px] border-white/70 shadow-[0_6px_18px_rgba(234,88,12,0.55)] flex items-center justify-center gap-2.5 transition-all cursor-pointer"
+          {/* Right Circular Navigation Arrow (>) */}
+          <button
+            type="button"
+            onClick={handleNextItem}
+            aria-label="Próxima peça"
+            className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/45 hover:bg-black/70 active:scale-95 backdrop-blur-xs border-[1.8px] border-white/85 text-white flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.5)] transition-all cursor-pointer"
+          >
+            <ChevronRight className="w-6 h-6 stroke-[2.6] ml-0.5" />
+          </button>
+
+          {/* Bottom Overlay: Store Name + Product Title + Price + Location/Distance + Visitar Loja + WhatsApp & Ligar */}
+          <div className="absolute inset-x-0 bottom-0 z-20 px-3.5 sm:px-5 pb-3.5 sm:pb-4 pt-6 flex flex-col gap-2">
+            <div className="flex flex-col items-start gap-1">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-amber-300 flex items-center gap-1">
+                <Store className="w-3.5 h-3.5 text-[#FB923C]" />
+                <span>Loja: {currentItem.boutiqueName}</span>
+              </span>
+
+              <h2 className="text-[20px] min-[380px]:text-[23px] sm:text-[26px] font-extrabold text-white tracking-tight leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
+                {currentItem.title}
+              </h2>
+
+              <div className="w-full flex flex-wrap items-center justify-between gap-2 mt-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center justify-center px-3.5 py-1 rounded-2xl bg-gradient-to-b from-[#FB923C] via-[#F97316] to-[#EA580C] text-white font-black text-lg sm:text-xl tracking-tight shadow-[0_4px_14px_rgba(234,88,12,0.65)] tabular-nums">
+                    {currentItem.formattedPrice}
+                  </span>
+
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/65 backdrop-blur-xs text-white/95 text-[11px] font-bold border border-white/20">
+                    <Navigation className="w-3 h-3 text-emerald-400 shrink-0" />
+                    <span>
+                      {currentItem.neighborhood}, {currentItem.province} ·{' '}
+                      <strong className="text-amber-300">
+                        {currentDistanceInfo.formatted} de si
+                      </strong>
+                    </span>
+                  </span>
+                </div>
+
+                {/* Action to Visit the Store */}
+                <button
+                  type="button"
+                  onClick={() => handleVisitStore(currentItem, activeIndex)}
+                  className="h-9 px-3.5 rounded-full bg-white text-[#092452] hover:bg-amber-50 font-black text-xs flex items-center gap-1.5 shadow-md border border-amber-300 transition-all cursor-pointer shrink-0"
+                >
+                  <Store className="w-3.5 h-3.5 text-[#EA580C]" />
+                  <span>Visitar Loja</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-[#EA580C]" />
+                </button>
+              </div>
+            </div>
+
+            {/* Pagination Dots */}
+            <div
+              role="tablist"
+              aria-label="Selecionar peça de moda"
+              className="flex items-center justify-center gap-2 py-0.5"
             >
-              <Phone className="w-6 h-6 fill-current shrink-0" />
-              <span>Ligar</span>
-            </button>
+              {items.slice(0, 8).map((item, idx) => {
+                const isSelected = idx === activeIndex;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    aria-label={`Ver peça ${idx + 1}: ${item.title}`}
+                    onClick={() => setActiveIndex(idx)}
+                    className={`rounded-full transition-all cursor-pointer ${
+                      isSelected
+                        ? 'w-3 h-3 bg-[#F97316] shadow-[0_0_8px_#F97316] scale-110'
+                        : 'w-2.5 h-2.5 bg-white/80 hover:bg-white'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+
+            {/* Bottom Dual Pill Action Buttons: Green WhatsApp + Orange Ligar */}
+            <div className="grid grid-cols-2 gap-3 pt-0.5">
+              <button
+                type="button"
+                onClick={() => handleWhatsAppClick(currentItem)}
+                className="h-11 sm:h-13 px-4 rounded-full bg-gradient-to-b from-[#22C55E] via-[#16A34A] to-[#15803D] hover:from-[#16A34A] hover:to-[#166534] active:scale-[0.98] text-white font-extrabold text-sm sm:text-lg tracking-tight border-[1.5px] border-white/70 shadow-[0_6px_18px_rgba(22,163,74,0.55)] flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <MessageCircle className="w-5 h-5 fill-white/15 stroke-[2.4] shrink-0" />
+                <span>WhatsApp</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleCallClick(currentItem)}
+                className="h-11 sm:h-13 px-4 rounded-full bg-gradient-to-b from-[#FB923C] via-[#F97316] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] active:scale-[0.98] text-white font-extrabold text-sm sm:text-lg tracking-tight border-[1.5px] border-white/70 shadow-[0_6px_18px_rgba(234,88,12,0.55)] flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <Phone className="w-5 h-5 fill-current shrink-0" />
+                <span>Ligar</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
+
+      {/* CARTÕES DE LOJAS E ROUPAS COMERCIALIZADAS (Store Cards Grid) */}
+      <div className="space-y-2.5 pt-1">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+            <Store className="w-4 h-4 text-[#FB923C]" />
+            <span>Lojas, Boutiques &amp; Roupas Comercializadas</span>
+          </h2>
+          <span className="text-xs font-bold text-blue-200">
+            {items.length} lojas verificadas
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {items.map((storeItem, idx) => {
+            const dist = getStoreDistanceInfo(storeItem);
+            return (
+              <div
+                key={storeItem.id}
+                className="bg-white rounded-2xl border border-slate-200/90 shadow-md overflow-hidden flex flex-col justify-between"
+              >
+                {/* 1. Cabeçalho do Cartão com o Nome da Loja em Destaque */}
+                <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200/80 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-8 h-8 rounded-xl bg-orange-100 text-[#EA580C] flex items-center justify-center shrink-0">
+                      <Store className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-black text-[#092452] truncate">
+                        {storeItem.boutiqueName}
+                      </h3>
+                      <p className="text-[10.5px] font-bold text-slate-500 truncate">
+                        {storeItem.activityType || storeItem.category}
+                      </p>
+                    </div>
+                  </div>
+
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-[#092452] font-black text-[10.5px] shrink-0">
+                    <Navigation className="w-3 h-3 text-[#EA580C]" />
+                    <span>Aprox. {dist.formatted}</span>
+                  </span>
+                </div>
+
+                {/* 2. Foto Principal dos Produtos Comercializados */}
+                <div className="relative h-48 w-full bg-slate-900 overflow-hidden">
+                  <img
+                    src={storeItem.photo}
+                    alt={`${storeItem.title} — ${storeItem.boutiqueName}`}
+                    onError={(e) => {
+                      const target = e.currentTarget;
+                      if (target.src !== '/assets/aistudio/image_1f70a9d9.png') {
+                        target.src = '/assets/aistudio/image_1f70a9d9.png';
+                      }
+                    }}
+                    className="w-full h-full object-cover object-top"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2.5 flex items-end justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="block text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
+                        Produto em Destaque
+                      </span>
+                      <p className="text-xs sm:text-sm font-extrabold text-white truncate">
+                        {storeItem.title}
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-xl bg-[#EA580C] text-white font-black text-xs shrink-0 shadow-xs">
+                      {storeItem.formattedPrice}
+                    </span>
+                  </div>
+                </div>
+
+                {/* 3. Informação de Localização e Distância a partir do Local Registado */}
+                <div className="p-3 space-y-2.5 flex-1 flex flex-col justify-between">
+                  <div className="rounded-xl bg-slate-50 border border-slate-200/90 px-2.5 py-2 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-[#092452] flex items-center gap-1 truncate">
+                        <MapPin className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                        <span className="truncate">{dist.locationText}</span>
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-orange-100 text-[#9A3412] font-black text-[10px] shrink-0">
+                        {dist.formatted} de si
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-600">
+                      <span className="truncate">
+                        GPS:{' '}
+                        {storeItem.gpsLocation ||
+                          `${dist.coords.lat.toFixed(4)}, ${dist.coords.lng.toFixed(4)}`}
+                      </span>
+                      <a
+                        href={dist.mapsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-extrabold text-[#092452] hover:text-[#EA580C] underline shrink-0"
+                      >
+                        Ver Mapa
+                      </a>
+                    </div>
+                  </div>
+
+                  {/* 4. Ação Clara para Visitar a Loja + Contacto Rápido */}
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleVisitStore(storeItem, idx)}
+                      className="w-full h-10 px-3 rounded-xl bg-gradient-to-r from-[#092452] to-[#123A7A] hover:from-[#0D316E] hover:to-[#1E40AF] text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-xs cursor-pointer transition-all"
+                    >
+                      <Store className="w-4 h-4 text-[#FB923C]" />
+                      <span>Visitar Loja ({storeItem.boutiqueName})</span>
+                      <ArrowRight className="w-3.5 h-3.5 text-[#FB923C]" />
+                    </button>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleWhatsAppClick(storeItem)}
+                        className="h-9 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WhatsApp</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCallClick(storeItem)}
+                        className="h-9 px-2.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Phone className="w-3.5 h-3.5 fill-current" />
+                        <span>Ligar</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* MODAL / PÁGINA INTERNA: VISITAR LOJA / ATELIER */}
+      {visitingStore && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200 my-auto">
+            {/* Store Modal Header */}
+            <div className="bg-gradient-to-r from-[#061A3E] via-[#092452] to-[#123A7A] p-3.5 text-white flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-10 h-10 rounded-xl bg-gradient-to-b from-[#FB923C] to-[#EA580C] flex items-center justify-center shrink-0">
+                  <Store className="w-5 h-5 text-white" />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <h3 className="text-base font-black text-white truncate">
+                      {visitingStore.boutiqueName}
+                    </h3>
+                    <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                  </div>
+                  <p className="text-[11px] text-amber-300 font-bold truncate">
+                    {visitingStore.activityType || visitingStore.category}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setVisitingStore(null)}
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Store Product Showcase & Photo Switcher */}
+            <div className="p-3.5 space-y-3 max-h-[80dvh] overflow-y-auto text-slate-800">
+              <div className="relative h-64 rounded-2xl overflow-hidden bg-slate-900 border border-slate-200">
+                <img
+                  src={
+                    visitingStore.photos[visitingStorePhotoIdx] ||
+                    visitingStore.photo
+                  }
+                  alt={visitingStore.title}
+                  className="w-full h-full object-cover object-top"
+                />
+                <div className="absolute bottom-2.5 left-2.5 right-2.5 px-3 py-2 rounded-xl bg-black/75 backdrop-blur-xs text-white flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold truncate">
+                      {visitingStore.title}
+                    </p>
+                    <p className="text-[10.5px] text-slate-300 truncate">
+                      {visitingStore.category}
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-lg bg-[#EA580C] font-black text-xs shrink-0">
+                    {visitingStore.formattedPrice}
+                  </span>
+                </div>
+              </div>
+
+              {visitingStore.photos.length > 1 && (
+                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                  {visitingStore.photos.map((imgUrl, pIdx) => (
+                    <button
+                      key={`${visitingStore.id}-thumb-${pIdx}`}
+                      type="button"
+                      onClick={() => setVisitingStorePhotoIdx(pIdx)}
+                      className={`w-14 h-14 rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer ${
+                        pIdx === visitingStorePhotoIdx
+                          ? 'border-[#EA580C] scale-105'
+                          : 'border-slate-200 opacity-75'
+                      }`}
+                    >
+                      <img
+                        src={imgUrl}
+                        alt={`Produto ${pIdx + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Registered Location, GPS & Distance inside Visitar Loja */}
+              {(() => {
+                const storeDist = getStoreDistanceInfo(visitingStore);
+                return (
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-[#092452] flex items-center gap-1.5">
+                        <MapPin className="w-4 h-4 text-[#EA580C] shrink-0" />
+                        <span>{storeDist.locationText}</span>
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-orange-100 text-[#9A3412] font-black text-xs shrink-0">
+                        Aprox. {storeDist.formatted} de si
+                      </span>
+                    </div>
+
+                    <p className="text-[11px] text-slate-600 flex items-center gap-1.5">
+                      <Navigation className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>
+                        GPS Registado:{' '}
+                        {visitingStore.gpsLocation ||
+                          `${storeDist.coords.lat.toFixed(4)}, ${storeDist.coords.lng.toFixed(4)}`}
+                      </span>
+                    </p>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5 text-[#092452]" />
+                        <span>
+                          Horário: {visitingStore.openingTime || '08:00'} às{' '}
+                          {visitingStore.closingTime || '18:00'}
+                        </span>
+                      </span>
+
+                      <a
+                        href={storeDist.mapsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#092452] text-white font-extrabold text-[11px] hover:bg-[#123A7A]"
+                      >
+                        <Navigation className="w-3 h-3 text-[#FB923C]" />
+                        <span>Abrir Localização no GPS</span>
+                      </a>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {visitingStore.description && (
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {visitingStore.description}
+                </p>
+              )}
+
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleWhatsAppClick(visitingStore)}
+                  className="h-11 px-4 rounded-full bg-gradient-to-b from-[#22C55E] to-[#15803D] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>WhatsApp da Loja</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleCallClick(visitingStore)}
+                  className="h-11 px-4 rounded-full bg-gradient-to-b from-[#FB923C] to-[#EA580C] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                >
+                  <Phone className="w-4 h-4 fill-current" />
+                  <span>Ligar para a Loja</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

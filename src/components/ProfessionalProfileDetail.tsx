@@ -956,7 +956,45 @@ export const ProfessionalProfileDetail: React.FC<ProfessionalProfileDetailProps>
                   </button>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <button
+                    type="button"
+                    disabled={isUnlockingContact}
+                    onClick={() => {
+                      if (contactAccess.reasonCode === 'LOCKED_UNAUTHENTICATED') {
+                        if (onRequestLogin) onRequestLogin();
+                        else if (onNavigateUtenteRegistration) onNavigateUtenteRegistration();
+                      } else if (contactAccess.reasonCode === 'LOCKED_REGISTRATION_INCOMPLETE') {
+                        if (onNavigateUtenteRegistration) onNavigateUtenteRegistration();
+                      } else if (onUnlockContact) {
+                        onUnlockContact();
+                      }
+                    }}
+                    className="min-h-[46px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 active:scale-[0.98] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                  >
+                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    <span>WhatsApp</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isUnlockingContact}
+                    onClick={() => {
+                      if (contactAccess.reasonCode === 'LOCKED_UNAUTHENTICATED') {
+                        if (onRequestLogin) onRequestLogin();
+                        else if (onNavigateUtenteRegistration) onNavigateUtenteRegistration();
+                      } else if (contactAccess.reasonCode === 'LOCKED_REGISTRATION_INCOMPLETE') {
+                        if (onNavigateUtenteRegistration) onNavigateUtenteRegistration();
+                      } else if (onUnlockContact) {
+                        onUnlockContact();
+                      }
+                    }}
+                    className="min-h-[46px] rounded-xl bg-[#0D316E] hover:bg-[#092452] disabled:opacity-60 active:scale-[0.98] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                  >
+                    <Phone className="w-4 h-4 shrink-0" />
+                    <span>Ligar</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => setShowMapPanel((prev) => !prev)}

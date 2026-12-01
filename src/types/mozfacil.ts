@@ -357,7 +357,13 @@ export const PRICING_CONFIG = {
 export type PricingConfig = typeof PRICING_CONFIG;
 
 export const PUBLIC_INSTITUTION_HONOR_DECLARATION_TEXT =
-  'Declaro, sob compromisso de honra, que a instituição que estou a cadastrar no MOZFÁCIL é uma Instituição Pública da República de Moçambique, vinculada ao Estado, e não uma entidade privada ou comercial.';
+  'Declaro, sob compromisso de honra, que a instituição que estou a submeter para cadastro no MOZFÁCIL é uma Instituição Pública da República de Moçambique, e não uma entidade privada ou comercial.';
+
+export const PROFESSIONAL_UNIFIED_CONSENT_DECLARATION_TEXT =
+  'Ao efectuar o meu cadastro na MOZFÁCIL, declaro que li, compreendi e aceito os Termos e Condições e a Política de Privacidade, e autorizo a MOZFÁCIL a publicar e divulgar os serviços por mim registados na plataforma.';
+
+export const COMPANY_UNIFIED_CONSENT_DECLARATION_TEXT =
+  'Ao efectuar o cadastro da minha empresa na MOZFÁCIL, declaro que li, compreendi e aceito os Termos e Condições e a Política de Privacidade, e autorizo a MOZFÁCIL a publicar e divulgar os serviços da empresa por mim registada na plataforma.';
 
 /**
  * Checks whether an entity type represents a public/state institution or public-interest entity

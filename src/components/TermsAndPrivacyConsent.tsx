@@ -37,6 +37,7 @@ export interface TermsAndPrivacyConsentProps {
   requireReconsentNotice?: string | null;
   validationError?: string | null;
   termsLabelOverride?: string;
+  unifiedDeclarationText?: string;
 }
 
 export const TermsAndPrivacyConsent: React.FC<TermsAndPrivacyConsentProps> = ({
@@ -60,12 +61,26 @@ export const TermsAndPrivacyConsent: React.FC<TermsAndPrivacyConsentProps> = ({
   requireReconsentNotice,
   validationError,
   termsLabelOverride,
+  unifiedDeclarationText,
 }) => {
   const [activeLegalModal, setActiveLegalModal] = useState<
     'terms' | 'privacy' | null
   >(null);
   const effectiveWarning = versionChangeWarning || requireReconsentNotice || null;
   const shouldShowMarketing = Boolean(showOptionalMarketingConsent || showMarketingConsent);
+
+  const isUnifiedChecked =
+    termsAccepted &&
+    privacyPolicyAccepted &&
+    (!showPublicationAuthorization || authorizedPublication) &&
+    (!showPublicInstitutionDeclaration || publicInstitutionDeclarationAccepted);
+
+  const handleUnifiedToggle = (checked: boolean) => {
+    onTermsAcceptedChange(checked);
+    onPrivacyPolicyAcceptedChange(checked);
+    onAuthorizedPublicationChange?.(checked);
+    onPublicInstitutionDeclarationAcceptedChange?.(checked);
+  };
 
   return (
     <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
@@ -96,126 +111,185 @@ export const TermsAndPrivacyConsent: React.FC<TermsAndPrivacyConsentProps> = ({
         </div>
       )}
 
-      <div className="space-y-2">
-        {/* 1. Mandatory Terms & Conditions Acceptance */}
-        <div className="flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200/90">
-          <input
-            id={`${idPrefix}-terms-accepted`}
-            type="checkbox"
-            checked={termsAccepted}
-            onChange={(e) => onTermsAcceptedChange(e.target.checked)}
-            className="w-4 h-4 rounded text-[#E85B0D] focus:ring-[#E85B0D] mt-0.5 shrink-0 cursor-pointer"
-          />
-          <div className="text-xs text-slate-700 leading-relaxed flex-1">
-            <label
-              htmlFor={`${idPrefix}-terms-accepted`}
-              className="font-semibold text-slate-800 cursor-pointer"
-            >
-              {termsLabelOverride ||
-                'Aceito os Termos e Condições de Uso da plataforma MozFácil.'}{' '}
-              <span className="text-red-600 font-extrabold">*</span>
-            </label>{' '}
-            <button
-              type="button"
-              onClick={() => setActiveLegalModal('terms')}
-              className="inline-flex items-center gap-1 font-extrabold text-[#1E4B9B] hover:text-[#EA580C] underline ml-1"
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>Ler Termos e Condições</span>
-            </button>
-          </div>
-        </div>
-
-        {/* 2. Mandatory Privacy Policy Acknowledgement (Strictly Separate) */}
-        <div className="flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200/90">
-          <input
-            id={`${idPrefix}-privacy-accepted`}
-            type="checkbox"
-            checked={privacyPolicyAccepted}
-            onChange={(e) => onPrivacyPolicyAcceptedChange(e.target.checked)}
-            className="w-4 h-4 rounded text-[#E85B0D] focus:ring-[#E85B0D] mt-0.5 shrink-0 cursor-pointer"
-          />
-          <div className="text-xs text-slate-700 leading-relaxed flex-1">
-            <label
-              htmlFor={`${idPrefix}-privacy-accepted`}
-              className="font-semibold text-slate-800 cursor-pointer"
-            >
-              Aceito a Política de Privacidade e Tratamento de Dados do MozFácil.{' '}
-              <span className="text-red-600 font-extrabold">*</span>
-            </label>{' '}
-            <button
-              type="button"
-              onClick={() => setActiveLegalModal('privacy')}
-              className="inline-flex items-center gap-1 font-extrabold text-[#1E4B9B] hover:text-[#EA580C] underline ml-1"
-            >
-              <Lock className="w-3.5 h-3.5" />
-              <span>Ler Política de Privacidade</span>
-            </button>
-          </div>
-        </div>
-
-        {/* 3. Mandatory Publication & Responsibility Declaration (when applicable) */}
-        {showPublicationAuthorization && onAuthorizedPublicationChange && (
-          <div className="flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200/90">
+      {unifiedDeclarationText ? (
+        <div className="space-y-2">
+          <div className="flex items-start gap-2.5 p-3 rounded-lg bg-white border border-slate-200/90">
             <input
-              id={`${idPrefix}-authorized-publication`}
+              id={`${idPrefix}-unified-declaration`}
               type="checkbox"
-              checked={authorizedPublication}
-              onChange={(e) => onAuthorizedPublicationChange(e.target.checked)}
+              checked={isUnifiedChecked}
+              onChange={(e) => handleUnifiedToggle(e.target.checked)}
               className="w-4 h-4 rounded text-[#E85B0D] focus:ring-[#E85B0D] mt-0.5 shrink-0 cursor-pointer"
             />
-            <label
-              htmlFor={`${idPrefix}-authorized-publication`}
-              className="text-xs font-semibold text-slate-800 leading-relaxed cursor-pointer flex-1"
-            >
-              {publicationAuthorizationLabel}{' '}
-              <span className="text-red-600 font-extrabold">*</span>
-            </label>
+            <div className="text-xs text-slate-700 leading-relaxed flex-1 space-y-1.5">
+              <label
+                htmlFor={`${idPrefix}-unified-declaration`}
+                className="font-semibold text-slate-800 cursor-pointer block"
+              >
+                {unifiedDeclarationText}{' '}
+                <span className="text-red-600 font-extrabold">*</span>
+              </label>
+              <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveLegalModal('terms')}
+                  className="inline-flex items-center gap-1 font-extrabold text-[#1E4B9B] hover:text-[#EA580C] underline"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Ler Termos e Condições</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveLegalModal('privacy')}
+                  className="inline-flex items-center gap-1 font-extrabold text-[#1E4B9B] hover:text-[#EA580C] underline"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Ler Política de Privacidade</span>
+                </button>
+              </div>
+            </div>
           </div>
-        )}
 
-        {/* 3b. Mandatory Public Institution Declaration under Pledge of Honor (when applicable) */}
-        {showPublicInstitutionDeclaration &&
-          onPublicInstitutionDeclarationAcceptedChange && (
+          {shouldShowMarketing && onMarketingConsentAcceptedChange && (
+            <div className="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-100/80 border border-slate-200/70">
+              <input
+                id={`${idPrefix}-marketing-consent`}
+                type="checkbox"
+                checked={marketingConsentAccepted}
+                onChange={(e) => onMarketingConsentAcceptedChange(e.target.checked)}
+                className="w-4 h-4 rounded text-slate-600 focus:ring-slate-500 mt-0.5 shrink-0 cursor-pointer"
+              />
+              <label
+                htmlFor={`${idPrefix}-marketing-consent`}
+                className="text-xs text-slate-600 leading-relaxed cursor-pointer flex-1"
+              >
+                Receber novidades e atualizações do MozFácil.
+              </label>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {/* 1. Mandatory Terms & Conditions Acceptance */}
+          <div className="flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200/90">
+            <input
+              id={`${idPrefix}-terms-accepted`}
+              type="checkbox"
+              checked={termsAccepted}
+              onChange={(e) => onTermsAcceptedChange(e.target.checked)}
+              className="w-4 h-4 rounded text-[#E85B0D] focus:ring-[#E85B0D] mt-0.5 shrink-0 cursor-pointer"
+            />
+            <div className="text-xs text-slate-700 leading-relaxed flex-1">
+              <label
+                htmlFor={`${idPrefix}-terms-accepted`}
+                className="font-semibold text-slate-800 cursor-pointer"
+              >
+                {termsLabelOverride ||
+                  'Aceito os Termos e Condições de Uso da plataforma MozFácil.'}{' '}
+                <span className="text-red-600 font-extrabold">*</span>
+              </label>{' '}
+              <button
+                type="button"
+                onClick={() => setActiveLegalModal('terms')}
+                className="inline-flex items-center gap-1 font-extrabold text-[#1E4B9B] hover:text-[#EA580C] underline ml-1"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Ler Termos e Condições</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 2. Mandatory Privacy Policy Acknowledgement (Strictly Separate) */}
+          <div className="flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200/90">
+            <input
+              id={`${idPrefix}-privacy-accepted`}
+              type="checkbox"
+              checked={privacyPolicyAccepted}
+              onChange={(e) => onPrivacyPolicyAcceptedChange(e.target.checked)}
+              className="w-4 h-4 rounded text-[#E85B0D] focus:ring-[#E85B0D] mt-0.5 shrink-0 cursor-pointer"
+            />
+            <div className="text-xs text-slate-700 leading-relaxed flex-1">
+              <label
+                htmlFor={`${idPrefix}-privacy-accepted`}
+                className="font-semibold text-slate-800 cursor-pointer"
+              >
+                Aceito a Política de Privacidade e Tratamento de Dados do MozFácil.{' '}
+                <span className="text-red-600 font-extrabold">*</span>
+              </label>{' '}
+              <button
+                type="button"
+                onClick={() => setActiveLegalModal('privacy')}
+                className="inline-flex items-center gap-1 font-extrabold text-[#1E4B9B] hover:text-[#EA580C] underline ml-1"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>Ler Política de Privacidade</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 3. Mandatory Publication & Responsibility Declaration (when applicable) */}
+          {showPublicationAuthorization && onAuthorizedPublicationChange && (
             <div className="flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200/90">
               <input
-                id={`${idPrefix}-public-institution-declaration`}
+                id={`${idPrefix}-authorized-publication`}
                 type="checkbox"
-                checked={publicInstitutionDeclarationAccepted}
-                onChange={(e) =>
-                  onPublicInstitutionDeclarationAcceptedChange(e.target.checked)
-                }
+                checked={authorizedPublication}
+                onChange={(e) => onAuthorizedPublicationChange(e.target.checked)}
                 className="w-4 h-4 rounded text-[#E85B0D] focus:ring-[#E85B0D] mt-0.5 shrink-0 cursor-pointer"
               />
               <label
-                htmlFor={`${idPrefix}-public-institution-declaration`}
+                htmlFor={`${idPrefix}-authorized-publication`}
                 className="text-xs font-semibold text-slate-800 leading-relaxed cursor-pointer flex-1"
               >
-                {PUBLIC_INSTITUTION_HONOR_DECLARATION_TEXT}{' '}
+                {publicationAuthorizationLabel}{' '}
                 <span className="text-red-600 font-extrabold">*</span>
               </label>
             </div>
           )}
 
-        {/* 4. Optional Marketing Consent (Kept Strictly Separate from Mandatory Legal Consents) */}
-        {shouldShowMarketing && onMarketingConsentAcceptedChange && (
-          <div className="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-100/80 border border-slate-200/70">
-            <input
-              id={`${idPrefix}-marketing-consent`}
-              type="checkbox"
-              checked={marketingConsentAccepted}
-              onChange={(e) => onMarketingConsentAcceptedChange(e.target.checked)}
-              className="w-4 h-4 rounded text-slate-600 focus:ring-slate-500 mt-0.5 shrink-0 cursor-pointer"
-            />
-            <label
-              htmlFor={`${idPrefix}-marketing-consent`}
-              className="text-xs text-slate-600 leading-relaxed cursor-pointer flex-1"
-            >
-              Receber novidades e atualizações do MozFácil.
-            </label>
-          </div>
-        )}
-      </div>
+          {/* 3b. Mandatory Public Institution Declaration under Pledge of Honor (when applicable) */}
+          {showPublicInstitutionDeclaration &&
+            onPublicInstitutionDeclarationAcceptedChange && (
+              <div className="flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200/90">
+                <input
+                  id={`${idPrefix}-public-institution-declaration`}
+                  type="checkbox"
+                  checked={publicInstitutionDeclarationAccepted}
+                  onChange={(e) =>
+                    onPublicInstitutionDeclarationAcceptedChange(e.target.checked)
+                  }
+                  className="w-4 h-4 rounded text-[#E85B0D] focus:ring-[#E85B0D] mt-0.5 shrink-0 cursor-pointer"
+                />
+                <label
+                  htmlFor={`${idPrefix}-public-institution-declaration`}
+                  className="text-xs font-semibold text-slate-800 leading-relaxed cursor-pointer flex-1"
+                >
+                  {PUBLIC_INSTITUTION_HONOR_DECLARATION_TEXT}{' '}
+                  <span className="text-red-600 font-extrabold">*</span>
+                </label>
+              </div>
+            )}
+
+          {/* 4. Optional Marketing Consent (Kept Strictly Separate from Mandatory Legal Consents) */}
+          {shouldShowMarketing && onMarketingConsentAcceptedChange && (
+            <div className="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-100/80 border border-slate-200/70">
+              <input
+                id={`${idPrefix}-marketing-consent`}
+                type="checkbox"
+                checked={marketingConsentAccepted}
+                onChange={(e) => onMarketingConsentAcceptedChange(e.target.checked)}
+                className="w-4 h-4 rounded text-slate-600 focus:ring-slate-500 mt-0.5 shrink-0 cursor-pointer"
+              />
+              <label
+                htmlFor={`${idPrefix}-marketing-consent`}
+                className="text-xs text-slate-600 leading-relaxed cursor-pointer flex-1"
+              >
+                Receber novidades e atualizações do MozFácil.
+              </label>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Accessible Modal for Terms & Conditions and Privacy Policy */}
       {activeLegalModal && (
@@ -338,7 +412,9 @@ export const TermsAndPrivacyConsent: React.FC<TermsAndPrivacyConsentProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  if (activeLegalModal === 'terms') {
+                  if (unifiedDeclarationText) {
+                    handleUnifiedToggle(true);
+                  } else if (activeLegalModal === 'terms') {
                     onTermsAcceptedChange(true);
                   } else {
                     onPrivacyPolicyAcceptedChange(true);

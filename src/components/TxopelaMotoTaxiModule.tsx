@@ -37,10 +37,15 @@ import {
 } from '../data/mozambiqueLocations';
 import { TermsAndPrivacyConsent } from './TermsAndPrivacyConsent';
 import {
+  buildGpsNavigationUrl,
   buildSafetyShareUrl,
+  calculateDistanceMeters,
   compressImageDataUrl,
+  formatApproximateDistance,
   generateOtpCode,
   generateSafetyCode,
+  getDefaultProvinceCoordinates,
+  parseGpsCoordinates,
   validateMozambiqueBiNumber,
   validateMozambiquePhone,
   validateMozambiquePlate,
@@ -211,6 +216,14 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
   const [activeTab, setActiveTab] = useState<'directory' | 'register'>('directory');
   const [searchQuery, setSearchQuery] = useState('');
   const [provinceFilter, setProvinceFilter] = useState<string>('all');
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>({
+    lat: -25.9668,
+    lng: 32.5762,
+  });
+  const [userGpsActive, setUserGpsActive] = useState(false);
+  const [userLocationLabel, setUserLocationLabel] = useState('Maputo Cidade (Centro)');
+  const [isLocatingUser, setIsLocatingUser] = useState(false);
+  const [sortByNearest, setSortByNearest] = useState(true);
 
   // 13-Field Minimalist Mobile Registration Form State matching /assets/aistudio/image_877df0b2.png
   // 1. Foto de Perfil (Obrigatória + Verificação de Pessoa Real)
@@ -347,22 +360,84 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
     return () => unsub();
   }, []);
 
-  const filteredProviders = providers.filter((p) => {
-    if (provinceFilter !== 'all' && p.province !== provinceFilter) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      return (
-        p.fullName.toLowerCase().includes(q) ||
-        p.neighborhood.toLowerCase().includes(q) ||
-        p.district.toLowerCase().includes(q) ||
-        p.province.toLowerCase().includes(q) ||
-        p.plateNumber.toLowerCase().includes(q) ||
-        p.brand.toLowerCase().includes(q) ||
-        p.servicesDescription.toLowerCase().includes(q)
-      );
+  const handleRefreshUserGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      const refProv = provinceFilter !== 'all' ? provinceFilter : 'Maputo Cidade';
+      setUserCoords(getDefaultProvinceCoordinates(refProv));
+      setUserLocationLabel(`${refProv} (Referência GPS)`);
+      return;
     }
-    return true;
-  });
+    setIsLocatingUser(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserCoords({
+          lat: Number(pos.coords.latitude.toFixed(5)),
+          lng: Number(pos.coords.longitude.toFixed(5)),
+        });
+        setUserGpsActive(true);
+        setUserLocationLabel(
+          `GPS Ativo (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`
+        );
+        setIsLocatingUser(false);
+      },
+      () => {
+        const refProv = provinceFilter !== 'all' ? provinceFilter : 'Maputo Cidade';
+        setUserCoords(getDefaultProvinceCoordinates(refProv));
+        setUserLocationLabel(`${refProv} (Localização Aproximada)`);
+        setIsLocatingUser(false);
+      },
+      { enableHighAccuracy: true, timeout: 6000 }
+    );
+  };
+
+  const getProviderDistanceInfo = (p: TxopelaProvider) => {
+    const providerCoords = parseGpsCoordinates(
+      p.gpsLocation,
+      p.province,
+      p.district,
+      p.neighborhood
+    );
+    const effectiveUserCoords =
+      !userGpsActive && provinceFilter !== 'all'
+        ? getDefaultProvinceCoordinates(provinceFilter)
+        : userCoords;
+    const meters = calculateDistanceMeters(effectiveUserCoords, providerCoords);
+    return {
+      meters,
+      formatted: formatApproximateDistance(meters),
+      coords: providerCoords,
+      mapsUrl: buildGpsNavigationUrl({
+        gpsLocation: p.gpsLocation,
+        neighborhood: p.neighborhood,
+        district: p.district,
+        province: p.province,
+        label: `${p.fullName} - ${p.vehicleType}`,
+      }),
+    };
+  };
+
+  const filteredProviders = providers
+    .filter((p) => {
+      if (provinceFilter !== 'all' && p.province !== provinceFilter) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        return (
+          p.fullName.toLowerCase().includes(q) ||
+          p.neighborhood.toLowerCase().includes(q) ||
+          p.district.toLowerCase().includes(q) ||
+          p.province.toLowerCase().includes(q) ||
+          (p.gpsLocation || '').toLowerCase().includes(q) ||
+          p.plateNumber.toLowerCase().includes(q) ||
+          p.brand.toLowerCase().includes(q) ||
+          p.servicesDescription.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (!sortByNearest) return 0;
+      return getProviderDistanceInfo(a).meters - getProviderDistanceInfo(b).meters;
+    });
 
   // 1. Foto de Perfil handler (com verificação ótica de pessoa real anti-perfil falso)
   const handleProfilePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1336,7 +1411,14 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
           <div className="sm:col-span-4">
             <select
               value={provinceFilter}
-              onChange={(e) => setProvinceFilter(e.target.value)}
+              onChange={(e) => {
+                const nextProv = e.target.value;
+                setProvinceFilter(nextProv);
+                if (!userGpsActive && nextProv !== 'all') {
+                  setUserCoords(getDefaultProvinceCoordinates(nextProv));
+                  setUserLocationLabel(`${nextProv} (Centro)`);
+                }
+              }}
               className="w-full h-10 px-3 rounded-xl bg-white text-slate-800 font-bold text-xs focus:outline-none"
             >
               <option value="all">Todas as Províncias</option>
@@ -1346,6 +1428,39 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
                 </option>
               ))}
             </select>
+          </div>
+        </div>
+
+        {/* User GPS Reference & Proximity Sorting Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/15 text-[11px]">
+          <div className="flex items-center gap-1.5 text-blue-100 min-w-0">
+            <Navigation className="w-3.5 h-3.5 text-[#FB923C] shrink-0" />
+            <span className="truncate">
+              Sua referência: <strong className="text-white">{userLocationLabel}</strong>
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleRefreshUserGps}
+              disabled={isLocatingUser}
+              className="h-7 px-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-white font-extrabold text-[11px] flex items-center gap-1 border border-white/20 cursor-pointer"
+            >
+              <Navigation className="w-3 h-3 text-[#FB923C]" />
+              <span>{isLocatingUser ? 'A localizar...' : 'Usar Meu GPS'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSortByNearest((prev) => !prev)}
+              className={`h-7 px-2.5 rounded-lg font-extrabold text-[11px] flex items-center gap-1 border cursor-pointer ${
+                sortByNearest
+                  ? 'bg-emerald-500/25 border-emerald-300/50 text-emerald-100'
+                  : 'bg-white/10 border-white/15 text-white/80'
+              }`}
+            >
+              <MapPin className="w-3 h-3" />
+              <span>{sortByNearest ? 'Mais Próximos ✓' : 'Ordenar Distância'}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -1368,101 +1483,141 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
 
       {/* Provider Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {filteredProviders.map((provider) => (
-          <div
-            key={provider.id}
-            className="bg-white rounded-2xl border border-slate-200/90 shadow-md overflow-hidden flex flex-col justify-between p-3.5 gap-3"
-          >
-            <div className="flex items-start gap-3">
-              <img
-                src={provider.photo}
-                alt={provider.fullName}
-                onError={(e) => {
-                  const target = e.currentTarget;
-                  if (target.src !== '/assets/aistudio/explore_mod6_txopela.jpg') {
-                    target.src = '/assets/aistudio/explore_mod6_txopela.jpg';
-                  }
-                }}
-                className="w-16 h-16 rounded-2xl object-cover border-2 border-[#F97316] shrink-0"
-              />
+        {filteredProviders.map((provider) => {
+          const distanceInfo = getProviderDistanceInfo(provider);
+          return (
+            <div
+              key={provider.id}
+              className="bg-white rounded-2xl border border-slate-200/90 shadow-md overflow-hidden flex flex-col justify-between p-3.5 gap-2.5"
+            >
+              <div className="flex items-start gap-3">
+                <img
+                  src={provider.photo}
+                  alt={provider.fullName}
+                  onError={(e) => {
+                    const target = e.currentTarget;
+                    if (target.src !== '/assets/aistudio/explore_mod6_txopela.jpg') {
+                      target.src = '/assets/aistudio/explore_mod6_txopela.jpg';
+                    }
+                  }}
+                  className="w-16 h-16 rounded-2xl object-cover border-2 border-[#F97316] shrink-0"
+                />
 
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="px-2 py-0.5 rounded-full bg-orange-100 text-[#EA580C] font-extrabold text-[10px] uppercase">
-                    {provider.vehicleType}
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-xs font-extrabold text-amber-600">
-                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
-                    {provider.rating.toFixed(1)}
-                  </span>
-                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="px-2 py-0.5 rounded-full bg-orange-100 text-[#EA580C] font-extrabold text-[10px] uppercase">
+                      {provider.vehicleType}
+                    </span>
 
-                <h2 className="text-sm sm:text-base font-black text-[#092452] truncate mt-0.5">
-                  {provider.fullName}
-                </h2>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        title="Distância aproximada em relação à sua localização"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-[#092452] font-extrabold text-[10.5px]"
+                      >
+                        <Navigation className="w-3 h-3 text-[#EA580C] shrink-0" />
+                        <span>Aprox. {distanceInfo.formatted}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 text-xs font-extrabold text-amber-600">
+                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+                        {provider.rating.toFixed(1)}
+                      </span>
+                    </div>
+                  </div>
 
-                <p className="text-[11px] font-bold text-slate-600 flex items-center gap-1 truncate">
-                  <MapPin className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                  <span>
-                    {provider.neighborhood} · {provider.district} ({provider.province})
-                  </span>
-                </p>
+                  <h2 className="text-sm sm:text-base font-black text-[#092452] truncate mt-0.5">
+                    {provider.fullName}
+                  </h2>
 
-                <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-bold text-slate-500">
-                  <span className="px-2 py-0.5 rounded-md bg-slate-100 text-[#092452] font-mono">
-                    {provider.plateNumber}
-                  </span>
-                  <span>·</span>
-                  <span>{provider.brand}</span>
-                  <span>·</span>
-                  <span className="text-emerald-700">
-                    {provider.openingTime} - {provider.closingTime}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-bold text-slate-500">
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-[#092452] font-mono">
+                      {provider.plateNumber}
+                    </span>
+                    <span>·</span>
+                    <span>{provider.brand}</span>
+                    <span>·</span>
+                    <span className="text-emerald-700">
+                      {provider.openingTime} - {provider.closingTime}
+                    </span>
+                  </div>
                 </div>
               </div>
+
+              {/* Dedicated Registered Location, GPS & Approximate Distance Block */}
+              <div className="rounded-xl bg-slate-50 border border-slate-200/90 px-2.5 py-2 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-extrabold text-[#092452] flex items-center gap-1.5 min-w-0 truncate">
+                    <MapPin className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                    <span className="truncate">
+                      {provider.neighborhood} · {provider.district} ({provider.province})
+                    </span>
+                  </p>
+                  <span className="px-2 py-0.5 rounded-md bg-orange-100/90 text-[#9A3412] font-black text-[10.5px] shrink-0 tabular-nums">
+                    {distanceInfo.formatted} de si
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-600">
+                  <span className="inline-flex items-center gap-1 truncate font-medium">
+                    <Navigation className="w-3 h-3 text-emerald-600 shrink-0" />
+                    <span className="truncate">
+                      GPS:{' '}
+                      {provider.gpsLocation ||
+                        `${distanceInfo.coords.lat.toFixed(4)}, ${distanceInfo.coords.lng.toFixed(4)} (${provider.neighborhood})`}
+                    </span>
+                  </span>
+                  <a
+                    href={distanceInfo.mapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-0.5 font-extrabold text-[#092452] hover:text-[#EA580C] underline shrink-0"
+                  >
+                    <span>Ver no GPS</span>
+                  </a>
+                </div>
+              </div>
+
+              <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
+                {provider.servicesDescription}
+              </p>
+
+              <div className="flex items-center justify-between gap-2 text-[10.5px] font-bold text-emerald-700 bg-emerald-50/80 border border-emerald-200/80 rounded-xl px-2.5 py-1.5">
+                <span className="inline-flex items-center gap-1 truncate">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>BI + Carta + Matrícula Verificados</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleShareTripSos(provider)}
+                  className="inline-flex items-center gap-1 text-[#092452] hover:text-[#EA580C] font-extrabold shrink-0 cursor-pointer"
+                  title="Partilhar dados da corrida com um familiar antes de embarcar"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>Partilhar Corrida (SOS)</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => handleWhatsAppProvider(provider)}
+                  className="h-10 px-3 rounded-full bg-gradient-to-b from-[#22C55E] to-[#15803D] hover:from-[#16A34A] hover:to-[#166534] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>WhatsApp</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleCallProvider(provider)}
+                  className="h-10 px-3 rounded-full bg-gradient-to-b from-[#FB923C] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                >
+                  <Phone className="w-4 h-4 fill-current" />
+                  <span>Ligar</span>
+                </button>
+              </div>
             </div>
-
-            <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
-              {provider.servicesDescription}
-            </p>
-
-            <div className="flex items-center justify-between gap-2 text-[10.5px] font-bold text-emerald-700 bg-emerald-50/80 border border-emerald-200/80 rounded-xl px-2.5 py-1.5">
-              <span className="inline-flex items-center gap-1 truncate">
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                <span>BI + Carta + Matrícula Verificados</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => handleShareTripSos(provider)}
-                className="inline-flex items-center gap-1 text-[#092452] hover:text-[#EA580C] font-extrabold shrink-0 cursor-pointer"
-                title="Partilhar dados da corrida com um familiar antes de embarcar"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                <span>Partilhar Corrida (SOS)</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => handleWhatsAppProvider(provider)}
-                className="h-10 px-3 rounded-full bg-gradient-to-b from-[#22C55E] to-[#15803D] hover:from-[#16A34A] hover:to-[#166534] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-              >
-                <MessageCircle className="w-4 h-4" />
-                <span>WhatsApp</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleCallProvider(provider)}
-                className="h-10 px-3 rounded-full bg-gradient-to-b from-[#FB923C] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-              >
-                <Phone className="w-4 h-4 fill-current" />
-                <span>Ligar</span>
-              </button>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

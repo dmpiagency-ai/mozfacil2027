@@ -43,6 +43,7 @@ import {
   CompanyProfile,
   CompanySchedule,
   CompanyService,
+  COMPANY_UNIFIED_CONSENT_DECLARATION_TEXT,
   CURRENT_PRIVACY_POLICY_VERSION,
   CURRENT_TERMS_VERSION,
   getEntityVisibilityPolicySummary,
@@ -1000,17 +1001,18 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
     if (!finalDistrictValue) missing.push('Distrito');
     if (!finalNeighborhoodValue) missing.push('Bairro');
     if (!effectiveResponsibleName) missing.push('Assinatura do Responsável');
-    if (!termsAccepted) {
-      missing.push('Termos e Condições de Uso');
-    }
-    if (!privacyPolicyAccepted) {
-      missing.push('Política de Privacidade e Tratamento de Dados');
-    }
-    if (!authorizedPublication) {
-      missing.push('Declaração de Compromisso');
-    }
-    if (isPublicInstitutionEntityType(entityType) && !publicInstitutionDeclarationAccepted) {
-      missing.push('Declaração de Instituição Pública');
+    if (
+      !termsAccepted ||
+      !privacyPolicyAccepted ||
+      !authorizedPublication ||
+      (isPublicInstitutionEntityType(entityType) &&
+        !publicInstitutionDeclarationAccepted)
+    ) {
+      missing.push(
+        isPublicInstitutionEntityType(entityType)
+          ? 'Declaração de Instituição Pública'
+          : 'Declaração de Compromisso'
+      );
     }
     return missing;
   }, [
@@ -2706,11 +2708,16 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                 showPublicationAuthorization={true}
                 authorizedPublication={authorizedPublication}
                 onAuthorizedPublicationChange={setAuthorizedPublication}
-                publicationAuthorizationLabel="Li e aceito a declaração de compromisso e responsabilizo-me pela veracidade e atualização dos dados submetidos."
+                publicationAuthorizationLabel={COMPANY_UNIFIED_CONSENT_DECLARATION_TEXT}
                 showPublicInstitutionDeclaration={isPublicInstitutionEntityType(entityType)}
                 publicInstitutionDeclarationAccepted={publicInstitutionDeclarationAccepted}
                 onPublicInstitutionDeclarationAcceptedChange={
                   setPublicInstitutionDeclarationAccepted
+                }
+                unifiedDeclarationText={
+                  isPublicInstitutionEntityType(entityType)
+                    ? PUBLIC_INSTITUTION_HONOR_DECLARATION_TEXT
+                    : COMPANY_UNIFIED_CONSENT_DECLARATION_TEXT
                 }
                 showMarketingConsent={false}
                 versionChangeWarning={

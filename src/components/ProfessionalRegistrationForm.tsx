@@ -57,6 +57,7 @@ import {
   ProfessionalMedia,
   ProfessionalProfile,
   ProfessionalService,
+  PROFESSIONAL_UNIFIED_CONSENT_DECLARATION_TEXT,
   ProfileType,
   PublicationStatus,
   ServiceDeliveryMethod,
@@ -997,13 +998,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
     const effDist = district === 'Outro' ? customDistrict.trim() : district.trim();
     const effNeigh = neighborhood === 'Outro' ? customNeighborhood.trim() : neighborhood.trim();
     if (!province || !effDist || !effNeigh) missing.push('Localização (Província/Distrito/Bairro)');
-    if (!termsAccepted) {
-      missing.push('Termos e Condições de Uso');
-    }
-    if (!privacyPolicyAccepted) {
-      missing.push('Política de Privacidade e Tratamento de Dados');
-    }
-    if (!authorizedPublication) {
+    if (!termsAccepted || !privacyPolicyAccepted || !authorizedPublication) {
       missing.push('Declaração de Compromisso');
     }
     return missing;
@@ -2818,7 +2813,8 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
               showPublicationAuthorization={true}
               authorizedPublication={authorizedPublication}
               onAuthorizedPublicationChange={setAuthorizedPublication}
-              publicationAuthorizationLabel="Li e aceito a declaração de compromisso e responsabilizo-me pela veracidade e atualização dos dados submetidos."
+              publicationAuthorizationLabel={PROFESSIONAL_UNIFIED_CONSENT_DECLARATION_TEXT}
+              unifiedDeclarationText={PROFESSIONAL_UNIFIED_CONSENT_DECLARATION_TEXT}
               showMarketingConsent={false}
               versionChangeWarning={
                 consentVersionStatus.requiresReconsent

@@ -13,6 +13,7 @@ import {
   Upload,
   Camera,
   Share2,
+  Phone,
 } from 'lucide-react';
 import {
   collection,
@@ -1615,10 +1616,19 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3 shrink-0">
-                      <span className="text-base font-bold text-emerald-700 tabular-nums">
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-base font-bold text-emerald-700 tabular-nums mr-1">
                         {acc.priceMin.toLocaleString('pt-MZ')} MT
                       </span>
+                      <a
+                        href={`tel:${acc.phone.replace(/\s+/g, '')}`}
+                        onClick={(e) => e.stopPropagation()}
+                        title={`Ligar para ${acc.name} (${acc.phone})`}
+                        className="h-10 px-3.5 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+                      >
+                        <Phone className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <span>Ligar</span>
+                      </a>
                       <a
                         href={waLink}
                         target="_blank"
@@ -1885,6 +1895,13 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                       <span>Rota</span>
                     </a>
                     <a
+                      href={`tel:${selectedDetailAcc.phone.replace(/\s+/g, '')}`}
+                      className="h-11 px-4 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition whitespace-nowrap"
+                    >
+                      <Phone className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                      <span>Ligar ({selectedDetailAcc.phone})</span>
+                    </a>
+                    <a
                       href={`https://wa.me/${selectedDetailAcc.whatsapp}?text=${encodeURIComponent(
                         `Olá! Vi a ${selectedDetailAcc.name} no Onde Dormir e gostaria de confirmar disponibilidade.`
                       )}`}
@@ -1893,12 +1910,6 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                       className="h-11 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs sm:text-sm flex items-center justify-center transition whitespace-nowrap"
                     >
                       WhatsApp
-                    </a>
-                    <a
-                      href={`tel:${selectedDetailAcc.phone}`}
-                      className="h-11 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-xs sm:text-sm flex items-center justify-center transition whitespace-nowrap"
-                    >
-                      Ligar
                     </a>
                   </div>
                 </div>

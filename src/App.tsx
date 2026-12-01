@@ -3100,26 +3100,52 @@ export default function App() {
                               </div>
                             )}
 
-                            {/* Compact Action Bar — Private contact gated until unlocked */}
-                            {cardContactAccess.unlocked ? (
-                              <div className="grid grid-cols-3 gap-2 pt-0.5">
-                                <a
-                                  href={`https://wa.me/${cleanWa}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-1 transition-colors"
-                                >
-                                  <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                                  <span>WhatsApp</span>
-                                </a>
+                            {/* Compact Action Bar — Direct WhatsApp, Ligar & Ver Perfil */}
+                            <div className="space-y-1.5 pt-0.5">
+                              <div className="grid grid-cols-3 gap-2">
+                                {cardContactAccess.unlocked ? (
+                                  <a
+                                    href={`https://wa.me/${cleanWa}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-1 transition-colors"
+                                  >
+                                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                                    <span>WhatsApp</span>
+                                  </a>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={isConsulting}
+                                    onClick={() => handleConsultProfile(prof)}
+                                    title={`Desbloquear WhatsApp (${getConsultationCreditCostFormatted()})`}
+                                    className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-extrabold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                                  >
+                                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                                    <span>WhatsApp</span>
+                                  </button>
+                                )}
 
-                                <a
-                                  href={`tel:${cleanTel}`}
-                                  className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-[#0D316E] hover:bg-[#092452] text-white text-xs font-extrabold flex items-center justify-center gap-1 transition-colors"
-                                >
-                                  <Phone className="w-3.5 h-3.5 shrink-0" />
-                                  <span>Ligar</span>
-                                </a>
+                                {cardContactAccess.unlocked ? (
+                                  <a
+                                    href={`tel:${cleanTel}`}
+                                    className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-[#0D316E] hover:bg-[#092452] text-white text-xs font-extrabold flex items-center justify-center gap-1 transition-colors"
+                                  >
+                                    <Phone className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Ligar</span>
+                                  </a>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={isConsulting}
+                                    onClick={() => handleConsultProfile(prof)}
+                                    title={`Desbloquear Chamada (${getConsultationCreditCostFormatted()})`}
+                                    className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-[#0D316E] hover:bg-[#092452] disabled:opacity-60 text-white text-xs font-extrabold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                                  >
+                                    <Phone className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Ligar</span>
+                                  </button>
+                                )}
 
                                 <button
                                   type="button"
@@ -3129,29 +3155,7 @@ export default function App() {
                                   <span>Ver Perfil</span>
                                 </button>
                               </div>
-                            ) : (
-                              <div className="grid grid-cols-3 gap-2 pt-0.5">
-                                <button
-                                  type="button"
-                                  disabled={isConsulting}
-                                  onClick={() => handleConsultProfile(prof)}
-                                  className="col-span-2 min-h-[38px] sm:min-h-[40px] rounded-xl bg-[#E85B0D] hover:bg-[#D14E07] disabled:opacity-60 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors px-2"
-                                >
-                                  <Lock className="w-3.5 h-3.5 shrink-0" />
-                                  <span className="truncate">
-                                    Desbloquear ({getConsultationCreditCostFormatted()})
-                                  </span>
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenPublicProfile(prof)}
-                                  className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-white border border-[#0D316E] hover:bg-blue-50 text-[#0D316E] text-xs font-extrabold flex items-center justify-center transition-colors"
-                                >
-                                  <span>Ver Perfil</span>
-                                </button>
-                              </div>
-                            )}
+                            </div>
                           </article>
                         );
                       })}

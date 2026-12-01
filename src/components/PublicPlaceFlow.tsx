@@ -953,13 +953,11 @@ export const PublicPlaceRegistrationScreen: React.FC<PublicPlaceRegistrationScre
       publicationStatus: 'published',
     });
     const missing = [...check.missingFields];
-    if (!termsAccepted) {
-      missing.push('Termos e Condições de Uso');
-    }
-    if (!privacyPolicyAccepted) {
-      missing.push('Política de Privacidade e Tratamento de Dados');
-    }
-    if (!publicInstitutionDeclarationAccepted) {
+    if (
+      !termsAccepted ||
+      !privacyPolicyAccepted ||
+      !publicInstitutionDeclarationAccepted
+    ) {
       missing.push('Declaração de Instituição Pública');
     }
     return missing;
@@ -2306,6 +2304,7 @@ export const PublicPlaceRegistrationScreen: React.FC<PublicPlaceRegistrationScre
               onPublicInstitutionDeclarationAcceptedChange={
                 setPublicInstitutionDeclarationAccepted
               }
+              unifiedDeclarationText={PUBLIC_INSTITUTION_HONOR_DECLARATION_TEXT}
               showMarketingConsent={false}
             />
 

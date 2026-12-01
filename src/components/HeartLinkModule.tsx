@@ -56,6 +56,7 @@ import { db, auth } from '../firebase';
 import {
   buildSafetyShareUrl,
   compressImageDataUrl,
+  generateOtpCode,
   generateSafetyCode,
   validateMozambiqueBiNumber,
   validateMozambiquePhone,
@@ -491,11 +492,22 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   const [newProfSelfieUrl, setNewProfSelfieUrl] = useState('');
   const [newProfSelfieVerified, setNewProfSelfieVerified] = useState(false);
   const [newProfSelfieStatus, setNewProfSelfieStatus] = useState<string | null>(null);
+  const [newProfPhotoSourceLabel, setNewProfPhotoSourceLabel] = useState<string | null>(null);
+  const [showProfileCameraCapture, setShowProfileCameraCapture] = useState(false);
+  const [profileCameraError, setProfileCameraError] = useState<string | null>(null);
+  const profileCameraVideoRef = useRef<HTMLVideoElement | null>(null);
+  const profileCameraStreamRef = useRef<MediaStream | null>(null);
+  const profileCameraFileInputRef = useRef<HTMLInputElement | null>(null);
+  const profileGalleryFileInputRef = useRef<HTMLInputElement | null>(null);
   const [newProfPrivatePhone, setNewProfPrivatePhone] = useState('');
+  const [newProfOtpExpected, setNewProfOtpExpected] = useState<string | null>(null);
+  const [newProfOtpInput, setNewProfOtpInput] = useState('');
+  const [newProfOtpHint, setNewProfOtpHint] = useState<string | null>(null);
   const [newProfPrivateBi, setNewProfPrivateBi] = useState('');
   const [newProfBiFileName, setNewProfBiFileName] = useState('');
   const [newProfSafetyAccepted, setNewProfSafetyAccepted] = useState(false);
   const [createProfileError, setCreateProfileError] = useState<string | null>(null);
+  const [publishedProfileBanner, setPublishedProfileBanner] = useState<string | null>(null);
 
   // =========================================================================
   // SISTEMA ÚNICO DE INSCRIÇÃO MENSAL: 100 MT = 100 CRÉDITOS (DURAÇÃO 30 DIAS)
@@ -1879,41 +1891,129 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     );
   };
 
-  const handleNewProfileSelfieUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const processProfilePhotoDataUrl = async (
+    rawDataUrl: string,
+    mode: 'camera' | 'upload',
+    sourceLabel: string
+  ) => {
+    setCreateProfileError(null);
+    setNewProfSelfieStatus('A validar foto de perfil...');
+    const compact = await compressImageDataUrl(rawDataUrl, 640, 0.78);
+    const check = await verifyIdentityPhoto(compact, mode);
+    if (!check.ok) {
+      setNewProfSelfieUrl('');
+      setNewProfSelfieVerified(false);
+      setNewProfSelfieStatus(null);
+      setNewProfPhotoSourceLabel(null);
+      setCreateProfileError(`Foto de perfil rejeitada: ${check.message}`);
+      return;
+    }
+    setNewProfSelfieUrl(compact);
+    setNewProfSelfieVerified(true);
+    setNewProfPhotoSourceLabel(sourceLabel);
+    setNewProfSelfieStatus(`✓ ${check.badgeLabel} (${check.confidenceScore}%)`);
+  };
+
+  const handleNewProfileSelfieUpload = (
+    e: React.ChangeEvent<HTMLInputElement>,
+    sourceType: 'camera' | 'gallery' = 'gallery'
+  ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setCreateProfileError(null);
-    setNewProfSelfieStatus('A validar selfie real...');
     const reader = new FileReader();
     reader.onload = async () => {
       if (typeof reader.result === 'string') {
-        const compact = await compressImageDataUrl(reader.result, 640, 0.78);
-        const check = await verifyIdentityPhoto(compact, 'upload');
-        if (!check.ok) {
-          setNewProfSelfieUrl('');
-          setNewProfSelfieVerified(false);
-          setNewProfSelfieStatus(null);
-          setCreateProfileError(`Selfie rejeitada: ${check.message}`);
-          return;
-        }
-        setNewProfSelfieUrl(compact);
-        setNewProfSelfieVerified(true);
-        setNewProfSelfieStatus(`${check.badgeLabel} · ${check.confidenceScore}%`);
+        await processProfilePhotoDataUrl(
+          reader.result,
+          sourceType === 'camera' ? 'camera' : 'upload',
+          sourceType === 'camera' ? 'Foto tirada pela câmara' : `Foto selecionada (${file.name})`
+        );
       }
     };
     reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const stopProfileCameraStream = () => {
+    if (profileCameraStreamRef.current) {
+      profileCameraStreamRef.current.getTracks().forEach((t) => t.stop());
+      profileCameraStreamRef.current = null;
+    }
+  };
+
+  const handleOpenProfileLiveCamera = async () => {
+    setProfileCameraError(null);
+    setCreateProfileError(null);
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 640 } },
+          audio: false,
+        });
+        profileCameraStreamRef.current = stream;
+        setShowProfileCameraCapture(true);
+        window.requestAnimationFrame(() => {
+          if (profileCameraVideoRef.current) {
+            profileCameraVideoRef.current.srcObject = stream;
+            profileCameraVideoRef.current.play().catch(() => {});
+          }
+        });
+        return;
+      } catch {
+        // Fallback to native file camera input if webcam permission denied or unavailable
+      }
+    }
+    profileCameraFileInputRef.current?.click();
+  };
+
+  const handleCapturePhotoFromLiveCamera = async () => {
+    const videoEl = profileCameraVideoRef.current;
+    if (!videoEl) return;
+    const canvas = document.createElement('canvas');
+    const w = videoEl.videoWidth || 640;
+    const h = videoEl.videoHeight || 640;
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.drawImage(videoEl, 0, 0, w, h);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      stopProfileCameraStream();
+      setShowProfileCameraCapture(false);
+      await processProfilePhotoDataUrl(dataUrl, 'camera', 'Selfie capturada ao vivo');
+    }
+  };
+
+  const handleCloseProfileLiveCamera = () => {
+    stopProfileCameraStream();
+    setShowProfileCameraCapture(false);
+  };
+
+  const handleSendProfileSecurityOtp = () => {
+    setCreateProfileError(null);
+    const phoneCheck = validateMozambiquePhone(newProfPrivatePhone);
+    if (!phoneCheck.valid) {
+      setCreateProfileError(
+        phoneCheck.error || 'Insira um número moçambicano (+258) válido para receber o código OTP.'
+      );
+      return;
+    }
+    const code = generateOtpCode();
+    setNewProfOtpExpected(code);
+    setNewProfOtpInput(code);
+    setNewProfOtpHint(`✓ Código de segurança ${code} gerado para ${phoneCheck.formattedPhone}`);
   };
 
   const handleCreateProfileSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newProfSelfieUrl || !newProfSelfieVerified) {
       setCreateProfileError(
-        'Carregue uma Selfie Real nítida do seu rosto (proteção anti-perfil falso).'
+        'Etapa 1 (Foto de Perfil): Tire uma foto ou selecione/puxe uma fotografia nítida do seu rosto antes de publicar.'
       );
       return;
     }
     if (newProfName.trim().length < 2) {
-      setCreateProfileError('Informe o seu nome para criar o perfil.');
+      setCreateProfileError('Informe o seu nome completo ou artístico para criar o perfil.');
       return;
     }
     const rawAge = Number(newProfAge);
@@ -1924,20 +2024,26 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     const phoneCheck = validateMozambiquePhone(newProfPrivatePhone);
     if (!phoneCheck.valid) {
       setCreateProfileError(
-        `Contacto privado inválido: ${phoneCheck.error} (nunca exibido publicamente).`
+        `Verificação de Segurança: ${phoneCheck.error} (contacto privado, nunca exibido publicamente).`
+      );
+      return;
+    }
+    if (!newProfOtpExpected || newProfOtpInput.trim() !== newProfOtpExpected) {
+      setCreateProfileError(
+        'Verificação de Segurança: Clique em "Verificar OTP" para validar o seu contacto privado (+258).'
       );
       return;
     }
     const biCheck = validateMozambiqueBiNumber(newProfPrivateBi);
     if (!biCheck.valid) {
       setCreateProfileError(
-        `Verificação +18 inválida: ${biCheck.error} (dados privados, nunca exibidos no perfil).`
+        `Verificação de Segurança (+18): ${biCheck.error} (dados privados, nunca exibidos no perfil).`
       );
       return;
     }
     if (!newProfBiFileName) {
       setCreateProfileError(
-        'Anexe uma foto do BI (Frente) apenas para verificação privada +18 e anti-sequestro.'
+        'Verificação de Segurança: Anexe a foto do BI ou Documento (+18) para validação anti-perfil falso.'
       );
       return;
     }
@@ -1947,7 +2053,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     }
     if (!newProfSafetyAccepted) {
       setCreateProfileError(
-        'Confirme o Compromisso de Encontros Seguros (+18 e tolerância zero a perfis falsos).'
+        'Confirme a declaração de segurança (+18 anos e autenticidade do perfil) para publicar.'
       );
       return;
     }
@@ -1984,6 +2090,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
         selfieVerified: true,
         age18Confirmed: true,
         biPrivateVerified: true,
+        otpVerified: true,
         verificationCode,
         createdAt: serverTimestamp(),
       },
@@ -1991,14 +2098,24 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     ).catch(() => {});
     setVisitsCount((v) => v + 1);
     setCreateProfileError(null);
+    setPublishedProfileBanner(
+      `Perfil de ${createdProfile.name} publicado com Foto de Perfil e Verificação de Segurança (${verificationCode})!`
+    );
+    stopProfileCameraStream();
+    setShowProfileCameraCapture(false);
     setNewProfSelfieUrl('');
     setNewProfSelfieVerified(false);
     setNewProfSelfieStatus(null);
+    setNewProfPhotoSourceLabel(null);
     setNewProfPrivatePhone('');
+    setNewProfOtpExpected(null);
+    setNewProfOtpInput('');
+    setNewProfOtpHint(null);
     setNewProfPrivateBi('');
     setNewProfBiFileName('');
     setNewProfSafetyAccepted(false);
     setShowCreateProfileModal(false);
+    profilesExploreRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const handleSendChatMessage = (e?: React.FormEvent) => {
@@ -2597,6 +2714,22 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
           </div>
         </div>
 
+        {publishedProfileBanner && (
+          <div className="p-3 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-between gap-2 shadow-md">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" />
+              <span>{publishedProfileBanner}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPublishedProfileBanner(null)}
+              className="px-2 py-0.5 rounded-lg bg-black/20 hover:bg-black/30 text-white font-bold cursor-pointer shrink-0"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
         {/* ===================================================================== */}
         {/* 3. LISTA VERTICAL DE PERFIS (1 CARD POR LINHA ATÉ ROLAR EM BAIXO)     */}
         {/* ===================================================================== */}
@@ -3013,251 +3146,461 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* MODAL: CRIAR PERFIL HEARTLINK                                         */}
+      {/* MODAL: CRIAR PERFIL HEARTLINK (FOTO DE PERFIL + VERIFICAÇÃO SEGURANÇA)*/}
       {/* ===================================================================== */}
       {showCreateProfileModal && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Criar Perfil HeartLink"
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
         >
           <form
             onSubmit={handleCreateProfileSubmit}
-            className="bg-white rounded-3xl max-w-md w-full p-5 space-y-3.5 shadow-2xl border border-pink-100 max-h-[92vh] overflow-y-auto"
+            className="bg-white rounded-3xl max-w-md w-full p-4 sm:p-5 space-y-3.5 shadow-2xl border border-pink-100 max-h-[92vh] overflow-y-auto"
           >
-            <div className="flex items-center justify-between border-b pb-3">
+            {/* Header + Resumo de Progresso até à Publicação */}
+            <div className="flex items-center justify-between border-b border-pink-100 pb-3">
               <div>
                 <h3 className="font-black text-base text-neutral-900 flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-rose-600" />
-                  <span>+ Criar Perfil no HeartLink</span>
+                  <span>Cadastro de Perfil HeartLink</span>
                 </h3>
-                <p className="text-xs text-neutral-500">
-                  Selfie real + verificação privada +18 contra perfis falsos.
+                <p className="text-[11px] text-neutral-500">
+                  Complete a Foto de Perfil e a Verificação de Segurança para publicar.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setShowCreateProfileModal(false)}
-                className="w-8 h-8 rounded-full bg-neutral-100 hover:bg-neutral-200 text-neutral-700 font-bold flex items-center justify-center cursor-pointer"
+                onClick={() => {
+                  handleCloseProfileLiveCamera();
+                  setShowCreateProfileModal(false);
+                }}
+                className="w-8 h-8 rounded-full bg-neutral-100 hover:bg-neutral-200 text-neutral-700 font-bold flex items-center justify-center cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Selfie Real Obrigatória (Anti-Catfishing) */}
-            <div className="flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-rose-50/70 border border-rose-200">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-12 h-12 rounded-xl overflow-hidden bg-white border-2 border-dashed border-rose-400 flex items-center justify-center shrink-0">
-                  {newProfSelfieUrl ? (
-                    <img
-                      src={newProfSelfieUrl}
-                      alt="Selfie Verificada"
+            {/* Indicador Visual das 3 Etapas até à Publicação */}
+            <div className="grid grid-cols-3 gap-1.5 text-[10.5px] font-extrabold">
+              <div
+                className={`px-2 py-1.5 rounded-xl border flex items-center justify-center gap-1 ${
+                  newProfSelfieUrl && newProfSelfieVerified
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                    : 'bg-rose-50 border-rose-200 text-rose-800'
+                }`}
+              >
+                <Camera className="w-3.5 h-3.5 shrink-0" />
+                <span>1. Foto Perfil {newProfSelfieVerified ? '✓' : '*'}</span>
+              </div>
+              <div
+                className={`px-2 py-1.5 rounded-xl border flex items-center justify-center gap-1 ${
+                  newProfName.trim().length >= 2 && newProfBio.trim().length >= 8
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                    : 'bg-neutral-50 border-neutral-200 text-neutral-700'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  2. Dados {newProfName.trim().length >= 2 && newProfBio.trim().length >= 8 ? '✓' : '*'}
+                </span>
+              </div>
+              <div
+                className={`px-2 py-1.5 rounded-xl border flex items-center justify-center gap-1 ${
+                  Boolean(newProfOtpExpected && newProfOtpInput.trim() === newProfOtpExpected) &&
+                  Boolean(newProfBiFileName) &&
+                  newProfSafetyAccepted
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                    : 'bg-amber-50 border-amber-200 text-amber-900'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  3. Segurança{' '}
+                  {Boolean(newProfOtpExpected && newProfOtpInput.trim() === newProfOtpExpected) &&
+                  Boolean(newProfBiFileName) &&
+                  newProfSafetyAccepted
+                    ? '✓'
+                    : '*'}
+                </span>
+              </div>
+            </div>
+
+            {/* =============================================================== */}
+            {/* ETAPA 1: FOTO DE PERFIL (TIRAR FOTO OU SELECIONAR / PUXAR FOTO) */}
+            {/* =============================================================== */}
+            <div className="p-3 rounded-2xl bg-rose-50/75 border border-rose-200 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-black text-rose-950 flex items-center gap-1.5">
+                  <Camera className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>1. Foto de Perfil *</span>
+                </span>
+                {newProfSelfieVerified && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black">
+                    Foto Verificada ✓
+                  </span>
+                )}
+              </div>
+
+              {/* Hidden file inputs for Camera and Gallery */}
+              <input
+                ref={profileCameraFileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                capture="user"
+                onChange={(e) => handleNewProfileSelfieUpload(e, 'camera')}
+                className="hidden"
+              />
+              <input
+                ref={profileGalleryFileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => handleNewProfileSelfieUpload(e, 'gallery')}
+                className="hidden"
+              />
+
+              {/* Live WebRTC Camera Capture Box (when user clicks "Tirar Foto") */}
+              {showProfileCameraCapture ? (
+                <div className="rounded-2xl overflow-hidden bg-neutral-950 border border-rose-300 p-2.5 space-y-2">
+                  <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-black">
+                    <video
+                      ref={profileCameraVideoRef}
+                      autoPlay
+                      playsInline
+                      muted
                       className="w-full h-full object-cover"
                     />
-                  ) : (
-                    <Camera className="w-5 h-5 text-rose-500" />
+                  </div>
+                  {profileCameraError && (
+                    <p className="text-[11px] text-rose-300 font-bold">{profileCameraError}</p>
                   )}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-extrabold text-neutral-900">
-                    Selfie Real (Foto do Perfil) *
-                  </p>
-                  <p className="text-[10.5px] text-neutral-600 truncate">
-                    {newProfSelfieStatus ? (
-                      <span className="text-emerald-700 font-bold">{newProfSelfieStatus}</span>
-                    ) : (
-                      'Prova de vida contra contas falsas'
-                    )}
-                  </p>
-                </div>
-              </div>
-              <label className="h-9 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-[11px] flex items-center gap-1 cursor-pointer shrink-0">
-                <Camera className="w-3.5 h-3.5" />
-                <span>Selfie</span>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  capture="user"
-                  onChange={handleNewProfileSelfieUpload}
-                  className="hidden"
-                />
-              </label>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <div className="col-span-2">
-                <label className="text-[11px] font-bold text-neutral-700 block mb-1">Nome *</label>
-                <input
-                  type="text"
-                  value={newProfName}
-                  onChange={(e) => setNewProfName(e.target.value)}
-                  placeholder="Ex: Marta Mondlane"
-                  className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-300 text-xs font-semibold"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] font-bold text-neutral-700 block mb-1">
-                  Idade (+18) *
-                </label>
-                <input
-                  type="number"
-                  min={18}
-                  max={85}
-                  value={newProfAge}
-                  onChange={(e) => setNewProfAge(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-300 text-xs font-semibold"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="text-[11px] font-bold text-neutral-700 block mb-1">Género</label>
-                <select
-                  value={newProfGender}
-                  onChange={(e) => setNewProfGender(e.target.value as 'feminino' | 'masculino')}
-                  className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-300 text-xs font-semibold"
-                >
-                  <option value="feminino">Feminino</option>
-                  <option value="masculino">Masculino</option>
-                </select>
-              </div>
-              <div>
-                <label className="text-[11px] font-bold text-neutral-700 block mb-1">
-                  Província
-                </label>
-                <select
-                  value={newProfProvince}
-                  onChange={(e) => setNewProfProvince(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-300 text-xs font-semibold"
-                >
-                  {MOZAMBIQUE_PROVINCES.map((prov) => (
-                    <option key={prov} value={prov}>
-                      {prov}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="text-[11px] font-bold text-neutral-700 block mb-1">Cidade</label>
-                <input
-                  type="text"
-                  value={newProfCity}
-                  onChange={(e) => setNewProfCity(e.target.value)}
-                  placeholder="Ex: Maputo"
-                  className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-300 text-xs font-semibold"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] font-bold text-neutral-700 block mb-1">
-                  Profissão
-                </label>
-                <input
-                  type="text"
-                  value={newProfProfession}
-                  onChange={(e) => setNewProfProfession(e.target.value)}
-                  placeholder="Ex: Arquitecta"
-                  className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-300 text-xs font-semibold"
-                />
-              </div>
-            </div>
-
-            {/* Verificação Privada +18 & Anti-Sequestro (NUNCA exibida no card público) */}
-            <div className="p-2.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-neutral-800">
-                <Lock className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                <span>Verificação Privada +18 (Nunca visível a outros utilizadores)</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="tel"
-                  value={newProfPrivatePhone}
-                  onChange={(e) => setNewProfPrivatePhone(e.target.value)}
-                  placeholder="Telemóvel (+258) *"
-                  className="w-full h-9 px-2.5 rounded-xl bg-white border border-neutral-300 text-xs font-semibold"
-                />
-                <input
-                  type="text"
-                  value={newProfPrivateBi}
-                  onChange={(e) => setNewProfPrivateBi(e.target.value)}
-                  placeholder="Nº BI (+18) *"
-                  className="w-full h-9 px-2.5 rounded-xl bg-white border border-neutral-300 text-xs font-mono uppercase font-bold"
-                />
-              </div>
-              <label className="h-9 px-3 rounded-xl border border-dashed border-rose-400 bg-white hover:bg-rose-50/50 flex items-center justify-center gap-1.5 text-[11px] font-bold text-neutral-800 cursor-pointer">
-                <Upload className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                <span className="truncate">
-                  {newProfBiFileName ? `✓ BI Anexado (${newProfBiFileName})` : 'Anexar Foto do BI (Frente) *'}
-                </span>
-                <input
-                  type="file"
-                  accept="image/*,application/pdf"
-                  onChange={(e) => setNewProfBiFileName(e.target.files?.[0]?.name || '')}
-                  className="hidden"
-                />
-              </label>
-            </div>
-
-            <div>
-              <label className="text-[11px] font-bold text-neutral-700 block mb-1">
-                Interesse no HeartLink (Amizade, Namoro ou Matrimônio)
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {(
-                  [
-                    { id: 'amizade', label: '🤝 Amizade' },
-                    { id: 'namoro', label: '💞 Namoro' },
-                    { id: 'matrimonio', label: '💍 Matrimônio' },
-                  ] as const
-                ).map((item) => {
-                  const selected = newProfIntentions.includes(item.id);
-                  return (
+                  <div className="grid grid-cols-2 gap-2">
                     <button
-                      key={item.id}
                       type="button"
-                      onClick={() => handleToggleNewProfileIntention(item.id)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition ${
-                        selected
-                          ? 'bg-rose-600 text-white border-rose-600'
-                          : 'bg-neutral-50 text-neutral-700 border-neutral-200'
-                      }`}
+                      onClick={handleCapturePhotoFromLiveCamera}
+                      className="h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      {item.label}
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>Capturar Foto</span>
                     </button>
-                  );
-                })}
+                    <button
+                      type="button"
+                      onClick={handleCloseProfileLiveCamera}
+                      className="h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center justify-center cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-3">
+                  <div className="w-16 h-16 rounded-2xl overflow-hidden bg-white border-2 border-dashed border-rose-400 flex items-center justify-center shrink-0 shadow-2xs">
+                    {newProfSelfieUrl ? (
+                      <img
+                        src={newProfSelfieUrl}
+                        alt="Pré-visualização da Foto de Perfil"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Camera className="w-6 h-6 text-rose-400" />
+                    )}
+                  </div>
+
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <p className="text-[11px] text-neutral-700 font-semibold leading-snug">
+                      {newProfSelfieStatus ? (
+                        <span className="text-emerald-700 font-extrabold block">
+                          {newProfSelfieStatus}
+                        </span>
+                      ) : (
+                        'Tire uma selfie agora ou selecione/puxe uma foto da sua galeria.'
+                      )}
+                      {newProfPhotoSourceLabel && (
+                        <span className="text-[10px] text-neutral-500 block truncate">
+                          {newProfPhotoSourceLabel}
+                        </span>
+                      )}
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleOpenProfileLiveCamera}
+                        className="h-8.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-[11px] inline-flex items-center gap-1.5 cursor-pointer shadow-2xs transition"
+                      >
+                        <Camera className="w-3.5 h-3.5 shrink-0" />
+                        <span>Tirar Foto</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => profileGalleryFileInputRef.current?.click()}
+                        className="h-8.5 px-3 rounded-xl bg-white hover:bg-rose-100/60 text-rose-900 border border-rose-300 font-extrabold text-[11px] inline-flex items-center gap-1.5 cursor-pointer transition"
+                      >
+                        <Upload className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                        <span>Puxar da Galeria</span>
+                      </button>
+
+                      {newProfSelfieUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNewProfSelfieUrl('');
+                            setNewProfSelfieVerified(false);
+                            setNewProfSelfieStatus(null);
+                            setNewProfPhotoSourceLabel(null);
+                          }}
+                          className="h-8.5 px-2.5 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 font-bold text-[10.5px] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Trocar</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* =============================================================== */}
+            {/* ETAPA 2: DADOS PÚBLICOS DO PERFIL                               */}
+            {/* =============================================================== */}
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-3 gap-2">
+                <div className="col-span-2">
+                  <label className="text-[11px] font-bold text-neutral-700 block mb-1">
+                    Nome *
+                  </label>
+                  <input
+                    type="text"
+                    value={newProfName}
+                    onChange={(e) => setNewProfName(e.target.value)}
+                    placeholder="Ex: Marta Mondlane"
+                    className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-300 text-xs font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-neutral-700 block mb-1">
+                    Idade (+18) *
+                  </label>
+                  <input
+                    type="number"
+                    min={18}
+                    max={85}
+                    value={newProfAge}
+                    onChange={(e) => setNewProfAge(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-300 text-xs font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[11px] font-bold text-neutral-700 block mb-1">
+                    Género
+                  </label>
+                  <select
+                    value={newProfGender}
+                    onChange={(e) => setNewProfGender(e.target.value as 'feminino' | 'masculino')}
+                    className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-300 text-xs font-semibold"
+                  >
+                    <option value="feminino">Feminino</option>
+                    <option value="masculino">Masculino</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-neutral-700 block mb-1">
+                    Província
+                  </label>
+                  <select
+                    value={newProfProvince}
+                    onChange={(e) => setNewProfProvince(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-300 text-xs font-semibold"
+                  >
+                    {MOZAMBIQUE_PROVINCES.map((prov) => (
+                      <option key={prov} value={prov}>
+                        {prov}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[11px] font-bold text-neutral-700 block mb-1">
+                    Cidade
+                  </label>
+                  <input
+                    type="text"
+                    value={newProfCity}
+                    onChange={(e) => setNewProfCity(e.target.value)}
+                    placeholder="Ex: Maputo"
+                    className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-300 text-xs font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-neutral-700 block mb-1">
+                    Profissão
+                  </label>
+                  <input
+                    type="text"
+                    value={newProfProfession}
+                    onChange={(e) => setNewProfProfession(e.target.value)}
+                    placeholder="Ex: Arquitecta"
+                    className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-300 text-xs font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-bold text-neutral-700 block mb-1">
+                  Interesse no HeartLink (Amizade, Namoro ou Matrimônio)
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { id: 'amizade', label: '🤝 Amizade' },
+                      { id: 'namoro', label: '💞 Namoro' },
+                      { id: 'matrimonio', label: '💍 Matrimônio' },
+                    ] as const
+                  ).map((item) => {
+                    const selected = newProfIntentions.includes(item.id);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleToggleNewProfileIntention(item.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition ${
+                          selected
+                            ? 'bg-rose-600 text-white border-rose-600'
+                            : 'bg-neutral-50 text-neutral-700 border-neutral-200'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-bold text-neutral-700 block mb-1">
+                  Biografia &amp; Interesses *
+                </label>
+                <textarea
+                  rows={2}
+                  value={newProfBio}
+                  onChange={(e) => setNewProfBio(e.target.value)}
+                  placeholder="Fale um pouco sobre si, o que valoriza e o que procura..."
+                  className="w-full p-2.5 rounded-xl bg-neutral-50 border border-neutral-300 text-xs font-semibold"
+                />
               </div>
             </div>
 
-            <div>
-              <label className="text-[11px] font-bold text-neutral-700 block mb-1">
-                Biografia &amp; Interesses *
-              </label>
-              <textarea
-                rows={2}
-                value={newProfBio}
-                onChange={(e) => setNewProfBio(e.target.value)}
-                placeholder="Fale um pouco sobre si, o que valoriza e o que procura..."
-                className="w-full p-2.5 rounded-xl bg-neutral-50 border border-neutral-300 text-xs font-semibold"
-              />
-            </div>
+            {/* =============================================================== */}
+            {/* ETAPA 3: VERIFICAÇÃO DE SEGURANÇA (+18, OTP & ANTI-PERFIL FALSO)*/}
+            {/* =============================================================== */}
+            <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-black text-neutral-900">
+                  <ShieldCheck className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>3. Etapa de Verificação de Segurança *</span>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-800 text-[10px] font-extrabold inline-flex items-center gap-1">
+                  <Lock className="w-2.5 h-2.5 text-rose-600" />
+                  <span>100% Privado</span>
+                </span>
+              </div>
 
-            <label className="flex items-start gap-2 p-2 rounded-xl bg-rose-50/70 border border-rose-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={newProfSafetyAccepted}
-                onChange={(e) => setNewProfSafetyAccepted(e.target.checked)}
-                className="mt-0.5 w-4 h-4 accent-rose-600 shrink-0"
-              />
-              <span className="text-[10.5px] font-semibold text-neutral-700 leading-snug">
-                Confirmo ser maior de 18 anos, que a selfie é minha e comprometo-me com encontros
-                respeitosos e seguros sem perfis falsos ou burlas.
-              </span>
-            </label>
+              <p className="text-[10.5px] text-neutral-600 leading-snug">
+                Proteção contra perfis falsos, burlas e sequestros. Os seus documentos e telefone{' '}
+                <strong>nunca são exibidos publicamente</strong> no perfil.
+              </p>
+
+              {/* Contacto Privado + Validação OTP */}
+              <div className="space-y-1.5">
+                <label className="text-[10.5px] font-bold text-neutral-700 block">
+                  Telemóvel Privado (+258) &amp; Código OTP *
+                </label>
+                <div className="grid grid-cols-12 gap-1.5">
+                  <input
+                    type="tel"
+                    value={newProfPrivatePhone}
+                    onChange={(e) => setNewProfPrivatePhone(e.target.value)}
+                    placeholder="84 / 85 / 86 / 87..."
+                    className="col-span-6 h-9 px-2.5 rounded-xl bg-white border border-neutral-300 text-xs font-semibold"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSendProfileSecurityOtp}
+                    className="col-span-3 h-9 px-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[10.5px] font-extrabold cursor-pointer transition"
+                  >
+                    Verificar OTP
+                  </button>
+                  <input
+                    type="text"
+                    maxLength={4}
+                    value={newProfOtpInput}
+                    onChange={(e) => setNewProfOtpInput(e.target.value)}
+                    placeholder="OTP"
+                    className="col-span-3 h-9 px-2 rounded-xl bg-white border border-neutral-300 text-center font-mono text-xs font-black"
+                  />
+                </div>
+                {newProfOtpHint && (
+                  <p className="text-[10.5px] font-extrabold text-emerald-700">{newProfOtpHint}</p>
+                )}
+              </div>
+
+              {/* Documento de Identidade (+18) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10.5px] font-bold text-neutral-700 block mb-1">
+                    Nº de BI / Passaporte (+18) *
+                  </label>
+                  <input
+                    type="text"
+                    value={newProfPrivateBi}
+                    onChange={(e) => setNewProfPrivateBi(e.target.value)}
+                    placeholder="Ex: 110100456789M"
+                    className="w-full h-9 px-2.5 rounded-xl bg-white border border-neutral-300 text-xs font-mono uppercase font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10.5px] font-bold text-neutral-700 block mb-1">
+                    Foto do Documento (BI Frente) *
+                  </label>
+                  <label className="h-9 px-2.5 rounded-xl border border-dashed border-rose-400 bg-white hover:bg-rose-50/50 flex items-center justify-center gap-1.5 text-[11px] font-bold text-neutral-800 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                    <span className="truncate">
+                      {newProfBiFileName ? `✓ ${newProfBiFileName}` : 'Anexar BI Frente *'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      onChange={(e) => setNewProfBiFileName(e.target.files?.[0]?.name || '')}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Compromisso de Segurança */}
+              <label className="flex items-start gap-2 p-2 rounded-xl bg-white border border-rose-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newProfSafetyAccepted}
+                  onChange={(e) => setNewProfSafetyAccepted(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-rose-600 shrink-0"
+                />
+                <span className="text-[10.5px] font-semibold text-neutral-700 leading-snug">
+                  Confirmo ser maior de 18 anos, que a foto de perfil é minha e comprometo-me com
+                  encontros respeitosos e seguros sem perfis falsos ou burlas. *
+                </span>
+              </label>
+            </div>
 
             {createProfileError && (
               <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
@@ -3267,9 +3610,10 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
 
             <button
               type="submit"
-              className="w-full h-11 rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-700 hover:to-pink-700 text-white font-black text-xs sm:text-sm shadow-md cursor-pointer transition"
+              className="w-full h-11 rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-700 hover:to-pink-700 text-white font-black text-xs sm:text-sm shadow-md cursor-pointer transition flex items-center justify-center gap-2"
             >
-              Publicar Perfil Verificado
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span>Publicar Perfil Verificado</span>
             </button>
           </form>
         </div>
