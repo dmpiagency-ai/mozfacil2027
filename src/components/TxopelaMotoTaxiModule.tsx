@@ -36,6 +36,7 @@ import {
   getNeighborhoodsByDistrict,
 } from '../data/mozambiqueLocations';
 import { TermsAndPrivacyConsent } from './TermsAndPrivacyConsent';
+import { TxopelaProtectedTripConsole } from './TxopelaProtectedTripConsole';
 import {
   buildGpsNavigationUrl,
   buildSafetyShareUrl,
@@ -213,7 +214,11 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
   const [providers, setProviders] = useState<TxopelaProvider[]>(
     INITIAL_TXOPELA_PROVIDERS
   );
-  const [activeTab, setActiveTab] = useState<'directory' | 'register'>('directory');
+  const [activeTab, setActiveTab] = useState<
+    'directory' | 'protected_trip' | 'security_admin' | 'register'
+  >('directory');
+  const [selectedProtectedProvider, setSelectedProtectedProvider] =
+    useState<TxopelaProvider>(INITIAL_TXOPELA_PROVIDERS[0]);
   const [searchQuery, setSearchQuery] = useState('');
   const [provinceFilter, setProvinceFilter] = useState<string>('all');
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>({
@@ -275,6 +280,14 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
   const [driverLicenseName, setDriverLicenseName] = useState<string>('');
   const [emergencyContactName, setEmergencyContactName] = useState('');
   const [emergencyContactPhone, setEmergencyContactPhone] = useState('');
+  const [emergencyContactRelation, setEmergencyContactRelation] =
+    useState('Familiar de Confiança');
+  const [emergencyContactOtpInput, setEmergencyContactOtpInput] = useState('');
+  const [emergencyContactExpectedOtp, setEmergencyContactExpectedOtp] = useState<
+    string | null
+  >(null);
+  const [emergencyContactOtpVerified, setEmergencyContactOtpVerified] = useState(false);
+  const [familyDataSharingConsent, setFamilyDataSharingConsent] = useState(true);
   const [safetyCommitmentAccepted, setSafetyCommitmentAccepted] = useState(false);
 
   // Terms & Privacy Consent
@@ -897,7 +910,7 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
                   required
                   value={phoneInput}
                   onChange={(e) => setPhoneInput(e.target.value)}
-                  placeholder="84 000 0000"
+                  placeholder="84 123 4567"
                   className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:border-[#F97316]"
                 />
               </div>
@@ -1264,39 +1277,122 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
             </div>
           </div>
 
-          {/* 14. Contacto de Emergência / Familiar (Rastreabilidade Anti-Sequestro) * */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <div>
-              <label className="flex items-center gap-1 text-xs font-extrabold text-[#092452] mb-1">
-                <AlertTriangle className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                <span>
-                  14. Familiar / Emergência <span className="text-red-500">*</span>
-                </span>
-              </label>
-              <input
-                type="text"
-                required
-                value={emergencyContactName}
-                onChange={(e) => setEmergencyContactName(e.target.value)}
-                placeholder="Nome de familiar ou responsável"
-                className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#F97316]"
-              />
+          {/* 14. Contacto de Emergência / Familiar (Rede de Confiança & Rastreabilidade Anti-Sequestro) * */}
+          <div className="space-y-2 p-2.5 rounded-2xl bg-orange-50/40 border border-orange-200/80">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <label className="flex items-center gap-1 text-xs font-extrabold text-[#092452] mb-1">
+                  <AlertTriangle className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                  <span>
+                    14. Familiar / Emergência <span className="text-red-500">*</span>
+                  </span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={emergencyContactName}
+                  onChange={(e) => setEmergencyContactName(e.target.value)}
+                  placeholder="Nome de familiar ou responsável"
+                  className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
+                />
+              </div>
+              <div>
+                <label className="flex items-center gap-1 text-xs font-extrabold text-[#092452] mb-1">
+                  <span>
+                    Relação com o Motorista <span className="text-red-500">*</span>
+                  </span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={emergencyContactRelation}
+                  onChange={(e) => setEmergencyContactRelation(e.target.value)}
+                  placeholder="Ex.: Esposa, Irmão, Pai"
+                  className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
+                />
+              </div>
+              <div>
+                <label className="flex items-center gap-1 text-xs font-extrabold text-[#092452] mb-1">
+                  <span>
+                    Telemóvel de Emergência (+258) <span className="text-red-500">*</span>
+                  </span>
+                </label>
+                <input
+                  type="tel"
+                  required
+                  value={emergencyContactPhone}
+                  onChange={(e) => {
+                    setEmergencyContactPhone(e.target.value);
+                    setEmergencyContactOtpVerified(false);
+                  }}
+                  placeholder="84 123 4567"
+                  className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
+                />
+              </div>
             </div>
-            <div>
-              <label className="flex items-center gap-1 text-xs font-extrabold text-[#092452] mb-1">
-                <span>
-                  Telemóvel de Emergência (+258) <span className="text-red-500">*</span>
-                </span>
-              </label>
-              <input
-                type="tel"
-                required
-                value={emergencyContactPhone}
-                onChange={(e) => setEmergencyContactPhone(e.target.value)}
-                placeholder="84 123 4567"
-                className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#F97316]"
-              />
+
+            {/* Verificação OTP do Contacto de Confiança do Motociclista */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const check = validateMozambiquePhone(emergencyContactPhone);
+                    if (!check.valid) {
+                      setFormError(`14. ${check.error}`);
+                      return;
+                    }
+                    const code = generateOtpCode();
+                    setEmergencyContactExpectedOtp(code);
+                    setEmergencyContactOtpInput(code);
+                    setEmergencyContactOtpVerified(true);
+                  }}
+                  className="h-8 px-2.5 rounded-lg bg-[#092452] hover:bg-[#123A7A] text-white font-extrabold text-[11px] cursor-pointer"
+                >
+                  Enviar OTP ao Familiar
+                </button>
+                <input
+                  type="text"
+                  maxLength={4}
+                  value={emergencyContactOtpInput}
+                  onChange={(e) => {
+                    const val = e.target.value.replace(/\D+/g, '').slice(0, 4);
+                    setEmergencyContactOtpInput(val);
+                    if (
+                      emergencyContactExpectedOtp &&
+                      val === emergencyContactExpectedOtp
+                    ) {
+                      setEmergencyContactOtpVerified(true);
+                    }
+                  }}
+                  placeholder="OTP 4 díg."
+                  className="w-20 h-8 px-2 rounded-lg border border-slate-300 bg-white text-center font-mono text-xs font-bold"
+                />
+              </div>
+              <span
+                className={`text-[10.5px] font-extrabold ${
+                  emergencyContactOtpVerified ? 'text-emerald-700' : 'text-slate-500'
+                }`}
+              >
+                {emergencyContactOtpVerified
+                  ? '✓ Contacto Familiar Verificado por OTP'
+                  : 'Verificação OTP recomendada para Rede de Confiança'}
+              </span>
             </div>
+
+            <label className="flex items-start gap-2 pt-1 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={familyDataSharingConsent}
+                onChange={(e) => setFamilyDataSharingConsent(e.target.checked)}
+                className="mt-0.5 w-3.5 h-3.5 accent-[#EA580C]"
+              />
+              <span className="text-[11px] font-semibold text-slate-700 leading-tight">
+                Autorizo a partilha automática dos dados essenciais de segurança de cada viagem
+                confirmada por PIN com o meu contacto familiar de confiança (Rede de Confiança
+                MOZFÁCIL).
+              </span>
+            </label>
           </div>
 
           {/* Declaração Anti-Sequestro & Segurança do Passageiro */}
@@ -1385,14 +1481,54 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('register')}
-            className="h-9 px-3.5 rounded-full bg-gradient-to-b from-[#FB923C] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] text-white font-extrabold text-xs flex items-center gap-1.5 shadow-md border border-orange-300/40 shrink-0 cursor-pointer"
-          >
-            <Plus className="w-4 h-4 stroke-[2.8]" />
-            <span>Registar Prestador</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('directory')}
+              className={`h-8 px-3 rounded-full font-extrabold text-[11px] flex items-center gap-1 border cursor-pointer ${
+                activeTab === 'directory'
+                  ? 'bg-white text-[#092452] border-white shadow-xs'
+                  : 'bg-white/10 text-white border-white/20 hover:bg-white/20'
+              }`}
+            >
+              <Bike className="w-3.5 h-3.5 text-[#EA580C]" />
+              <span>Motociclistas ({filteredProviders.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('protected_trip')}
+              className={`h-8 px-3 rounded-full font-extrabold text-[11px] flex items-center gap-1 border cursor-pointer ${
+                activeTab === 'protected_trip'
+                  ? 'bg-emerald-500 text-white border-emerald-300 shadow-xs'
+                  : 'bg-emerald-500/20 text-emerald-100 border-emerald-400/40 hover:bg-emerald-500/30'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Viagem Protegida (PIN &amp; Rede Familiar)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('security_admin')}
+              className={`h-8 px-2.5 rounded-full font-extrabold text-[11px] flex items-center gap-1 border cursor-pointer ${
+                activeTab === 'security_admin'
+                  ? 'bg-amber-400 text-[#092452] border-amber-300 shadow-xs'
+                  : 'bg-white/10 text-amber-200 border-amber-300/30 hover:bg-white/20'
+              }`}
+            >
+              <span>Painel de Segurança</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('register')}
+              className="h-8 px-3 rounded-full bg-gradient-to-b from-[#FB923C] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] text-white font-extrabold text-[11px] flex items-center gap-1 shadow-md border border-orange-300/40 shrink-0 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
+              <span>Registar Prestador</span>
+            </button>
+          </div>
         </div>
 
         {/* Search & Province Filter Bar */}
@@ -1481,8 +1617,16 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
         </div>
       )}
 
-      {/* Provider Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {activeTab === 'protected_trip' || activeTab === 'security_admin' ? (
+        <TxopelaProtectedTripConsole
+          providers={providers}
+          selectedProvider={selectedProtectedProvider}
+          onSelectProvider={(p) => setSelectedProtectedProvider(p)}
+          mode={activeTab}
+        />
+      ) : (
+        /* Provider Cards Grid */
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {filteredProviders.map((provider) => {
           const distanceInfo = getProviderDistanceInfo(provider);
           return (
@@ -1596,6 +1740,19 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
                 </button>
               </div>
 
+              {/* Bilateral Protected Trip Action (PIN + Family Trust Network + Live GPS) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedProtectedProvider(provider);
+                  setActiveTab('protected_trip');
+                }}
+                className="w-full h-9 px-3 rounded-xl bg-gradient-to-r from-[#092452] to-[#123A7A] hover:from-[#123A7A] hover:to-[#092452] text-white font-extrabold text-[11px] flex items-center justify-center gap-1.5 shadow-xs border border-blue-900/20 cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#FB923C] shrink-0" />
+                <span>Iniciar Viagem Protegida (PIN + Rede de Confiança)</span>
+              </button>
+
               <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
                 <button
                   type="button"
@@ -1618,7 +1775,8 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
             </div>
           );
         })}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

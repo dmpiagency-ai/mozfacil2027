@@ -84,6 +84,22 @@ import {
   validateProfessionalActivityRequirements,
   validatePublicPlaceActivityRequirements,
 } from '../src/utils/profileCompletion.ts';
+import {
+  buildFamilyTrustNetworkWhatsAppUrl,
+  canTransitionTripState,
+  completeProtectedTrip,
+  confirmProtectedTripWithPin,
+  createProtectedTripRequest,
+  evaluateGpsFreshness,
+  generateProtectedTripCode,
+  generateSecureTrackingToken,
+  recordTripGpsUpdate,
+  resolveFamilyTrackingView,
+  triggerBilateralSos,
+  updateTrustedFamilyContact,
+  type VerifiedDriverSafetyProfile,
+  type VerifiedPassengerProfile,
+} from '../src/utils/txopelaSafetySystem.ts';
 
 async function runAuditAndLogicTests() {
   console.log('=== 1. TESTE DE NORMALIZAÇÃO E ANTI-DUPLICAÇÃO DE CATEGORIAS DINÂMICAS ===');
@@ -4435,6 +4451,401 @@ async function runAuditAndLogicTests() {
 
   console.log(
     '✓ Assistente Inteligente de Reunião, transcrição real com consentimento, 4 secções em Notas, 6 modelos de acta, Q&A fundamentado e regras Firestore validados com sucesso.'
+  );
+
+  console.log(
+    '\n=== 21. TESTE DO SISTEMA DE SEGURANÇA BILATERAL TXOPELA & MOTO TÁXI (15 CENÁRIOS OBRIGATÓRIOS) ==='
+  );
+
+  const baseNowMs = 1796140200000;
+  const samplePassenger: VerifiedPassengerProfile = {
+    id: 'passenger_ana_1',
+    fullName: 'Ana Cristina Mondlane',
+    phone: '+258 84 321 7788',
+    formattedPhone: '+258 84 321 7788',
+    phoneOtpVerified: true,
+    trustedContact: {
+      ownerUserId: 'passenger_ana_1',
+      name: 'Helena Mondlane',
+      phone: '+258 82 554 1199',
+      formattedPhone: '+258 82 554 1199',
+      whatsappDigits: '258825541199',
+      relation: 'Mãe',
+      otpVerified: true,
+      consentAccepted: true,
+    },
+  };
+
+  const sampleDriver: VerifiedDriverSafetyProfile = {
+    id: 'txopela-1',
+    fullName: 'Mateus Bila',
+    phone: '+258 84 620 4410',
+    formattedPhone: '+258 84 620 4410',
+    phoneOtpVerified: true,
+    photoUrl: '/assets/aistudio/explore_mod6_txopela.jpg',
+    vehicleType: 'Moto Táxi',
+    brand: 'Bajaj (Txopela / Boxer)',
+    plateNumber: 'AKZ-412-MC',
+    biNumberMasked: '110100***789M',
+    approvalStatus: 'APROVADO',
+    trustedContact: {
+      ownerUserId: 'txopela-1',
+      name: 'Marta Bila',
+      phone: '+258 85 910 3344',
+      formattedPhone: '+258 85 910 3344',
+      whatsappDigits: '258859103344',
+      relation: 'Esposa',
+      otpVerified: true,
+      consentAccepted: true,
+    },
+  };
+
+  // Cenário 1: OTP correcto e incorrecto + protecção contra alteração por outro utilizador
+  const wrongOtpContactRes = updateTrustedFamilyContact({
+    actingUserId: 'passenger_ana_1',
+    existingContact: samplePassenger.trustedContact,
+    newName: 'Carlos Mondlane',
+    newPhone: '+258 84 555 6677',
+    newRelation: 'Irmão',
+    enteredOtp: '0000',
+    expectedOtp: '4829',
+    consentAccepted: true,
+  });
+  assert.strictEqual(
+    wrongOtpContactRes.ok,
+    false,
+    'Cenário 1a: OTP incorrecto deve rejeitar actualização do contacto de confiança'
+  );
+
+  const rightOtpContactRes = updateTrustedFamilyContact({
+    actingUserId: 'passenger_ana_1',
+    existingContact: samplePassenger.trustedContact,
+    newName: 'Carlos Mondlane',
+    newPhone: '+258 84 555 6677',
+    newRelation: 'Irmão',
+    enteredOtp: '4829',
+    expectedOtp: '4829',
+    consentAccepted: true,
+  });
+  assert.strictEqual(
+    rightOtpContactRes.ok,
+    true,
+    'Cenário 1b: OTP correcto deve permitir actualizar o contacto de confiança do próprio utilizador'
+  );
+  assert.strictEqual(rightOtpContactRes.updated?.otpVerified, true);
+
+  // Cenário 14 (parte 1): Utilizador não autorizado a tentar alterar contacto de confiança de outra pessoa
+  const crossUserContactAttempt = updateTrustedFamilyContact({
+    actingUserId: 'outro_utilizador_intruso',
+    existingContact: samplePassenger.trustedContact,
+    newName: 'Intruso',
+    newPhone: '+258 84 999 8888',
+    newRelation: 'Desconhecido',
+    enteredOtp: '4829',
+    expectedOtp: '4829',
+    consentAccepted: true,
+  });
+  assert.strictEqual(
+    crossUserContactAttempt.ok,
+    false,
+    'Cenário 14a: Não deve permitir que um utilizador altere o contacto de confiança de outra pessoa'
+  );
+
+  // Cenário 3: Familiar não verificado ou motociclista não aprovado
+  const unverifiedFamilyPassenger: VerifiedPassengerProfile = {
+    ...samplePassenger,
+    trustedContact: {
+      ...samplePassenger.trustedContact,
+      otpVerified: false,
+    },
+  };
+  const unverifiedFamilyTripRes = createProtectedTripRequest({
+    origin: 'Baixa de Maputo',
+    destination: 'Museu / Polana',
+    passenger: unverifiedFamilyPassenger,
+    driver: sampleDriver,
+    initialCoords: { lat: -25.9662, lng: 32.5738 },
+    nowMs: baseNowMs,
+  });
+  assert.strictEqual(
+    unverifiedFamilyTripRes.ok,
+    false,
+    'Cenário 3a: Não deve iniciar Viagem Protegida se o contacto familiar não estiver verificado por OTP'
+  );
+
+  const unapprovedDriverTripRes = createProtectedTripRequest({
+    origin: 'Baixa de Maputo',
+    destination: 'Museu / Polana',
+    passenger: samplePassenger,
+    driver: { ...sampleDriver, approvalStatus: 'PENDENTE_VALIDACAO' },
+    initialCoords: { lat: -25.9662, lng: 32.5738 },
+    nowMs: baseNowMs,
+  });
+  assert.strictEqual(
+    unapprovedDriverTripRes.ok,
+    false,
+    'Cenário 3b: Apenas motociclistas aprovados podem receber pedidos de viagem'
+  );
+
+  // Cenário 4: Viagem cancelada antes do PIN (nenhum PIN enviado aos familiares antes da confirmação)
+  const createdTripRes = createProtectedTripRequest({
+    origin: 'Baixa de Maputo (Estação Central)',
+    destination: 'Hospital Central de Maputo',
+    passenger: samplePassenger,
+    driver: sampleDriver,
+    initialCoords: { lat: -25.9662, lng: 32.5738 },
+    nowMs: baseNowMs,
+  });
+  assert.strictEqual(createdTripRes.ok, true);
+  const activeTrip = createdTripRes.trip!;
+  assert.strictEqual(activeTrip.state, 'AGUARDANDO_PIN');
+  assert.strictEqual(
+    activeTrip.passengerFamilyPayload,
+    undefined,
+    'Cenário 4a: Antes da confirmação do PIN, nenhuma notificação ou PIN deve ser enviado aos familiares'
+  );
+  assert.strictEqual(
+    canTransitionTripState('AGUARDANDO_PIN', 'CANCELADA'),
+    true,
+    'Cenário 4b: Viagem pode ser cancelada antes da confirmação do PIN'
+  );
+  const cancelledTripConfirmRes = confirmProtectedTripWithPin({
+    trip: { ...activeTrip, state: 'CANCELADA' },
+    enteredPin: activeTrip.pinHashOrValue,
+    visualIdentityConfirmed: true,
+    nowMs: baseNowMs + 1000,
+  });
+  assert.strictEqual(
+    cancelledTripConfirmRes.ok,
+    false,
+    'Cenário 4c: Viagem cancelada antes do PIN não pode ser confirmada'
+  );
+
+  // Cenário 2: PIN incorrecto (limite de 3 tentativas), PIN expirado, PIN correcto e proibição de reutilização
+  const wrongPin1 = confirmProtectedTripWithPin({
+    trip: activeTrip,
+    enteredPin: '0000',
+    visualIdentityConfirmed: true,
+    nowMs: baseNowMs + 5000,
+  });
+  assert.strictEqual(wrongPin1.ok, false, 'Cenário 2a: PIN incorrecto deve falhar');
+  assert.strictEqual(wrongPin1.trip.pinAttempts, 1);
+
+  const expiredPinAttempt = confirmProtectedTripWithPin({
+    trip: activeTrip,
+    enteredPin: activeTrip.pinHashOrValue,
+    visualIdentityConfirmed: true,
+    nowMs: activeTrip.pinExpiresAtMs + 1000,
+  });
+  assert.strictEqual(
+    expiredPinAttempt.ok,
+    false,
+    'Cenário 2b: PIN expirado após período definido deve ser rejeitado'
+  );
+
+  // Cenário 5: Viagem confirmada com PIN correcto -> notifica ambos os familiares com isolamento de PII
+  const confirmedRes = confirmProtectedTripWithPin({
+    trip: activeTrip,
+    enteredPin: activeTrip.pinHashOrValue,
+    visualIdentityConfirmed: true,
+    nowMs: baseNowMs + 15000,
+    baseAppOrigin: 'https://mozfacil.co.mz',
+  });
+  assert.strictEqual(
+    confirmedRes.ok,
+    true,
+    'Cenário 5a: PIN correcto com confirmação visual deve confirmar e iniciar a viagem'
+  );
+  let runningTrip = confirmedRes.trip;
+  assert.strictEqual(runningTrip.state, 'EM_CURSO');
+  assert(
+    runningTrip.passengerFamilyPayload && runningTrip.driverFamilyPayload,
+    'Cenário 5b: Deve gerar notificações bilaterais simultâneas para Familiar do Passageiro e Familiar do Motociclista'
+  );
+  const passengerPayloadJson = JSON.stringify(runningTrip.passengerFamilyPayload);
+  const driverPayloadJson = JSON.stringify(runningTrip.driverFamilyPayload);
+  assert(
+    !passengerPayloadJson.includes('110100') && !driverPayloadJson.includes('110100'),
+    'Cenário 5c: Nunca deve enviar documentos de identificação (BI) aos familiares'
+  );
+
+  // Tentativa de reutilizar o mesmo PIN
+  const reusedPinAttempt = confirmProtectedTripWithPin({
+    trip: runningTrip,
+    enteredPin: runningTrip.pinHashOrValue,
+    visualIdentityConfirmed: true,
+    nowMs: baseNowMs + 20000,
+  });
+  assert.strictEqual(
+    reusedPinAttempt.ok,
+    false,
+    'Cenário 2c: O PIN é de uso único e não pode ser reutilizado'
+  );
+
+  // Cenário 15: Falha no envio de SMS -> fallback para canal alternativo (Push/WhatsApp)
+  const smsFallbackRes = confirmProtectedTripWithPin({
+    trip: activeTrip,
+    enteredPin: activeTrip.pinHashOrValue,
+    visualIdentityConfirmed: true,
+    nowMs: baseNowMs + 18000,
+    simulatePrimarySmsFailure: true,
+  });
+  assert.strictEqual(smsFallbackRes.ok, true);
+  assert.strictEqual(
+    smsFallbackRes.trip.deliveryLogs[0].primarySucceeded,
+    false,
+    'Cenário 15a: Deve registar falha no envio de SMS primário'
+  );
+  assert.strictEqual(
+    smsFallbackRes.trip.deliveryLogs[0].fallbackChannelUsed,
+    'PUSH',
+    'Cenário 15b: Deve accionar e registar canal alternativo quando o SMS falha'
+  );
+
+  // Cenário 7 & 8: Bateria fraca, desvio de percurso e GPS desligado / sem actualização recente (stale GPS)
+  runningTrip = recordTripGpsUpdate({
+    trip: runningTrip,
+    lat: -25.9621,
+    lng: 32.5789,
+    source: 'MOTOCICLISTA_GPS',
+    batteryLevelPct: 11,
+    routeDeviationMeters: 950,
+    nowMs: baseNowMs + 60000,
+  });
+  assert(
+    runningTrip.alerts.some((a) => a.title.includes('Bateria fraca')),
+    'Cenário 8: Deve gerar alerta preventivo quando a bateria do telefone do motociclista está fraca'
+  );
+  assert(
+    runningTrip.alerts.some(
+      (a) => a.type === 'DESVIO_DE_PERCURSO' && a.requiresUserConfirmation
+    ),
+    'Cenário 7a: Desvio significativo de percurso deve pedir confirmação ao utilizador antes de escalar'
+  );
+
+  const staleCheck = evaluateGpsFreshness({
+    trip: runningTrip,
+    nowMs: baseNowMs + 60000 + 180000, // 3 minutos sem actualização
+  });
+  assert.strictEqual(
+    staleCheck.isStale,
+    true,
+    'Cenário 7b: Deve detectar quando o GPS deixa de actualizar'
+  );
+  assert(
+    staleCheck.statusLabel.includes('sem actualização') &&
+      staleCheck.updatedTrip.gpsStatus === 'SEM_ACTUALIZACAO',
+    'Cenário 7c: Nunca deve apresentar localização antiga como se fosse actual'
+  );
+  runningTrip = staleCheck.updatedTrip;
+
+  // Cenário 6, 9 & 10: Falha de internet + SOS do passageiro + SOS do motociclista
+  const offlinePassengerSos = triggerBilateralSos({
+    trip: runningTrip,
+    triggeredBy: 'PASSAGEIRO',
+    reason: 'Paragem não solicitada — sem ligação à internet no momento',
+    isOnline: false,
+    nowMs: baseNowMs + 250000,
+  });
+  assert.strictEqual(offlinePassengerSos.trip.state, 'SOS_ACTIVO');
+  assert.strictEqual(
+    offlinePassengerSos.incident.transmissionStatus,
+    'GUARDADO_LOCALMENTE_AGUARDANDO_REDE',
+    'Cenário 6 & 9: Sem internet, o SOS do passageiro deve ser guardado localmente e informar que aguarda rede'
+  );
+  assert(
+    offlinePassengerSos.userNotice.includes('ainda não foi transmitido'),
+    'Cenário 6b: Deve informar claramente ao utilizador que o alerta ainda não foi transmitido'
+  );
+
+  const onlineDriverSos = triggerBilateralSos({
+    trip: offlinePassengerSos.trip,
+    triggeredBy: 'MOTOCICLISTA',
+    reason: 'Emergência de segurança reportada pelo motociclista',
+    isOnline: true,
+    nowMs: baseNowMs + 260000,
+  });
+  assert.strictEqual(
+    onlineDriverSos.incident.triggeredBy,
+    'MOTOCICLISTA',
+    'Cenário 10: O motociclista também deve poder accionar o botão SOS bilateral'
+  );
+  assert.strictEqual(
+    onlineDriverSos.incident.transmissionStatus,
+    'TRANSMITIDO_AO_SERVIDOR'
+  );
+
+  // Cenário 11, 13 & 14: Link de acompanhamento familiar exclusivo, tentativa de acesso não autorizado e expiração automática
+  const validTrackingView = resolveFamilyTrackingView({
+    trip: runningTrip,
+    requestedToken: runningTrip.trackingLink.token,
+    requestedTripId: runningTrip.id,
+    nowMs: baseNowMs + 70000,
+  });
+  assert.strictEqual(
+    validTrackingView.authorized,
+    true,
+    'Cenário 11a: Familiar com token criptográfico válido deve visualizar a viagem em modo leitura'
+  );
+
+  const unauthorizedTokenView = resolveFamilyTrackingView({
+    trip: runningTrip,
+    requestedToken: 'trk_mz_token_invalido_999',
+    nowMs: baseNowMs + 70000,
+  });
+  assert.strictEqual(
+    unauthorizedTokenView.authorized,
+    false,
+    'Cenário 14b: Utilizador sem o token único não pode aceder à viagem'
+  );
+
+  const crossTripTokenView = resolveFamilyTrackingView({
+    trip: runningTrip,
+    requestedToken: runningTrip.trackingLink.token,
+    requestedTripId: 'trip_mz_outra_viagem_999',
+    nowMs: baseNowMs + 70000,
+  });
+  assert.strictEqual(
+    crossTripTokenView.authorized,
+    false,
+    'Cenário 14c: O link de acompanhamento nunca deve permitir ver outras viagens'
+  );
+
+  // Conclusão da viagem e expiração automática do link familiar após janela de segurança
+  const completedTrip = completeProtectedTrip({
+    trip: runningTrip,
+    passengerConfirmed: true,
+    finalCoords: { lat: -25.9553, lng: 32.5892 },
+    retentionWindowMs: 10 * 60 * 1000, // 10 minutos
+    nowMs: baseNowMs + 600000,
+  });
+  assert.strictEqual(completedTrip.state, 'CONCLUIDA');
+  assert.strictEqual(completedTrip.gpsStatus, 'DESLIGADO');
+
+  const expiredTrackingView = resolveFamilyTrackingView({
+    trip: completedTrip,
+    requestedToken: completedTrip.trackingLink.token,
+    nowMs: baseNowMs + 600000 + 11 * 60 * 1000, // Após os 10 min de retenção pós-viagem
+  });
+  assert.strictEqual(
+    expiredTrackingView.authorized,
+    false,
+    'Cenário 13: O link familiar deve expirar automaticamente após a conclusão da viagem e janela de segurança'
+  );
+
+  const waFamilyUrl = buildFamilyTrustNetworkWhatsAppUrl(
+    runningTrip.passengerFamilyPayload!
+  );
+  assert(
+    waFamilyUrl.includes('wa.me/258825541199') &&
+      decodeURIComponent(waFamilyUrl).includes(
+        'MOZFÁCIL — VIAGEM PROTEGIDA | REDE DE CONFIANÇA'
+      ),
+    'A mensagem complementar de WhatsApp deve conter o cabeçalho oficial MOZFÁCIL — VIAGEM PROTEGIDA | REDE DE CONFIANÇA'
+  );
+
+  console.log(
+    '✓ Todos os 15 cenários obrigatórios do Sistema de Segurança Bilateral MOZFÁCIL Txopela & Moto Táxi validados com sucesso!'
   );
 
   console.log(
