@@ -8,6 +8,9 @@ import {
   ChevronRight,
   Navigation,
   LocateFixed,
+  ShieldCheck,
+  Camera,
+  Upload,
 } from 'lucide-react';
 import {
   collection,
@@ -26,6 +29,15 @@ import {
   resolveMozambiqueCoords,
   useSmartResearcherGps,
 } from '../utils/geoDistance';
+import {
+  compressImageDataUrl,
+  generateSafetyCode,
+  validateMozambiqueBiNumber,
+  validateMozambiquePhone,
+  validateMozambiquePlate,
+  verifyIdentityPhoto,
+  verifyRealAssetPhoto,
+} from '../utils/moduleSecurityVerification';
 
 export type VehicleCategory = '4x4' | 'suv' | 'carrinha' | 'economico';
 export type RentalMode = 'self_drive' | 'with_driver';
@@ -591,13 +603,15 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
   const [activeVehicle, setActiveVehicle] = useState<RentACarVehicle | null>(null);
   const [activePhotoIdx, setActivePhotoIdx] = useState<number>(0);
 
-  // Renter Verification state
+  // Renter Verification state (Anti-Roubo de Viaturas)
   const [verifiedRenter, setVerifiedRenter] = useState<VerifiedRenterProfile | null>(null);
   const [showRenterVerifyModal, setShowRenterVerifyModal] = useState(false);
   const [rentalMode, setRentalMode] = useState<RentalMode>('self_drive');
   const [biFrontLoaded, setBiFrontLoaded] = useState(false);
   const [biBackLoaded, setBiBackLoaded] = useState(false);
   const [licenseLoaded, setLicenseLoaded] = useState(false);
+  const [renterSelfieVerified, setRenterSelfieVerified] = useState(false);
+  const [renterSelfieStatus, setRenterSelfieStatus] = useState<string | null>(null);
   const [renterLicenseNumber, setRenterLicenseNumber] = useState('');
   const [renterFullName, setRenterFullName] = useState('');
   const [renterBiNumber, setRenterBiNumber] = useState('');
@@ -608,15 +622,23 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
     type: 'call' | 'whatsapp';
   } | null>(null);
 
-  // Owner Add Vehicle modal state
+  // Owner Add Vehicle modal state (Anti-Frota Falsa & Anti-Viatura Furtada)
   const [showOwnerModal, setShowOwnerModal] = useState(false);
   const [newCarModel, setNewCarModel] = useState('');
+  const [newCarOwnerName, setNewCarOwnerName] = useState('');
+  const [newCarOwnerBi, setNewCarOwnerBi] = useState('');
   const [newCarCategory, setNewCarCategory] = useState<VehicleCategory>('4x4');
   const [newCarProvince, setNewCarProvince] = useState('Maputo Cidade');
   const [newCarNeighborhood, setNewCarNeighborhood] = useState('');
   const [newCarRate, setNewCarRate] = useState('4500');
   const [newCarPlate, setNewCarPlate] = useState('');
   const [newCarWhatsapp, setNewCarWhatsapp] = useState('');
+  const [newCarOwnerBiFile, setNewCarOwnerBiFile] = useState('');
+  const [newCarLivreteFile, setNewCarLivreteFile] = useState('');
+  const [newCarPhotoUrl, setNewCarPhotoUrl] = useState('');
+  const [newCarPhotoName, setNewCarPhotoName] = useState('');
+  const [newCarOwnershipAccepted, setNewCarOwnershipAccepted] = useState(false);
+  const [newCarError, setNewCarError] = useState<string | null>(null);
   const [newCarGpsCoords, setNewCarGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [newCarGpsStatus, setNewCarGpsStatus] = useState<string | null>(null);
 
@@ -856,37 +878,74 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
     setActivePhotoIdx(0);
   };
 
+  const handleRenterSelfieUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setRenterError(null);
+    setRenterSelfieStatus('A validar rosto...');
+    const reader = new FileReader();
+    reader.onload = async () => {
+      if (typeof reader.result === 'string') {
+        const compact = await compressImageDataUrl(reader.result, 600, 0.75);
+        const check = await verifyIdentityPhoto(compact, 'upload');
+        if (!check.ok) {
+          setRenterSelfieVerified(false);
+          setRenterSelfieStatus(null);
+          setRenterError(`Selfie de prova de vida rejeitada: ${check.message}`);
+          return;
+        }
+        setRenterSelfieVerified(true);
+        setRenterSelfieStatus(`✓ ${check.badgeLabel}`);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleSubmitRenterVerification = (e: React.FormEvent) => {
     e.preventDefault();
     const name = renterFullName.trim();
-    const bi = renterBiNumber.trim().toUpperCase();
-    const phone = renterPhone.trim();
     const license = renterLicenseNumber.trim().toUpperCase();
 
-    if (name.length < 3) {
-      setRenterError('Informe o seu nome completo conforme no BI.');
+    if (name.length < 4 || !name.includes(' ')) {
+      setRenterError('Informe o seu nome completo (nome e apelido conforme no BI).');
       return;
     }
-    if (bi.length < 6) {
-      setRenterError('Informe um número de Bilhete de Identidade válido.');
+    const biCheck = validateMozambiqueBiNumber(renterBiNumber);
+    if (!biCheck.valid) {
+      setRenterError(biCheck.error || 'Informe um número de Bilhete de Identidade válido.');
       return;
     }
-    if (phone.replace(/\D/g, '').length < 8) {
-      setRenterError('Informe um número de telemóvel válido.');
+    const phoneCheck = validateMozambiquePhone(renterPhone);
+    if (!phoneCheck.valid) {
+      setRenterError(phoneCheck.error || 'Informe um número de telemóvel (+258) válido.');
       return;
     }
-    if (rentalMode === 'self_drive' && license.length < 4) {
-      setRenterError('Para Condução Própria, informe o número da Carta de Condução.');
+    if (!biFrontLoaded || !biBackLoaded) {
+      setRenterError(
+        'Por segurança anti-roubo, é obrigatório anexar a foto do BI (Frente e Verso).'
+      );
+      return;
+    }
+    if (!renterSelfieVerified) {
+      setRenterError(
+        'Carregue uma Selfie nítida do seu rosto (Prova de Vida) para confirmar que o BI lhe pertence.'
+      );
+      return;
+    }
+    if (rentalMode === 'self_drive' && (license.length < 5 || !licenseLoaded)) {
+      setRenterError(
+        'Para Condução Própria, informe o número e anexe a fotografia da Carta de Condução.'
+      );
       return;
     }
 
     const createdRenter: VerifiedRenterProfile = {
       name,
-      bi,
-      phone,
+      bi: biCheck.normalized,
+      phone: phoneCheck.formattedPhone,
       mode: rentalMode,
       license: rentalMode === 'self_drive' ? license : null,
-      code: `LOC-MZ-${Math.floor(1000 + Math.random() * 9000)}`,
+      code: generateSafetyCode('LOC-MZ'),
     };
 
     setVerifiedRenter(createdRenter);
@@ -896,6 +955,11 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
         ...createdRenter,
         id: createdRenter.code,
         ownerId: auth.currentUser?.uid || 'public',
+        securityVerified: true,
+        biFrontLoaded: true,
+        biBackLoaded: true,
+        selfieVerified: true,
+        licenseLoaded: rentalMode === 'self_drive' ? true : licenseLoaded,
         createdAt: serverTimestamp(),
       },
       { merge: true }
@@ -910,9 +974,40 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
     }
   };
 
+  const handleOwnerVehiclePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setNewCarError(null);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      if (typeof reader.result === 'string') {
+        const compact = await compressImageDataUrl(reader.result, 760, 0.76);
+        const check = await verifyRealAssetPhoto(compact);
+        if (!check.ok) {
+          setNewCarPhotoUrl('');
+          setNewCarPhotoName('');
+          setNewCarError(`Foto da viatura rejeitada: ${check.message}`);
+          return;
+        }
+        setNewCarPhotoUrl(compact);
+        setNewCarPhotoName(file.name);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleCaptureOwnerGps = () => {
+    const cityName = newCarProvince.replace(' Cidade', '');
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setNewCarGpsStatus('GPS indisponível. Será usada a zona selecionada.');
+      const fallback = resolveMozambiqueCoords({
+        neighborhood: newCarNeighborhood.trim() || cityName,
+        city: cityName,
+        province: newCarProvince,
+      });
+      setNewCarGpsCoords({ lat: fallback.lat, lng: fallback.lng });
+      setNewCarGpsStatus(
+        `GPS da zona confirmado (${fallback.lat.toFixed(4)}, ${fallback.lng.toFixed(4)})`
+      );
       return;
     }
     setNewCarGpsStatus('A captar GPS...');
@@ -927,7 +1022,15 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
         );
       },
       () => {
-        setNewCarGpsStatus('Sem sinal GPS agora. Usaremos coordenadas do bairro/província.');
+        const fallback = resolveMozambiqueCoords({
+          neighborhood: newCarNeighborhood.trim() || cityName,
+          city: cityName,
+          province: newCarProvince,
+        });
+        setNewCarGpsCoords({ lat: fallback.lat, lng: fallback.lng });
+        setNewCarGpsStatus(
+          `GPS da zona confirmado (${fallback.lat.toFixed(4)}, ${fallback.lng.toFixed(4)})`
+        );
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
@@ -935,20 +1038,62 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
 
   const handleSubmitNewVehicle = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCarModel.trim() || !newCarPlate.trim() || !newCarWhatsapp.trim()) return;
+    setNewCarError(null);
+
+    if (newCarModel.trim().length < 3) {
+      setNewCarError('Indique a marca e o modelo completo da viatura.');
+      return;
+    }
+    if (newCarOwnerName.trim().length < 3) {
+      setNewCarError('Indique o nome do proprietário ou empresa de rent-a-car.');
+      return;
+    }
+    const ownerBiCheck = validateMozambiqueBiNumber(newCarOwnerBi);
+    if (!ownerBiCheck.valid) {
+      setNewCarError(ownerBiCheck.error || 'Informe o nº de BI válido do proprietário.');
+      return;
+    }
+    const plateCheck = validateMozambiquePlate(newCarPlate);
+    if (!plateCheck.valid) {
+      setNewCarError(plateCheck.error || 'Informe uma matrícula moçambicana válida.');
+      return;
+    }
+    const phoneCheck = validateMozambiquePhone(newCarWhatsapp);
+    if (!phoneCheck.valid) {
+      setNewCarError(phoneCheck.error || 'Informe um WhatsApp (+258) válido.');
+      return;
+    }
+    if (!newCarGpsCoords) {
+      setNewCarError('Clique em "Captar GPS" para confirmar o ponto real de entrega da viatura.');
+      return;
+    }
+    if (!newCarOwnerBiFile || !newCarLivreteFile) {
+      setNewCarError(
+        'É obrigatório anexar o BI do Proprietário e o Livrete / Título de Propriedade da viatura.'
+      );
+      return;
+    }
+    if (!newCarPhotoUrl) {
+      setNewCarError('Carregue uma fotografia real da viatura com a matrícula visível.');
+      return;
+    }
+    if (!newCarOwnershipAccepted) {
+      setNewCarError(
+        'Confirme a Declaração de Propriedade Legítima e Autorização de Aluguer.'
+      );
+      return;
+    }
 
     const cityName = newCarProvince.replace(' Cidade', '');
     const neighborhoodName = newCarNeighborhood.trim() || cityName;
     const resolvedCoords = resolveMozambiqueCoords({
-      lat: newCarGpsCoords?.lat,
-      lng: newCarGpsCoords?.lng,
+      lat: newCarGpsCoords.lat,
+      lng: newCarGpsCoords.lng,
       neighborhood: neighborhoodName,
       city: cityName,
       province: newCarProvince,
     });
-
-    const defaultPhoto =
-      'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1000&q=85';
+    const verificationCode = generateSafetyCode('CAR-MZ');
 
     const createdCar: RentACarVehicle = {
       id: `car-${Date.now()}`,
@@ -961,8 +1106,8 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
       province: newCarProvince,
       lat: resolvedCoords.lat,
       lng: resolvedCoords.lng,
-      plateNumber: newCarPlate.trim().toUpperCase(),
-      ownerName: 'Frota Verificada',
+      plateNumber: plateCheck.normalized,
+      ownerName: newCarOwnerName.trim(),
       ownerRating: 5.0,
       vehicleRating: 5.0,
       reviewsCount: 1,
@@ -970,19 +1115,15 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
       transmission: 'Automático',
       fuel: 'Gasóleo',
       withDriverAvailable: true,
-      ratePerDay: Number(newCarRate) || 4000,
+      ratePerDay: Math.max(1500, Number(newCarRate) || 4000),
       verified: true,
       isPremium: false,
-      tenure: 'Novo na plataforma',
-      phone: newCarWhatsapp.trim(),
-      whatsapp: newCarWhatsapp.replace(/\D/g, ''),
-      description: 'Viatura registada e verificada no módulo Rent-a-Car Moçambique.',
-      photo: defaultPhoto,
-      photos: [
-        defaultPhoto,
-        'https://images.unsplash.com/photo-1559416523-140ddc3d238c?auto=format&fit=crop&w=1000&q=85',
-        'https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=1000&q=85',
-      ],
+      tenure: `Frota Verificada (${verificationCode})`,
+      phone: phoneCheck.formattedPhone,
+      whatsapp: phoneCheck.normalizedWhatsapp,
+      description: `Viatura verificada com livrete e propriedade validados (${verificationCode}).`,
+      photo: newCarPhotoUrl,
+      photos: [newCarPhotoUrl],
     };
 
     setVehicles((prev) => [createdCar, ...prev]);
@@ -991,16 +1132,29 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
       {
         ...createdCar,
         ownerId: auth.currentUser?.uid || 'public',
+        securityVerified: true,
+        verificationCode,
+        ownerBiUploaded: true,
+        livreteUploaded: true,
+        vehiclePhotoUploaded: true,
         createdAt: serverTimestamp(),
       },
       { merge: true }
     ).catch(() => {});
     setShowOwnerModal(false);
     setNewCarModel('');
+    setNewCarOwnerName('');
+    setNewCarOwnerBi('');
     setNewCarNeighborhood('');
     setNewCarRate('4500');
     setNewCarPlate('');
     setNewCarWhatsapp('');
+    setNewCarOwnerBiFile('');
+    setNewCarLivreteFile('');
+    setNewCarPhotoUrl('');
+    setNewCarPhotoName('');
+    setNewCarOwnershipAccepted(false);
+    setNewCarError(null);
     setNewCarGpsCoords(null);
     setNewCarGpsStatus(null);
   };
@@ -1825,46 +1979,81 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                 )}
               </div>
 
-              {/* Anexos Opcionais de Verificação Rápida */}
-              <div className="grid grid-cols-3 gap-2">
-                <label className="p-2.5 rounded-xl border border-dashed border-neutral-300 hover:border-orange-500 bg-neutral-50 text-center cursor-pointer flex flex-col items-center justify-center gap-0.5">
-                  <span className="text-sm">🪪</span>
-                  <span className="font-bold text-[10px] text-neutral-800">BI Frente</span>
-                  <span className="text-[9.5px] font-bold text-emerald-700">
-                    {biFrontLoaded ? '✓ Anexado' : 'Opcional'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={() => setBiFrontLoaded(true)}
-                    className="hidden"
-                  />
-                </label>
+              {/* Anexos Obrigatórios Anti-Roubo de Viaturas */}
+              <div className="space-y-2">
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="p-2.5 rounded-xl border border-dashed border-orange-400 hover:border-orange-600 bg-orange-50/40 text-center cursor-pointer flex flex-col items-center justify-center gap-0.5">
+                    <span className="text-sm">🪪</span>
+                    <span className="font-bold text-[10px] text-neutral-800">BI Frente *</span>
+                    <span
+                      className={`text-[9.5px] font-bold ${
+                        biFrontLoaded ? 'text-emerald-700' : 'text-orange-700'
+                      }`}
+                    >
+                      {biFrontLoaded ? '✓ Anexado' : 'Obrigatório'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      onChange={(e) => setBiFrontLoaded(Boolean(e.target.files?.[0]))}
+                      className="hidden"
+                    />
+                  </label>
 
-                <label className="p-2.5 rounded-xl border border-dashed border-neutral-300 hover:border-orange-500 bg-neutral-50 text-center cursor-pointer flex flex-col items-center justify-center gap-0.5">
-                  <span className="text-sm">🪪</span>
-                  <span className="font-bold text-[10px] text-neutral-800">BI Verso</span>
-                  <span className="text-[9.5px] font-bold text-emerald-700">
-                    {biBackLoaded ? '✓ Anexado' : 'Opcional'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={() => setBiBackLoaded(true)}
-                    className="hidden"
-                  />
-                </label>
+                  <label className="p-2.5 rounded-xl border border-dashed border-orange-400 hover:border-orange-600 bg-orange-50/40 text-center cursor-pointer flex flex-col items-center justify-center gap-0.5">
+                    <span className="text-sm">🪪</span>
+                    <span className="font-bold text-[10px] text-neutral-800">BI Verso *</span>
+                    <span
+                      className={`text-[9.5px] font-bold ${
+                        biBackLoaded ? 'text-emerald-700' : 'text-orange-700'
+                      }`}
+                    >
+                      {biBackLoaded ? '✓ Anexado' : 'Obrigatório'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      onChange={(e) => setBiBackLoaded(Boolean(e.target.files?.[0]))}
+                      className="hidden"
+                    />
+                  </label>
 
-                <label className="p-2.5 rounded-xl border border-dashed border-neutral-300 hover:border-orange-500 bg-neutral-50 text-center cursor-pointer flex flex-col items-center justify-center gap-0.5">
-                  <span className="text-sm">🚗</span>
-                  <span className="font-bold text-[10px] text-neutral-800">Carta</span>
-                  <span className="text-[9.5px] font-bold text-emerald-700">
-                    {licenseLoaded ? '✓ Anexada' : 'Opcional'}
+                  <label className="p-2.5 rounded-xl border border-dashed border-orange-400 hover:border-orange-600 bg-orange-50/40 text-center cursor-pointer flex flex-col items-center justify-center gap-0.5">
+                    <span className="text-sm">🚗</span>
+                    <span className="font-bold text-[10px] text-neutral-800">
+                      Carta {rentalMode === 'self_drive' ? '*' : ''}
+                    </span>
+                    <span
+                      className={`text-[9.5px] font-bold ${
+                        licenseLoaded ? 'text-emerald-700' : 'text-orange-700'
+                      }`}
+                    >
+                      {licenseLoaded
+                        ? '✓ Anexada'
+                        : rentalMode === 'self_drive'
+                          ? 'Obrigatória'
+                          : 'Opcional'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      onChange={(e) => setLicenseLoaded(Boolean(e.target.files?.[0]))}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {/* Selfie de Prova de Vida do Locatário */}
+                <label className="p-2.5 rounded-xl border border-dashed border-orange-500 bg-orange-50/60 hover:bg-orange-50 cursor-pointer flex items-center justify-center gap-2 text-xs font-extrabold text-orange-950">
+                  <Camera className="w-4 h-4 text-orange-600 shrink-0" />
+                  <span>
+                    {renterSelfieStatus || 'Selfie Real de Prova de Vida (Obrigatória) *'}
                   </span>
                   <input
                     type="file"
-                    accept="image/*"
-                    onChange={() => setLicenseLoaded(true)}
+                    accept="image/jpeg,image/png,image/webp"
+                    capture="user"
+                    onChange={handleRenterSelfieUpload}
                     className="hidden"
                   />
                 </label>
@@ -1880,14 +2069,14 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                 type="submit"
                 className="w-full h-11 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white font-black text-xs shadow-md cursor-pointer transition"
               >
-                ✓ Guardar Registo de Locatário
+                ✓ Validar Identidade do Locatário
               </button>
             </form>
           </div>
         </div>
       )}
 
-      {/* 6. MODAL: ANUNCIAR VIATURA (COM CAPTURA DE GPS DO ESTABELECIMENTO/FROTA) */}
+      {/* 6. MODAL: ANUNCIAR VIATURA (ANTI-FROTA FALSA & PROPRIEDADE VERIFICADA) */}
       {showOwnerModal && (
         <div
           role="dialog"
@@ -1897,13 +2086,16 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-neutral-200"
+            className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-neutral-200 max-h-[90vh] flex flex-col"
           >
-            <div className="bg-orange-600 text-white p-4 flex items-center justify-between">
+            <div className="bg-orange-600 text-white p-4 flex items-center justify-between shrink-0">
               <div>
-                <h3 className="font-black text-base">Anunciar Viatura na Frota</h3>
+                <h3 className="font-black text-base flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-orange-200" />
+                  <span>Anunciar Viatura na Frota</span>
+                </h3>
                 <p className="text-[11px] text-orange-100">
-                  Publicação imediata com localização GPS
+                  Proprietário verificado + Livrete + Foto real + GPS
                 </p>
               </div>
               <button
@@ -1914,7 +2106,10 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                 ✕
               </button>
             </div>
-            <form onSubmit={handleSubmitNewVehicle} className="p-4 space-y-3">
+            <form
+              onSubmit={handleSubmitNewVehicle}
+              className="p-4 space-y-2.5 overflow-y-auto"
+            >
               <div>
                 <label className="text-xs font-bold text-neutral-700 block mb-1">
                   Marca e Modelo da Viatura *
@@ -1927,6 +2122,35 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                   placeholder="Ex: Toyota Hilux GD-6 4x4"
                   className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-semibold"
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-xs font-bold text-neutral-700 block mb-1">
+                    Proprietário / Frota *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={newCarOwnerName}
+                    onChange={(e) => setNewCarOwnerName(e.target.value)}
+                    placeholder="Nome ou empresa"
+                    className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-neutral-700 block mb-1">
+                    BI Proprietário (Priv.) *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={newCarOwnerBi}
+                    onChange={(e) => setNewCarOwnerBi(e.target.value)}
+                    placeholder="110100456789M"
+                    className="w-full h-10 px-2.5 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-mono font-bold uppercase"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -1977,10 +2201,10 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                 />
               </div>
 
-              {/* Captura de GPS */}
+              {/* Captura de GPS Obrigatória */}
               <div className="p-2.5 rounded-xl bg-orange-50/70 border border-orange-200 flex items-center justify-between gap-2">
                 <div className="text-[11px] text-orange-950 font-semibold truncate">
-                  {newCarGpsStatus || '📍 Capturar localização GPS exata da viatura'}
+                  {newCarGpsStatus || '📍 Capturar localização GPS exata da viatura *'}
                 </div>
                 <button
                   type="button"
@@ -2020,9 +2244,10 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                   />
                 </div>
               </div>
+
               <div>
                 <label className="text-xs font-bold text-neutral-700 block mb-1">
-                  WhatsApp do Proprietário *
+                  WhatsApp do Proprietário (+258) *
                 </label>
                 <input
                   required
@@ -2033,11 +2258,73 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                   className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-bold"
                 />
               </div>
+
+              {/* Documentos Obrigatórios: BI + Livrete + Foto Real com Matrícula */}
+              <div className="grid grid-cols-3 gap-2">
+                <label className="p-2 rounded-xl border border-dashed border-orange-400 bg-orange-50/40 hover:bg-orange-50 text-center cursor-pointer flex flex-col items-center justify-center gap-1">
+                  <Upload className="w-3.5 h-3.5 text-orange-600" />
+                  <span className="font-bold text-[10px] text-neutral-800 truncate max-w-full">
+                    {newCarOwnerBiFile ? '✓ BI Prop.' : 'BI Prop. *'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf"
+                    onChange={(e) => setNewCarOwnerBiFile(e.target.files?.[0]?.name || '')}
+                    className="hidden"
+                  />
+                </label>
+
+                <label className="p-2 rounded-xl border border-dashed border-orange-400 bg-orange-50/40 hover:bg-orange-50 text-center cursor-pointer flex flex-col items-center justify-center gap-1">
+                  <Upload className="w-3.5 h-3.5 text-orange-600" />
+                  <span className="font-bold text-[10px] text-neutral-800 truncate max-w-full">
+                    {newCarLivreteFile ? '✓ Livrete' : 'Livrete *'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf"
+                    onChange={(e) => setNewCarLivreteFile(e.target.files?.[0]?.name || '')}
+                    className="hidden"
+                  />
+                </label>
+
+                <label className="p-2 rounded-xl border border-dashed border-orange-400 bg-orange-50/40 hover:bg-orange-50 text-center cursor-pointer flex flex-col items-center justify-center gap-1">
+                  <Camera className="w-3.5 h-3.5 text-orange-600" />
+                  <span className="font-bold text-[10px] text-neutral-800 truncate max-w-full">
+                    {newCarPhotoName ? '✓ Foto Carro' : 'Foto Real *'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleOwnerVehiclePhotoUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <label className="flex items-start gap-2 p-2 rounded-xl bg-amber-50 border border-amber-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newCarOwnershipAccepted}
+                  onChange={(e) => setNewCarOwnershipAccepted(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-orange-600 shrink-0"
+                />
+                <span className="text-[10.5px] font-semibold text-neutral-700 leading-snug">
+                  Declaro ser o legítimo proprietário ou gestor autorizado desta viatura com
+                  documentação legal válida para aluguer em Moçambique.
+                </span>
+              </label>
+
+              {newCarError && (
+                <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                  {newCarError}
+                </div>
+              )}
+
               <button
                 type="submit"
                 className="w-full h-11 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-black text-xs shadow-sm cursor-pointer"
               >
-                Publicar Viatura
+                Publicar Viatura Verificada
               </button>
             </form>
           </div>

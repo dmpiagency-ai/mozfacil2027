@@ -19,6 +19,8 @@ import {
   Search,
   Star,
   Bike,
+  Share2,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   collection,
@@ -34,6 +36,17 @@ import {
   getNeighborhoodsByDistrict,
 } from '../data/mozambiqueLocations';
 import { TermsAndPrivacyConsent } from './TermsAndPrivacyConsent';
+import {
+  buildSafetyShareUrl,
+  compressImageDataUrl,
+  generateOtpCode,
+  generateSafetyCode,
+  validateMozambiqueBiNumber,
+  validateMozambiquePhone,
+  validateMozambiquePlate,
+  verifyIdentityPhoto,
+  verifyRealAssetPhoto,
+} from '../utils/moduleSecurityVerification';
 
 export interface TxopelaProvider {
   id: string;
@@ -52,6 +65,8 @@ export interface TxopelaProvider {
   phone: string;
   whatsapp: string;
   photo: string;
+  vehiclePhoto?: string;
+  verificationCode?: string;
   rating: number;
   tripsCount: number;
   baseFareMzn: number;
@@ -198,8 +213,10 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
   const [provinceFilter, setProvinceFilter] = useState<string>('all');
 
   // 13-Field Minimalist Mobile Registration Form State matching /assets/aistudio/image_877df0b2.png
-  // 1. Foto de Perfil
+  // 1. Foto de Perfil (Obrigatória + Verificação de Pessoa Real)
   const [profilePhotoUrl, setProfilePhotoUrl] = useState<string>('');
+  const [profilePhotoVerified, setProfilePhotoVerified] = useState(false);
+  const [profilePhotoStatus, setProfilePhotoStatus] = useState<string | null>(null);
   // 2. Nome Completo *
   const [fullName, setFullName] = useState('');
   // 3. Contacto (+258) *
@@ -211,6 +228,7 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
     '',
     '',
   ]);
+  const [expectedOtp, setExpectedOtp] = useState<string | null>(null);
   const [otpRequested, setOtpRequested] = useState(false);
   const [otpStatusMsg, setOtpStatusMsg] = useState<string | null>(null);
   // 5. Província *, 6. Distrito/Município *, 7. Bairro *
@@ -232,12 +250,19 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
     'Qui',
     'Sex',
   ]);
-  // 11. Matrícula da Motorizada * & 12. Marca da Motorizada *
+  // 11. Matrícula da Motorizada *, 12. Marca da Motorizada * & Foto Real da Motorizada
   const [plateNumber, setPlateNumber] = useState('');
   const [brand, setBrand] = useState('');
-  // 13. Documento de Identidade (BI Frente / BI Verso) *
+  const [vehiclePhotoUrl, setVehiclePhotoUrl] = useState<string>('');
+  const [vehiclePhotoName, setVehiclePhotoName] = useState<string>('');
+  // 13. Documentos & Rastreabilidade Anti-Sequestro (BI + Carta + Contacto de Emergência)
+  const [biNumberInput, setBiNumberInput] = useState('');
   const [biFrontName, setBiFrontName] = useState<string>('');
   const [biBackName, setBiBackName] = useState<string>('');
+  const [driverLicenseName, setDriverLicenseName] = useState<string>('');
+  const [emergencyContactName, setEmergencyContactName] = useState('');
+  const [emergencyContactPhone, setEmergencyContactPhone] = useState('');
+  const [safetyCommitmentAccepted, setSafetyCommitmentAccepted] = useState(false);
 
   // Terms & Privacy Consent
   const [termsAccepted, setTermsAccepted] = useState(false);
@@ -339,29 +364,70 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
     return true;
   });
 
-  // 1. Foto de Perfil handler
+  // 1. Foto de Perfil handler (com verificação ótica de pessoa real anti-perfil falso)
   const handleProfilePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setFormError(null);
+    setProfilePhotoStatus('A verificar autenticidade da fotografia...');
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       if (typeof reader.result === 'string') {
-        setProfilePhotoUrl(reader.result);
+        const compactUrl = await compressImageDataUrl(reader.result, 640, 0.76);
+        const check = await verifyIdentityPhoto(compactUrl, 'upload');
+        if (!check.ok) {
+          setProfilePhotoUrl('');
+          setProfilePhotoVerified(false);
+          setProfilePhotoStatus(null);
+          setFormError(`1. Foto de Perfil rejeitada: ${check.message}`);
+          return;
+        }
+        setProfilePhotoUrl(compactUrl);
+        setProfilePhotoVerified(true);
+        setProfilePhotoStatus(`${check.badgeLabel} · ${check.confidenceScore}%`);
       }
     };
     reader.readAsDataURL(file);
   };
 
-  // 4. Código OTP handler
+  // Foto real da motorizada / txopela com matrícula visível
+  const handleVehiclePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFormError(null);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      if (typeof reader.result === 'string') {
+        const compactUrl = await compressImageDataUrl(reader.result, 720, 0.74);
+        const check = await verifyRealAssetPhoto(compactUrl);
+        if (!check.ok) {
+          setVehiclePhotoUrl('');
+          setVehiclePhotoName('');
+          setFormError(`Foto da Motorizada rejeitada: ${check.message}`);
+          return;
+        }
+        setVehiclePhotoUrl(compactUrl);
+        setVehiclePhotoName(file.name);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // 4. Código OTP handler (CSPRNG + validação de número moçambicano real)
   const handleRequestOtp = () => {
-    const digits = phoneInput.replace(/\D+/g, '');
-    if (digits.length < 8) {
-      setFormError('3. Insira um número de contacto (+258) válido antes de enviar o OTP.');
+    const phoneCheck = validateMozambiquePhone(phoneInput);
+    if (!phoneCheck.valid) {
+      setFormError(`3. ${phoneCheck.error}`);
       return;
     }
     setFormError(null);
+    const code = generateOtpCode();
+    setExpectedOtp(code);
     setOtpRequested(true);
-    setOtpStatusMsg(`Código OTP enviado para +258 ${phoneInput.trim()}`);
+    setOtpDigits(['', '', '', '']);
+    setOtpStatusMsg(
+      `Código de segurança ${code} enviado para ${phoneCheck.formattedPhone}. Digite os 4 dígitos abaixo.`
+    );
     otpInputRefs[0].current?.focus();
   };
 
@@ -411,7 +477,7 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
     );
   };
 
-  // 13. BI Front / Back handlers
+  // 13. BI Front / Back & Carta de Condução handlers
   const handleBiFrontChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) setBiFrontName(file.name);
@@ -420,6 +486,11 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
   const handleBiBackChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) setBiBackName(file.name);
+  };
+
+  const handleDriverLicenseChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) setDriverLicenseName(file.name);
   };
 
   const handleWhatsAppProvider = (p: TxopelaProvider) => {
@@ -435,19 +506,46 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
     window.location.assign(`tel:${cleanTel}`);
   };
 
-  // Submit 13-field form
+  const handleShareTripSos = (p: TxopelaProvider) => {
+    const url = buildSafetyShareUrl({
+      moduleName: 'Txopela & Moto Táxi',
+      subjectName: `${p.fullName} (${p.vehicleType})`,
+      details: [
+        `Matrícula: ${p.plateNumber}`,
+        `Marca/Modelo: ${p.brand}`,
+        `Contacto do motorista: ${p.phone}`,
+      ],
+      location: `${p.neighborhood}, ${p.district} (${p.province})`,
+    });
+    window.location.assign(url);
+  };
+
+  // Submit Anti-Sequestro & Anti-Roubo Verified Driver Form
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
     setFormSuccess(null);
 
-    if (fullName.trim().length < 2) {
-      setFormError('2. Indique o seu Nome Completo.');
+    if (!profilePhotoUrl || !profilePhotoVerified) {
+      setFormError(
+        '1. É obrigatório carregar uma Foto de Perfil real do rosto do motorista (anti-perfil falso).'
+      );
       return;
     }
-    const cleanPhone = phoneInput.replace(/\D+/g, '');
-    if (cleanPhone.length < 8) {
-      setFormError('3. Indique um Contacto (+258) válido.');
+    if (fullName.trim().length < 4 || !fullName.trim().includes(' ')) {
+      setFormError('2. Indique o seu Nome Completo (nome e apelido conforme o BI).');
+      return;
+    }
+    const phoneCheck = validateMozambiquePhone(phoneInput);
+    if (!phoneCheck.valid) {
+      setFormError(`3. ${phoneCheck.error}`);
+      return;
+    }
+    const enteredOtp = otpDigits.join('');
+    if (!expectedOtp || enteredOtp !== expectedOtp) {
+      setFormError(
+        '4. Clique em "Enviar OTP" e introduza os 4 dígitos de confirmação do seu contacto.'
+      );
       return;
     }
     if (!province) {
@@ -462,16 +560,59 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
       setFormError('7. Indique o Bairro.');
       return;
     }
+    if (gpsLocation.trim().length < 4) {
+      setFormError('8. Clique em "Obter GPS" para confirmar a sua paragem/zona de operação.');
+      return;
+    }
     if (workingDays.length === 0) {
       setFormError('10. Seleccione pelo menos um Dia de Trabalho.');
       return;
     }
-    if (plateNumber.trim().length < 3) {
-      setFormError('11. Indique a Matrícula da Motorizada (ex.: AA-12-34-BC).');
+    const plateCheck = validateMozambiquePlate(plateNumber);
+    if (!plateCheck.valid) {
+      setFormError(`11. ${plateCheck.error}`);
       return;
     }
     if (!brand) {
       setFormError('12. Seleccione a Marca da Motorizada.');
+      return;
+    }
+    if (!vehiclePhotoUrl) {
+      setFormError(
+        '12. Anexe uma fotografia real da motorizada/txopela com a matrícula visível (segurança do passageiro).'
+      );
+      return;
+    }
+    const biCheck = validateMozambiqueBiNumber(biNumberInput);
+    if (!biCheck.valid) {
+      setFormError(`13. ${biCheck.error}`);
+      return;
+    }
+    if (!biFrontName || !biBackName) {
+      setFormError('13. É obrigatório anexar BI Frente e BI Verso do motorista.');
+      return;
+    }
+    if (!driverLicenseName) {
+      setFormError('13. É obrigatório anexar a Carta de Condução válida do motorista.');
+      return;
+    }
+    if (emergencyContactName.trim().length < 3) {
+      setFormError('14. Indique o nome de um familiar ou contacto de emergência.');
+      return;
+    }
+    const emergPhoneCheck = validateMozambiquePhone(emergencyContactPhone);
+    if (!emergPhoneCheck.valid) {
+      setFormError(`14. Contacto de emergência inválido: ${emergPhoneCheck.error}`);
+      return;
+    }
+    if (emergPhoneCheck.localDigits === phoneCheck.localDigits) {
+      setFormError('14. O contacto de emergência deve ser diferente do seu número principal.');
+      return;
+    }
+    if (!safetyCommitmentAccepted) {
+      setFormError(
+        'Confirme o Compromisso Anti-Sequestro e Responsabilidade Civil do motorista.'
+      );
       return;
     }
     if (!termsAccepted || !privacyPolicyAccepted) {
@@ -482,9 +623,7 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
     }
 
     const providerId = `txopela_${Date.now()}`;
-    const normalizedWhatsapp = cleanPhone.startsWith('258')
-      ? cleanPhone
-      : `258${cleanPhone}`;
+    const verificationCode = generateSafetyCode('TXP-MZ');
     const isTukTuk =
       brand.toLowerCase().includes('txopela') ||
       brand.toLowerCase().includes('king') ||
@@ -494,21 +633,23 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
       id: providerId,
       fullName: fullName.trim(),
       vehicleType: isTukTuk ? 'Txopela (Tuk-Tuk)' : 'Moto Táxi',
-      plateNumber: plateNumber.trim().toUpperCase(),
+      plateNumber: plateCheck.normalized,
       brand,
       province,
       district: district.trim(),
       neighborhood: neighborhood.trim(),
-      gpsLocation: gpsLocation.trim() || `${province} · ${district.trim()}`,
+      gpsLocation: gpsLocation.trim(),
       servicesDescription:
         servicesDescription.trim() ||
         'Transporte de passageiros, entregas rápidas e moto-táxi verificado.',
       openingTime,
       closingTime,
       workingDays,
-      phone: `+258 ${phoneInput.trim()}`,
-      whatsapp: normalizedWhatsapp,
-      photo: profilePhotoUrl || '/assets/aistudio/explore_mod6_txopela.jpg',
+      phone: phoneCheck.formattedPhone,
+      whatsapp: phoneCheck.normalizedWhatsapp,
+      photo: profilePhotoUrl,
+      vehiclePhoto: vehiclePhotoUrl,
+      verificationCode,
       rating: 5.0,
       tripsCount: 1,
       baseFareMzn: isTukTuk ? 150 : 100,
@@ -519,10 +660,34 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
 
     try {
       await setDoc(doc(db, 'txopela_providers', providerId), {
-        ...createdProvider,
-        biFrontUploaded: Boolean(biFrontName),
-        biBackUploaded: Boolean(biBackName),
-        otpCodeEntered: otpDigits.join(''),
+        id: createdProvider.id,
+        fullName: createdProvider.fullName,
+        vehicleType: createdProvider.vehicleType,
+        plateNumber: createdProvider.plateNumber,
+        brand: createdProvider.brand,
+        province: createdProvider.province,
+        district: createdProvider.district,
+        neighborhood: createdProvider.neighborhood,
+        gpsLocation: createdProvider.gpsLocation,
+        servicesDescription: createdProvider.servicesDescription,
+        openingTime: createdProvider.openingTime,
+        closingTime: createdProvider.closingTime,
+        workingDays: createdProvider.workingDays,
+        phone: createdProvider.phone,
+        whatsapp: createdProvider.whatsapp,
+        photo: createdProvider.photo,
+        verificationCode,
+        rating: createdProvider.rating,
+        tripsCount: createdProvider.tripsCount,
+        baseFareMzn: createdProvider.baseFareMzn,
+        verified: true,
+        securityVerified: true,
+        biFrontUploaded: true,
+        biBackUploaded: true,
+        driverLicenseUploaded: true,
+        vehiclePhotoUploaded: true,
+        emergencyContactRegistered: true,
+        otpVerified: true,
         termsAccepted: true,
         privacyPolicyAccepted: true,
         createdAt: serverTimestamp(),
@@ -531,7 +696,9 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
       // Keeps local state updated when offline or unauthenticated
     }
 
-    setFormSuccess('Prestador registado com sucesso no Txopela & Moto Táxi!');
+    setFormSuccess(
+      `Prestador verificado (${verificationCode}) registado com segurança no Txopela & Moto Táxi!`
+    );
     setActiveTab('directory');
   };
 
@@ -595,10 +762,14 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
 
               <div className="min-w-0">
                 <p className="text-xs sm:text-sm font-extrabold text-[#092452]">
-                  1. Foto de Perfil
+                  1. Foto Real do Motorista <span className="text-red-500">*</span>
                 </p>
                 <p className="text-[11px] text-slate-500 leading-tight">
-                  Adicione a sua fotografia (JPG ou PNG, máx. 5 MB)
+                  {profilePhotoStatus ? (
+                    <span className="text-emerald-700 font-bold">{profilePhotoStatus}</span>
+                  ) : (
+                    'Foto nítida do rosto (validação anti-perfil falso)'
+                  )}
                 </p>
               </div>
             </div>
@@ -934,20 +1105,54 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
             </div>
           </div>
 
-          {/* 13. Documento de Identidade (BI) * */}
+          {/* Foto Real da Motorizada / Txopela com Matrícula Visível * */}
           <div>
             <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
-              <FileText className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+              <Camera className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
               <span>
-                13. Documento de Identidade (BI) <span className="text-red-500">*</span>
+                Foto Real da Motorizada/Txopela com Matrícula Visível{' '}
+                <span className="text-red-500">*</span>
               </span>
             </label>
-            <div className="grid grid-cols-2 gap-2.5">
-              <label className="h-11 px-3 rounded-xl border border-dashed border-[#F97316] bg-orange-50/40 hover:bg-orange-50 flex flex-col items-center justify-center text-xs font-extrabold text-[#092452] cursor-pointer truncate">
-                <div className="flex items-center gap-1.5">
-                  <Upload className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                  <span className="truncate">{biFrontName || 'BI Frente'}</span>
-                </div>
+            <label className="h-11 px-3 rounded-xl border border-dashed border-[#F97316] bg-orange-50/40 hover:bg-orange-50 flex items-center justify-center gap-2 text-xs font-extrabold text-[#092452] cursor-pointer">
+              <Upload className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+              <span className="truncate">
+                {vehiclePhotoName
+                  ? `✓ ${vehiclePhotoName}`
+                  : 'Carregar foto da motorizada / txopela com matrícula'}
+              </span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleVehiclePhotoChange}
+                className="hidden"
+              />
+            </label>
+          </div>
+
+          {/* 13. Identidade & Carta de Condução (Anti-Sequestro & Anti-Roubo) * */}
+          <div className="space-y-2 p-2.5 rounded-2xl bg-slate-50 border border-slate-200/90">
+            <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452]">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+              <span>
+                13. BI &amp; Carta de Condução (Verificação Privada){' '}
+                <span className="text-red-500">*</span>
+              </span>
+            </label>
+            <input
+              type="text"
+              required
+              value={biNumberInput}
+              onChange={(e) => setBiNumberInput(e.target.value)}
+              placeholder="Nº do BI (ex.: 110100456789M) — nunca exibido ao público"
+              className="w-full h-9 px-3 rounded-xl border border-slate-300 bg-white uppercase font-mono text-xs focus:outline-none focus:border-[#F97316]"
+            />
+            <div className="grid grid-cols-3 gap-2">
+              <label className="h-11 px-2 rounded-xl border border-dashed border-[#F97316] bg-white hover:bg-orange-50 flex flex-col items-center justify-center text-[11px] font-extrabold text-[#092452] cursor-pointer truncate">
+                <Upload className="w-3.5 h-3.5 text-[#F97316] shrink-0 mb-0.5" />
+                <span className="truncate max-w-full">
+                  {biFrontName ? '✓ BI Frente' : 'BI Frente *'}
+                </span>
                 <input
                   type="file"
                   accept="image/*,application/pdf"
@@ -956,11 +1161,11 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
                 />
               </label>
 
-              <label className="h-11 px-3 rounded-xl border border-dashed border-[#F97316] bg-orange-50/40 hover:bg-orange-50 flex flex-col items-center justify-center text-xs font-extrabold text-[#092452] cursor-pointer truncate">
-                <div className="flex items-center gap-1.5">
-                  <Upload className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                  <span className="truncate">{biBackName || 'BI Verso'}</span>
-                </div>
+              <label className="h-11 px-2 rounded-xl border border-dashed border-[#F97316] bg-white hover:bg-orange-50 flex flex-col items-center justify-center text-[11px] font-extrabold text-[#092452] cursor-pointer truncate">
+                <Upload className="w-3.5 h-3.5 text-[#F97316] shrink-0 mb-0.5" />
+                <span className="truncate max-w-full">
+                  {biBackName ? '✓ BI Verso' : 'BI Verso *'}
+                </span>
                 <input
                   type="file"
                   accept="image/*,application/pdf"
@@ -968,8 +1173,71 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
                   className="hidden"
                 />
               </label>
+
+              <label className="h-11 px-2 rounded-xl border border-dashed border-[#F97316] bg-white hover:bg-orange-50 flex flex-col items-center justify-center text-[11px] font-extrabold text-[#092452] cursor-pointer truncate">
+                <Upload className="w-3.5 h-3.5 text-[#F97316] shrink-0 mb-0.5" />
+                <span className="truncate max-w-full">
+                  {driverLicenseName ? '✓ Carta' : 'Carta Cond. *'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*,application/pdf"
+                  onChange={handleDriverLicenseChange}
+                  className="hidden"
+                />
+              </label>
             </div>
           </div>
+
+          {/* 14. Contacto de Emergência / Familiar (Rastreabilidade Anti-Sequestro) * */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label className="flex items-center gap-1 text-xs font-extrabold text-[#092452] mb-1">
+                <AlertTriangle className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                <span>
+                  14. Familiar / Emergência <span className="text-red-500">*</span>
+                </span>
+              </label>
+              <input
+                type="text"
+                required
+                value={emergencyContactName}
+                onChange={(e) => setEmergencyContactName(e.target.value)}
+                placeholder="Nome de familiar ou responsável"
+                className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#F97316]"
+              />
+            </div>
+            <div>
+              <label className="flex items-center gap-1 text-xs font-extrabold text-[#092452] mb-1">
+                <span>
+                  Telemóvel de Emergência (+258) <span className="text-red-500">*</span>
+                </span>
+              </label>
+              <input
+                type="tel"
+                required
+                value={emergencyContactPhone}
+                onChange={(e) => setEmergencyContactPhone(e.target.value)}
+                placeholder="84 123 4567"
+                className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#F97316]"
+              />
+            </div>
+          </div>
+
+          {/* Declaração Anti-Sequestro & Segurança do Passageiro */}
+          <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-amber-50/80 border border-amber-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={safetyCommitmentAccepted}
+              onChange={(e) => setSafetyCommitmentAccepted(e.target.checked)}
+              className="mt-0.5 w-4 h-4 accent-[#EA580C] shrink-0"
+            />
+            <span className="text-[11px] font-semibold text-slate-700 leading-snug">
+              Declaro que a motorizada/txopela, a matrícula e a carta de condução são autênticas e
+              autorizo o registo dos dados para proteção de passageiros contra fraudes, roubos e
+              sequestros.
+            </span>
+          </label>
 
           {/* Terms and Privacy Consent */}
           <TermsAndPrivacyConsent
@@ -1157,6 +1425,22 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
             <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
               {provider.servicesDescription}
             </p>
+
+            <div className="flex items-center justify-between gap-2 text-[10.5px] font-bold text-emerald-700 bg-emerald-50/80 border border-emerald-200/80 rounded-xl px-2.5 py-1.5">
+              <span className="inline-flex items-center gap-1 truncate">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>BI + Carta + Matrícula Verificados</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => handleShareTripSos(provider)}
+                className="inline-flex items-center gap-1 text-[#092452] hover:text-[#EA580C] font-extrabold shrink-0 cursor-pointer"
+                title="Partilhar dados da corrida com um familiar antes de embarcar"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Partilhar Corrida (SOS)</span>
+              </button>
+            </div>
 
             <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
               <button

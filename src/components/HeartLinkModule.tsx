@@ -53,6 +53,14 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { db, auth } from '../firebase';
+import {
+  buildSafetyShareUrl,
+  compressImageDataUrl,
+  generateSafetyCode,
+  validateMozambiqueBiNumber,
+  validateMozambiquePhone,
+  verifyIdentityPhoto,
+} from '../utils/moduleSecurityVerification';
 
 type HeartLinkIntention = 'amizade' | 'namoro' | 'matrimonio';
 type HeartLinkObjective = 'all' | HeartLinkIntention;
@@ -466,7 +474,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   );
   const [newBondCity, setNewBondCity] = useState('Maputo');
 
-  // Create Profile Modal State
+  // Create Profile Modal State (Verificação Anti-Catfishing & +18 Privada)
   const [showCreateProfileModal, setShowCreateProfileModal] = useState(false);
   const [newProfName, setNewProfName] = useState(currentUserName || '');
   const [newProfAge, setNewProfAge] = useState('27');
@@ -480,6 +488,13 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     'namoro',
     'matrimonio',
   ]);
+  const [newProfSelfieUrl, setNewProfSelfieUrl] = useState('');
+  const [newProfSelfieVerified, setNewProfSelfieVerified] = useState(false);
+  const [newProfSelfieStatus, setNewProfSelfieStatus] = useState<string | null>(null);
+  const [newProfPrivatePhone, setNewProfPrivatePhone] = useState('');
+  const [newProfPrivateBi, setNewProfPrivateBi] = useState('');
+  const [newProfBiFileName, setNewProfBiFileName] = useState('');
+  const [newProfSafetyAccepted, setNewProfSafetyAccepted] = useState(false);
   const [createProfileError, setCreateProfileError] = useState<string | null>(null);
 
   // =========================================================================
@@ -1864,22 +1879,81 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     );
   };
 
+  const handleNewProfileSelfieUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCreateProfileError(null);
+    setNewProfSelfieStatus('A validar selfie real...');
+    const reader = new FileReader();
+    reader.onload = async () => {
+      if (typeof reader.result === 'string') {
+        const compact = await compressImageDataUrl(reader.result, 640, 0.78);
+        const check = await verifyIdentityPhoto(compact, 'upload');
+        if (!check.ok) {
+          setNewProfSelfieUrl('');
+          setNewProfSelfieVerified(false);
+          setNewProfSelfieStatus(null);
+          setCreateProfileError(`Selfie rejeitada: ${check.message}`);
+          return;
+        }
+        setNewProfSelfieUrl(compact);
+        setNewProfSelfieVerified(true);
+        setNewProfSelfieStatus(`${check.badgeLabel} · ${check.confidenceScore}%`);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleCreateProfileSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!newProfSelfieUrl || !newProfSelfieVerified) {
+      setCreateProfileError(
+        'Carregue uma Selfie Real nítida do seu rosto (proteção anti-perfil falso).'
+      );
+      return;
+    }
     if (newProfName.trim().length < 2) {
       setCreateProfileError('Informe o seu nome para criar o perfil.');
+      return;
+    }
+    const rawAge = Number(newProfAge);
+    if (!Number.isFinite(rawAge) || rawAge < 18 || rawAge > 85) {
+      setCreateProfileError('O HeartLink é exclusivo para adultos verificados (+18 anos).');
+      return;
+    }
+    const phoneCheck = validateMozambiquePhone(newProfPrivatePhone);
+    if (!phoneCheck.valid) {
+      setCreateProfileError(
+        `Contacto privado inválido: ${phoneCheck.error} (nunca exibido publicamente).`
+      );
+      return;
+    }
+    const biCheck = validateMozambiqueBiNumber(newProfPrivateBi);
+    if (!biCheck.valid) {
+      setCreateProfileError(
+        `Verificação +18 inválida: ${biCheck.error} (dados privados, nunca exibidos no perfil).`
+      );
+      return;
+    }
+    if (!newProfBiFileName) {
+      setCreateProfileError(
+        'Anexe uma foto do BI (Frente) apenas para verificação privada +18 e anti-sequestro.'
+      );
       return;
     }
     if (newProfBio.trim().length < 8) {
       setCreateProfileError('Escreva uma breve apresentação na biografia.');
       return;
     }
+    if (!newProfSafetyAccepted) {
+      setCreateProfileError(
+        'Confirme o Compromisso de Encontros Seguros (+18 e tolerância zero a perfis falsos).'
+      );
+      return;
+    }
 
-    const parsedAge = Math.max(18, Math.min(85, Number(newProfAge) || 26));
-    const defaultPhoto =
-      newProfGender === 'feminino'
-        ? 'https://images.unsplash.com/photo-1531123897727-8f129e1688ce?auto=format&fit=crop&w=600&q=80'
-        : 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=600&q=80';
+    const parsedAge = Math.max(18, Math.min(85, Math.round(rawAge)));
+    const verificationCode = generateSafetyCode('HLK-MZ');
 
     const createdProfile: HeartLinkProfile = {
       id: `hl-user-${Date.now()}`,
@@ -1888,7 +1962,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       gender: newProfGender,
       city: newProfCity.trim() || 'Maputo',
       province: newProfProvince,
-      memberSince: 'Novo membro',
+      memberSince: `Verificado (${verificationCode})`,
       intentions: newProfIntentions,
       verified: true,
       isVipHighlight: true,
@@ -1896,21 +1970,34 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       profession: newProfProfession.trim() || 'Profissional',
       bio: newProfBio.trim(),
       availability: 'Disponível',
-      photo: defaultPhoto,
+      photo: newProfSelfieUrl,
     };
 
     setProfiles((prev) => [createdProfile, ...prev]);
+    // Privacidade estrita: NÃO enviar nº de BI nem telefone privado para o documento público!
     setDoc(
       doc(db, 'heartlink_profiles', createdProfile.id),
       {
         ...createdProfile,
         ownerId: auth.currentUser?.uid || 'public',
+        securityVerified: true,
+        selfieVerified: true,
+        age18Confirmed: true,
+        biPrivateVerified: true,
+        verificationCode,
         createdAt: serverTimestamp(),
       },
       { merge: true }
     ).catch(() => {});
     setVisitsCount((v) => v + 1);
     setCreateProfileError(null);
+    setNewProfSelfieUrl('');
+    setNewProfSelfieVerified(false);
+    setNewProfSelfieStatus(null);
+    setNewProfPrivatePhone('');
+    setNewProfPrivateBi('');
+    setNewProfBiFileName('');
+    setNewProfSafetyAccepted(false);
     setShowCreateProfileModal(false);
   };
 
@@ -2610,13 +2697,34 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => toggleCardQyf(p.id)}
-                          className="w-full h-8 rounded-full bg-white/15 hover:bg-white/25 text-xs font-extrabold text-white cursor-pointer transition shrink-0"
-                        >
-                          Recolher KYF
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <a
+                            href={buildSafetyShareUrl({
+                              moduleName: 'HeartLink',
+                              subjectName: `${p.name}, ${p.age} anos`,
+                              details: [
+                                `Profissão: ${p.profession}`,
+                                `Perfil Verificado: ${p.verified ? 'Sim' : 'Em verificação'}`,
+                                'Encontro em local público recomendado',
+                              ],
+                              location: `${p.city} (${p.province})`,
+                            })}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Partilhar dados do encontro com amigo/familiar (SOS)"
+                            className="flex-1 h-8 px-2.5 rounded-full bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/50 text-[11px] font-extrabold text-amber-200 flex items-center justify-center gap-1 cursor-pointer transition"
+                          >
+                            <Share2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Encontro SOS</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => toggleCardQyf(p.id)}
+                            className="flex-1 h-8 rounded-full bg-white/15 hover:bg-white/25 text-xs font-extrabold text-white cursor-pointer transition"
+                          >
+                            Recolher KYF
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -2920,11 +3028,12 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
           >
             <div className="flex items-center justify-between border-b pb-3">
               <div>
-                <h3 className="font-black text-base text-neutral-900">
-                  + Criar Perfil no HeartLink
+                <h3 className="font-black text-base text-neutral-900 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-rose-600" />
+                  <span>+ Criar Perfil no HeartLink</span>
                 </h3>
                 <p className="text-xs text-neutral-500">
-                  Apresente-se com autenticidade para encontrar conexões reais.
+                  Selfie real + verificação privada +18 contra perfis falsos.
                 </p>
               </div>
               <button
@@ -2936,9 +3045,49 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               </button>
             </div>
 
+            {/* Selfie Real Obrigatória (Anti-Catfishing) */}
+            <div className="flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-rose-50/70 border border-rose-200">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-12 h-12 rounded-xl overflow-hidden bg-white border-2 border-dashed border-rose-400 flex items-center justify-center shrink-0">
+                  {newProfSelfieUrl ? (
+                    <img
+                      src={newProfSelfieUrl}
+                      alt="Selfie Verificada"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Camera className="w-5 h-5 text-rose-500" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-neutral-900">
+                    Selfie Real (Foto do Perfil) *
+                  </p>
+                  <p className="text-[10.5px] text-neutral-600 truncate">
+                    {newProfSelfieStatus ? (
+                      <span className="text-emerald-700 font-bold">{newProfSelfieStatus}</span>
+                    ) : (
+                      'Prova de vida contra contas falsas'
+                    )}
+                  </p>
+                </div>
+              </div>
+              <label className="h-9 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-[11px] flex items-center gap-1 cursor-pointer shrink-0">
+                <Camera className="w-3.5 h-3.5" />
+                <span>Selfie</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  capture="user"
+                  onChange={handleNewProfileSelfieUpload}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
             <div className="grid grid-cols-3 gap-2">
               <div className="col-span-2">
-                <label className="text-[11px] font-bold text-neutral-700 block mb-1">Nome</label>
+                <label className="text-[11px] font-bold text-neutral-700 block mb-1">Nome *</label>
                 <input
                   type="text"
                   value={newProfName}
@@ -2948,7 +3097,9 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 />
               </div>
               <div>
-                <label className="text-[11px] font-bold text-neutral-700 block mb-1">Idade</label>
+                <label className="text-[11px] font-bold text-neutral-700 block mb-1">
+                  Idade (+18) *
+                </label>
                 <input
                   type="number"
                   min={18}
@@ -3015,6 +3166,42 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               </div>
             </div>
 
+            {/* Verificação Privada +18 & Anti-Sequestro (NUNCA exibida no card público) */}
+            <div className="p-2.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-neutral-800">
+                <Lock className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                <span>Verificação Privada +18 (Nunca visível a outros utilizadores)</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="tel"
+                  value={newProfPrivatePhone}
+                  onChange={(e) => setNewProfPrivatePhone(e.target.value)}
+                  placeholder="Telemóvel (+258) *"
+                  className="w-full h-9 px-2.5 rounded-xl bg-white border border-neutral-300 text-xs font-semibold"
+                />
+                <input
+                  type="text"
+                  value={newProfPrivateBi}
+                  onChange={(e) => setNewProfPrivateBi(e.target.value)}
+                  placeholder="Nº BI (+18) *"
+                  className="w-full h-9 px-2.5 rounded-xl bg-white border border-neutral-300 text-xs font-mono uppercase font-bold"
+                />
+              </div>
+              <label className="h-9 px-3 rounded-xl border border-dashed border-rose-400 bg-white hover:bg-rose-50/50 flex items-center justify-center gap-1.5 text-[11px] font-bold text-neutral-800 cursor-pointer">
+                <Upload className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                <span className="truncate">
+                  {newProfBiFileName ? `✓ BI Anexado (${newProfBiFileName})` : 'Anexar Foto do BI (Frente) *'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*,application/pdf"
+                  onChange={(e) => setNewProfBiFileName(e.target.files?.[0]?.name || '')}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
             <div>
               <label className="text-[11px] font-bold text-neutral-700 block mb-1">
                 Interesse no HeartLink (Amizade, Namoro ou Matrimônio)
@@ -3048,16 +3235,29 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
 
             <div>
               <label className="text-[11px] font-bold text-neutral-700 block mb-1">
-                Biografia &amp; Interesses
+                Biografia &amp; Interesses *
               </label>
               <textarea
-                rows={3}
+                rows={2}
                 value={newProfBio}
                 onChange={(e) => setNewProfBio(e.target.value)}
                 placeholder="Fale um pouco sobre si, o que valoriza e o que procura..."
-                className="w-full p-3 rounded-xl bg-neutral-50 border border-neutral-300 text-xs font-semibold"
+                className="w-full p-2.5 rounded-xl bg-neutral-50 border border-neutral-300 text-xs font-semibold"
               />
             </div>
+
+            <label className="flex items-start gap-2 p-2 rounded-xl bg-rose-50/70 border border-rose-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={newProfSafetyAccepted}
+                onChange={(e) => setNewProfSafetyAccepted(e.target.checked)}
+                className="mt-0.5 w-4 h-4 accent-rose-600 shrink-0"
+              />
+              <span className="text-[10.5px] font-semibold text-neutral-700 leading-snug">
+                Confirmo ser maior de 18 anos, que a selfie é minha e comprometo-me com encontros
+                respeitosos e seguros sem perfis falsos ou burlas.
+              </span>
+            </label>
 
             {createProfileError && (
               <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">

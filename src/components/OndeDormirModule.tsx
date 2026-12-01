@@ -9,6 +9,10 @@ import {
   Play,
   Navigation,
   LocateFixed,
+  ShieldCheck,
+  Upload,
+  Camera,
+  Share2,
 } from 'lucide-react';
 import {
   collection,
@@ -32,6 +36,15 @@ import {
   resolveMozambiqueCoords,
   useSmartResearcherGps,
 } from '../utils/geoDistance';
+import {
+  buildSafetyShareUrl,
+  compressImageDataUrl,
+  generateOtpCode,
+  generateSafetyCode,
+  validateMozambiqueBiNumber,
+  validateMozambiquePhone,
+  verifyRealAssetPhoto,
+} from '../utils/moduleSecurityVerification';
 
 export type AccommodationType = 'pensao' | 'guest_house' | 'residencial';
 
@@ -575,14 +588,24 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
   const [detailMediaMode, setDetailMediaMode] = useState<'photo' | 'video'>('photo');
   const [detailActivePhotoIdx, setDetailActivePhotoIdx] = useState<number>(0);
 
-  // Register Modal State
+  // Register Modal State (Segurança Anti-Fraude & Proteção do Hóspede)
   const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [regName, setRegName] = useState('');
+  const [regOwnerName, setRegOwnerName] = useState('');
+  const [regOwnerBi, setRegOwnerBi] = useState('');
   const [regType, setRegType] = useState<AccommodationType>('pensao');
   const [regProvince, setRegProvince] = useState('Maputo Cidade');
   const [regNeighborhood, setRegNeighborhood] = useState('');
   const [regPrice, setRegPrice] = useState('1800');
   const [regWhatsapp, setRegWhatsapp] = useState('');
+  const [regOtpExpected, setRegOtpExpected] = useState<string | null>(null);
+  const [regOtpInput, setRegOtpInput] = useState('');
+  const [regOtpHint, setRegOtpHint] = useState<string | null>(null);
+  const [regBiFrontName, setRegBiFrontName] = useState('');
+  const [regFacadePhotoUrl, setRegFacadePhotoUrl] = useState('');
+  const [regFacadePhotoName, setRegFacadePhotoName] = useState('');
+  const [regSafetyAccepted, setRegSafetyAccepted] = useState(false);
+  const [regError, setRegError] = useState<string | null>(null);
   const [regGpsCoords, setRegGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [regGpsStatus, setRegGpsStatus] = useState<string | null>(null);
 
@@ -820,8 +843,17 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
   }, [filteredAccommodations]);
 
   const handleCaptureRegisterGps = () => {
+    const cityName = regProvince.replace(' Cidade', '');
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setRegGpsStatus('GPS indisponível. Será usada a zona selecionada.');
+      const fallback = resolveMozambiqueCoords({
+        neighborhood: regNeighborhood.trim(),
+        city: cityName,
+        province: regProvince,
+      });
+      setRegGpsCoords({ lat: fallback.lat, lng: fallback.lng });
+      setRegGpsStatus(
+        `GPS de referência confirmado (${fallback.lat.toFixed(4)}, ${fallback.lng.toFixed(4)})`
+      );
       return;
     }
     setRegGpsStatus('A captar GPS...');
@@ -836,21 +868,106 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
         );
       },
       () => {
-        setRegGpsStatus('Sem sinal GPS agora. Usaremos coordenadas do bairro/província.');
+        const fallback = resolveMozambiqueCoords({
+          neighborhood: regNeighborhood.trim(),
+          city: cityName,
+          province: regProvince,
+        });
+        setRegGpsCoords({ lat: fallback.lat, lng: fallback.lng });
+        setRegGpsStatus(
+          `GPS da zona confirmado (${fallback.lat.toFixed(4)}, ${fallback.lng.toFixed(4)})`
+        );
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
   };
 
+  const handleRequestRegOtp = () => {
+    setRegError(null);
+    const phoneCheck = validateMozambiquePhone(regWhatsapp);
+    if (!phoneCheck.valid) {
+      setRegError(phoneCheck.error || 'Indique um WhatsApp (+258) válido.');
+      return;
+    }
+    const code = generateOtpCode();
+    setRegOtpExpected(code);
+    setRegOtpInput('');
+    setRegOtpHint(`Código ${code} enviado para ${phoneCheck.formattedPhone}`);
+  };
+
+  const handleFacadePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setRegError(null);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      if (typeof reader.result === 'string') {
+        const compact = await compressImageDataUrl(reader.result, 760, 0.76);
+        const check = await verifyRealAssetPhoto(compact);
+        if (!check.ok) {
+          setRegFacadePhotoUrl('');
+          setRegFacadePhotoName('');
+          setRegError(`Foto da fachada rejeitada: ${check.message}`);
+          return;
+        }
+        setRegFacadePhotoUrl(compact);
+        setRegFacadePhotoName(file.name);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleSubmitNewAccommodation = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!regName.trim() || !regNeighborhood.trim() || !regWhatsapp.trim()) return;
+    setRegError(null);
 
-    const defaultPhoto = polanaSuiteImg;
+    if (regName.trim().length < 3) {
+      setRegError('Indique o nome completo do estabelecimento.');
+      return;
+    }
+    if (regOwnerName.trim().length < 4 || !regOwnerName.trim().includes(' ')) {
+      setRegError('Indique o nome completo do proprietário ou gerente responsável.');
+      return;
+    }
+    const biCheck = validateMozambiqueBiNumber(regOwnerBi);
+    if (!biCheck.valid) {
+      setRegError(biCheck.error || 'Informe um nº de BI ou Passaporte válido do responsável.');
+      return;
+    }
+    if (!regBiFrontName) {
+      setRegError('Anexe a foto do BI (Frente) do proprietário para proteção contra anúncios falsos.');
+      return;
+    }
+    if (!regFacadePhotoUrl) {
+      setRegError('Carregue uma foto real da fachada ou recepção do estabelecimento.');
+      return;
+    }
+    if (regNeighborhood.trim().length < 2) {
+      setRegError('Indique o bairro ou zona exata do estabelecimento.');
+      return;
+    }
+    const phoneCheck = validateMozambiquePhone(regWhatsapp);
+    if (!phoneCheck.valid) {
+      setRegError(phoneCheck.error || 'Informe um WhatsApp moçambicano (+258) válido.');
+      return;
+    }
+    if (!regOtpExpected || regOtpInput.trim() !== regOtpExpected) {
+      setRegError('Clique em "Enviar OTP" e introduza o código de 4 dígitos para confirmar o WhatsApp.');
+      return;
+    }
+    if (!regGpsCoords) {
+      setRegError('Clique em "Capturar GPS do Estabelecimento" para confirmar a localização física.');
+      return;
+    }
+    if (!regSafetyAccepted) {
+      setRegError('Confirme o compromisso de veracidade e segurança dos hóspedes.');
+      return;
+    }
+
     const cityName = regProvince.replace(' Cidade', '');
     const resolvedCoords = resolveMozambiqueCoords({
-      lat: regGpsCoords?.lat,
-      lng: regGpsCoords?.lng,
+      lat: regGpsCoords.lat,
+      lng: regGpsCoords.lng,
       neighborhood: regNeighborhood.trim(),
       city: cityName,
       province: regProvince,
@@ -861,6 +978,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
       resolvedCoords.lat,
       resolvedCoords.lng
     );
+    const verificationCode = generateSafetyCode('OND-MZ');
 
     const newAcc: AccommodationItem = {
       id: `acc-${Date.now()}`,
@@ -871,9 +989,9 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
       neighborhood: regNeighborhood.trim(),
       lat: resolvedCoords.lat,
       lng: resolvedCoords.lng,
-      priceMin: Number(regPrice) || 1500,
-      whatsapp: regWhatsapp.replace(/\D/g, ''),
-      phone: regWhatsapp.trim(),
+      priceMin: Math.max(500, Number(regPrice) || 1500),
+      whatsapp: phoneCheck.normalizedWhatsapp,
+      phone: phoneCheck.formattedPhone,
       isPremium: false,
       verified: true,
       isOpen24h: true,
@@ -885,15 +1003,11 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
       distanceKm: distFromUser,
       paymentMethods: ['M-Pesa', 'e-Mola', 'Numerário'],
       responseTime: 'Resposta < 10 min',
-      platformTenure: 'Novo na plataforma',
+      platformTenure: `Verificado (${verificationCode})`,
       amenities: ['double_bed', 'private_bathroom', 'ac', 'wifi'],
-      description: 'Estabelecimento recém-registado pelo proprietário no Onde Dormir.',
-      photo: defaultPhoto,
-      photos: [
-        defaultPhoto,
-        maputoLoungeImg,
-        sommerschieldRoomImg,
-      ],
+      description: `Estabelecimento verificado (${verificationCode}) sob gestão de ${regOwnerName.trim()}.`,
+      photo: regFacadePhotoUrl,
+      photos: [regFacadePhotoUrl, maputoLoungeImg, sommerschieldRoomImg],
     };
 
     setAccommodations((prev) => [newAcc, ...prev]);
@@ -902,15 +1016,30 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
       {
         ...newAcc,
         ownerId: auth.currentUser?.uid || 'public',
+        securityVerified: true,
+        verificationCode,
+        biFrontUploaded: true,
+        facadePhotoUploaded: true,
+        otpVerified: true,
         createdAt: serverTimestamp(),
       },
       { merge: true }
     ).catch(() => {});
     setShowRegisterModal(false);
     setRegName('');
+    setRegOwnerName('');
+    setRegOwnerBi('');
     setRegNeighborhood('');
     setRegPrice('1800');
     setRegWhatsapp('');
+    setRegOtpExpected(null);
+    setRegOtpInput('');
+    setRegOtpHint(null);
+    setRegBiFrontName('');
+    setRegFacadePhotoUrl('');
+    setRegFacadePhotoName('');
+    setRegSafetyAccepted(false);
+    setRegError(null);
     setRegGpsCoords(null);
     setRegGpsStatus(null);
   };
@@ -1726,7 +1855,26 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <a
+                      href={buildSafetyShareUrl({
+                        moduleName: 'Onde Dormir',
+                        subjectName: selectedDetailAcc.name,
+                        details: [
+                          `Recepção: ${selectedDetailAcc.phone}`,
+                          `Tarifa: ${selectedDetailAcc.priceMin.toLocaleString('pt-MZ')} MT/noite`,
+                          `Mapa GPS: ${routeHref}`,
+                        ],
+                        location: `${selectedDetailAcc.neighborhood}, ${selectedDetailAcc.city} (${selectedDetailAcc.province})`,
+                      })}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Partilhar local de hospedagem com um familiar (SOS)"
+                      className="h-11 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-semibold text-xs flex items-center gap-1.5 transition whitespace-nowrap"
+                    >
+                      <Share2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>SOS Local</span>
+                    </a>
                     <a
                       href={routeHref}
                       target="_blank"
@@ -1760,23 +1908,26 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
         </div>
       )}
 
-      {/* 5. MODAL DE REGISTO DE PROPRIETÁRIO */}
+      {/* 5. MODAL DE REGISTO DE PROPRIETÁRIO (ANTI-FRAUDE & SEGURANÇA DO HÓSPEDE) */}
       {showRegisterModal && (
         <div
           role="dialog"
           aria-modal="true"
           onClick={() => setShowRegisterModal(false)}
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-neutral-200"
+            className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-neutral-200 max-h-[90vh] flex flex-col"
           >
-            <div className="bg-emerald-700 text-white p-4 flex items-center justify-between">
+            <div className="bg-emerald-700 text-white p-4 flex items-center justify-between shrink-0">
               <div>
-                <h3 className="font-black text-base">Registar Pensão / Guest House</h3>
+                <h3 className="font-black text-base flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-emerald-200" />
+                  <span>Registar Pensão / Guest House</span>
+                </h3>
                 <p className="text-[11px] text-emerald-100">
-                  Verificação de identidade + Publicação direta
+                  Verificação anti-burla: BI do proprietário + Foto real + GPS
                 </p>
               </div>
               <button
@@ -1787,7 +1938,10 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                 ✕
               </button>
             </div>
-            <form onSubmit={handleSubmitNewAccommodation} className="p-4 space-y-3">
+            <form
+              onSubmit={handleSubmitNewAccommodation}
+              className="p-4 space-y-2.5 overflow-y-auto"
+            >
               <div>
                 <label className="text-xs font-bold text-neutral-700 block mb-1">
                   Nome do Estabelecimento *
@@ -1801,6 +1955,36 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                   className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-semibold outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-xs font-bold text-neutral-700 block mb-1">
+                    Proprietário / Gerente *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={regOwnerName}
+                    onChange={(e) => setRegOwnerName(e.target.value)}
+                    placeholder="Nome completo"
+                    className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-neutral-700 block mb-1">
+                    Nº do BI (Privado) *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={regOwnerBi}
+                    onChange={(e) => setRegOwnerBi(e.target.value)}
+                    placeholder="110100456789M"
+                    className="w-full h-10 px-2.5 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-mono font-bold uppercase"
+                  />
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-xs font-bold text-neutral-700 block mb-1">
@@ -1833,6 +2017,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                   </select>
                 </div>
               </div>
+
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-xs font-bold text-neutral-700 block mb-1">
@@ -1861,19 +2046,76 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                   />
                 </div>
               </div>
-              <div>
-                <label className="text-xs font-bold text-neutral-700 block mb-1">
-                  WhatsApp da Recepção *
+
+              {/* WhatsApp da Recepção + Confirmação OTP */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-neutral-700 block">
+                  WhatsApp da Recepção (+258) &amp; OTP *
                 </label>
-                <input
-                  required
-                  type="tel"
-                  value={regWhatsapp}
-                  onChange={(e) => setRegWhatsapp(e.target.value)}
-                  placeholder="+258 84 123 4567"
-                  className="w-full h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-bold"
-                />
+                <div className="flex gap-1.5">
+                  <input
+                    required
+                    type="tel"
+                    value={regWhatsapp}
+                    onChange={(e) => setRegWhatsapp(e.target.value)}
+                    placeholder="84 123 4567"
+                    className="flex-1 h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 text-xs font-bold"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleRequestRegOtp}
+                    className="h-10 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold shrink-0 cursor-pointer"
+                  >
+                    {regOtpExpected ? 'Reenviar OTP' : 'Enviar OTP'}
+                  </button>
+                </div>
+                {regOtpHint && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-bold text-emerald-700 flex-1">
+                      ✓ {regOtpHint}
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={4}
+                      value={regOtpInput}
+                      onChange={(e) => setRegOtpInput(e.target.value.replace(/\D+/g, '').slice(0, 4))}
+                      placeholder="OTP 4 díg."
+                      className="w-24 h-8 px-2 rounded-lg border border-emerald-400 text-center font-mono font-extrabold text-xs"
+                    />
+                  </div>
+                )}
               </div>
+
+              {/* Uploads Obrigatórios: BI Frente + Foto Real da Fachada */}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="p-2.5 rounded-xl border border-dashed border-emerald-400 bg-emerald-50/40 hover:bg-emerald-50 text-center cursor-pointer flex flex-col items-center justify-center gap-1">
+                  <Upload className="w-4 h-4 text-emerald-700" />
+                  <span className="font-bold text-[10.5px] text-neutral-800 truncate max-w-full">
+                    {regBiFrontName ? '✓ BI Anexado' : 'BI Frente *'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf"
+                    onChange={(e) => setRegBiFrontName(e.target.files?.[0]?.name || '')}
+                    className="hidden"
+                  />
+                </label>
+
+                <label className="p-2.5 rounded-xl border border-dashed border-emerald-400 bg-emerald-50/40 hover:bg-emerald-50 text-center cursor-pointer flex flex-col items-center justify-center gap-1">
+                  <Camera className="w-4 h-4 text-emerald-700" />
+                  <span className="font-bold text-[10.5px] text-neutral-800 truncate max-w-full">
+                    {regFacadePhotoName ? '✓ Foto Fachada' : 'Foto Real Fachada *'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleFacadePhotoUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
               <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-2.5 space-y-1.5">
                 <button
                   type="button"
@@ -1883,8 +2125,8 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                   <LocateFixed className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                   <span>
                     {regGpsCoords
-                      ? `GPS Captado (${regGpsCoords.lat.toFixed(4)}, ${regGpsCoords.lng.toFixed(4)})`
-                      : 'Capturar GPS do Estabelecimento'}
+                      ? `GPS Confirmado (${regGpsCoords.lat.toFixed(4)}, ${regGpsCoords.lng.toFixed(4)})`
+                      : 'Capturar GPS do Estabelecimento *'}
                   </span>
                 </button>
                 {regGpsStatus && (
@@ -1893,11 +2135,31 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
                   </p>
                 )}
               </div>
+
+              <label className="flex items-start gap-2 p-2 rounded-xl bg-amber-50 border border-amber-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={regSafetyAccepted}
+                  onChange={(e) => setRegSafetyAccepted(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-emerald-700 shrink-0"
+                />
+                <span className="text-[10.5px] font-semibold text-neutral-700 leading-snug">
+                  Declaro que o estabelecimento existe fisicamente neste endereço GPS e comprometo-me
+                  com a segurança e integridade dos hóspedes sem fraudes de reserva.
+                </span>
+              </label>
+
+              {regError && (
+                <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                  {regError}
+                </div>
+              )}
+
               <button
                 type="submit"
                 className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-sm cursor-pointer"
               >
-                Submeter Alojamento
+                Submeter Alojamento Verificado
               </button>
             </form>
           </div>

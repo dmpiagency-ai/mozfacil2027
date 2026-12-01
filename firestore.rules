@@ -2505,7 +2505,7 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // 10. HEARTLINK, ONDE DORMIR & RENT-A-CAR PERSISTENT COLLECTIONS
+    // 10. HEARTLINK, ONDE DORMIR, RENT-A-CAR, MOZ MODA & TXOPELA COLLECTIONS
     // =========================================================================
     match /heartlink_profiles/{profileId} {
       allow get, list: if isValidId(profileId);
@@ -2514,8 +2514,20 @@ service cloud.firestore {
         incoming().name is string &&
         incoming().name.size() >= 2 &&
         incoming().name.size() <= 120 &&
+        incoming().age is number &&
+        incoming().age >= 18 &&
+        incoming().age <= 85 &&
         incoming().city is string &&
-        incoming().province is string;
+        incoming().city.size() <= 100 &&
+        incoming().province is string &&
+        incoming().province.size() <= 80 &&
+        incoming().securityVerified == true &&
+        incoming().selfieVerified == true &&
+        incoming().age18Confirmed == true &&
+        !('bi' in incoming()) &&
+        !('biNumber' in incoming()) &&
+        !('privatePhone' in incoming()) &&
+        !('phone' in incoming());
       allow delete: if isAdmin() && isValidId(profileId);
     }
 
@@ -2554,11 +2566,18 @@ service cloud.firestore {
       allow create, update: if isValidId(accId) &&
         incoming().id == accId &&
         incoming().name is string &&
-        incoming().name.size() >= 2 &&
+        incoming().name.size() >= 3 &&
         incoming().name.size() <= 160 &&
         incoming().province is string &&
+        incoming().province.size() <= 80 &&
         incoming().priceMin is number &&
-        incoming().priceMin >= 0;
+        incoming().priceMin >= 500 &&
+        incoming().securityVerified == true &&
+        incoming().biFrontUploaded == true &&
+        incoming().facadePhotoUploaded == true &&
+        incoming().otpVerified == true &&
+        !('ownerBi' in incoming()) &&
+        !('biNumber' in incoming());
       allow delete: if isAdmin() && isValidId(accId);
     }
 
@@ -2567,11 +2586,21 @@ service cloud.firestore {
       allow create, update: if isValidId(vehicleId) &&
         incoming().id == vehicleId &&
         incoming().model is string &&
-        incoming().model.size() >= 2 &&
+        incoming().model.size() >= 3 &&
         incoming().model.size() <= 160 &&
+        incoming().plateNumber is string &&
+        incoming().plateNumber.size() >= 5 &&
+        incoming().plateNumber.size() <= 20 &&
         incoming().province is string &&
+        incoming().province.size() <= 80 &&
         incoming().ratePerDay is number &&
-        incoming().ratePerDay >= 0;
+        incoming().ratePerDay >= 1500 &&
+        incoming().securityVerified == true &&
+        incoming().ownerBiUploaded == true &&
+        incoming().livreteUploaded == true &&
+        incoming().vehiclePhotoUploaded == true &&
+        !('ownerBi' in incoming()) &&
+        !('biNumber' in incoming());
       allow delete: if isAdmin() && isValidId(vehicleId);
     }
 
@@ -2581,9 +2610,69 @@ service cloud.firestore {
       allow create, update: if isValidId(renterId) &&
         incoming().code == renterId &&
         incoming().name is string &&
+        incoming().name.size() >= 4 &&
+        incoming().name.size() <= 140 &&
         incoming().bi is string &&
-        incoming().phone is string;
+        incoming().bi.size() >= 7 &&
+        incoming().bi.size() <= 20 &&
+        incoming().phone is string &&
+        incoming().phone.size() >= 9 &&
+        incoming().phone.size() <= 25 &&
+        incoming().securityVerified == true &&
+        incoming().biFrontLoaded == true &&
+        incoming().biBackLoaded == true &&
+        incoming().selfieVerified == true;
       allow delete: if isAdmin() && isValidId(renterId);
+    }
+
+    match /moz_moda_items/{itemId} {
+      allow get, list: if isValidId(itemId);
+      allow create, update: if isValidId(itemId) &&
+        incoming().id == itemId &&
+        incoming().title is string &&
+        incoming().title.size() >= 2 &&
+        incoming().title.size() <= 180 &&
+        incoming().boutiqueName is string &&
+        incoming().boutiqueName.size() >= 2 &&
+        incoming().boutiqueName.size() <= 140 &&
+        incoming().province is string &&
+        incoming().province.size() <= 80 &&
+        incoming().priceMzn is number &&
+        incoming().priceMzn >= 50 &&
+        incoming().securityVerified == true &&
+        incoming().biFrontUploaded == true &&
+        incoming().biBackUploaded == true &&
+        incoming().otpVerified == true &&
+        incoming().termsAccepted == true &&
+        incoming().privacyPolicyAccepted == true &&
+        !('biNumber' in incoming());
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    match /txopela_providers/{providerId} {
+      allow get, list: if isValidId(providerId);
+      allow create, update: if isValidId(providerId) &&
+        incoming().id == providerId &&
+        incoming().fullName is string &&
+        incoming().fullName.size() >= 4 &&
+        incoming().fullName.size() <= 140 &&
+        incoming().plateNumber is string &&
+        incoming().plateNumber.size() >= 5 &&
+        incoming().plateNumber.size() <= 20 &&
+        incoming().province is string &&
+        incoming().province.size() <= 80 &&
+        incoming().securityVerified == true &&
+        incoming().biFrontUploaded == true &&
+        incoming().biBackUploaded == true &&
+        incoming().driverLicenseUploaded == true &&
+        incoming().vehiclePhotoUploaded == true &&
+        incoming().emergencyContactRegistered == true &&
+        incoming().otpVerified == true &&
+        incoming().termsAccepted == true &&
+        incoming().privacyPolicyAccepted == true &&
+        !('biNumber' in incoming()) &&
+        !('emergencyContactPhone' in incoming());
+      allow delete: if isAdmin() && isValidId(providerId);
     }
   }
 }

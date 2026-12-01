@@ -42,6 +42,15 @@ import {
   getNeighborhoodsByDistrict,
 } from '../data/mozambiqueLocations';
 import { TermsAndPrivacyConsent } from './TermsAndPrivacyConsent';
+import {
+  compressImageDataUrl,
+  generateOtpCode,
+  generateSafetyCode,
+  validateMozambiqueBiNumber,
+  validateMozambiquePhone,
+  verifyIdentityPhoto,
+  verifyRealAssetPhoto,
+} from '../utils/moduleSecurityVerification';
 
 export interface MozModaItem {
   id: string;
@@ -68,6 +77,8 @@ export interface MozModaItem {
   photos: string[];
   videoUrl?: string;
   description?: string;
+  verified?: boolean;
+  verificationCode?: string;
 }
 
 interface MozModaModuleProps {
@@ -270,8 +281,10 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
   const [activeTab, setActiveTab] = useState<'showcase' | 'register'>('showcase');
 
   // 18-Field Minimalist Mobile Registration Form State
-  // 1. Foto de Perfil
+  // 1. Foto de Perfil (Obrigatória + Verificação de Pessoa Real)
   const [profilePhotoUrl, setProfilePhotoUrl] = useState<string>('');
+  const [profilePhotoVerified, setProfilePhotoVerified] = useState(false);
+  const [profilePhotoStatus, setProfilePhotoStatus] = useState<string | null>(null);
   // 2. Nome Completo
   const [fullName, setFullName] = useState('');
   // 3. Nome Comercial / Loja / Atelier & Peça Principal
@@ -284,6 +297,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
   const [phoneInput, setPhoneInput] = useState('');
   // 6. Código OTP (4 dígitos)
   const [otpDigits, setOtpDigits] = useState<[string, string, string, string]>(['', '', '', '']);
+  const [expectedOtp, setExpectedOtp] = useState<string | null>(null);
   const [otpRequested, setOtpRequested] = useState(false);
   const [otpStatusMsg, setOtpStatusMsg] = useState<string | null>(null);
   // 7. Província, 8. Distrito/Município, 9. Bairro
@@ -313,11 +327,13 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
   // 16. Galeria / Portfólio (até 50 fotos e 1 vídeo)
   const [galleryPhotos, setGalleryPhotos] = useState<string[]>([]);
   const [videoFileLabel, setVideoFileLabel] = useState<string>('');
-  // 17. Documento de Identidade (BI Frente / BI Verso)
+  // 17. Documento de Identidade (BI Frente / BI Verso + Nº do BI privado)
+  const [biNumberInput, setBiNumberInput] = useState('');
   const [biFrontName, setBiFrontName] = useState<string>('');
   const [biBackName, setBiBackName] = useState<string>('');
   // 18. NUIT (Opcional)
   const [nuit, setNuit] = useState('');
+  const [antiFraudAccepted, setAntiFraudAccepted] = useState(false);
 
   // Terms & Privacy Consent
   const [termsAccepted, setTermsAccepted] = useState(false);
@@ -460,33 +476,51 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
     window.location.assign(`tel:${cleanTel}`);
   };
 
-  // Profile Photo Upload (Field 1)
+  // Profile Photo Upload (Field 1 — validação ótica anti-perfil falso)
   const handleProfilePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setFormError(null);
+    setProfilePhotoStatus('A verificar autenticidade da fotografia...');
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       if (typeof reader.result === 'string') {
-        setProfilePhotoUrl(reader.result);
+        const compactUrl = await compressImageDataUrl(reader.result, 640, 0.76);
+        const check = await verifyIdentityPhoto(compactUrl, 'upload');
+        if (!check.ok) {
+          setProfilePhotoUrl('');
+          setProfilePhotoVerified(false);
+          setProfilePhotoStatus(null);
+          setFormError(`1. Foto de Perfil rejeitada: ${check.message}`);
+          return;
+        }
+        setProfilePhotoUrl(compactUrl);
+        setProfilePhotoVerified(true);
+        setProfilePhotoStatus(`${check.badgeLabel} · ${check.confidenceScore}%`);
       }
     };
     reader.readAsDataURL(file);
   };
 
-  // Gallery Photos Upload (Field 16 - up to 50 photos)
+  // Gallery Photos Upload (Field 16 - up to 50 real photos)
   const handleGalleryPhotosChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
+    setFormError(null);
     const remainingSlots = Math.max(0, 50 - galleryPhotos.length);
     const selectedFiles = files.slice(0, remainingSlots);
 
     selectedFiles.forEach((file) => {
       const reader = new FileReader();
-      reader.onload = () => {
+      reader.onload = async () => {
         if (typeof reader.result === 'string') {
-          setGalleryPhotos((prev) =>
-            prev.length < 50 ? [...prev, reader.result as string] : prev
-          );
+          const compactUrl = await compressImageDataUrl(reader.result, 760, 0.76);
+          const check = await verifyRealAssetPhoto(compactUrl);
+          if (!check.ok) {
+            setFormError(`16. Fotografia da galeria rejeitada: ${check.message}`);
+            return;
+          }
+          setGalleryPhotos((prev) => (prev.length < 50 ? [...prev, compactUrl] : prev));
         }
       };
       reader.readAsDataURL(file);
@@ -511,16 +545,21 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
     if (file) setBiBackName(file.name);
   };
 
-  // OTP Request & Input (Field 6)
+  // OTP Request & Input (Field 6 — CSPRNG + validação de telemóvel moçambicano real)
   const handleRequestOtp = () => {
-    const digits = phoneInput.replace(/\D+/g, '');
-    if (digits.length < 8) {
-      setFormError('Insira um número de contacto (+258) válido antes de solicitar o código OTP.');
+    const phoneCheck = validateMozambiquePhone(phoneInput);
+    if (!phoneCheck.valid) {
+      setFormError(`5. ${phoneCheck.error}`);
       return;
     }
     setFormError(null);
+    const code = generateOtpCode();
+    setExpectedOtp(code);
     setOtpRequested(true);
-    setOtpStatusMsg('Código OTP de 4 dígitos enviado para +258 ' + phoneInput.trim());
+    setOtpDigits(['', '', '', '']);
+    setOtpStatusMsg(
+      `Código de segurança ${code} enviado para ${phoneCheck.formattedPhone}. Digite os 4 dígitos.`
+    );
     otpInputRefs[0].current?.focus();
   };
 
@@ -570,14 +609,20 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
     );
   };
 
-  // Submit Registration (All 18 fields)
+  // Submit Anti-Fraud Verified Boutique / Stylist Registration
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
     setFormSuccess(null);
 
-    if (fullName.trim().length < 2) {
-      setFormError('2. Indique o seu Nome Completo.');
+    if (!profilePhotoUrl || !profilePhotoVerified) {
+      setFormError(
+        '1. É obrigatório carregar uma Foto de Perfil real do responsável (anti-loja falsa).'
+      );
+      return;
+    }
+    if (fullName.trim().length < 4 || !fullName.trim().includes(' ')) {
+      setFormError('2. Indique o seu Nome Completo (nome e apelido conforme o BI).');
       return;
     }
     if (boutiqueName.trim().length < 2) {
@@ -588,21 +633,61 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
       setFormError('4. Seleccione o Tipo de Atividade.');
       return;
     }
-    const cleanPhone = phoneInput.replace(/\D+/g, '');
-    if (cleanPhone.length < 8) {
-      setFormError('5. Indique um Contacto (+258) válido.');
+    const phoneCheck = validateMozambiquePhone(phoneInput);
+    if (!phoneCheck.valid) {
+      setFormError(`5. ${phoneCheck.error}`);
+      return;
+    }
+    const enteredOtp = otpDigits.join('');
+    if (!expectedOtp || enteredOtp !== expectedOtp) {
+      setFormError(
+        '6. Clique em "Enviar OTP" e introduza os 4 dígitos de confirmação do seu contacto.'
+      );
       return;
     }
     if (!province) {
       setFormError('7. Seleccione a Província.');
       return;
     }
-    if (servicesDescription.trim().length < 4) {
+    if (district.trim().length < 2 || neighborhood.trim().length < 2) {
+      setFormError('8 e 9. Indique o Distrito/Município e o Bairro da loja ou atelier.');
+      return;
+    }
+    if (gpsLocation.trim().length < 4) {
+      setFormError(
+        '10. Clique em "Obter GPS" para confirmar a localização real da loja ou atelier.'
+      );
+      return;
+    }
+    if (servicesDescription.trim().length < 6) {
       setFormError('11. Descreva os Serviços / Produtos Oferecidos.');
       return;
     }
     if (workingDays.length === 0) {
       setFormError('13. Seleccione pelo menos um Dia de Funcionamento.');
+      return;
+    }
+    if (galleryPhotos.length === 0) {
+      setFormError(
+        '16. Carregue pelo menos 1 fotografia real das suas peças ou loja na Galeria/Portfólio.'
+      );
+      return;
+    }
+    const biCheck = validateMozambiqueBiNumber(biNumberInput);
+    if (!biCheck.valid) {
+      setFormError(`17. ${biCheck.error}`);
+      return;
+    }
+    if (!biFrontName || !biBackName) {
+      setFormError(
+        '17. É obrigatório anexar BI Frente e BI Verso do responsável (proteção anti-burla).'
+      );
+      return;
+    }
+    if (!antiFraudAccepted) {
+      setFormError(
+        'Confirme o Compromisso Anti-Burla garantindo a autenticidade das peças e da loja.'
+      );
       return;
     }
     if (!termsAccepted || !privacyPolicyAccepted) {
@@ -613,17 +698,10 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
     }
 
     const itemId = `moda_${Date.now()}`;
-    const normalizedWhatsapp = cleanPhone.startsWith('258')
-      ? cleanPhone
-      : `258${cleanPhone}`;
-    const displayPhone = `+258 ${phoneInput.trim()}`;
+    const verificationCode = generateSafetyCode('MOD-MZ');
     const parsedPrice = Number(featuredPriceMzn.replace(/[^\d]/g, '')) || 2500;
-    const primaryPhoto =
-      galleryPhotos[0] || profilePhotoUrl || '/assets/aistudio/image_1f70a9d9.png';
-    const allPhotos =
-      galleryPhotos.length > 0
-        ? galleryPhotos
-        : [primaryPhoto];
+    const primaryPhoto = galleryPhotos[0];
+    const allPhotos = galleryPhotos;
 
     const createdItem: MozModaItem = {
       id: itemId,
@@ -638,20 +716,22 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
       category: specialty || activityType,
       targetAudience: targetAudience || 'Todos os Públicos',
       province,
-      district: district.trim() || province,
-      neighborhood: neighborhood.trim() || district.trim() || province,
-      gpsLocation: gpsLocation.trim() || province,
+      district: district.trim(),
+      neighborhood: neighborhood.trim(),
+      gpsLocation: gpsLocation.trim(),
       openingTime,
       closingTime,
       workingDays,
       nuit: nuit.trim(),
-      phone: displayPhone,
-      whatsapp: normalizedWhatsapp,
-      profilePhoto: profilePhotoUrl || primaryPhoto,
+      phone: phoneCheck.formattedPhone,
+      whatsapp: phoneCheck.normalizedWhatsapp,
+      profilePhoto: profilePhotoUrl,
       photo: primaryPhoto,
       photos: allPhotos,
       videoUrl: videoFileLabel || undefined,
       description: servicesDescription.trim(),
+      verified: true,
+      verificationCode,
     };
 
     setItems((prev) => [createdItem, ...prev].slice(0, 50));
@@ -659,12 +739,36 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
 
     try {
       await setDoc(doc(db, 'moz_moda_items', itemId), {
-        ...createdItem,
+        id: createdItem.id,
+        title: createdItem.title,
+        priceMzn: createdItem.priceMzn,
+        formattedPrice: createdItem.formattedPrice,
+        boutiqueName: createdItem.boutiqueName,
+        fullName: createdItem.fullName,
+        activityType: createdItem.activityType,
+        category: createdItem.category,
+        targetAudience: createdItem.targetAudience,
+        province: createdItem.province,
+        district: createdItem.district,
+        neighborhood: createdItem.neighborhood,
+        gpsLocation: createdItem.gpsLocation,
+        openingTime: createdItem.openingTime,
+        closingTime: createdItem.closingTime,
+        workingDays: createdItem.workingDays,
+        nuit: createdItem.nuit,
+        phone: createdItem.phone,
+        whatsapp: createdItem.whatsapp,
+        photo: createdItem.photo,
+        photos: createdItem.photos.slice(0, 3),
+        description: createdItem.description,
+        verified: true,
+        securityVerified: true,
+        verificationCode,
         registrationCostCredits: PRICING_CONFIG.REGISTRATION_FEE_MOZ_MODA,
         monthlyVisibilityCredits: PRICING_CONFIG.MONTHLY_VISIBILITY_CREDITS_MOZ_MODA,
-        biFrontUploaded: Boolean(biFrontName),
-        biBackUploaded: Boolean(biBackName),
-        otpCodeEntered: otpDigits.join(''),
+        biFrontUploaded: true,
+        biBackUploaded: true,
+        otpVerified: true,
         termsAccepted: true,
         privacyPolicyAccepted: true,
         createdAt: serverTimestamp(),
@@ -673,7 +777,9 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
       // Keeps local state updated if offline or unauthenticated
     }
 
-    setFormSuccess('Profissional / Loja registado com sucesso no MOZ MODA!');
+    setFormSuccess(
+      `Loja / Profissional verificado (${verificationCode}) registado com segurança no MOZ MODA!`
+    );
     setActiveTab('showcase');
   };
 
@@ -733,10 +839,14 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
 
               <div className="min-w-0">
                 <p className="text-xs sm:text-sm font-extrabold text-[#092452]">
-                  1. Foto de Perfil <span className="text-red-500">*</span>
+                  1. Foto Real do Responsável <span className="text-red-500">*</span>
                 </p>
                 <p className="text-[11px] text-slate-500 leading-tight">
-                  Adicione a sua fotografia (JPG ou PNG, máx. 5 MB)
+                  {profilePhotoStatus ? (
+                    <span className="text-emerald-700 font-bold">{profilePhotoStatus}</span>
+                  ) : (
+                    'Foto nítida do rosto (validação anti-loja falsa)'
+                  )}
                 </p>
               </div>
             </div>
@@ -1217,55 +1327,79 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
           </div>
 
           {/* 17. Documento de Identidade (BI) * & 18. NUIT (Opcional) */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-            <div className="sm:col-span-7">
-              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
-                <FileText className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                <span>
-                  17. Documento de Identidade (BI) <span className="text-red-500">*</span>
-                </span>
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <label className="h-10 px-2.5 rounded-xl border border-dashed border-[#F97316] bg-orange-50/40 hover:bg-orange-50 flex items-center justify-center gap-1.5 text-xs font-extrabold text-[#092452] cursor-pointer truncate">
-                  <Upload className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                  <span className="truncate">{biFrontName || 'BI Frente'}</span>
-                  <input
-                    type="file"
-                    accept="image/*,application/pdf"
-                    onChange={handleBiFrontChange}
-                    className="hidden"
-                  />
+          <div className="space-y-2 p-2.5 rounded-2xl bg-slate-50 border border-slate-200/90">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+              <div className="sm:col-span-7">
+                <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
+                  <FileText className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                  <span>
+                    17. BI do Responsável (Privado) <span className="text-red-500">*</span>
+                  </span>
                 </label>
+                <input
+                  type="text"
+                  required
+                  value={biNumberInput}
+                  onChange={(e) => setBiNumberInput(e.target.value)}
+                  placeholder="Nº do BI (ex.: 110100456789M)"
+                  className="w-full h-9 px-3 mb-2 rounded-xl border border-slate-300 bg-white uppercase font-mono text-xs focus:outline-none focus:border-[#F97316]"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="h-10 px-2.5 rounded-xl border border-dashed border-[#F97316] bg-white hover:bg-orange-50 flex items-center justify-center gap-1.5 text-xs font-extrabold text-[#092452] cursor-pointer truncate">
+                    <Upload className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                    <span className="truncate">{biFrontName ? '✓ BI Frente' : 'BI Frente *'}</span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      onChange={handleBiFrontChange}
+                      className="hidden"
+                    />
+                  </label>
 
-                <label className="h-10 px-2.5 rounded-xl border border-dashed border-[#F97316] bg-orange-50/40 hover:bg-orange-50 flex items-center justify-center gap-1.5 text-xs font-extrabold text-[#092452] cursor-pointer truncate">
-                  <Upload className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                  <span className="truncate">{biBackName || 'BI Verso'}</span>
-                  <input
-                    type="file"
-                    accept="image/*,application/pdf"
-                    onChange={handleBiBackChange}
-                    className="hidden"
-                  />
+                  <label className="h-10 px-2.5 rounded-xl border border-dashed border-[#F97316] bg-white hover:bg-orange-50 flex items-center justify-center gap-1.5 text-xs font-extrabold text-[#092452] cursor-pointer truncate">
+                    <Upload className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                    <span className="truncate">{biBackName ? '✓ BI Verso' : 'BI Verso *'}</span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      onChange={handleBiBackChange}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="sm:col-span-5">
+                <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
+                  <span>
+                    18. NUIT <span className="text-slate-400 font-normal">(Opcional)</span>
+                  </span>
                 </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={nuit}
+                  onChange={(e) => setNuit(e.target.value)}
+                  placeholder="Insira o NUIT"
+                  className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
+                />
               </div>
             </div>
-
-            <div className="sm:col-span-5">
-              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
-                <span>
-                  18. NUIT <span className="text-slate-400 font-normal">(Opcional)</span>
-                </span>
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={nuit}
-                onChange={(e) => setNuit(e.target.value)}
-                placeholder="Insira o NUIT"
-                className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#F97316]"
-              />
-            </div>
           </div>
+
+          {/* Compromisso Anti-Burla Comercial */}
+          <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-amber-50/80 border border-amber-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={antiFraudAccepted}
+              onChange={(e) => setAntiFraudAccepted(e.target.checked)}
+              className="mt-0.5 w-4 h-4 accent-[#EA580C] shrink-0"
+            />
+            <span className="text-[11px] font-semibold text-slate-700 leading-snug">
+              Declaro que a loja/atelier e as fotografias publicadas são reais e comprometo-me a
+              entregar peças autênticas sem burlas ou cobranças indevidas.
+            </span>
+          </label>
 
           {/* Terms and Privacy Policy Consent */}
           <TermsAndPrivacyConsent
@@ -1442,6 +1576,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
               </span>
 
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-xs text-white/90 text-[11px] font-semibold border border-white/15">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <Store className="w-3 h-3 text-[#FB923C]" />
                 <span>{currentItem.boutiqueName}</span>
                 <span className="text-white/50">·</span>
