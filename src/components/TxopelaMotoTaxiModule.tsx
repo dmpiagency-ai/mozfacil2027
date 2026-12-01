@@ -1623,6 +1623,7 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
           selectedProvider={selectedProtectedProvider}
           onSelectProvider={(p) => setSelectedProtectedProvider(p)}
           mode={activeTab}
+          onClose={() => setActiveTab('directory')}
         />
       ) : (
         /* Provider Cards Grid */
