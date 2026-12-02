@@ -30,6 +30,7 @@ import {
   Camera,
   RefreshCw,
   Maximize2,
+  Minimize2,
   ChevronUp,
   ChevronDown,
   Gift,
@@ -4130,31 +4131,6 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       </div>
                     )}
                     <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25 pointer-events-none" />
-
-                    {/* Ação rápida para devolver destaque ao par/mídia ou ocultar a própria imagem */}
-                    <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 bg-black/75 backdrop-blur-md border border-white/20 rounded-full px-2.5 py-1 shadow-lg max-w-[calc(100%-16px)] whitespace-nowrap">
-                      <span className="text-[10.5px] sm:text-[11px] font-black text-amber-300 truncate">
-                        Minha câmara
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setStageFocus(sharedRoomMedia ? 'media' : 'partner')}
-                        className="h-6 px-2 rounded-full bg-white/15 hover:bg-white/25 text-[10px] sm:text-[10.5px] font-bold text-white cursor-pointer transition shrink-0"
-                      >
-                        Minimizar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setStageFocus(sharedRoomMedia ? 'media' : 'partner');
-                          setLocalPipHidden(true);
-                        }}
-                        aria-label="Ocultar minha câmara"
-                        className="w-6 h-6 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer transition shrink-0"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
                   </div>
                 ) : (
                   /* PALCO PRINCIPAL PADRÃO: OUTRA PARTICIPANTE EM DESTAQUE */
@@ -4478,7 +4454,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                     onPointerUp={(e) =>
                       handlePipPointerUpOrCancel(
                         'local',
-                        () => setStageFocus('partner'),
+                        () => setStageFocus(sharedRoomMedia ? 'media' : 'partner'),
                         e
                       )
                     }
@@ -4488,7 +4464,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        setStageFocus('partner');
+                        setStageFocus(sharedRoomMedia ? 'media' : 'partner');
                       }
                     }}
                     title="Arraste para mover, puxe o canto para redimensionar ou toque para devolver destaque à participante"
@@ -4508,17 +4484,46 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   >
                     <span className="absolute top-1.5 left-1.5 z-10 w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-sm pointer-events-none" />
 
-                    {/* Botão rápido para alternar tamanho */}
-                    <button
-                      type="button"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => handleCyclePipSize('local', e)}
-                      aria-label="Redimensionar quadrado de vídeo"
-                      title="Alternar tamanho (Pequeno / Médio / Grande)"
-                      className="absolute top-1 right-1 z-20 w-5 h-5 rounded-full bg-black/75 hover:bg-amber-500 hover:text-neutral-950 text-amber-300 border border-white/30 flex items-center justify-center cursor-pointer transition shadow-sm"
-                    >
-                      <Maximize2 className="w-2.5 h-2.5 stroke-[2.5]" />
-                    </button>
+                    {/* Botões rápidos no canto do PiP: Minimizar câmara, Alternar tamanho e Ocultar câmara */}
+                    <div className="absolute top-1 right-1 z-20 flex items-center gap-1">
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setStageFocus(sharedRoomMedia ? 'media' : 'partner');
+                        }}
+                        aria-label="Minimizar minha câmara"
+                        title="Minimizar minha câmara"
+                        className="w-5 h-5 rounded-full bg-black/75 hover:bg-amber-500 hover:text-neutral-950 text-white border border-white/30 flex items-center justify-center cursor-pointer transition shadow-sm"
+                      >
+                        <Minimize2 className="w-2.5 h-2.5 stroke-[2.5]" />
+                      </button>
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => handleCyclePipSize('local', e)}
+                        aria-label="Redimensionar quadrado de vídeo"
+                        title="Alternar tamanho (Pequeno / Médio / Grande)"
+                        className="w-5 h-5 rounded-full bg-black/75 hover:bg-amber-500 hover:text-neutral-950 text-amber-300 border border-white/30 flex items-center justify-center cursor-pointer transition shadow-sm"
+                      >
+                        <Maximize2 className="w-2.5 h-2.5 stroke-[2.5]" />
+                      </button>
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setStageFocus(sharedRoomMedia ? 'media' : 'partner');
+                          setLocalPipHidden(true);
+                        }}
+                        aria-label="Ocultar minha câmara"
+                        title="Ocultar minha câmara"
+                        className="w-5 h-5 rounded-full bg-black/75 hover:bg-rose-600 text-white border border-white/30 flex items-center justify-center cursor-pointer transition shadow-sm"
+                      >
+                        <X className="w-3 h-3 stroke-[2.5]" />
+                      </button>
+                    </div>
 
                     <img
                       src={activeDatingRoomPartner.photo}
