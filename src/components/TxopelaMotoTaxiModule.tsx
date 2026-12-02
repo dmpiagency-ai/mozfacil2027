@@ -73,6 +73,9 @@ export interface TxopelaProvider {
   photo: string;
   vehiclePhoto?: string;
   verificationCode?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  emergencyContactRelation?: string;
   rating: number;
   tripsCount: number;
   baseFareMzn: number;
@@ -131,6 +134,9 @@ const INITIAL_TXOPELA_PROVIDERS: TxopelaProvider[] = [
     workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
     phone: '+258 84 620 4410',
     whatsapp: '258846204410',
+    emergencyContactName: 'Marta Bila',
+    emergencyContactPhone: '+258 84 609 7711',
+    emergencyContactRelation: 'Esposa',
     photo: '/assets/aistudio/explore_mod6_txopela.jpg',
     rating: 4.9,
     tripsCount: 318,
@@ -154,6 +160,9 @@ const INITIAL_TXOPELA_PROVIDERS: TxopelaProvider[] = [
     workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'],
     phone: '+258 84 715 8830',
     whatsapp: '258847158830',
+    emergencyContactName: 'Lúcia Macuácua',
+    emergencyContactPhone: '+258 84 715 1120',
+    emergencyContactRelation: 'Esposa',
     photo: '/assets/aistudio/explore_mod6_txopela.jpg',
     rating: 4.8,
     tripsCount: 245,
@@ -177,6 +186,9 @@ const INITIAL_TXOPELA_PROVIDERS: TxopelaProvider[] = [
     workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
     phone: '+258 84 832 1955',
     whatsapp: '258848321955',
+    emergencyContactName: 'Fátima Momade',
+    emergencyContactPhone: '+258 84 832 4401',
+    emergencyContactRelation: 'Irmã',
     photo: '/assets/aistudio/explore_mod6_txopela.jpg',
     rating: 4.9,
     tripsCount: 412,
@@ -200,6 +212,9 @@ const INITIAL_TXOPELA_PROVIDERS: TxopelaProvider[] = [
     workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
     phone: '+258 84 940 7721',
     whatsapp: '258849407721',
+    emergencyContactName: 'Amélia Chissano',
+    emergencyContactPhone: '+258 84 940 2289',
+    emergencyContactRelation: 'Mãe',
     photo: '/assets/aistudio/explore_mod6_txopela.jpg',
     rating: 4.7,
     tripsCount: 189,
@@ -344,6 +359,15 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
                 : ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'],
               phone: String(data.phone || '+258 84 620 4410'),
               whatsapp: String(data.whatsapp || '258846204410'),
+              emergencyContactName: data.emergencyContactName
+                ? String(data.emergencyContactName)
+                : undefined,
+              emergencyContactPhone: data.emergencyContactPhone
+                ? String(data.emergencyContactPhone)
+                : undefined,
+              emergencyContactRelation: data.emergencyContactRelation
+                ? String(data.emergencyContactRelation)
+                : undefined,
               photo: String(
                 data.photo || '/assets/aistudio/explore_mod6_txopela.jpg'
               ),
@@ -735,6 +759,9 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
       workingDays,
       phone: phoneCheck.formattedPhone,
       whatsapp: phoneCheck.normalizedWhatsapp,
+      emergencyContactName: emergencyContactName.trim(),
+      emergencyContactPhone: emergPhoneCheck.formattedPhone,
+      emergencyContactRelation: emergencyContactRelation.trim() || 'Familiar de Confiança',
       photo: profilePhotoUrl,
       vehiclePhoto: vehiclePhotoUrl,
       verificationCode,
@@ -763,6 +790,9 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
         workingDays: createdProvider.workingDays,
         phone: createdProvider.phone,
         whatsapp: createdProvider.whatsapp,
+        emergencyContactName: createdProvider.emergencyContactName,
+        emergencyContactPhone: createdProvider.emergencyContactPhone,
+        emergencyContactRelation: createdProvider.emergencyContactRelation,
         photo: createdProvider.photo,
         verificationCode,
         rating: createdProvider.rating,

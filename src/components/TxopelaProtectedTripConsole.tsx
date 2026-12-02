@@ -162,6 +162,15 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
   // Construir perfil de segurança do motociclista seleccionado
   const buildDriverSafetyProfile = (p: TxopelaProvider): VerifiedDriverSafetyProfile => {
     const approval = driverApprovals[p.id] || 'APROVADO';
+    const familyPhoneRaw = p.emergencyContactPhone || '+258 84 609 7711';
+    const familyPhoneCheck = validateMozambiquePhone(familyPhoneRaw);
+    const familyFormatted = familyPhoneCheck.valid
+      ? familyPhoneCheck.formattedPhone
+      : familyPhoneRaw;
+    const familyWaDigits = familyPhoneCheck.valid
+      ? familyPhoneCheck.normalizedWhatsapp
+      : familyPhoneRaw.replace(/\D+/g, '');
+
     return {
       id: p.id,
       fullName: p.fullName,
@@ -177,11 +186,11 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
       approvalStatus: approval,
       trustedContact: {
         ownerUserId: p.id,
-        name: `Familiar de ${p.fullName.split(' ')[0]}`,
-        phone: '+258 84 609 7711',
-        formattedPhone: '+258 84 609 7711',
-        whatsappDigits: '258846097711',
-        relation: 'Familiar de Confiança',
+        name: p.emergencyContactName || `Familiar de ${p.fullName.split(' ')[0]}`,
+        phone: familyFormatted,
+        formattedPhone: familyFormatted,
+        whatsappDigits: familyWaDigits || '258846097711',
+        relation: p.emergencyContactRelation || 'Familiar de Confiança',
         otpVerified: true,
         consentAccepted: true,
       },
@@ -256,11 +265,17 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
         approvalStatus: 'APROVADO',
         trustedContact: {
           ownerUserId: selectedProvider.id,
-          name: `Familiar de ${selectedProvider.fullName.split(' ')[0]}`,
-          phone: '+258 84 609 7711',
-          formattedPhone: '+258 84 609 7711',
-          whatsappDigits: '258846097711',
-          relation: 'Familiar de Confiança',
+          name:
+            selectedProvider.emergencyContactName ||
+            `Familiar de ${selectedProvider.fullName.split(' ')[0]}`,
+          phone: selectedProvider.emergencyContactPhone || '+258 84 609 7711',
+          formattedPhone:
+            selectedProvider.emergencyContactPhone || '+258 84 609 7711',
+          whatsappDigits: (
+            selectedProvider.emergencyContactPhone || '258846097711'
+          ).replace(/\D+/g, ''),
+          relation:
+            selectedProvider.emergencyContactRelation || 'Familiar de Confiança',
           otpVerified: true,
           consentAccepted: true,
         },
@@ -739,6 +754,17 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
                         <p className="text-[11px] text-slate-500">
                           {p.brand} · {p.phone} · {p.neighborhood}, {p.province}
                         </p>
+                        <p className="text-[11px] text-slate-600 mt-0.5">
+                          Pessoa de Confiança:{' '}
+                          <strong className="text-[#092452]">
+                            {p.emergencyContactName ||
+                              `Familiar de ${p.fullName.split(' ')[0]}`}
+                          </strong>{' '}
+                          ({p.emergencyContactPhone || '+258 84 609 7711'})
+                          {p.emergencyContactRelation
+                            ? ` · ${p.emergencyContactRelation}`
+                            : ''}
+                        </p>
                       </div>
 
                       <div className="flex items-center gap-2">
@@ -820,6 +846,14 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
                       <p className="text-slate-600">
                         Motociclista: <strong>{activeTrip.driver.fullName}</strong> (
                         {activeTrip.driver.formattedPhone})
+                      </p>
+                      <p className="text-slate-600">
+                        Familiar Motociclista:{' '}
+                        <strong>{activeTrip.driver.trustedContact.name}</strong> (
+                        {activeTrip.driver.trustedContact.formattedPhone})
+                        {activeTrip.driver.trustedContact.relation
+                          ? ` · ${activeTrip.driver.trustedContact.relation}`
+                          : ''}
                       </p>
                       <p className="text-slate-600">
                         Motorizada: <strong>{activeTrip.driver.plateNumber}</strong> ·{' '}
