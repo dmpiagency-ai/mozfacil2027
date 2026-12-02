@@ -42,6 +42,7 @@ import {
   Copy,
   Trash2,
   Share2,
+  Forward,
   CheckSquare,
   Square,
 } from 'lucide-react';
@@ -542,6 +543,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   const [activeRoomMessageMenuId, setActiveRoomMessageMenuId] = useState<string | null>(null);
   const [selectedRoomMessageIds, setSelectedRoomMessageIds] = useState<string[]>([]);
   const [roomMultiSelectMode, setRoomMultiSelectMode] = useState<boolean>(false);
+  const [forwardingMessage, setForwardingMessage] = useState<ChatMessage | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const chatGalleryInputRef = useRef<HTMLInputElement | null>(null);
   const [contactNotifications, setContactNotifications] = useState<ContactNotification[]>(
@@ -1401,6 +1403,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     setActiveRoomGiftBanner(null);
     setActiveRoomMessageMenuId(null);
     setRoomMultiSelectMode(false);
+    setForwardingMessage(null);
   };
 
   const resetChatSelectionState = () => {
@@ -1408,6 +1411,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     setSelectedChatMessageIds([]);
     setChatMultiSelectMode(false);
     setChatActionFeedback(null);
+    setForwardingMessage(null);
   };
 
   const openDirectChat = (profile: HeartLinkProfile) => {
@@ -2229,6 +2233,59 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     }
     setActiveMessageMenuId(null);
     setActiveRoomMessageMenuId(null);
+  };
+
+  const handleOpenForwardMessage = (msg: ChatMessage) => {
+    setForwardingMessage(msg);
+    setActiveMessageMenuId(null);
+    setActiveRoomMessageMenuId(null);
+    setChatActionFeedback(null);
+  };
+
+  const handleConfirmForwardToProfile = (targetProfile: HeartLinkProfile) => {
+    if (!forwardingMessage) return;
+    const nowTime = new Date().toLocaleTimeString('pt-MZ', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const forwardedMsg: ChatMessage = {
+      id: `msg-fwd-${Date.now()}`,
+      sender: 'me',
+      senderName: currentUserName?.trim() || 'Meu Perfil',
+      text: forwardingMessage.text,
+      time: nowTime,
+      ...(forwardingMessage.media ? { media: forwardingMessage.media } : {}),
+    };
+    const targetKey = getChatKey({ type: 'direct', profile: targetProfile });
+    setChatHistories((prev) => ({
+      ...prev,
+      [targetKey]: [...(prev[targetKey] || []), forwardedMsg],
+    }));
+    ephemeralRoomChannelRef.current?.postMessage({
+      type: 'chat_ephemeral_msg',
+      key: targetKey,
+      message: forwardedMsg,
+    });
+    setForwardingMessage(null);
+    setChatActionFeedback(`Encaminhada para ${targetProfile.name}.`);
+  };
+
+  const handleConfirmForwardToDatingRoom = () => {
+    if (!forwardingMessage || !activeDatingRoomPartner) return;
+    const forwardedMsg: ChatMessage = {
+      id: `drm-fwd-${Date.now()}`,
+      sender: 'me',
+      senderName: currentUserName?.trim() || 'Meu Perfil',
+      text: forwardingMessage.text,
+      ...(forwardingMessage.media ? { media: forwardingMessage.media } : {}),
+    };
+    setDatingRoomMessages((prev) => [...prev, forwardedMsg]);
+    ephemeralRoomChannelRef.current?.postMessage({
+      type: 'room_ephemeral_msg',
+      message: forwardedMsg,
+    });
+    setForwardingMessage(null);
+    setChatActionFeedback('Mensagem encaminhada na sala.');
   };
 
   const handleDeleteChatMessagesByIds = (messageIds: string[]) => {
@@ -4910,37 +4967,38 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         <span className="truncate">Chat · {activeDatingRoomPartner.name}</span>
                       </span>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        {datingRoomMessages.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setRoomMultiSelectMode((prev) => !prev);
-                              setSelectedRoomMessageIds([]);
-                              setActiveRoomMessageMenuId(null);
-                            }}
-                            className={`h-6.5 px-2 rounded-lg text-[10.5px] font-black flex items-center gap-1 cursor-pointer transition ${
-                              roomMultiSelectMode
-                                ? 'bg-amber-400 text-neutral-950'
-                                : 'bg-white/10 hover:bg-white/20 text-white'
-                            }`}
-                          >
-                            <CheckSquare className="w-3 h-3" />
-                            <span>{roomMultiSelectMode ? 'Cancelar' : 'Selecionar'}</span>
-                          </button>
-                        )}
-                        {roomMultiSelectMode && selectedRoomMessageIds.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteRoomMessagesByIds(selectedRoomMessageIds)}
-                            className="h-6.5 px-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[10.5px] font-black flex items-center gap-1 cursor-pointer transition"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            <span>Delete ({selectedRoomMessageIds.length})</span>
-                          </button>
+                        {roomMultiSelectMode && (
+                          <>
+                            {selectedRoomMessageIds.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteRoomMessagesByIds(selectedRoomMessageIds)}
+                                className="h-6.5 px-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[10.5px] font-black flex items-center gap-1 cursor-pointer transition"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Apagar ({selectedRoomMessageIds.length})</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRoomMultiSelectMode(false);
+                                setSelectedRoomMessageIds([]);
+                                setActiveRoomMessageMenuId(null);
+                              }}
+                              className="h-6.5 px-2 rounded-lg bg-amber-400 text-neutral-950 text-[10.5px] font-black flex items-center gap-1 cursor-pointer transition"
+                            >
+                              <span>Cancelar</span>
+                            </button>
+                          </>
                         )}
                         <button
                           type="button"
-                          onClick={() => setDatingRoomShowChat(false)}
+                          onClick={() => {
+                            setActiveRoomMessageMenuId(null);
+                            setForwardingMessage(null);
+                            setDatingRoomShowChat(false);
+                          }}
                           className="w-6.5 h-6.5 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
                           aria-label="Fechar chat"
                         >
@@ -4949,7 +5007,10 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex-1 p-2.5 overflow-y-auto space-y-2">
+                    <div
+                      onClick={() => setActiveRoomMessageMenuId(null)}
+                      className="flex-1 p-2.5 overflow-y-auto space-y-2"
+                    >
                       {datingRoomMessages.length === 0 ? (
                         <div className="h-full flex items-center justify-center text-center px-4 text-[11px] font-semibold text-white/60">
                           Escreva uma mensagem ou partilhe uma foto da galeria na sala.
@@ -4961,7 +5022,8 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                           return (
                             <div
                               key={m.id}
-                              onClick={() => {
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 if (roomMultiSelectMode) {
                                   handleToggleSelectRoomMessage(m.id);
                                 } else {
@@ -5011,7 +5073,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                                 </div>
                               </div>
 
-                              {/* Barra Compacta de Ações ao Pressionar Mensagem ou Figura: Copy | Delete | Share */}
+                              {/* Menu de ações apenas ao clicar na mensagem */}
                               {!roomMultiSelectMode && isRoomMenuOpen && (
                                 <div
                                   onClick={(e) => e.stopPropagation()}
@@ -5023,15 +5085,15 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                                     className="h-6.5 px-2 rounded-lg bg-black/40 hover:bg-black/60 text-white text-[10.5px] font-black whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition shrink-0"
                                   >
                                     <Copy className="w-3 h-3 text-amber-300 shrink-0" />
-                                    <span>Copy</span>
+                                    <span>Copiar</span>
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => handleDeleteRoomMessagesByIds([m.id])}
-                                    className="h-6.5 px-2 rounded-lg bg-black/40 hover:bg-red-950/80 text-amber-200 text-[10.5px] font-black whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition shrink-0"
+                                    onClick={() => handleOpenForwardMessage(m)}
+                                    className="h-6.5 px-2 rounded-lg bg-black/40 hover:bg-black/60 text-white text-[10.5px] font-black whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition shrink-0"
                                   >
-                                    <Trash2 className="w-3 h-3 text-rose-300 shrink-0" />
-                                    <span>Delete</span>
+                                    <Forward className="w-3 h-3 text-sky-300 shrink-0" />
+                                    <span>Encaminhar</span>
                                   </button>
                                   <button
                                     type="button"
@@ -5039,7 +5101,15 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                                     className="h-6.5 px-2 rounded-lg bg-black/40 hover:bg-black/60 text-white text-[10.5px] font-black whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition shrink-0"
                                   >
                                     <Share2 className="w-3 h-3 text-emerald-300 shrink-0" />
-                                    <span>Share</span>
+                                    <span>Partilhar</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteRoomMessagesByIds([m.id])}
+                                    className="h-6.5 px-2 rounded-lg bg-black/40 hover:bg-red-950/80 text-amber-200 text-[10.5px] font-black whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition shrink-0"
+                                  >
+                                    <Trash2 className="w-3 h-3 text-rose-300 shrink-0" />
+                                    <span>Apagar</span>
                                   </button>
                                   <button
                                     type="button"
@@ -5062,6 +5132,41 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       <div ref={datingChatEndRef} />
                     </div>
 
+                    {forwardingMessage && (
+                      <div className="px-2.5 py-2 bg-[#1e0a14] border-t border-amber-400/40 space-y-1.5 shrink-0">
+                        <div className="flex items-center justify-between gap-2 text-[10.5px] font-black text-amber-300">
+                          <span className="truncate">Encaminhar mensagem para:</span>
+                          <button
+                            type="button"
+                            onClick={() => setForwardingMessage(null)}
+                            aria-label="Cancelar encaminhamento"
+                            className="text-white/70 hover:text-white cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                          <button
+                            type="button"
+                            onClick={handleConfirmForwardToDatingRoom}
+                            className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black whitespace-nowrap cursor-pointer shrink-0"
+                          >
+                            Esta Sala
+                          </button>
+                          {profiles.slice(0, 6).map((prof) => (
+                            <button
+                              key={prof.id}
+                              type="button"
+                              onClick={() => handleConfirmForwardToProfile(prof)}
+                              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold whitespace-nowrap cursor-pointer shrink-0"
+                            >
+                              {prof.name}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     <form
                       onSubmit={handleSendDatingRoomMessage}
                       className="p-2 bg-black/60 border-t border-white/10 flex items-center gap-1.5 shrink-0"
@@ -5069,6 +5174,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          setActiveRoomMessageMenuId(null);
                           setDatingRoomShowChat(false);
                           setDatingRoomShowGallery(true);
                         }}
@@ -5080,7 +5186,11 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       <input
                         type="text"
                         value={datingRoomInput}
-                        onChange={(e) => setDatingRoomInput(e.target.value)}
+                        onFocus={() => setActiveRoomMessageMenuId(null)}
+                        onChange={(e) => {
+                          setDatingRoomInput(e.target.value);
+                          if (activeRoomMessageMenuId) setActiveRoomMessageMenuId(null);
+                        }}
                         placeholder="Escrever mensagem..."
                         className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder:text-white/50 outline-none focus:border-rose-400"
                       />
@@ -5458,70 +5568,48 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               </div>
             )}
 
-            {/* Barra de Seleção Múltipla e Remoção em Lote no Chat */}
-            {(chatMultiSelectMode || currentChatMessages.length > 0) && (
+            {/* Barra de Seleção Múltipla — visível apenas quando o modo de seleção múltipla estiver ativo */}
+            {chatMultiSelectMode && (
               <div className="px-3 py-1.5 bg-neutral-100 border-b border-neutral-200 flex items-center justify-between gap-1.5 shrink-0">
-                {chatMultiSelectMode ? (
-                  <>
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <button
-                        type="button"
-                        onClick={handleSelectAllChatMessages}
-                        className="h-7 px-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 text-[10.5px] font-black flex items-center gap-1 cursor-pointer shrink-0"
-                      >
-                        <CheckSquare className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                        <span>
-                          {selectedChatMessageIds.length === currentChatMessages.length &&
-                          currentChatMessages.length > 0
-                            ? 'Desmarcar'
-                            : 'Todas'}
-                        </span>
-                      </button>
-                      <span className="text-[10.5px] font-black text-neutral-700 tabular-nums truncate">
-                        {selectedChatMessageIds.length} sel.
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        disabled={selectedChatMessageIds.length === 0}
-                        onClick={() => handleDeleteChatMessagesByIds(selectedChatMessageIds)}
-                        className="h-7 px-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-45 text-white text-[10.5px] font-black flex items-center gap-1 cursor-pointer transition"
-                      >
-                        <Trash2 className="w-3 h-3 shrink-0" />
-                        <span>Delete ({selectedChatMessageIds.length})</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setChatMultiSelectMode(false);
-                          setSelectedChatMessageIds([]);
-                        }}
-                        className="h-7 px-2 rounded-lg bg-neutral-200 hover:bg-neutral-300 text-neutral-800 text-[10.5px] font-bold cursor-pointer"
-                      >
-                        Cancelar
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <div className="flex items-center justify-between gap-2 w-full">
-                    <span className="text-[10px] sm:text-[10.5px] font-bold text-neutral-500 truncate">
-                      Toque na mensagem: Copy, Delete ou Share
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={handleSelectAllChatMessages}
+                    className="h-7 px-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 text-[10.5px] font-black flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <CheckSquare className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                    <span>
+                      {selectedChatMessageIds.length === currentChatMessages.length &&
+                      currentChatMessages.length > 0
+                        ? 'Desmarcar'
+                        : 'Todas'}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setChatMultiSelectMode(true);
-                        setSelectedChatMessageIds([]);
-                        setActiveMessageMenuId(null);
-                      }}
-                      className="h-7 px-2 rounded-lg bg-white hover:bg-rose-50 border border-neutral-300 text-neutral-800 text-[10.5px] font-black flex items-center gap-1 cursor-pointer transition shrink-0"
-                    >
-                      <CheckSquare className="w-3 h-3 text-rose-600 shrink-0" />
-                      <span>Selecionar</span>
-                    </button>
-                  </div>
-                )}
+                  </button>
+                  <span className="text-[10.5px] font-black text-neutral-700 tabular-nums truncate">
+                    {selectedChatMessageIds.length} sel.
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    disabled={selectedChatMessageIds.length === 0}
+                    onClick={() => handleDeleteChatMessagesByIds(selectedChatMessageIds)}
+                    className="h-7 px-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-45 text-white text-[10.5px] font-black flex items-center gap-1 cursor-pointer transition"
+                  >
+                    <Trash2 className="w-3 h-3 shrink-0" />
+                    <span>Apagar ({selectedChatMessageIds.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChatMultiSelectMode(false);
+                      setSelectedChatMessageIds([]);
+                    }}
+                    className="h-7 px-2 rounded-lg bg-neutral-200 hover:bg-neutral-300 text-neutral-800 text-[10.5px] font-bold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </div>
               </div>
             )}
 
@@ -5538,7 +5626,10 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               </div>
             )}
 
-            <div className="flex-1 p-3 sm:p-4 overflow-y-auto space-y-2.5 bg-neutral-50">
+            <div
+              onClick={() => setActiveMessageMenuId(null)}
+              className="flex-1 p-3 sm:p-4 overflow-y-auto space-y-2.5 bg-neutral-50"
+            >
               {currentChatMessages.length === 0 ? (
                 <div className="h-full flex items-center justify-center text-center px-4 text-xs font-semibold text-neutral-400">
                   Envie uma mensagem ou partilhe uma imagem da galeria.
@@ -5551,7 +5642,8 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   return (
                     <div
                       key={msg.id}
-                      onClick={() => {
+                      onClick={(e) => {
+                        e.stopPropagation();
                         setChatActionFeedback(null);
                         if (chatMultiSelectMode) {
                           handleToggleSelectChatMessage(msg.id);
@@ -5598,7 +5690,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                           </button>
                         )}
 
-                        <div className="flex-1 min-w-0 space-y-1.5">
+                        <div className="flex-1 min-w-0 space-y-1">
                           {msg.sender === 'other' && msg.senderName && (
                             <span className="font-black text-rose-600 block mb-0.5">
                               {msg.senderName}
@@ -5648,15 +5740,8 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                             </div>
                           )}
                           <div className="break-words leading-relaxed">{msg.text}</div>
-                          <div className="flex items-center justify-between gap-2 pt-0.5">
-                            <span
-                              className={`text-[9.5px] font-bold ${
-                                msg.sender === 'me' ? 'text-rose-100/90' : 'text-neutral-400'
-                              }`}
-                            >
-                              {isMenuOpen ? 'Opções abertas' : 'Toque para opções'}
-                            </span>
-                            {msg.time && (
+                          {msg.time && (
+                            <div className="flex justify-end">
                               <span
                                 className={`text-[9.5px] tabular-nums ${
                                   msg.sender === 'me' ? 'text-rose-100' : 'text-neutral-400'
@@ -5664,12 +5749,12 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                               >
                                 {msg.time}
                               </span>
-                            )}
-                          </div>
+                            </div>
+                          )}
                         </div>
                       </div>
 
-                      {/* Menu de Ações ao Pressionar a Mensagem ou Figura: Copy | Delete | Share */}
+                      {/* Menu de ações apenas ao clicar na mensagem selecionada */}
                       {!chatMultiSelectMode && isMenuOpen && (
                         <div
                           onClick={(e) => e.stopPropagation()}
@@ -5687,7 +5772,33 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                             }`}
                           >
                             <Copy className="w-3 h-3 text-amber-300 shrink-0" />
-                            <span>Copy</span>
+                            <span>Copiar</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleOpenForwardMessage(msg)}
+                            className={`h-7 px-2.5 rounded-xl text-[10.5px] font-black whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition shrink-0 ${
+                              msg.sender === 'me'
+                                ? 'bg-black/25 hover:bg-black/40 text-white'
+                                : 'bg-neutral-100 hover:bg-neutral-200 text-neutral-800'
+                            }`}
+                          >
+                            <Forward className="w-3 h-3 text-sky-400 shrink-0" />
+                            <span>Encaminhar</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleShareChatMessageItem(msg)}
+                            className={`h-7 px-2.5 rounded-xl text-[10.5px] font-black whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition shrink-0 ${
+                              msg.sender === 'me'
+                                ? 'bg-black/25 hover:bg-black/40 text-white'
+                                : 'bg-neutral-100 hover:bg-neutral-200 text-neutral-800'
+                            }`}
+                          >
+                            <Share2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                            <span>Partilhar</span>
                           </button>
 
                           <button
@@ -5700,20 +5811,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                             }`}
                           >
                             <Trash2 className="w-3 h-3 shrink-0" />
-                            <span>Delete</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleShareChatMessageItem(msg)}
-                            className={`h-7 px-2.5 rounded-xl text-[10.5px] font-black whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition shrink-0 ${
-                              msg.sender === 'me'
-                                ? 'bg-black/25 hover:bg-black/40 text-white'
-                                : 'bg-neutral-100 hover:bg-neutral-200 text-neutral-800'
-                            }`}
-                          >
-                            <Share2 className="w-3 h-3 text-emerald-300 shrink-0" />
-                            <span>Share</span>
+                            <span>Apagar</span>
                           </button>
 
                           <button
@@ -5740,6 +5838,49 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               )}
               <div ref={chatEndRef} />
             </div>
+
+            {forwardingMessage && (
+              <div className="p-2.5 bg-neutral-900 text-white border-t border-neutral-800 space-y-2 shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-black text-amber-300 truncate">
+                    Encaminhar para:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setForwardingMessage(null)}
+                    aria-label="Cancelar encaminhamento"
+                    className="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  {profiles
+                    .filter(
+                      (p) =>
+                        activeChatContext.type !== 'direct' ||
+                        p.id !== activeChatContext.profile.id
+                    )
+                    .slice(0, 8)
+                    .map((prof) => (
+                      <button
+                        key={prof.id}
+                        type="button"
+                        onClick={() => handleConfirmForwardToProfile(prof)}
+                        className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-rose-600 text-white text-[11px] font-bold whitespace-nowrap flex items-center gap-1.5 cursor-pointer transition shrink-0"
+                      >
+                        <img
+                          src={prof.photo}
+                          alt={prof.name}
+                          referrerPolicy="no-referrer"
+                          className="w-4 h-4 rounded-full object-cover shrink-0"
+                        />
+                        <span>{prof.name}</span>
+                      </button>
+                    ))}
+                </div>
+              </div>
+            )}
 
             {chatShowGallery && (
               <div className="p-2.5 bg-neutral-100 border-t border-neutral-200 space-y-2 shrink-0 overflow-hidden">
@@ -5815,7 +5956,11 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
             >
               <button
                 type="button"
-                onClick={() => setChatShowGallery((v) => !v)}
+                onClick={() => {
+                  setActiveMessageMenuId(null);
+                  setForwardingMessage(null);
+                  setChatShowGallery((v) => !v);
+                }}
                 aria-label="Galeria no Chat"
                 className={`h-9 sm:h-10 px-2.5 rounded-xl text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center gap-1 shrink-0 cursor-pointer transition ${
                   chatShowGallery
@@ -5829,7 +5974,16 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               <input
                 type="text"
                 value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
+                onFocus={() => {
+                  setActiveMessageMenuId(null);
+                  setChatShowGallery(false);
+                  setForwardingMessage(null);
+                }}
+                onChange={(e) => {
+                  setChatInput(e.target.value);
+                  if (activeMessageMenuId) setActiveMessageMenuId(null);
+                  if (chatActionFeedback) setChatActionFeedback(null);
+                }}
                 placeholder="Escreva a sua mensagem..."
                 className="flex-1 min-w-0 h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl bg-neutral-100 text-xs font-semibold text-neutral-900 outline-none focus:ring-2 focus:ring-rose-500/30"
               />

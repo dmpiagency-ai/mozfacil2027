@@ -4121,6 +4121,20 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
     });
   };
 
+  const handleDeleteChatMessage = (messageId: string) => {
+    setMeeting((prev) => {
+      const nextChat = prev.chatMessages.filter((m) => m.id !== messageId);
+      syncMeetingSessionToFirestore({
+        roomCode: prev.roomCode,
+        chatMessages: nextChat,
+      }).catch(() => {});
+      return {
+        ...prev,
+        chatMessages: nextChat,
+      };
+    });
+  };
+
   // =========================================================================
   // 7. MOZFÁCIL CREDIT WALLET & CONTRACT / PDF TASK CONSUMPTION (1 Créd. = 1 MT)
   // =========================================================================
@@ -5644,6 +5658,7 @@ export const MozFacilMeetingRoom: React.FC<MozFacilMeetingRoomProps> = ({
                           onSendMessage={handleSendChatMessage}
                           onPinMessageToMinutes={handlePinMessageToMinutes}
                           onLikeMessage={handleLikeChatMessage}
+                          onDeleteMessage={handleDeleteChatMessage}
                           onTriggerSmartSummary={() => {
                             handleGenerateSmartSummary();
                             setBoardOverlay('acta');

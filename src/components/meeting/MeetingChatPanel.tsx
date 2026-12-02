@@ -11,6 +11,11 @@ import {
   Briefcase,
   CheckSquare,
   X,
+  Copy,
+  Trash2,
+  Share2,
+  Forward,
+  Tag,
 } from 'lucide-react';
 import {
   MeetingChatMessage,
@@ -26,6 +31,7 @@ interface MeetingChatPanelProps {
   onSendMessage: (text: string, category: MeetingChatCategory) => void;
   onPinMessageToMinutes: (message: MeetingChatMessage) => void;
   onLikeMessage: (messageId: string) => void;
+  onDeleteMessage?: (messageId: string) => void;
   onTriggerSmartSummary: () => void;
   onClose?: () => void;
 }
@@ -63,13 +69,18 @@ export const MeetingChatPanel: React.FC<MeetingChatPanelProps> = ({
   onSendMessage,
   onPinMessageToMinutes,
   onLikeMessage,
+  onDeleteMessage,
   onTriggerSmartSummary,
   onClose,
 }) => {
   const [inputText, setInputText] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<MeetingChatCategory>('geral');
+  const [showCategoryPicker, setShowCategoryPicker] = useState(false);
   const [activeFilter, setActiveFilter] = useState<'all' | 'proposta' | 'decisao' | 'pinned'>('all');
+  const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -88,6 +99,54 @@ export const MeetingChatPanel: React.FC<MeetingChatPanelProps> = ({
     if (!trimmed) return;
     onSendMessage(trimmed, selectedCategory);
     setInputText('');
+    setShowCategoryPicker(false);
+    setSelectedMessageId(null);
+    setActionNotice(null);
+  };
+
+  const handleCopyMessage = async (msg: MeetingChatMessage) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(msg.text);
+      }
+      setActionNotice('Mensagem copiada.');
+    } catch {
+      setActionNotice('Texto pronto para copiar.');
+    }
+    setSelectedMessageId(null);
+  };
+
+  const handleShareMessage = async (msg: MeetingChatMessage) => {
+    const shareText = `[Sala ${roomCode}] ${msg.senderName}: ${msg.text}`;
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({
+          title: `MozFácil Meeting · ${roomCode}`,
+          text: shareText,
+        });
+        setActionNotice('Mensagem partilhada.');
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareText);
+        setActionNotice('Copiada para partilhar.');
+      }
+    } catch {
+      // Utilizador cancelou partilha nativa
+    }
+    setSelectedMessageId(null);
+  };
+
+  const handleForwardMessage = (msg: MeetingChatMessage) => {
+    setInputText(`Encaminhada (${msg.senderName}): ${msg.text}`);
+    setSelectedMessageId(null);
+    setShowCategoryPicker(false);
+    setActionNotice(null);
+    inputRef.current?.focus();
+  };
+
+  const handleDelete = (messageId: string) => {
+    onDeleteMessage?.(messageId);
+    setSelectedMessageId(null);
+    setActionNotice('Mensagem apagada.');
   };
 
   return (
@@ -175,8 +234,25 @@ export const MeetingChatPanel: React.FC<MeetingChatPanelProps> = ({
         ))}
       </div>
 
+      {actionNotice && (
+        <div className="px-3 py-1 bg-[#020A1B] border-b border-white/10 text-[10.5px] font-bold text-amber-300 flex items-center justify-between gap-2 shrink-0">
+          <span>{actionNotice}</span>
+          <button
+            type="button"
+            onClick={() => setActionNotice(null)}
+            aria-label="Fechar aviso"
+            className="text-slate-400 hover:text-white cursor-pointer"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
+
       {/* 3. Messages Stream */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
+      <div
+        onClick={() => setSelectedMessageId(null)}
+        className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5"
+      >
         {filteredMessages.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-400 space-y-2">
             <MessageSquare className="w-8 h-8 text-slate-600" />
@@ -184,24 +260,31 @@ export const MeetingChatPanel: React.FC<MeetingChatPanelProps> = ({
               Nenhum comentário nesta categoria ainda.
             </p>
             <p className="text-[11px] text-slate-400 max-w-xs">
-              Envie propostas de valor (MT), dúvidas ou acordos abaixo. Qualquer comentário pode ser fixado diretamente na Acta Oficial.
+              Envie propostas de valor (MT), dúvidas ou acordos abaixo.
             </p>
           </div>
         ) : (
           filteredMessages.map((msg) => {
             const meta = CATEGORY_META[msg.category] || CATEGORY_META.geral;
             const isOwn = msg.senderName === currentUserName;
+            const isMenuOpen = selectedMessageId === msg.id;
 
             return (
               <div
                 key={msg.id}
-                className={`rounded-xl p-2.5 border transition-all space-y-1.5 ${
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActionNotice(null);
+                  setShowCategoryPicker(false);
+                  setSelectedMessageId((prev) => (prev === msg.id ? null : msg.id));
+                }}
+                className={`rounded-xl p-2.5 border transition-all space-y-1.5 cursor-pointer ${
                   msg.pinnedToMinutes
                     ? 'bg-emerald-950/30 border-emerald-500/50 shadow-sm'
                     : isOwn
                       ? 'bg-[#092352] border-orange-500/40'
                       : 'bg-[#071A3E] border-white/10'
-                }`}
+                } ${isMenuOpen ? 'ring-2 ring-orange-400/60' : ''}`}
               >
                 {/* Top Metadata Row */}
                 <div className="flex items-center justify-between gap-1.5 flex-wrap">
@@ -215,12 +298,23 @@ export const MeetingChatPanel: React.FC<MeetingChatPanelProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <span
-                      className={`px-1.5 py-0.5 rounded-md border text-[9px] font-black uppercase tracking-wider flex items-center gap-1 ${meta.badgeClass}`}
-                    >
-                      {meta.icon}
-                      <span>{meta.label}</span>
-                    </span>
+                    {msg.category !== 'geral' && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md border text-[9px] font-black uppercase tracking-wider flex items-center gap-1 ${meta.badgeClass}`}
+                      >
+                        {meta.icon}
+                        <span>{meta.label}</span>
+                      </span>
+                    )}
+                    {msg.pinnedToMinutes && (
+                      <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                    )}
+                    {msg.likes > 0 && (
+                      <span className="text-[9.5px] font-bold text-orange-300 inline-flex items-center gap-0.5">
+                        <ThumbsUp className="w-2.5 h-2.5" />
+                        {msg.likes}
+                      </span>
+                    )}
                     <span className="text-[9px] font-mono text-slate-400">{msg.timestamp}</span>
                   </div>
                 </div>
@@ -228,39 +322,88 @@ export const MeetingChatPanel: React.FC<MeetingChatPanelProps> = ({
                 {/* Comment Body */}
                 <p className="text-xs text-slate-100 leading-relaxed break-words">{msg.text}</p>
 
-                {/* Bottom Actions: Like + Pin to Acta */}
-                <div className="pt-1 flex items-center justify-between gap-2 border-t border-white/5">
-                  <button
-                    type="button"
-                    onClick={() => onLikeMessage(msg.id)}
-                    className="px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/15 text-[10px] font-bold text-slate-300 flex items-center gap-1 transition-colors cursor-pointer"
+                {/* Menu de ações exibido apenas ao clicar/selecionar esta mensagem */}
+                {isMenuOpen && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="pt-1.5 mt-1 border-t border-white/10 flex flex-wrap items-center gap-1"
                   >
-                    <ThumbsUp className="w-3 h-3 text-orange-400" />
-                    <span>Concordar ({msg.likes})</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyMessage(msg)}
+                      className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-bold text-slate-100 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3 text-amber-300" />
+                      <span>Copiar</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => onPinMessageToMinutes(msg)}
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold flex items-center gap-1 transition-all cursor-pointer ${
-                      msg.pinnedToMinutes
-                        ? 'bg-emerald-600/30 border border-emerald-400/50 text-emerald-300'
-                        : 'bg-orange-500/20 hover:bg-orange-500/30 border border-orange-400/40 text-orange-300'
-                    }`}
-                  >
-                    {msg.pinnedToMinutes ? (
-                      <>
-                        <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                        <span>Registado na Acta</span>
-                      </>
-                    ) : (
-                      <>
-                        <Pin className="w-3 h-3 text-orange-400" />
-                        <span>+ Fixar na Acta</span>
-                      </>
+                    <button
+                      type="button"
+                      onClick={() => handleForwardMessage(msg)}
+                      className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-bold text-slate-100 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <Forward className="w-3 h-3 text-sky-300" />
+                      <span>Encaminhar</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleShareMessage(msg)}
+                      className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-bold text-slate-100 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <Share2 className="w-3 h-3 text-emerald-300" />
+                      <span>Partilhar</span>
+                    </button>
+
+                    {onDeleteMessage && (
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(msg.id)}
+                        className="px-2 py-1 rounded-md bg-red-500/20 hover:bg-red-500/35 text-[10px] font-bold text-red-200 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3 text-red-300" />
+                        <span>Apagar</span>
+                      </button>
                     )}
-                  </button>
-                </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onLikeMessage(msg.id);
+                        setSelectedMessageId(null);
+                      }}
+                      className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-bold text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <ThumbsUp className="w-3 h-3 text-orange-400" />
+                      <span>Concordar ({msg.likes})</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPinMessageToMinutes(msg);
+                        setSelectedMessageId(null);
+                      }}
+                      className={`px-2 py-1 rounded-md text-[10px] font-extrabold inline-flex items-center gap-1 transition-all cursor-pointer ${
+                        msg.pinnedToMinutes
+                          ? 'bg-emerald-600/30 border border-emerald-400/50 text-emerald-300'
+                          : 'bg-orange-500/20 hover:bg-orange-500/30 border border-orange-400/40 text-orange-300'
+                      }`}
+                    >
+                      {msg.pinnedToMinutes ? (
+                        <>
+                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                          <span>Registado na Acta</span>
+                        </>
+                      ) : (
+                        <>
+                          <Pin className="w-3 h-3 text-orange-400" />
+                          <span>+ Fixar na Acta</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })
@@ -268,41 +411,68 @@ export const MeetingChatPanel: React.FC<MeetingChatPanelProps> = ({
         <div ref={scrollEndRef} />
       </div>
 
-      {/* 4. Composer Form */}
+      {/* 4. Clean Single-Row Composer Form */}
       <form
         onSubmit={handleSubmit}
         className="p-2.5 bg-[#020A1B] border-t border-white/15 space-y-2 shrink-0"
       >
-        {/* Category Selector Chips */}
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-          <span className="text-[10px] font-bold text-slate-400 mr-1 shrink-0">Tipo:</span>
-          {(['geral', 'proposta', 'duvida', 'decisao'] as MeetingChatCategory[]).map((cat) => {
-            const meta = CATEGORY_META[cat];
-            const isSelected = selectedCategory === cat;
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-2 py-0.5 rounded-lg text-[10px] font-black flex items-center gap-1 border transition-all cursor-pointer shrink-0 ${
-                  isSelected
-                    ? 'bg-[#EA580C] border-orange-300 text-white shadow-xs'
-                    : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                }`}
-              >
-                {meta.icon}
-                <span>{meta.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {showCategoryPicker && (
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+            {(['geral', 'proposta', 'duvida', 'decisao'] as MeetingChatCategory[]).map((cat) => {
+              const meta = CATEGORY_META[cat];
+              const isSelected = selectedCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory(cat);
+                    setShowCategoryPicker(false);
+                  }}
+                  className={`px-2 py-0.5 rounded-lg text-[10px] font-black flex items-center gap-1 border transition-all cursor-pointer shrink-0 ${
+                    isSelected
+                      ? 'bg-[#EA580C] border-orange-300 text-white shadow-xs'
+                      : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  {meta.icon}
+                  <span>{meta.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
-        {/* Input + Send Button */}
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedMessageId(null);
+              setShowCategoryPicker((prev) => !prev);
+            }}
+            title={`Categoria: ${CATEGORY_META[selectedCategory].label}`}
+            aria-label="Escolher categoria da mensagem"
+            className={`h-9 w-9 rounded-xl border flex items-center justify-center shrink-0 transition-all cursor-pointer ${
+              showCategoryPicker || selectedCategory !== 'geral'
+                ? 'bg-[#EA580C]/25 border-orange-400/60 text-orange-300'
+                : 'bg-[#071A3E] border-white/15 text-slate-300 hover:bg-white/10'
+            }`}
+          >
+            <Tag className="w-3.5 h-3.5" />
+          </button>
+
           <input
+            ref={inputRef}
             type="text"
             value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
+            onFocus={() => {
+              setSelectedMessageId(null);
+              setShowCategoryPicker(false);
+            }}
+            onChange={(e) => {
+              setInputText(e.target.value);
+              if (selectedMessageId) setSelectedMessageId(null);
+            }}
             placeholder={
               selectedCategory === 'proposta'
                 ? 'Escreva a sua proposta ou valor em MT...'
@@ -310,7 +480,7 @@ export const MeetingChatPanel: React.FC<MeetingChatPanelProps> = ({
                   ? 'Escreva a decisão para constar na Acta...'
                   : 'Escreva um comentário ou mensagem...'
             }
-            className="flex-1 h-9 px-3 rounded-xl bg-[#071A3E] border border-white/20 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-[#EA580C]"
+            className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-[#071A3E] border border-white/20 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-[#EA580C]"
           />
           <button
             type="submit"
