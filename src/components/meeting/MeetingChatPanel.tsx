@@ -16,6 +16,7 @@ import {
   Share2,
   Forward,
   Tag,
+  MoreVertical,
 } from 'lucide-react';
 import {
   MeetingChatMessage,
@@ -278,7 +279,7 @@ export const MeetingChatPanel: React.FC<MeetingChatPanelProps> = ({
                   setShowCategoryPicker(false);
                   setSelectedMessageId((prev) => (prev === msg.id ? null : msg.id));
                 }}
-                className={`rounded-xl p-2.5 border transition-all space-y-1.5 cursor-pointer ${
+                className={`relative rounded-xl p-2.5 border transition-all space-y-1.5 cursor-pointer ${
                   msg.pinnedToMinutes
                     ? 'bg-emerald-950/30 border-emerald-500/50 shadow-sm'
                     : isOwn
@@ -316,55 +317,57 @@ export const MeetingChatPanel: React.FC<MeetingChatPanelProps> = ({
                       </span>
                     )}
                     <span className="text-[9px] font-mono text-slate-400">{msg.timestamp}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActionNotice(null);
+                        setShowCategoryPicker(false);
+                        setSelectedMessageId((prev) => (prev === msg.id ? null : msg.id));
+                      }}
+                      aria-label="Opções da mensagem"
+                      className="w-5 h-5 rounded-md hover:bg-white/15 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <MoreVertical className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
 
                 {/* Comment Body */}
                 <p className="text-xs text-slate-100 leading-relaxed break-words">{msg.text}</p>
 
-                {/* Menu de ações exibido apenas ao clicar/selecionar esta mensagem */}
+                {/* Menu Vertical (⋮) estilo WhatsApp exibido apenas ao clicar na mensagem ou nos 3 pontinhos */}
                 {isMenuOpen && (
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="pt-1.5 mt-1 border-t border-white/10 flex flex-wrap items-center gap-1"
+                    className="absolute right-2 top-8 w-44 rounded-xl bg-[#020A1B] border border-white/20 shadow-2xl py-1 z-30 flex flex-col"
                   >
                     <button
                       type="button"
                       onClick={() => handleCopyMessage(msg)}
-                      className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-bold text-slate-100 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                      className="w-full px-3 py-1.5 text-left text-[11px] font-semibold text-slate-100 hover:bg-white/10 flex items-center gap-2 cursor-pointer"
                     >
-                      <Copy className="w-3 h-3 text-amber-300" />
+                      <Copy className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                       <span>Copiar</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handleForwardMessage(msg)}
-                      className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-bold text-slate-100 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                      className="w-full px-3 py-1.5 text-left text-[11px] font-semibold text-slate-100 hover:bg-white/10 flex items-center gap-2 cursor-pointer"
                     >
-                      <Forward className="w-3 h-3 text-sky-300" />
+                      <Forward className="w-3.5 h-3.5 text-sky-300 shrink-0" />
                       <span>Encaminhar</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handleShareMessage(msg)}
-                      className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-bold text-slate-100 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                      className="w-full px-3 py-1.5 text-left text-[11px] font-semibold text-slate-100 hover:bg-white/10 flex items-center gap-2 cursor-pointer"
                     >
-                      <Share2 className="w-3 h-3 text-emerald-300" />
+                      <Share2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
                       <span>Partilhar</span>
                     </button>
-
-                    {onDeleteMessage && (
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(msg.id)}
-                        className="px-2 py-1 rounded-md bg-red-500/20 hover:bg-red-500/35 text-[10px] font-bold text-red-200 inline-flex items-center gap-1 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3 text-red-300" />
-                        <span>Apagar</span>
-                      </button>
-                    )}
 
                     <button
                       type="button"
@@ -372,9 +375,9 @@ export const MeetingChatPanel: React.FC<MeetingChatPanelProps> = ({
                         onLikeMessage(msg.id);
                         setSelectedMessageId(null);
                       }}
-                      className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-bold text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                      className="w-full px-3 py-1.5 text-left text-[11px] font-semibold text-slate-100 hover:bg-white/10 flex items-center gap-2 cursor-pointer"
                     >
-                      <ThumbsUp className="w-3 h-3 text-orange-400" />
+                      <ThumbsUp className="w-3.5 h-3.5 text-orange-400 shrink-0" />
                       <span>Concordar ({msg.likes})</span>
                     </button>
 
@@ -384,24 +387,34 @@ export const MeetingChatPanel: React.FC<MeetingChatPanelProps> = ({
                         onPinMessageToMinutes(msg);
                         setSelectedMessageId(null);
                       }}
-                      className={`px-2 py-1 rounded-md text-[10px] font-extrabold inline-flex items-center gap-1 transition-all cursor-pointer ${
-                        msg.pinnedToMinutes
-                          ? 'bg-emerald-600/30 border border-emerald-400/50 text-emerald-300'
-                          : 'bg-orange-500/20 hover:bg-orange-500/30 border border-orange-400/40 text-orange-300'
-                      }`}
+                      className="w-full px-3 py-1.5 text-left text-[11px] font-semibold text-orange-300 hover:bg-white/10 flex items-center gap-2 cursor-pointer"
                     >
                       {msg.pinnedToMinutes ? (
                         <>
-                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                           <span>Registado na Acta</span>
                         </>
                       ) : (
                         <>
-                          <Pin className="w-3 h-3 text-orange-400" />
+                          <Pin className="w-3.5 h-3.5 text-orange-400 shrink-0" />
                           <span>+ Fixar na Acta</span>
                         </>
                       )}
                     </button>
+
+                    {onDeleteMessage && (
+                      <>
+                        <div className="my-1 border-t border-white/10" />
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(msg.id)}
+                          className="w-full px-3 py-1.5 text-left text-[11px] font-bold text-red-400 hover:bg-red-500/20 flex items-center gap-2 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Apagar</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>

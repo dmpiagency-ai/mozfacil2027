@@ -35,6 +35,8 @@ import {
   Gift,
   Handshake,
   MoreHorizontal,
+  MoreVertical,
+  Pencil,
   MonitorUp,
   ArrowRight,
   Lock,
@@ -43,6 +45,8 @@ import {
   Trash2,
   Share2,
   Forward,
+  Reply,
+  CheckCheck,
   CheckSquare,
   Square,
 } from 'lucide-react';
@@ -123,7 +127,17 @@ interface ChatMessage {
   text: string;
   time?: string;
   media?: GalleryMediaItem;
+  replyTo?: {
+    id: string;
+    senderName: string;
+    text: string;
+  };
+  reaction?: string;
+  forwarded?: boolean;
+  edited?: boolean;
 }
+
+const WHATSAPP_QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
 
 const DEFAULT_GALLERY_MEDIA_ITEMS: GalleryMediaItem[] = [
   {
@@ -544,7 +558,15 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   const [selectedRoomMessageIds, setSelectedRoomMessageIds] = useState<string[]>([]);
   const [roomMultiSelectMode, setRoomMultiSelectMode] = useState<boolean>(false);
   const [forwardingMessage, setForwardingMessage] = useState<ChatMessage | null>(null);
+  const [replyingToMessage, setReplyingToMessage] = useState<ChatMessage | null>(null);
+  const [replyingToRoomMessage, setReplyingToRoomMessage] = useState<ChatMessage | null>(null);
+  const [editingChatMessage, setEditingChatMessage] = useState<ChatMessage | null>(null);
+  const [editingRoomMessage, setEditingRoomMessage] = useState<ChatMessage | null>(null);
+  const [showChatDotsMenu, setShowChatDotsMenu] = useState<boolean>(false);
+  const [showRoomDotsMenu, setShowRoomDotsMenu] = useState<boolean>(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
+  const roomInputRef = useRef<HTMLInputElement | null>(null);
   const chatGalleryInputRef = useRef<HTMLInputElement | null>(null);
   const [contactNotifications, setContactNotifications] = useState<ContactNotification[]>(
     INITIAL_CONTACT_NOTIFICATIONS
@@ -1404,6 +1426,9 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     setActiveRoomMessageMenuId(null);
     setRoomMultiSelectMode(false);
     setForwardingMessage(null);
+    setReplyingToRoomMessage(null);
+    setEditingRoomMessage(null);
+    setShowRoomDotsMenu(false);
   };
 
   const resetChatSelectionState = () => {
@@ -1412,6 +1437,9 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     setChatMultiSelectMode(false);
     setChatActionFeedback(null);
     setForwardingMessage(null);
+    setReplyingToMessage(null);
+    setEditingChatMessage(null);
+    setShowChatDotsMenu(false);
   };
 
   const openDirectChat = (profile: HeartLinkProfile) => {
@@ -2128,6 +2156,20 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     const text = chatInput.trim();
     if (!text) return;
     const key = getChatKey(activeChatContext);
+
+    if (editingChatMessage) {
+      setChatHistories((prev) => ({
+        ...prev,
+        [key]: (prev[key] || []).map((m) =>
+          m.id === editingChatMessage.id ? { ...m, text, edited: true } : m
+        ),
+      }));
+      setEditingChatMessage(null);
+      setChatInput('');
+      setChatActionFeedback('Mensagem editada.');
+      return;
+    }
+
     const nowTime = new Date().toLocaleTimeString('pt-MZ', {
       hour: '2-digit',
       minute: '2-digit',
@@ -2139,6 +2181,21 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       senderName: currentUserName?.trim() || 'Meu Perfil',
       text,
       time: nowTime,
+      ...(replyingToMessage
+        ? {
+            replyTo: {
+              id: replyingToMessage.id,
+              senderName:
+                replyingToMessage.sender === 'me'
+                  ? 'Você'
+                  : replyingToMessage.senderName ||
+                    (activeChatContext.type === 'direct'
+                      ? activeChatContext.profile.name
+                      : 'Participante'),
+              text: replyingToMessage.text,
+            },
+          }
+        : {}),
     };
 
     setChatHistories((prev) => ({
@@ -2151,18 +2208,46 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       message: myMsg,
     });
     setChatInput('');
+    setReplyingToMessage(null);
   };
 
   const handleSendDatingRoomMessage = (e: React.FormEvent) => {
     e.preventDefault();
     const text = datingRoomInput.trim();
     if (!text || !activeDatingRoomPartner) return;
+
+    if (editingRoomMessage) {
+      setDatingRoomMessages((prev) =>
+        prev.map((m) => (m.id === editingRoomMessage.id ? { ...m, text, edited: true } : m))
+      );
+      setEditingRoomMessage(null);
+      setDatingRoomInput('');
+      return;
+    }
+
+    const nowTime = new Date().toLocaleTimeString('pt-MZ', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
     const msgId = `drm-me-${Date.now()}`;
     const myMsg: ChatMessage = {
       id: msgId,
       sender: 'me',
       senderName: currentUserName?.trim() || 'Meu Perfil',
       text,
+      time: nowTime,
+      ...(replyingToRoomMessage
+        ? {
+            replyTo: {
+              id: replyingToRoomMessage.id,
+              senderName:
+                replyingToRoomMessage.sender === 'me'
+                  ? 'Você'
+                  : replyingToRoomMessage.senderName || activeDatingRoomPartner.name,
+              text: replyingToRoomMessage.text,
+            },
+          }
+        : {}),
     };
     setDatingRoomMessages((prev) => [...prev, myMsg]);
     ephemeralRoomChannelRef.current?.postMessage({
@@ -2170,6 +2255,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       message: myMsg,
     });
     setDatingRoomInput('');
+    setReplyingToRoomMessage(null);
   };
 
   // =========================================================================
@@ -2254,6 +2340,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       senderName: currentUserName?.trim() || 'Meu Perfil',
       text: forwardingMessage.text,
       time: nowTime,
+      forwarded: true,
       ...(forwardingMessage.media ? { media: forwardingMessage.media } : {}),
     };
     const targetKey = getChatKey({ type: 'direct', profile: targetProfile });
@@ -2272,11 +2359,17 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
 
   const handleConfirmForwardToDatingRoom = () => {
     if (!forwardingMessage || !activeDatingRoomPartner) return;
+    const nowTime = new Date().toLocaleTimeString('pt-MZ', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
     const forwardedMsg: ChatMessage = {
       id: `drm-fwd-${Date.now()}`,
       sender: 'me',
       senderName: currentUserName?.trim() || 'Meu Perfil',
       text: forwardingMessage.text,
+      time: nowTime,
+      forwarded: true,
       ...(forwardingMessage.media ? { media: forwardingMessage.media } : {}),
     };
     setDatingRoomMessages((prev) => [...prev, forwardedMsg]);
@@ -2286,6 +2379,86 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     });
     setForwardingMessage(null);
     setChatActionFeedback('Mensagem encaminhada na sala.');
+  };
+
+  const handleReplyChatMessage = (msg: ChatMessage) => {
+    setEditingChatMessage(null);
+    setReplyingToMessage(msg);
+    setActiveMessageMenuId(null);
+    setChatMultiSelectMode(false);
+    setSelectedChatMessageIds([]);
+    setShowChatDotsMenu(false);
+    chatInputRef.current?.focus();
+  };
+
+  const handleEditChatMessage = (msg: ChatMessage) => {
+    setReplyingToMessage(null);
+    setEditingChatMessage(msg);
+    setChatInput(msg.text);
+    setActiveMessageMenuId(null);
+    setChatMultiSelectMode(false);
+    setSelectedChatMessageIds([]);
+    setShowChatDotsMenu(false);
+    chatInputRef.current?.focus();
+  };
+
+  const handleClearCurrentChat = () => {
+    if (!activeChatContext) return;
+    const key = getChatKey(activeChatContext);
+    setChatHistories((prev) => ({
+      ...prev,
+      [key]: [],
+    }));
+    resetChatSelectionState();
+    setChatActionFeedback('Conversa limpa.');
+  };
+
+  const handleReactToChatMessage = (msgId: string, emoji: string) => {
+    if (!activeChatContext) return;
+    const key = getChatKey(activeChatContext);
+    setChatHistories((prev) => ({
+      ...prev,
+      [key]: (prev[key] || []).map((m) =>
+        m.id === msgId
+          ? { ...m, reaction: m.reaction === emoji ? undefined : emoji }
+          : m
+      ),
+    }));
+    setActiveMessageMenuId(null);
+    setShowChatDotsMenu(false);
+  };
+
+  const handleReplyRoomMessage = (msg: ChatMessage) => {
+    setEditingRoomMessage(null);
+    setReplyingToRoomMessage(msg);
+    setActiveRoomMessageMenuId(null);
+    setRoomMultiSelectMode(false);
+    setSelectedRoomMessageIds([]);
+    setShowRoomDotsMenu(false);
+    roomInputRef.current?.focus();
+  };
+
+  const handleEditRoomMessage = (msg: ChatMessage) => {
+    setReplyingToRoomMessage(null);
+    setEditingRoomMessage(msg);
+    setDatingRoomInput(msg.text);
+    setActiveRoomMessageMenuId(null);
+    setRoomMultiSelectMode(false);
+    setSelectedRoomMessageIds([]);
+    setShowRoomDotsMenu(false);
+    roomInputRef.current?.focus();
+  };
+
+  const handleReactToRoomMessage = (msgId: string, emoji: string) => {
+    setDatingRoomMessages((prev) =>
+      prev.map((m) =>
+        m.id === msgId
+          ? { ...m, reaction: m.reaction === emoji ? undefined : emoji }
+          : m
+      )
+    );
+    setActiveRoomMessageMenuId(null);
+    setShowRoomDotsMenu(false);
   };
 
   const handleDeleteChatMessagesByIds = (messageIds: string[]) => {
@@ -4958,57 +5131,263 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   </div>
                 )}
 
-                {/* Gaveta Compacta de Chat na Sala de Namoro (Sem sobrepor nem quebrar o layout mobile) */}
+                {/* Gaveta Compacta de Chat na Sala de Namoro — estilo WhatsApp com menu vertical (⋮) */}
                 {datingRoomShowChat && (
-                  <div className="absolute inset-x-2 sm:inset-x-3 bottom-2 sm:bottom-2.5 z-30 h-[52%] max-h-[260px] sm:max-h-[320px] min-h-[175px] rounded-2xl bg-[#14060c]/95 backdrop-blur-xl border-[1.5px] border-amber-400/70 flex flex-col shadow-2xl overflow-hidden">
-                    <div className="px-3 py-2 bg-white/5 border-b border-white/10 text-xs font-black text-white flex items-center justify-between gap-2 shrink-0">
-                      <span className="truncate flex items-center gap-1.5">
-                        <MessageCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                        <span className="truncate">Chat · {activeDatingRoomPartner.name}</span>
-                      </span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {roomMultiSelectMode && (
-                          <>
-                            {selectedRoomMessageIds.length > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteRoomMessagesByIds(selectedRoomMessageIds)}
-                                className="h-6.5 px-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[10.5px] font-black flex items-center gap-1 cursor-pointer transition"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                <span>Apagar ({selectedRoomMessageIds.length})</span>
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRoomMultiSelectMode(false);
-                                setSelectedRoomMessageIds([]);
-                                setActiveRoomMessageMenuId(null);
-                              }}
-                              className="h-6.5 px-2 rounded-lg bg-amber-400 text-neutral-950 text-[10.5px] font-black flex items-center gap-1 cursor-pointer transition"
+                  <div className="absolute inset-x-2 sm:inset-x-3 bottom-2 sm:bottom-2.5 z-30 h-[54%] max-h-[275px] sm:max-h-[330px] min-h-[185px] rounded-2xl bg-[#14060c]/95 backdrop-blur-xl border-[1.5px] border-amber-400/70 flex flex-col shadow-2xl overflow-hidden">
+                    {(() => {
+                      const activeRoomTargetMsg =
+                        datingRoomMessages.find((m) => m.id === activeRoomMessageMenuId) ||
+                        (selectedRoomMessageIds.length === 1
+                          ? datingRoomMessages.find((m) => m.id === selectedRoomMessageIds[0])
+                          : null) ||
+                        null;
+                      const isRoomActionHeader =
+                        Boolean(activeRoomTargetMsg) || roomMultiSelectMode;
+                      const roomSelectedCount = roomMultiSelectMode
+                        ? selectedRoomMessageIds.length
+                        : activeRoomTargetMsg
+                        ? 1
+                        : 0;
+
+                      return (
+                        <div className="relative shrink-0">
+                          {isRoomActionHeader ? (
+                            <div className="px-2.5 py-2 bg-[#230b16] border-b border-amber-400/40 text-xs font-black text-white flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveRoomMessageMenuId(null);
+                                    setRoomMultiSelectMode(false);
+                                    setSelectedRoomMessageIds([]);
+                                    setShowRoomDotsMenu(false);
+                                  }}
+                                  aria-label="Cancelar seleção"
+                                  className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer shrink-0"
+                                >
+                                  <ArrowLeft className="w-3.5 h-3.5" />
+                                </button>
+                                <span className="text-xs font-black text-amber-300 tabular-nums">
+                                  {roomSelectedCount}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                {activeRoomTargetMsg && !roomMultiSelectMode && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleReplyRoomMessage(activeRoomTargetMsg)}
+                                    title="Responder"
+                                    aria-label="Responder"
+                                    className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer shrink-0"
+                                  >
+                                    <Reply className="w-3.5 h-3.5 text-amber-300" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={roomSelectedCount === 0}
+                                  onClick={() => {
+                                    handleDeleteRoomMessagesByIds(
+                                      roomMultiSelectMode
+                                        ? selectedRoomMessageIds
+                                        : activeRoomTargetMsg
+                                        ? [activeRoomTargetMsg.id]
+                                        : []
+                                    );
+                                    setShowRoomDotsMenu(false);
+                                  }}
+                                  title="Apagar"
+                                  aria-label="Apagar"
+                                  className="w-7 h-7 rounded-full bg-white/10 hover:bg-red-600 disabled:opacity-40 text-white flex items-center justify-center cursor-pointer shrink-0"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setShowRoomDotsMenu((prev) => !prev);
+                                  }}
+                                  title="Mais opções"
+                                  aria-label="Mais opções"
+                                  className="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 text-amber-300 flex items-center justify-center cursor-pointer shrink-0"
+                                >
+                                  <MoreVertical className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="px-3 py-2 bg-white/5 border-b border-white/10 text-xs font-black text-white flex items-center justify-between gap-2">
+                              <span className="truncate flex items-center gap-1.5">
+                                <MessageCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                                <span className="truncate">Chat · {activeDatingRoomPartner.name}</span>
+                              </span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {datingRoomMessages.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setShowRoomDotsMenu((prev) => !prev);
+                                    }}
+                                    title="Opções do chat"
+                                    aria-label="Opções do chat"
+                                    className="w-6.5 h-6.5 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                                  >
+                                    <MoreVertical className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveRoomMessageMenuId(null);
+                                    setForwardingMessage(null);
+                                    setReplyingToRoomMessage(null);
+                                    setEditingRoomMessage(null);
+                                    setShowRoomDotsMenu(false);
+                                    setDatingRoomShowChat(false);
+                                  }}
+                                  className="w-6.5 h-6.5 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer shrink-0"
+                                  aria-label="Fechar chat"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Menu Vertical (⋮) estilo WhatsApp na Sala */}
+                          {showRoomDotsMenu && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="absolute right-2 top-full mt-1 w-44 rounded-2xl bg-[#1f0a14] border border-white/15 shadow-2xl py-1 z-40 flex flex-col text-white"
                             >
-                              <span>Cancelar</span>
-                            </button>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveRoomMessageMenuId(null);
-                            setForwardingMessage(null);
-                            setDatingRoomShowChat(false);
-                          }}
-                          className="w-6.5 h-6.5 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
-                          aria-label="Fechar chat"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
+                              {activeRoomTargetMsg ? (
+                                <>
+                                  {!roomMultiSelectMode && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleReplyRoomMessage(activeRoomTargetMsg)}
+                                      className="w-full px-3 py-2 text-left text-xs font-semibold hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                                    >
+                                      <Reply className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                                      <span>Responder</span>
+                                    </button>
+                                  )}
+                                  {activeRoomTargetMsg.sender === 'me' && !roomMultiSelectMode && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleEditRoomMessage(activeRoomTargetMsg)}
+                                      className="w-full px-3 py-2 text-left text-xs font-semibold hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                                      <span>Editar</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleCopyChatMessage(activeRoomTargetMsg);
+                                      setShowRoomDotsMenu(false);
+                                    }}
+                                    className="w-full px-3 py-2 text-left text-xs font-semibold hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                                  >
+                                    <Copy className="w-3.5 h-3.5 text-white/80 shrink-0" />
+                                    <span>Copiar</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleOpenForwardMessage(activeRoomTargetMsg);
+                                      setShowRoomDotsMenu(false);
+                                    }}
+                                    className="w-full px-3 py-2 text-left text-xs font-semibold hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                                  >
+                                    <Forward className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                                    <span>Encaminhar</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleShareChatMessageItem(activeRoomTargetMsg);
+                                      setShowRoomDotsMenu(false);
+                                    }}
+                                    className="w-full px-3 py-2 text-left text-xs font-semibold hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                                  >
+                                    <Share2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                                    <span>Partilhar</span>
+                                  </button>
+                                  {!roomMultiSelectMode && datingRoomMessages.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setRoomMultiSelectMode(true);
+                                        setSelectedRoomMessageIds([activeRoomTargetMsg.id]);
+                                        setActiveRoomMessageMenuId(null);
+                                        setShowRoomDotsMenu(false);
+                                      }}
+                                      className="w-full px-3 py-2 text-left text-xs font-semibold hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                                    >
+                                      <CheckSquare className="w-3.5 h-3.5 text-white/80 shrink-0" />
+                                      <span>Selecionar várias</span>
+                                    </button>
+                                  )}
+                                  <div className="my-1 border-t border-white/10" />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleDeleteRoomMessagesByIds(
+                                        roomMultiSelectMode
+                                          ? selectedRoomMessageIds
+                                          : [activeRoomTargetMsg.id]
+                                      );
+                                      setShowRoomDotsMenu(false);
+                                    }}
+                                    className="w-full px-3 py-2 text-left text-xs font-bold text-rose-400 hover:bg-red-500/20 flex items-center gap-2.5 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Apagar</span>
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setRoomMultiSelectMode(true);
+                                      setSelectedRoomMessageIds([]);
+                                      setShowRoomDotsMenu(false);
+                                    }}
+                                    className="w-full px-3 py-2 text-left text-xs font-semibold hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                                  >
+                                    <CheckSquare className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                                    <span>Selecionar mensagens</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setDatingRoomMessages([]);
+                                      setShowRoomDotsMenu(false);
+                                    }}
+                                    className="w-full px-3 py-2 text-left text-xs font-bold text-rose-400 hover:bg-red-500/20 flex items-center gap-2.5 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Limpar conversa</span>
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     <div
-                      onClick={() => setActiveRoomMessageMenuId(null)}
+                      onClick={() => {
+                        setActiveRoomMessageMenuId(null);
+                        setShowRoomDotsMenu(false);
+                      }}
                       className="flex-1 p-2.5 overflow-y-auto space-y-2"
                     >
                       {datingRoomMessages.length === 0 ? (
@@ -5024,6 +5403,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                               key={m.id}
                               onClick={(e) => {
                                 e.stopPropagation();
+                                setShowRoomDotsMenu(false);
                                 if (roomMultiSelectMode) {
                                   handleToggleSelectRoomMessage(m.id);
                                 } else {
@@ -5032,105 +5412,146 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                                   );
                                 }
                               }}
-                              className={`p-2 rounded-xl text-xs space-y-1.5 cursor-pointer transition relative ${
-                                m.sender === 'me'
-                                  ? 'bg-rose-600 text-white ml-6'
-                                  : 'bg-white/15 text-white mr-6'
-                              } ${isRoomMsgSelected ? 'ring-2 ring-amber-400' : ''}`}
+                              className={`flex flex-col ${
+                                m.sender === 'me' ? 'items-end' : 'items-start'
+                              }`}
                             >
-                              <div className="flex items-start justify-between gap-2">
-                                {roomMultiSelectMode && (
-                                  <span className="mt-0.5 shrink-0 text-amber-300">
-                                    {isRoomMsgSelected ? (
-                                      <CheckSquare className="w-3.5 h-3.5" />
-                                    ) : (
-                                      <Square className="w-3.5 h-3.5" />
-                                    )}
-                                  </span>
-                                )}
-                                <div className="flex-1 min-w-0 space-y-1">
-                                  {m.media && (
-                                    <div className="w-full rounded-lg overflow-hidden bg-black/40 border border-white/20 block text-left">
-                                      {m.media.type === 'video' ? (
-                                        <video
-                                          src={m.media.url}
-                                          muted
-                                          playsInline
-                                          preload="metadata"
-                                          className="w-full h-24 object-cover"
-                                        />
-                                      ) : (
-                                        <img
-                                          src={m.media.url}
-                                          alt={m.media.title}
-                                          referrerPolicy="no-referrer"
-                                          className="w-full h-24 object-cover"
-                                        />
-                                      )}
-                                    </div>
-                                  )}
-                                  <div className="break-words leading-snug">{m.text}</div>
-                                </div>
-                              </div>
-
-                              {/* Menu de ações apenas ao clicar na mensagem */}
                               {!roomMultiSelectMode && isRoomMenuOpen && (
                                 <div
                                   onClick={(e) => e.stopPropagation()}
-                                  className="pt-1.5 mt-1 border-t border-white/20 flex items-center gap-1 overflow-x-auto no-scrollbar"
+                                  className="mb-1 px-2 py-0.5 rounded-full bg-neutral-900/95 border border-white/20 shadow-lg flex items-center gap-1 z-10"
                                 >
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCopyChatMessage(m)}
-                                    className="h-6.5 px-2 rounded-lg bg-black/40 hover:bg-black/60 text-white text-[10.5px] font-black whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition shrink-0"
-                                  >
-                                    <Copy className="w-3 h-3 text-amber-300 shrink-0" />
-                                    <span>Copiar</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenForwardMessage(m)}
-                                    className="h-6.5 px-2 rounded-lg bg-black/40 hover:bg-black/60 text-white text-[10.5px] font-black whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition shrink-0"
-                                  >
-                                    <Forward className="w-3 h-3 text-sky-300 shrink-0" />
-                                    <span>Encaminhar</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleShareChatMessageItem(m)}
-                                    className="h-6.5 px-2 rounded-lg bg-black/40 hover:bg-black/60 text-white text-[10.5px] font-black whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition shrink-0"
-                                  >
-                                    <Share2 className="w-3 h-3 text-emerald-300 shrink-0" />
-                                    <span>Partilhar</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteRoomMessagesByIds([m.id])}
-                                    className="h-6.5 px-2 rounded-lg bg-black/40 hover:bg-red-950/80 text-amber-200 text-[10.5px] font-black whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition shrink-0"
-                                  >
-                                    <Trash2 className="w-3 h-3 text-rose-300 shrink-0" />
-                                    <span>Apagar</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setRoomMultiSelectMode(true);
-                                      setSelectedRoomMessageIds([m.id]);
-                                      setActiveRoomMessageMenuId(null);
-                                    }}
-                                    className="h-6.5 px-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition ml-auto shrink-0"
-                                  >
-                                    <CheckSquare className="w-3 h-3 shrink-0" />
-                                    <span>Várias</span>
-                                  </button>
+                                  {WHATSAPP_QUICK_REACTIONS.map((emoji) => (
+                                    <button
+                                      key={emoji}
+                                      type="button"
+                                      onClick={() => handleReactToRoomMessage(m.id, emoji)}
+                                      className={`w-6 h-6 rounded-full text-xs flex items-center justify-center hover:scale-125 transition cursor-pointer ${
+                                        m.reaction === emoji ? 'bg-white/25' : ''
+                                      }`}
+                                    >
+                                      {emoji}
+                                    </button>
+                                  ))}
                                 </div>
                               )}
+
+                              <div
+                                className={`px-2.5 py-1.5 rounded-2xl text-xs max-w-[85%] space-y-1 cursor-pointer transition relative ${
+                                  m.sender === 'me'
+                                    ? 'bg-rose-600 text-white rounded-tr-xs'
+                                    : 'bg-white/15 text-white rounded-tl-xs'
+                                } ${
+                                  isRoomMsgSelected || isRoomMenuOpen
+                                    ? 'ring-2 ring-amber-400 shadow-md'
+                                    : ''
+                                }`}
+                              >
+                                {m.forwarded && (
+                                  <div className="text-[9.5px] italic text-white/75 flex items-center gap-1">
+                                    <Forward className="w-2.5 h-2.5" />
+                                    <span>Encaminhada</span>
+                                  </div>
+                                )}
+
+                                {m.replyTo && (
+                                  <div className="px-2 py-1 rounded-lg bg-black/25 border-l-2 border-amber-300 text-[10px]">
+                                    <div className="font-black text-amber-300 truncate">
+                                      {m.replyTo.senderName}
+                                    </div>
+                                    <div className="text-white/80 truncate">{m.replyTo.text}</div>
+                                  </div>
+                                )}
+
+                                {m.media && (
+                                  <div className="w-full rounded-lg overflow-hidden bg-black/40 border border-white/20 block text-left">
+                                    {m.media.type === 'video' ? (
+                                      <video
+                                        src={m.media.url}
+                                        muted
+                                        playsInline
+                                        preload="metadata"
+                                        className="w-full h-24 object-cover"
+                                      />
+                                    ) : (
+                                      <img
+                                        src={m.media.url}
+                                        alt={m.media.title}
+                                        referrerPolicy="no-referrer"
+                                        className="w-full h-24 object-cover"
+                                      />
+                                    )}
+                                  </div>
+                                )}
+
+                                <div className="flex items-end justify-between gap-2">
+                                  <span className="break-words leading-snug">{m.text}</span>
+                                  <span className="inline-flex items-center gap-0.5 text-[9px] text-white/75 shrink-0 tabular-nums">
+                                    {m.edited && <span className="italic mr-0.5">Editada</span>}
+                                    {m.time && <span>{m.time}</span>}
+                                    {m.sender === 'me' && (
+                                      <CheckCheck className="w-3 h-3 text-sky-300 shrink-0" />
+                                    )}
+                                  </span>
+                                </div>
+
+                                {m.reaction && (
+                                  <span className="inline-flex items-center px-1.5 py-0.2 rounded-full bg-black/50 border border-white/20 text-[10px]">
+                                    {m.reaction}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           );
                         })
                       )}
                       <div ref={datingChatEndRef} />
                     </div>
+
+                    {editingRoomMessage && (
+                      <div className="px-2.5 py-1.5 bg-[#1e0a14] border-t border-amber-400/40 flex items-center justify-between gap-2 shrink-0">
+                        <div className="min-w-0 border-l-2 border-amber-400 pl-2 text-[10.5px]">
+                          <div className="font-black text-amber-300 flex items-center gap-1">
+                            <Pencil className="w-3 h-3" />
+                            <span>A editar mensagem</span>
+                          </div>
+                          <div className="text-white/75 truncate">{editingRoomMessage.text}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingRoomMessage(null);
+                            setDatingRoomInput('');
+                          }}
+                          aria-label="Cancelar edição"
+                          className="text-white/70 hover:text-white cursor-pointer shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    {replyingToRoomMessage && (
+                      <div className="px-2.5 py-1.5 bg-[#1e0a14] border-t border-amber-400/40 flex items-center justify-between gap-2 shrink-0">
+                        <div className="min-w-0 border-l-2 border-amber-400 pl-2 text-[10.5px]">
+                          <div className="font-black text-amber-300 truncate">
+                            Respondendo a{' '}
+                            {replyingToRoomMessage.sender === 'me'
+                              ? 'Você'
+                              : replyingToRoomMessage.senderName || activeDatingRoomPartner.name}
+                          </div>
+                          <div className="text-white/75 truncate">{replyingToRoomMessage.text}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setReplyingToRoomMessage(null)}
+                          aria-label="Cancelar resposta"
+                          className="text-white/70 hover:text-white cursor-pointer shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
 
                     {forwardingMessage && (
                       <div className="px-2.5 py-2 bg-[#1e0a14] border-t border-amber-400/40 space-y-1.5 shrink-0">
@@ -5184,6 +5605,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         <ImageIcon className="w-4 h-4" />
                       </button>
                       <input
+                        ref={roomInputRef}
                         type="text"
                         value={datingRoomInput}
                         onFocus={() => setActiveRoomMessageMenuId(null)}
@@ -5191,13 +5613,13 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                           setDatingRoomInput(e.target.value);
                           if (activeRoomMessageMenuId) setActiveRoomMessageMenuId(null);
                         }}
-                        placeholder="Escrever mensagem..."
-                        className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder:text-white/50 outline-none focus:border-rose-400"
+                        placeholder="Mensagem"
+                        className="flex-1 min-w-0 h-9 px-3 rounded-full bg-white/10 border border-white/15 text-xs text-white placeholder:text-white/50 outline-none focus:border-rose-400"
                       />
                       <button
                         type="submit"
                         aria-label="Enviar mensagem na Sala de Namoro"
-                        className="px-3 h-9 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer flex items-center justify-center shrink-0"
+                        className="w-9 h-9 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer flex items-center justify-center shrink-0"
                       >
                         <Send className="w-3.5 h-3.5" />
                       </button>
@@ -5438,67 +5860,360 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               className="hidden"
             />
 
-            <div className="p-3 sm:p-4 bg-gradient-to-r from-rose-600 to-pink-600 text-white flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                {activeChatContext.type === 'direct' && (
-                  <div className="relative shrink-0">
-                    <img
-                      src={activeChatContext.profile.photo}
-                      alt={activeChatContext.profile.name}
-                      referrerPolicy="no-referrer"
-                      className="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-cover border-2 border-white/80"
-                    />
-                    <span
-                      className={`absolute bottom-0 right-0 w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full border-2 border-white ${
-                        activeChatContext.profile.isOnline ? 'bg-emerald-400' : 'bg-neutral-300'
-                      }`}
-                    />
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <h4 className="font-black text-xs sm:text-sm truncate">
-                    {activeChatContext.type === 'direct'
-                      ? `${activeChatContext.profile.name} (${activeChatContext.profile.city})`
-                      : activeChatContext.roomName}
-                  </h4>
-                  <div className="flex items-center gap-1.5 text-[10.5px] sm:text-[11px] text-rose-100">
-                    <span className="truncate font-semibold">
-                      {activeChatContext.type === 'direct'
-                        ? `${activeChatContext.profile.profession} · ${activeChatContext.profile.city}`
-                        : 'Sala P2P'}
-                    </span>
-                  </div>
+            {(() => {
+              const activeTargetMsg =
+                currentChatMessages.find((m) => m.id === activeMessageMenuId) ||
+                (selectedChatMessageIds.length === 1
+                  ? currentChatMessages.find((m) => m.id === selectedChatMessageIds[0])
+                  : null) ||
+                null;
+              const isActionHeader = Boolean(activeTargetMsg) || chatMultiSelectMode;
+              const selectedCount = chatMultiSelectMode
+                ? selectedChatMessageIds.length
+                : activeTargetMsg
+                ? 1
+                : 0;
+
+              return (
+                <div className="relative shrink-0">
+                  {isActionHeader ? (
+                    <div className="p-2.5 sm:p-3 bg-[#1f0a14] text-white flex items-center justify-between gap-2 border-b border-rose-900/40">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveMessageMenuId(null);
+                            setChatMultiSelectMode(false);
+                            setSelectedChatMessageIds([]);
+                            setShowChatDotsMenu(false);
+                          }}
+                          aria-label="Voltar à conversa"
+                          className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          <ArrowLeft className="w-4 h-4" />
+                        </button>
+                        <span className="font-black text-sm text-amber-300 tabular-nums">
+                          {selectedCount}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {activeTargetMsg && !chatMultiSelectMode && (
+                          <button
+                            type="button"
+                            onClick={() => handleReplyChatMessage(activeTargetMsg)}
+                            title="Responder"
+                            aria-label="Responder"
+                            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer transition shrink-0"
+                          >
+                            <Reply className="w-4 h-4 text-amber-300" />
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={selectedCount === 0}
+                          onClick={() => {
+                            handleDeleteChatMessagesByIds(
+                              chatMultiSelectMode
+                                ? selectedChatMessageIds
+                                : activeTargetMsg
+                                ? [activeTargetMsg.id]
+                                : []
+                            );
+                            setShowChatDotsMenu(false);
+                          }}
+                          title="Apagar"
+                          aria-label="Apagar"
+                          className="w-8 h-8 rounded-full bg-white/10 hover:bg-red-600 disabled:opacity-40 text-white flex items-center justify-center cursor-pointer transition shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setShowChatDotsMenu((prev) => !prev);
+                          }}
+                          title="Mais opções"
+                          aria-label="Mais opções"
+                          className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-amber-300 flex items-center justify-center cursor-pointer transition shrink-0"
+                        >
+                          <MoreVertical className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-3 sm:p-4 bg-gradient-to-r from-rose-600 to-pink-600 text-white flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {activeChatContext.type === 'direct' && (
+                          <div className="relative shrink-0">
+                            <img
+                              src={activeChatContext.profile.photo}
+                              alt={activeChatContext.profile.name}
+                              referrerPolicy="no-referrer"
+                              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-cover border-2 border-white/80"
+                            />
+                            <span
+                              className={`absolute bottom-0 right-0 w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full border-2 border-white ${
+                                activeChatContext.profile.isOnline ? 'bg-emerald-400' : 'bg-neutral-300'
+                              }`}
+                            />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <h4 className="font-black text-xs sm:text-sm truncate">
+                            {activeChatContext.type === 'direct'
+                              ? `${activeChatContext.profile.name} (${activeChatContext.profile.city})`
+                              : activeChatContext.roomName}
+                          </h4>
+                          <div className="flex items-center gap-1.5 text-[10.5px] sm:text-[11px] text-rose-100">
+                            <span className="truncate font-semibold">
+                              {activeChatContext.type === 'direct'
+                                ? `${activeChatContext.profile.profession} · ${activeChatContext.profile.city}`
+                                : 'Sala P2P'}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {activeChatContext.type === 'direct' && (
+                          <button
+                            type="button"
+                            onClick={() => setChatQyfOpen((prev) => !prev)}
+                            aria-expanded={chatQyfOpen}
+                            className={`px-2.5 h-7.5 sm:h-8 rounded-xl text-[10.5px] sm:text-[11px] font-black flex items-center gap-1 cursor-pointer transition ${
+                              chatQyfOpen
+                                ? 'bg-amber-400 text-neutral-950'
+                                : 'bg-black/25 hover:bg-black/35 text-amber-300 border border-white/20'
+                            }`}
+                          >
+                            <Zap className="w-3 h-3 fill-current shrink-0" />
+                            <span>KYF</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setShowChatDotsMenu((prev) => !prev);
+                          }}
+                          title="Mais opções"
+                          aria-label="Mais opções do chat"
+                          className="w-7.5 h-7.5 sm:w-8 sm:h-8 rounded-full bg-black/20 hover:bg-black/30 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          <MoreVertical className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={closeChatSession}
+                          aria-label="Fechar conversa"
+                          className="w-7.5 h-7.5 sm:w-8 sm:h-8 rounded-full bg-black/20 hover:bg-black/30 text-white font-bold flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Menu Vertical (⋮) estilo WhatsApp */}
+                  {showChatDotsMenu && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute right-2.5 top-full mt-1 w-48 rounded-2xl bg-white border border-neutral-200 shadow-2xl py-1.5 z-40 flex flex-col text-neutral-800"
+                    >
+                      {activeTargetMsg ? (
+                        <>
+                          {!chatMultiSelectMode && (
+                            <button
+                              type="button"
+                              onClick={() => handleReplyChatMessage(activeTargetMsg)}
+                              className="w-full px-3.5 py-2 text-left text-xs font-semibold hover:bg-neutral-100 flex items-center gap-2.5 cursor-pointer"
+                            >
+                              <Reply className="w-4 h-4 text-rose-600 shrink-0" />
+                              <span>Responder</span>
+                            </button>
+                          )}
+
+                          {activeTargetMsg.sender === 'me' && !chatMultiSelectMode && (
+                            <button
+                              type="button"
+                              onClick={() => handleEditChatMessage(activeTargetMsg)}
+                              className="w-full px-3.5 py-2 text-left text-xs font-semibold hover:bg-neutral-100 flex items-center gap-2.5 cursor-pointer"
+                            >
+                              <Pencil className="w-4 h-4 text-amber-600 shrink-0" />
+                              <span>Editar</span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleCopyChatMessage(activeTargetMsg);
+                              setShowChatDotsMenu(false);
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-semibold hover:bg-neutral-100 flex items-center gap-2.5 cursor-pointer"
+                          >
+                            <Copy className="w-4 h-4 text-neutral-600 shrink-0" />
+                            <span>Copiar</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleOpenForwardMessage(activeTargetMsg);
+                              setShowChatDotsMenu(false);
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-semibold hover:bg-neutral-100 flex items-center gap-2.5 cursor-pointer"
+                          >
+                            <Forward className="w-4 h-4 text-sky-600 shrink-0" />
+                            <span>Encaminhar</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleShareChatMessageItem(activeTargetMsg);
+                              setShowChatDotsMenu(false);
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-semibold hover:bg-neutral-100 flex items-center gap-2.5 cursor-pointer"
+                          >
+                            <Share2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <span>Partilhar</span>
+                          </button>
+
+                          {!chatMultiSelectMode && currentChatMessages.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setChatMultiSelectMode(true);
+                                setSelectedChatMessageIds([activeTargetMsg.id]);
+                                setActiveMessageMenuId(null);
+                                setShowChatDotsMenu(false);
+                              }}
+                              className="w-full px-3.5 py-2 text-left text-xs font-semibold hover:bg-neutral-100 flex items-center gap-2.5 cursor-pointer"
+                            >
+                              <CheckSquare className="w-4 h-4 text-neutral-600 shrink-0" />
+                              <span>Selecionar várias</span>
+                            </button>
+                          )}
+
+                          {chatMultiSelectMode && currentChatMessages.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleSelectAllChatMessages();
+                                setShowChatDotsMenu(false);
+                              }}
+                              className="w-full px-3.5 py-2 text-left text-xs font-semibold hover:bg-neutral-100 flex items-center gap-2.5 cursor-pointer"
+                            >
+                              <CheckSquare className="w-4 h-4 text-rose-600 shrink-0" />
+                              <span>
+                                {selectedChatMessageIds.length === currentChatMessages.length
+                                  ? 'Desmarcar todas'
+                                  : 'Selecionar todas'}
+                              </span>
+                            </button>
+                          )}
+
+                          <div className="my-1 border-t border-neutral-100" />
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleDeleteChatMessagesByIds(
+                                chatMultiSelectMode
+                                  ? selectedChatMessageIds
+                                  : [activeTargetMsg.id]
+                              );
+                              setShowChatDotsMenu(false);
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-bold text-red-600 hover:bg-red-50 flex items-center gap-2.5 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4 shrink-0" />
+                            <span>Apagar</span>
+                          </button>
+                        </>
+                      ) : chatMultiSelectMode ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleSelectAllChatMessages();
+                              setShowChatDotsMenu(false);
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-semibold hover:bg-neutral-100 flex items-center gap-2.5 cursor-pointer"
+                          >
+                            <CheckSquare className="w-4 h-4 text-rose-600 shrink-0" />
+                            <span>
+                              {selectedChatMessageIds.length === currentChatMessages.length
+                                ? 'Desmarcar todas'
+                                : 'Selecionar todas'}
+                            </span>
+                          </button>
+                          <div className="my-1 border-t border-neutral-100" />
+                          <button
+                            type="button"
+                            disabled={selectedChatMessageIds.length === 0}
+                            onClick={() => {
+                              handleDeleteChatMessagesByIds(selectedChatMessageIds);
+                              setShowChatDotsMenu(false);
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-bold text-red-600 hover:bg-red-50 disabled:opacity-40 flex items-center gap-2.5 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4 shrink-0" />
+                            <span>Apagar selecionadas</span>
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setChatShowGallery((v) => !v);
+                              setShowChatDotsMenu(false);
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-semibold hover:bg-neutral-100 flex items-center gap-2.5 cursor-pointer"
+                          >
+                            <ImageIcon className="w-4 h-4 text-rose-600 shrink-0" />
+                            <span>Galeria de mídia</span>
+                          </button>
+                          {currentChatMessages.length > 0 && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setChatMultiSelectMode(true);
+                                  setSelectedChatMessageIds([]);
+                                  setShowChatDotsMenu(false);
+                                }}
+                                className="w-full px-3.5 py-2 text-left text-xs font-semibold hover:bg-neutral-100 flex items-center gap-2.5 cursor-pointer"
+                              >
+                                <CheckSquare className="w-4 h-4 text-neutral-600 shrink-0" />
+                                <span>Selecionar mensagens</span>
+                              </button>
+                              <div className="my-1 border-t border-neutral-100" />
+                              <button
+                                type="button"
+                                onClick={handleClearCurrentChat}
+                                className="w-full px-3.5 py-2 text-left text-xs font-bold text-red-600 hover:bg-red-50 flex items-center gap-2.5 cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4 shrink-0" />
+                                <span>Limpar conversa</span>
+                              </button>
+                            </>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {activeChatContext.type === 'direct' && (
-                  <button
-                    type="button"
-                    onClick={() => setChatQyfOpen((prev) => !prev)}
-                    aria-expanded={chatQyfOpen}
-                    className={`px-2.5 h-7.5 sm:h-8 rounded-xl text-[10.5px] sm:text-[11px] font-black flex items-center gap-1 cursor-pointer transition ${
-                      chatQyfOpen
-                        ? 'bg-amber-400 text-neutral-950'
-                        : 'bg-black/25 hover:bg-black/35 text-amber-300 border border-white/20'
-                    }`}
-                  >
-                    <Zap className="w-3 h-3 fill-current shrink-0" />
-                    <span>KYF</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={closeChatSession}
-                  aria-label="Fechar conversa"
-                  className="w-7.5 h-7.5 sm:w-8 sm:h-8 rounded-full bg-black/20 hover:bg-black/30 text-white font-bold flex items-center justify-center shrink-0 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* Escolha rápida no Chat: Continuar Conversa ou Entrar na Sala correspondente */}
-            {activeChatContext.type === 'direct' && (
+            {activeChatContext.type === 'direct' && !activeMessageMenuId && !chatMultiSelectMode && (
               <div className="px-3 py-2 bg-rose-50/80 border-b border-rose-100 flex items-center justify-between gap-2 shrink-0">
                 <div className="grid grid-cols-2 gap-1.5 sm:gap-2 w-full">
                   <button
@@ -5568,51 +6283,6 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               </div>
             )}
 
-            {/* Barra de Seleção Múltipla — visível apenas quando o modo de seleção múltipla estiver ativo */}
-            {chatMultiSelectMode && (
-              <div className="px-3 py-1.5 bg-neutral-100 border-b border-neutral-200 flex items-center justify-between gap-1.5 shrink-0">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <button
-                    type="button"
-                    onClick={handleSelectAllChatMessages}
-                    className="h-7 px-2 rounded-lg bg-white border border-neutral-300 text-neutral-800 text-[10.5px] font-black flex items-center gap-1 cursor-pointer shrink-0"
-                  >
-                    <CheckSquare className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                    <span>
-                      {selectedChatMessageIds.length === currentChatMessages.length &&
-                      currentChatMessages.length > 0
-                        ? 'Desmarcar'
-                        : 'Todas'}
-                    </span>
-                  </button>
-                  <span className="text-[10.5px] font-black text-neutral-700 tabular-nums truncate">
-                    {selectedChatMessageIds.length} sel.
-                  </span>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    disabled={selectedChatMessageIds.length === 0}
-                    onClick={() => handleDeleteChatMessagesByIds(selectedChatMessageIds)}
-                    className="h-7 px-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-45 text-white text-[10.5px] font-black flex items-center gap-1 cursor-pointer transition"
-                  >
-                    <Trash2 className="w-3 h-3 shrink-0" />
-                    <span>Apagar ({selectedChatMessageIds.length})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setChatMultiSelectMode(false);
-                      setSelectedChatMessageIds([]);
-                    }}
-                    className="h-7 px-2 rounded-lg bg-neutral-200 hover:bg-neutral-300 text-neutral-800 text-[10.5px] font-bold cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                </div>
-              </div>
-            )}
-
             {chatActionFeedback && (
               <div className="px-3 py-1.5 bg-neutral-900 text-amber-300 text-[11px] font-black flex items-center justify-between shrink-0">
                 <span>{chatActionFeedback}</span>
@@ -5627,8 +6297,11 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
             )}
 
             <div
-              onClick={() => setActiveMessageMenuId(null)}
-              className="flex-1 p-3 sm:p-4 overflow-y-auto space-y-2.5 bg-neutral-50"
+              onClick={() => {
+                setActiveMessageMenuId(null);
+                setShowChatDotsMenu(false);
+              }}
+              className="flex-1 p-3 sm:p-4 overflow-y-auto space-y-2 bg-neutral-50"
             >
               {currentChatMessages.length === 0 ? (
                 <div className="h-full flex items-center justify-center text-center px-4 text-xs font-semibold text-neutral-400">
@@ -5645,199 +6318,240 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       onClick={(e) => {
                         e.stopPropagation();
                         setChatActionFeedback(null);
+                        setShowChatDotsMenu(false);
                         if (chatMultiSelectMode) {
                           handleToggleSelectChatMessage(msg.id);
                         } else {
                           setActiveMessageMenuId((prev) => (prev === msg.id ? null : msg.id));
                         }
                       }}
-                      className={`p-2.5 sm:p-3 rounded-2xl text-xs max-w-[90%] space-y-1.5 cursor-pointer transition select-none relative ${
-                        msg.sender === 'me'
-                          ? 'bg-rose-600 text-white ml-auto'
-                          : 'bg-white border border-neutral-200 text-neutral-800'
+                      className={`flex flex-col ${
+                        msg.sender === 'me' ? 'items-end' : 'items-start'
                       } ${
-                        isSelected
-                          ? 'ring-2 ring-amber-400 shadow-md'
-                          : isMenuOpen
-                          ? 'ring-2 ring-neutral-900/30 shadow-md'
-                          : ''
+                        isSelected || isMenuOpen ? 'bg-rose-500/10 -mx-2 px-2 py-1 rounded-xl' : ''
                       }`}
                     >
-                      <div className="flex items-start gap-2">
-                        {chatMultiSelectMode && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleToggleSelectChatMessage(msg.id);
-                            }}
-                            aria-label="Selecionar mensagem"
-                            className="mt-0.5 shrink-0 cursor-pointer"
-                          >
-                            {isSelected ? (
-                              <CheckSquare
-                                className={`w-4 h-4 ${
-                                  msg.sender === 'me' ? 'text-amber-300' : 'text-rose-600'
-                                }`}
-                              />
-                            ) : (
-                              <Square
-                                className={`w-4 h-4 ${
-                                  msg.sender === 'me' ? 'text-white/80' : 'text-neutral-400'
-                                }`}
-                              />
-                            )}
-                          </button>
-                        )}
-
-                        <div className="flex-1 min-w-0 space-y-1">
-                          {msg.sender === 'other' && msg.senderName && (
-                            <span className="font-black text-rose-600 block mb-0.5">
-                              {msg.senderName}
-                            </span>
-                          )}
-                          {msg.media && (
-                            <div className="rounded-xl overflow-hidden bg-black/10 border border-white/20 space-y-1.5">
-                              {msg.media.type === 'video' ? (
-                                <video
-                                  src={msg.media.url}
-                                  controls
-                                  playsInline
-                                  onClick={(e) => {
-                                    if (!chatMultiSelectMode) {
-                                      setActiveMessageMenuId((prev) =>
-                                        prev === msg.id ? null : msg.id
-                                      );
-                                    }
-                                    e.stopPropagation();
-                                  }}
-                                  className="w-full max-h-44 object-cover bg-black"
-                                />
-                              ) : (
-                                <img
-                                  src={msg.media.url}
-                                  alt={msg.media.title}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full max-h-44 object-cover"
-                                />
-                              )}
-                              {activeChatContext.type === 'direct' && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    const prof = activeChatContext.profile;
-                                    const mediaToOpen = msg.media!;
-                                    closeChatSession();
-                                    startDatingRoomMeeting(prof, mediaToOpen);
-                                  }}
-                                  className="w-full py-1.5 px-2.5 bg-[#1f0a14] hover:bg-[#341021] text-amber-300 text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer transition"
-                                >
-                                  <Film className="w-3.5 h-3.5 shrink-0" />
-                                  <span>Assistir na Sala</span>
-                                </button>
-                              )}
-                            </div>
-                          )}
-                          <div className="break-words leading-relaxed">{msg.text}</div>
-                          {msg.time && (
-                            <div className="flex justify-end">
-                              <span
-                                className={`text-[9.5px] tabular-nums ${
-                                  msg.sender === 'me' ? 'text-rose-100' : 'text-neutral-400'
-                                }`}
-                              >
-                                {msg.time}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Menu de ações apenas ao clicar na mensagem selecionada */}
+                      {/* Pílula flutuante de reações rápidas estilo WhatsApp ao tocar na mensagem */}
                       {!chatMultiSelectMode && isMenuOpen && (
                         <div
                           onClick={(e) => e.stopPropagation()}
-                          className={`pt-2 mt-1 border-t flex items-center gap-1 overflow-x-auto no-scrollbar ${
-                            msg.sender === 'me' ? 'border-white/25' : 'border-neutral-200'
-                          }`}
+                          className="mb-1 px-2.5 py-1 rounded-full bg-white border border-neutral-200 shadow-lg flex items-center gap-1.5 z-10"
                         >
-                          <button
-                            type="button"
-                            onClick={() => handleCopyChatMessage(msg)}
-                            className={`h-7 px-2.5 rounded-xl text-[10.5px] font-black whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition shrink-0 ${
-                              msg.sender === 'me'
-                                ? 'bg-black/25 hover:bg-black/40 text-white'
-                                : 'bg-neutral-100 hover:bg-neutral-200 text-neutral-800'
-                            }`}
-                          >
-                            <Copy className="w-3 h-3 text-amber-300 shrink-0" />
-                            <span>Copiar</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleOpenForwardMessage(msg)}
-                            className={`h-7 px-2.5 rounded-xl text-[10.5px] font-black whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition shrink-0 ${
-                              msg.sender === 'me'
-                                ? 'bg-black/25 hover:bg-black/40 text-white'
-                                : 'bg-neutral-100 hover:bg-neutral-200 text-neutral-800'
-                            }`}
-                          >
-                            <Forward className="w-3 h-3 text-sky-400 shrink-0" />
-                            <span>Encaminhar</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleShareChatMessageItem(msg)}
-                            className={`h-7 px-2.5 rounded-xl text-[10.5px] font-black whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition shrink-0 ${
-                              msg.sender === 'me'
-                                ? 'bg-black/25 hover:bg-black/40 text-white'
-                                : 'bg-neutral-100 hover:bg-neutral-200 text-neutral-800'
-                            }`}
-                          >
-                            <Share2 className="w-3 h-3 text-emerald-400 shrink-0" />
-                            <span>Partilhar</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteChatMessagesByIds([msg.id])}
-                            className={`h-7 px-2.5 rounded-xl text-[10.5px] font-black whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition shrink-0 ${
-                              msg.sender === 'me'
-                                ? 'bg-black/35 hover:bg-red-950 text-amber-200'
-                                : 'bg-red-50 hover:bg-red-100 text-red-700'
-                            }`}
-                          >
-                            <Trash2 className="w-3 h-3 shrink-0" />
-                            <span>Apagar</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setChatMultiSelectMode(true);
-                              setSelectedChatMessageIds([msg.id]);
-                              setActiveMessageMenuId(null);
-                            }}
-                            className={`h-7 px-2 rounded-xl text-[10px] font-bold whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition ml-auto shrink-0 ${
-                              msg.sender === 'me'
-                                ? 'bg-white/15 hover:bg-white/25 text-white'
-                                : 'bg-neutral-100 hover:bg-neutral-200 text-neutral-700'
-                            }`}
-                          >
-                            <CheckSquare className="w-3 h-3 shrink-0" />
-                            <span>Várias</span>
-                          </button>
+                          {WHATSAPP_QUICK_REACTIONS.map((emoji) => (
+                            <button
+                              key={emoji}
+                              type="button"
+                              onClick={() => handleReactToChatMessage(msg.id, emoji)}
+                              className={`w-7 h-7 rounded-full text-sm flex items-center justify-center hover:scale-125 transition cursor-pointer ${
+                                msg.reaction === emoji ? 'bg-rose-100 ring-1 ring-rose-400' : ''
+                              }`}
+                            >
+                              {emoji}
+                            </button>
+                          ))}
                         </div>
                       )}
+
+                      <div
+                        className={`px-3 py-2 rounded-2xl text-xs max-w-[85%] space-y-1 cursor-pointer transition select-none relative shadow-2xs ${
+                          msg.sender === 'me'
+                            ? 'bg-rose-600 text-white rounded-tr-xs'
+                            : 'bg-white border border-neutral-200 text-neutral-800 rounded-tl-xs'
+                        } ${
+                          isSelected || isMenuOpen ? 'ring-2 ring-amber-400' : ''
+                        }`}
+                      >
+                        <div className="flex items-start gap-2">
+                          {chatMultiSelectMode && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleToggleSelectChatMessage(msg.id);
+                              }}
+                              aria-label="Selecionar mensagem"
+                              className="mt-0.5 shrink-0 cursor-pointer"
+                            >
+                              {isSelected ? (
+                                <CheckSquare
+                                  className={`w-4 h-4 ${
+                                    msg.sender === 'me' ? 'text-amber-300' : 'text-rose-600'
+                                  }`}
+                                />
+                              ) : (
+                                <Square
+                                  className={`w-4 h-4 ${
+                                    msg.sender === 'me' ? 'text-white/80' : 'text-neutral-400'
+                                  }`}
+                                />
+                              )}
+                            </button>
+                          )}
+
+                          <div className="flex-1 min-w-0 space-y-1">
+                            {msg.sender === 'other' && msg.senderName && (
+                              <span className="font-black text-rose-600 block">
+                                {msg.senderName}
+                              </span>
+                            )}
+
+                            {msg.forwarded && (
+                              <div
+                                className={`text-[10px] italic flex items-center gap-1 ${
+                                  msg.sender === 'me' ? 'text-rose-100' : 'text-neutral-400'
+                                }`}
+                              >
+                                <Forward className="w-3 h-3 shrink-0" />
+                                <span>Encaminhada</span>
+                              </div>
+                            )}
+
+                            {msg.replyTo && (
+                              <div
+                                className={`px-2.5 py-1.5 rounded-xl border-l-3 text-[10.5px] ${
+                                  msg.sender === 'me'
+                                    ? 'bg-black/20 border-amber-300 text-white'
+                                    : 'bg-neutral-100 border-rose-500 text-neutral-700'
+                                }`}
+                              >
+                                <div
+                                  className={`font-black truncate ${
+                                    msg.sender === 'me' ? 'text-amber-300' : 'text-rose-600'
+                                  }`}
+                                >
+                                  {msg.replyTo.senderName}
+                                </div>
+                                <div className="truncate opacity-90">{msg.replyTo.text}</div>
+                              </div>
+                            )}
+
+                            {msg.media && (
+                              <div className="rounded-xl overflow-hidden bg-black/10 border border-white/20 space-y-1.5">
+                                {msg.media.type === 'video' ? (
+                                  <video
+                                    src={msg.media.url}
+                                    controls
+                                    playsInline
+                                    onClick={(e) => {
+                                      if (!chatMultiSelectMode) {
+                                        setActiveMessageMenuId((prev) =>
+                                          prev === msg.id ? null : msg.id
+                                        );
+                                      }
+                                      e.stopPropagation();
+                                    }}
+                                    className="w-full max-h-44 object-cover bg-black"
+                                  />
+                                ) : (
+                                  <img
+                                    src={msg.media.url}
+                                    alt={msg.media.title}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full max-h-44 object-cover"
+                                  />
+                                )}
+                                {activeChatContext.type === 'direct' && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      const prof = activeChatContext.profile;
+                                      const mediaToOpen = msg.media!;
+                                      closeChatSession();
+                                      startDatingRoomMeeting(prof, mediaToOpen);
+                                    }}
+                                    className="w-full py-1.5 px-2.5 bg-[#1f0a14] hover:bg-[#341021] text-amber-300 text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer transition"
+                                  >
+                                    <Film className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Assistir na Sala</span>
+                                  </button>
+                                )}
+                              </div>
+                            )}
+
+                            <div className="flex items-end justify-between gap-2.5">
+                              <span className="break-words leading-relaxed">{msg.text}</span>
+                              <span
+                                className={`inline-flex items-center gap-0.5 text-[9.5px] tabular-nums shrink-0 ${
+                                  msg.sender === 'me' ? 'text-rose-100' : 'text-neutral-400'
+                                }`}
+                              >
+                                {msg.edited && <span className="italic mr-0.5">Editada</span>}
+                                {msg.time && <span>{msg.time}</span>}
+                                {msg.sender === 'me' && (
+                                  <CheckCheck className="w-3.5 h-3.5 text-sky-200 shrink-0" />
+                                )}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {msg.reaction && (
+                          <div className="flex justify-end -mb-1">
+                            <span className="inline-flex items-center px-1.5 py-0.2 rounded-full bg-white text-neutral-900 border border-neutral-200 shadow-2xs text-[11px]">
+                              {msg.reaction}
+                            </span>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   );
                 })
               )}
               <div ref={chatEndRef} />
             </div>
+
+            {editingChatMessage && (
+              <div className="px-3 py-2 bg-amber-50 border-t border-amber-200 flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0 border-l-3 border-amber-500 pl-2.5 text-xs">
+                  <div className="font-black text-amber-800 flex items-center gap-1">
+                    <Pencil className="w-3 h-3" />
+                    <span>A editar mensagem</span>
+                  </div>
+                  <div className="text-neutral-600 truncate text-[11px]">
+                    {editingChatMessage.text}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingChatMessage(null);
+                    setChatInput('');
+                  }}
+                  aria-label="Cancelar edição"
+                  className="w-6 h-6 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-800 flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {replyingToMessage && (
+              <div className="px-3 py-2 bg-rose-50 border-t border-rose-200 flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0 border-l-3 border-rose-600 pl-2.5 text-xs">
+                  <div className="font-black text-rose-700 truncate">
+                    Respondendo a{' '}
+                    {replyingToMessage.sender === 'me'
+                      ? 'Você'
+                      : replyingToMessage.senderName ||
+                        (activeChatContext.type === 'direct'
+                          ? activeChatContext.profile.name
+                          : 'Participante')}
+                  </div>
+                  <div className="text-neutral-600 truncate text-[11px]">
+                    {replyingToMessage.text}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReplyingToMessage(null)}
+                  aria-label="Cancelar resposta"
+                  className="w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-700 flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
 
             {forwardingMessage && (
               <div className="p-2.5 bg-neutral-900 text-white border-t border-neutral-800 space-y-2 shrink-0">
@@ -5959,10 +6673,11 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 onClick={() => {
                   setActiveMessageMenuId(null);
                   setForwardingMessage(null);
+                  setShowChatDotsMenu(false);
                   setChatShowGallery((v) => !v);
                 }}
                 aria-label="Galeria no Chat"
-                className={`h-9 sm:h-10 px-2.5 rounded-xl text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center gap-1 shrink-0 cursor-pointer transition ${
+                className={`h-9 sm:h-10 px-2.5 rounded-full text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center gap-1 shrink-0 cursor-pointer transition ${
                   chatShowGallery
                     ? 'bg-neutral-900 text-amber-300'
                     : 'bg-neutral-100 hover:bg-neutral-200 text-neutral-800'
@@ -5972,27 +6687,33 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 <span>Galeria</span>
               </button>
               <input
+                ref={chatInputRef}
                 type="text"
                 value={chatInput}
                 onFocus={() => {
                   setActiveMessageMenuId(null);
                   setChatShowGallery(false);
                   setForwardingMessage(null);
+                  setShowChatDotsMenu(false);
                 }}
                 onChange={(e) => {
                   setChatInput(e.target.value);
                   if (activeMessageMenuId) setActiveMessageMenuId(null);
                   if (chatActionFeedback) setChatActionFeedback(null);
                 }}
-                placeholder="Escreva a sua mensagem..."
-                className="flex-1 min-w-0 h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl bg-neutral-100 text-xs font-semibold text-neutral-900 outline-none focus:ring-2 focus:ring-rose-500/30"
+                placeholder={editingChatMessage ? 'Editar mensagem...' : 'Mensagem'}
+                className="flex-1 min-w-0 h-9 sm:h-10 px-3.5 rounded-full bg-neutral-100 text-xs font-semibold text-neutral-900 outline-none focus:ring-2 focus:ring-rose-500/30"
               />
               <button
                 type="submit"
-                className="px-2.5 sm:px-4 h-9 sm:h-10 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] sm:text-xs font-black whitespace-nowrap shrink-0 flex items-center gap-1 cursor-pointer transition-colors"
+                aria-label={editingChatMessage ? 'Guardar edição' : 'Enviar mensagem'}
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-rose-600 hover:bg-rose-700 text-white shrink-0 flex items-center justify-center cursor-pointer transition-colors shadow-xs"
               >
-                <span>Enviar</span>
-                <Send className="w-3.5 h-3.5 shrink-0" />
+                {editingChatMessage ? (
+                  <Check className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Send className="w-4 h-4 shrink-0" />
+                )}
               </button>
             </form>
           </div>
