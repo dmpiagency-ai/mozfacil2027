@@ -1484,10 +1484,14 @@ export const MozfacilActionModals: React.FC<MozfacilActionModalsProps> = ({
   const isRegisteredUtente = Boolean(mozUser && mozUser.termsAccepted);
   const personalReferralUrl = buildUserReferralLink(mozUser?.id || firebaseUserUid);
 
-  const shareUrl =
+  const host =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
-      : 'https://moz-facil.vercel.app';
+      : 'https://mozfacil2027.vercel.app';
+  const shareUrl =
+    host.includes('ais-dev-') || host.includes('localhost') || host.includes('127.0.0.1')
+      ? 'https://mozfacil2027.vercel.app'
+      : host;
   const shareText =
     'Conheça o MOZFÁCIL — Moçambique na Palma da Sua Mão! Encontre o que precisa, divulgue o que oferece e conecte-se a novas oportunidades em todo o país:';
 

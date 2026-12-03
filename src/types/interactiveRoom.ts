@@ -98,10 +98,14 @@ export function buildInteractiveRoomInviteUrl(params: {
   roomTitle?: string;
 }): string {
   const safeRoomId = sanitizeInteractiveRoomId(params.roomId);
-  const origin =
+  const host =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
-      : 'https://moz-facil.vercel.app';
+      : 'https://mozfacil2027.vercel.app';
+  const origin =
+    host.includes('ais-dev-') || host.includes('localhost') || host.includes('127.0.0.1')
+      ? 'https://mozfacil2027.vercel.app'
+      : host;
   const url = new URL(origin);
   url.searchParams.set('salaLink', safeRoomId);
   if (params.moduleKey) {

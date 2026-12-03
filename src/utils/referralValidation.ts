@@ -1096,10 +1096,14 @@ function getDefaultOrigin(originOverride?: string): string {
   if (originOverride && originOverride.trim().length > 0) {
     return originOverride.trim().replace(/\/+$/, '');
   }
-  if (typeof window !== 'undefined' && window.location?.origin) {
-    return window.location.origin.replace(/\/+$/, '');
+  const host =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://mozfacil2027.vercel.app';
+  if (host.includes('ais-dev-') || host.includes('localhost') || host.includes('127.0.0.1')) {
+    return 'https://mozfacil2027.vercel.app';
   }
-  return 'https://moz-facil.vercel.app';
+  return host.replace(/\/+$/, '');
 }
 
 /**

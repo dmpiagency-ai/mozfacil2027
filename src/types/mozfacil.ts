@@ -474,10 +474,14 @@ export function formatUserCreditBalance(credits: number): string {
 
 /** Generates the personal referral link for Indique e Ganhe */
 export function buildUserReferralLink(userIdOrCode?: string | null): string {
-  const baseOrigin =
+  const host =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
-      : 'https://moz-facil.vercel.app';
+      : 'https://mozfacil2027.vercel.app';
+  const baseOrigin =
+    host.includes('ais-dev-') || host.includes('localhost') || host.includes('127.0.0.1')
+      ? 'https://mozfacil2027.vercel.app'
+      : host;
   const raw = (userIdOrCode ?? '').trim();
   if (!raw) return baseOrigin;
   if (raw.toUpperCase().startsWith('MF-')) {
