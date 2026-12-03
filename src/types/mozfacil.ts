@@ -296,8 +296,8 @@ export const CREDIT_PACKAGES: readonly CreditPackageOption[] = [
     creditsLabel: '1 crédito',
     durationLabel: '2 horas',
     durationHours: 2,
-    badge: 'Teste Rápido',
-    benefitText: 'Acesso imediato por 2 horas (1 MT)',
+    badge: 'Início',
+    benefitText: '1 crédito — 2 horas',
   },
   {
     id: 'pack_5',
@@ -306,28 +306,28 @@ export const CREDIT_PACKAGES: readonly CreditPackageOption[] = [
     creditsLabel: '5 créditos',
     durationLabel: '24 horas',
     durationHours: 24,
-    badge: 'Dia Completo',
-    benefitText: '24 horas de consultas por apenas 5 MT',
+    badge: 'Diário',
+    benefitText: '5 créditos — 24 horas',
   },
   {
     id: 'pack_30',
     credits: 30,
     priceMzn: 30,
     creditsLabel: '30 créditos',
-    durationLabel: '7 dias',
+    durationLabel: '1 semana',
     durationHours: 168,
     badge: 'Mais Popular',
-    benefitText: '7 dias de acesso contínuo (~4,2 MT/dia)',
+    benefitText: '30 créditos — 1 semana',
   },
   {
     id: 'pack_100',
     credits: 100,
     priceMzn: 100,
     creditsLabel: '100 créditos',
-    durationLabel: '30 dias',
+    durationLabel: '1 mês',
     durationHours: 720,
-    badge: 'Melhor Valor · Poupe +65%',
-    benefitText: '30 dias completos por apenas 3,3 MT/dia',
+    badge: 'Mensal',
+    benefitText: '100 créditos — 1 mês',
   },
 ] as const;
 
@@ -469,7 +469,7 @@ export function getInitialWelcomeCreditsFormatted(): string {
 /** Formats any arbitrary credit amount with its Meticais equivalence, e.g. "10 créditos (10 MT)" */
 export function formatUserCreditBalance(credits: number): string {
   const safeCredits = typeof credits === 'number' && !isNaN(credits) ? credits : 0;
-  return `${safeCredits} ${safeCredits === 1 ? 'crédito' : 'créditos'} (${safeCredits * PRICING_CONFIG.METICAIS_PER_CREDIT} ${PRICING_CONFIG.CURRENCY})`;
+  return `${safeCredits} ${safeCredits === 1 ? 'crédito' : 'créditos'}`;
 }
 
 /** Generates the personal referral link for Indique e Ganhe */

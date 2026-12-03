@@ -73,6 +73,7 @@ import {
 import { buildRtcConfiguration } from '../services/meetingService';
 import { validateMozambiquePhone } from '../firebase';
 import { getProvinces } from '../data/mozambiqueLocations';
+import { CREDIT_PACKAGES } from '../types/mozfacil';
 
 const QUICK_REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏'] as const;
 
@@ -1413,16 +1414,11 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
             </p>
 
             <div className="grid grid-cols-2 gap-2">
-              {[
-                { id: 'pack_1', credits: 1, price: '1 MT', label: '1 Crédito' },
-                { id: 'pack_5', credits: 5, price: '5 MT', label: '5 Créditos (Recomendado)' },
-                { id: 'pack_30', credits: 30, price: '30 MT', label: '30 Créditos' },
-                { id: 'pack_100', credits: 100, price: '100 MT', label: '100 Créditos' },
-              ].map((pkg) => (
+              {CREDIT_PACKAGES.map((pkg) => (
                 <button
                   key={pkg.id}
                   type="button"
-                  onClick={() => setSelectedCreditPackage(pkg.id as any)}
+                  onClick={() => setSelectedCreditPackage(pkg.id)}
                   className={`p-3 rounded-xl border text-left cursor-pointer transition ${
                     selectedCreditPackage === pkg.id
                       ? isHeartLinkTheme
@@ -1431,9 +1427,9 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
                       : 'bg-white/5 border-white/15 opacity-80 hover:opacity-100'
                   }`}
                 >
-                  <div className="text-xs font-black">{pkg.label}</div>
-                  <div className={`text-sm font-extrabold ${isHeartLinkTheme ? 'text-amber-300' : 'text-[#FF6B00]'}`}>
-                    {pkg.price}
+                  <div className="text-xs font-black">{pkg.creditsLabel}</div>
+                  <div className={`text-xs font-extrabold ${isHeartLinkTheme ? 'text-amber-300' : 'text-[#FF6B00]'}`}>
+                    {pkg.durationLabel}
                   </div>
                 </button>
               ))}
