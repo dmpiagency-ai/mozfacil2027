@@ -10,14 +10,12 @@ import {
   ChevronUp,
   Copy,
   Film,
-  Forward,
   Image as ImageIcon,
   Link2,
   Maximize2,
   MessageCircle,
   Mic,
   MicOff,
-  Minimize2,
   MonitorUp,
   MoreHorizontal,
   MoreVertical,
@@ -36,17 +34,29 @@ import {
   VideoOff,
   X,
 } from 'lucide-react';
+import { toUserFriendlyError } from '../firebase';
 import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  onSnapshot,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-} from 'firebase/firestore';
-import { auth, db } from '../firebase';
+  compressImageDataUrlForDb,
+  createOrPersistInteractiveRoomInDb,
+  editInteractiveRoomMessageInDb,
+  reactInteractiveRoomMessageInDb,
+  readAndCompressFileForDb,
+  recoverInteractiveRoomMessagesInDb,
+  removeInteractiveRoomParticipantFromDb,
+  saveInteractiveRoomMediaInDb,
+  saveInteractiveRoomMessageInDb,
+  sendInteractiveRoomSignalToDb,
+  setActiveInteractiveRoomMediaInDb,
+  softDeleteInteractiveRoomMessagesInDb,
+  subscribeInteractiveRoomDocument,
+  subscribeInteractiveRoomMedia,
+  subscribeInteractiveRoomMessages,
+  subscribeInteractiveRoomParticipants,
+  subscribeInteractiveRoomSignals,
+  syncInteractiveVideoPlaybackInDb,
+  upsertInteractiveRoomParticipantInDb,
+  type InteractiveRoomWebRtcSignal,
+} from '../services/interactiveRoomService';
 import {
   type DeletedRoomChatRecord,
   type InteractiveRoomChatMessage,
@@ -59,6 +69,7 @@ import {
   generateInteractiveRoomId,
   sanitizeInteractiveRoomId,
 } from '../types/interactiveRoom';
+import { buildRtcConfiguration } from '../services/meetingService';
 
 const QUICK_REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏'] as const;
 
@@ -81,8 +92,9 @@ function clampPipBoxPosition(
 }
 
 function formatDuration(seconds: number): string {
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
+  const safe = Math.max(0, seconds);
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
@@ -97,6 +109,17 @@ function getRemainingDays(deletedAtMs: number, nowMs = Date.now()): number {
   const remaining = ROOM_DELETED_RECOVERY_LIMIT_MS - (nowMs - deletedAtMs);
   return Math.max(1, Math.ceil(remaining / (24 * 60 * 60 * 1000)));
 }
+
+const RemotePeerAudio: React.FC<{ stream: MediaStream }> = ({ stream }) => {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => {
+    if (audioRef.current && audioRef.current.srcObject !== stream) {
+      audioRef.current.srcObject = stream;
+      audioRef.current.play().catch(() => {});
+    }
+  }, [stream]);
+  return <audio ref={audioRef} autoPlay playsInline className="hidden" />;
+};
 
 export interface ReusableInteractiveRoomProps {
   isOpen: boolean;
@@ -131,6 +154,8 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
     () => currentUserName?.trim() || 'Convidado'
   );
   const [roomTitle, setRoomTitle] = useState(config.roomTitle);
+  const [roomStartedAtMs, setRoomStartedAtMs] = useState<number>(() => Date.now());
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   useEffect(() => {
     setRoomTitle(config.roomTitle);
@@ -142,9 +167,9 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
     }
   }, [currentUserName]);
 
-  // Real-time participants & media/chat state
+  // Real-time participants, WebRTC remote streams & media/chat state
   const [participants, setParticipants] = useState<InteractiveRoomParticipant[]>([]);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(false);
   const [cameraFacingMode, setCameraFacingMode] = useState<'user' | 'environment'>(
@@ -159,7 +184,7 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
   );
   const [localPipHidden, setLocalPipHidden] = useState(false);
 
-  // Gallery & Shared Media
+  // Gallery & Shared Media (persisted in Firestore)
   const [galleryItems, setGalleryItems] = useState<InteractiveRoomMediaItem[]>(
     config.initialItems || []
   );
@@ -170,6 +195,7 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
   const [galleryFilter, setGalleryFilter] = useState<'all' | 'photo' | 'video'>(
     'all'
   );
+  const [mediaUploadFeedback, setMediaUploadFeedback] = useState<string | null>(null);
 
   // Drawers
   const [shortcutsMenuOpen, setShortcutsMenuOpen] = useState(false);
@@ -181,7 +207,7 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
   const [showMore, setShowMore] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
 
-  // Chat state (with WhatsApp 3-dots & 30-day deleted recovery)
+  // Chat state (persisted in Firestore subcollection with 30-day deleted recovery)
   const [messages, setMessages] = useState<InteractiveRoomChatMessage[]>([]);
   const [deletedMessages, setDeletedMessages] = useState<DeletedRoomChatRecord[]>([]);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
@@ -221,7 +247,13 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const localPipVideoRef = useRef<HTMLVideoElement | null>(null);
   const localStageVideoRef = useRef<HTMLVideoElement | null>(null);
-  const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteStageVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remotePipVideoRef = useRef<HTMLVideoElement | null>(null);
+  const localVideoStreamRef = useRef<MediaStream | null>(null);
+  const localAudioStreamRef = useRef<MediaStream | null>(null);
+  const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const pendingIceMapRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const lastVideoSyncMsRef = useRef<number>(0);
   const sharedVideoRef = useRef<HTMLVideoElement | null>(null);
   const isSyncingVideoRef = useRef(false);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -229,8 +261,12 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
   const camVideoCaptureInputRef = useRef<HTMLInputElement | null>(null);
   const chatInputRef = useRef<HTMLInputElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
-  const channelRef = useRef<BroadcastChannel | null>(null);
-  const objectUrlsRef = useRef<string[]>([]);
+  const prevMsgCountRef = useRef<number>(0);
+  const showChatRef = useRef<boolean>(showChat);
+  showChatRef.current = showChat;
+  const guestNameRef = useRef<string>(guestName);
+  guestNameRef.current = guestName;
+
   const pipGestureRef = useRef<{
     target: 'local' | 'partner';
     pointerId: number;
@@ -253,275 +289,479 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
     [safeRoomId, config.moduleKey, roomTitle]
   );
 
-  // Reset gallery & media when opening a different room/module
-  useEffect(() => {
-    setGalleryItems(config.initialItems || []);
-    if (config.initialSharedMedia) {
-      setSharedMedia(config.initialSharedMedia);
-      setStageFocus('media');
-    } else if (config.initialItems && config.initialItems.length > 0) {
-      setSharedMedia(config.initialItems[0]);
-      setStageFocus('media');
-    } else {
-      setSharedMedia(null);
-      setStageFocus('host');
-    }
-    setSharedPhotoIndex(0);
-  }, [safeRoomId, config.initialItems, config.initialSharedMedia]);
-
-  // Cleanup created ObjectURLs on unmount
-  useEffect(() => {
-    return () => {
-      objectUrlsRef.current.forEach((url) => {
-        try {
-          URL.revokeObjectURL(url);
-        } catch {
-          // ignore
-        }
-      });
-      objectUrlsRef.current = [];
-    };
-  }, []);
-
-  // Live timer
+  // Server-backed elapsed room timer
   useEffect(() => {
     if (!isOpen) {
       setElapsedSeconds(0);
       return;
     }
-    const id = window.setInterval(() => {
-      setElapsedSeconds((s) => s + 1);
-    }, 1000);
+    const tick = () => {
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - roomStartedAtMs) / 1000)));
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
-  }, [isOpen]);
+  }, [isOpen, roomStartedAtMs]);
 
-  // Dual Real-Time Sync: BroadcastChannel + Firestore meetingRooms/{roomId}
-  useEffect(() => {
-    if (!isOpen) return;
+  // Helper to attach current local audio/video tracks to an RTCPeerConnection
+  const attachLocalTracksToPc = (pc: RTCPeerConnection) => {
+    const senders = pc.getSenders();
+    const audioTrack = localAudioStreamRef.current?.getAudioTracks()[0] || null;
+    const videoTrack = localVideoStreamRef.current?.getVideoTracks()[0] || null;
 
-    // 1. BroadcastChannel for instant zero-latency local multi-tab interaction
-    let channel: BroadcastChannel | null = null;
-    if (typeof BroadcastChannel !== 'undefined') {
-      channel = new BroadcastChannel(`mozfacil_interactive_room_${safeRoomId}`);
-      channelRef.current = channel;
-      channel.onmessage = (event) => {
-        const data = event.data;
-        if (!data || typeof data !== 'object') return;
-        if (data.type === 'room_media_share') {
-          setSharedMedia(data.media || null);
-          setSharedPhotoIndex(data.photoIndex ?? 0);
-          if (data.media) setStageFocus('media');
-        } else if (data.type === 'room_media_close') {
-          setSharedMedia(null);
-          setStageFocus((prev) => (prev === 'media' ? 'host' : prev));
-        } else if (data.type === 'room_photo_index') {
-          setSharedPhotoIndex(Number(data.photoIndex || 0));
-        } else if (data.type === 'room_video_sync' && sharedVideoRef.current) {
-          const videoEl = sharedVideoRef.current;
-          isSyncingVideoRef.current = true;
-          if (
-            typeof data.currentTime === 'number' &&
-            Math.abs(videoEl.currentTime - data.currentTime) > 0.8
-          ) {
-            videoEl.currentTime = data.currentTime;
-          }
-          if (data.action === 'play') {
-            videoEl.play().catch(() => {});
-          } else if (data.action === 'pause') {
-            videoEl.pause();
-          }
-          isSyncingVideoRef.current = false;
-        } else if (data.type === 'room_chat_msg' && data.message) {
-          const incoming = data.message as InteractiveRoomChatMessage;
-          setMessages((prev) => {
-            if (prev.some((m) => m.id === incoming.id)) return prev;
-            return [
-              ...prev,
-              {
-                ...incoming,
-                sender: incoming.senderId === peerId ? 'me' : 'other',
-              },
-            ];
-          });
-          if (!showChat) {
-            setUnreadChatCount((c) => c + 1);
-          }
-        } else if (data.type === 'room_chat_edit' && data.messageId) {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === data.messageId
-                ? { ...m, text: data.text, edited: true }
-                : m
-            )
-          );
-        } else if (
-          data.type === 'room_chat_delete' &&
-          Array.isArray(data.messageIds)
-        ) {
-          const removeSet = new Set<string>(data.messageIds);
-          setMessages((prev) => prev.filter((m) => !removeSet.has(m.id)));
-        }
-      };
+    if (audioTrack) {
+      const existingAudio = senders.find((s) => s.track?.kind === 'audio');
+      if (existingAudio) {
+        void existingAudio.replaceTrack(audioTrack).catch(() => {});
+      } else {
+        pc.addTrack(audioTrack, localAudioStreamRef.current!);
+      }
     }
 
-    // 2. Firestore room document + participants subcollection for guest links
-    const roomDocRef = doc(db, 'meetingRooms', safeRoomId);
-    const participantDocRef = doc(
-      db,
-      'meetingRooms',
-      safeRoomId,
-      'participants',
-      peerId
-    );
+    if (videoTrack) {
+      const existingVideo = senders.find((s) => s.track?.kind === 'video');
+      if (existingVideo) {
+        void existingVideo.replaceTrack(videoTrack).catch(() => {});
+      } else {
+        pc.addTrack(videoTrack, localVideoStreamRef.current!);
+      }
+    }
+  };
 
-    const initFirestoreRoom = async () => {
-      try {
-        const snap = await getDoc(roomDocRef);
-        if (!snap.exists()) {
-          await setDoc(roomDocRef, {
-            roomId: safeRoomId,
-            status: 'active',
-            createdBy: auth.currentUser?.uid || peerId,
-            startedAt: serverTimestamp(),
-            moduleKey: config.moduleKey,
-            roomTitle,
-            activeMedia:
-              config.initialSharedMedia &&
-              !config.initialSharedMedia.isLocalObjectUrl
-                ? config.initialSharedMedia
-                : null,
-            chatMessages: [],
-            updatedAt: serverTimestamp(),
+  // Sync tracks whenever local mic or cam changes across all active peers
+  const syncAllPeerSenders = async (
+    kind: 'audio' | 'video',
+    track: MediaStreamTrack | null,
+    stream: MediaStream | null
+  ) => {
+    const entries = Array.from(peerConnectionsRef.current.entries());
+    await Promise.all(
+      entries.map(async ([remotePeerId, pc]) => {
+        const sender = pc.getSenders().find((s) => s.track?.kind === kind);
+        if (sender) {
+          await sender.replaceTrack(track).catch(() => {});
+        } else if (track && stream) {
+          pc.addTrack(track, stream);
+          if (pc.signalingState === 'stable') {
+            try {
+              const offer = await pc.createOffer();
+              await pc.setLocalDescription(offer);
+              await sendInteractiveRoomSignalToDb(safeRoomId, {
+                type: 'offer',
+                fromPeerId: peerId,
+                toPeerId: remotePeerId,
+                fromName: guestNameRef.current.trim() || 'Participante',
+                sdp: { type: offer.type, sdp: offer.sdp || '' },
+              });
+            } catch {
+              // ignore transient renegotiation failure
+            }
+          }
+        }
+      })
+    );
+  };
+
+  // Helper to create / retrieve RTCPeerConnection for a remote peer
+  const getOrCreatePeerConnection = (remotePeerId: string): RTCPeerConnection => {
+    const existing = peerConnectionsRef.current.get(remotePeerId);
+    if (existing) return existing;
+
+    const pc = new RTCPeerConnection(buildRtcConfiguration());
+    peerConnectionsRef.current.set(remotePeerId, pc);
+    attachLocalTracksToPc(pc);
+
+    pc.onicecandidate = (event) => {
+      if (!event.candidate) return;
+      void sendInteractiveRoomSignalToDb(safeRoomId, {
+        type: 'ice-candidate',
+        fromPeerId: peerId,
+        toPeerId: remotePeerId,
+        fromName: guestNameRef.current.trim() || 'Participante',
+        candidate: {
+          candidate: event.candidate.candidate,
+          sdpMid: event.candidate.sdpMid ?? null,
+          sdpMLineIndex: event.candidate.sdpMLineIndex ?? null,
+          usernameFragment: event.candidate.usernameFragment ?? null,
+        },
+      });
+    };
+
+    pc.ontrack = (event) => {
+      const incomingStream =
+        (event.streams && event.streams[0]) || new MediaStream([event.track]);
+      setRemoteStreams((prev) => ({
+        ...prev,
+        [remotePeerId]: incomingStream,
+      }));
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (
+        pc.connectionState === 'failed' ||
+        pc.connectionState === 'closed' ||
+        pc.connectionState === 'disconnected'
+      ) {
+        if (pc.connectionState === 'closed') {
+          setRemoteStreams((prev) => {
+            if (!prev[remotePeerId]) return prev;
+            const next = { ...prev };
+            delete next[remotePeerId];
+            return next;
           });
         }
-        await setDoc(participantDocRef, {
+      }
+    };
+
+    return pc;
+  };
+
+  // Main Firestore Lifecycle: room document, messages, media, participants & WebRTC signals
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+
+    const bootstrapRoom = async () => {
+      try {
+        const persisted = await createOrPersistInteractiveRoomInDb(
+          config,
+          guestNameRef.current
+        );
+        if (!active) return;
+        setRoomStartedAtMs(persisted.startedAtMs);
+        if (persisted.roomTitle) setRoomTitle(persisted.roomTitle);
+        if (persisted.activeMedia) {
+          setSharedMedia(persisted.activeMedia);
+          setStageFocus('media');
+        }
+        await upsertInteractiveRoomParticipantInDb(safeRoomId, {
           peerId,
-          name: (guestName || 'Convidado').slice(0, 120),
+          name: (guestNameRef.current.trim() || 'Convidado').slice(0, 120),
           roleLabel: currentUserName ? 'Participante' : 'Convidado',
           isOnline: true,
           isMuted: !micOn,
           isCamOn: camOn,
-          updatedAtMs: Date.now(),
         });
-      } catch {
-        // Resilient fallback: room works locally even if offline
+        await sendInteractiveRoomSignalToDb(safeRoomId, {
+          type: 'peer-hello',
+          fromPeerId: peerId,
+          toPeerId: '*',
+          fromName: guestNameRef.current.trim() || 'Convidado',
+        });
+      } catch (err) {
+        if (active) {
+          setChatFeedback(
+            toUserFriendlyError(err, 'Erro ao ligar à sala na base de dados.')
+          );
+        }
       }
     };
 
-    void initFirestoreRoom();
+    void bootstrapRoom();
 
-    const unsubRoom = onSnapshot(
-      roomDocRef,
-      (snap) => {
-        if (!snap.exists()) return;
-        const data = snap.data() as Record<string, unknown>;
-        if (typeof data.roomTitle === 'string' && data.roomTitle.trim()) {
-          setRoomTitle(data.roomTitle);
-        }
-        if (data.activeMedia && typeof data.activeMedia === 'object') {
-          const remoteMedia = data.activeMedia as InteractiveRoomMediaItem;
-          setSharedMedia((prev) => {
-            if (prev?.id === remoteMedia.id && prev?.isLocalObjectUrl) {
-              return prev;
-            }
-            return remoteMedia;
-          });
-        }
-        if (Array.isArray(data.chatMessages)) {
-          const remoteMsgs = data.chatMessages as InteractiveRoomChatMessage[];
-          setMessages((prev) => {
-            const byId = new Map<string, InteractiveRoomChatMessage>();
-            prev.forEach((m) => byId.set(m.id, m));
-            remoteMsgs.forEach((m) => {
-              if (!m || !m.id) return;
-              byId.set(m.id, {
-                ...m,
-                sender: m.senderId === peerId ? 'me' : 'other',
-              });
-            });
-            return Array.from(byId.values());
-          });
-        }
-      },
-      () => {}
-    );
-
-    const unsubParticipants = onSnapshot(
-      collection(db, 'meetingRooms', safeRoomId, 'participants'),
-      (snap) => {
-        const list: InteractiveRoomParticipant[] = [];
-        snap.forEach((docSnap) => {
-          const d = docSnap.data() as Record<string, unknown>;
-          if (!d?.peerId || !d?.name) return;
-          list.push({
-            peerId: String(d.peerId),
-            name: String(d.name),
-            roleLabel:
-              typeof d.roleLabel === 'string' ? d.roleLabel : 'Participante',
-            isOnline: d.isOnline !== false,
-            isMuted: Boolean(d.isMuted),
-            isCamOn: Boolean(d.isCamOn),
-            updatedAtMs: Number(d.updatedAtMs || Date.now()),
-          });
-        });
-        setParticipants(list);
-      },
-      () => {}
-    );
-
-    return () => {
-      if (channel) {
-        channel.close();
-        channelRef.current = null;
+    const unsubRoom = subscribeInteractiveRoomDocument(safeRoomId, (snap) => {
+      setRoomStartedAtMs(snap.startedAtMs);
+      if (snap.roomTitle) setRoomTitle(snap.roomTitle);
+      setSharedMedia(snap.activeMedia || null);
+      if (!snap.activeMedia) {
+        setStageFocus((prev) => (prev === 'media' ? 'host' : prev));
       }
-      unsubRoom();
-      unsubParticipants();
-      void deleteDoc(participantDocRef).catch(() => {});
-    };
-  }, [isOpen, safeRoomId, peerId]);
 
-  // Sync participant audio/cam/name changes cleanly
-  useEffect(() => {
-    if (!isOpen) return;
-    const participantDocRef = doc(
-      db,
-      'meetingRooms',
+      if (
+        snap.videoSyncState &&
+        snap.videoSyncState.byPeerId !== peerId &&
+        snap.videoSyncState.updatedAtMs > lastVideoSyncMsRef.current &&
+        sharedVideoRef.current
+      ) {
+        lastVideoSyncMsRef.current = snap.videoSyncState.updatedAtMs;
+        const vEl = sharedVideoRef.current;
+        isSyncingVideoRef.current = true;
+        if (Math.abs(vEl.currentTime - snap.videoSyncState.currentTime) > 0.8) {
+          vEl.currentTime = snap.videoSyncState.currentTime;
+        }
+        if (snap.videoSyncState.action === 'play') {
+          vEl.play().catch(() => {});
+        } else if (snap.videoSyncState.action === 'pause') {
+          vEl.pause();
+        }
+        isSyncingVideoRef.current = false;
+      }
+    });
+
+    const unsubMsgs = subscribeInteractiveRoomMessages(
       safeRoomId,
-      'participants',
-      peerId
+      peerId,
+      ({ activeMessages, recoverableDeleted: rec }) => {
+        if (!showChatRef.current && activeMessages.length > prevMsgCountRef.current) {
+          setUnreadChatCount(
+            (c) => c + (activeMessages.length - prevMsgCountRef.current)
+          );
+        }
+        prevMsgCountRef.current = activeMessages.length;
+        setMessages(activeMessages);
+        setDeletedMessages(rec);
+      }
     );
-    void setDoc(
-      participantDocRef,
-      {
+
+    const unsubMedia = subscribeInteractiveRoomMedia(safeRoomId, (items) => {
+      setGalleryItems(items);
+    });
+
+    const unsubParticipants = subscribeInteractiveRoomParticipants(
+      safeRoomId,
+      (list) => {
+        setParticipants(list);
+
+        // Initiate WebRTC connections cleanly to newly discovered remote peers
+        list.forEach((p) => {
+          if (p.peerId === peerId) return;
+          if (!peerConnectionsRef.current.has(p.peerId) && peerId < p.peerId) {
+            const pc = getOrCreatePeerConnection(p.peerId);
+            void (async () => {
+              try {
+                const offer = await pc.createOffer({
+                  offerToReceiveAudio: true,
+                  offerToReceiveVideo: true,
+                });
+                await pc.setLocalDescription(offer);
+                await sendInteractiveRoomSignalToDb(safeRoomId, {
+                  type: 'offer',
+                  fromPeerId: peerId,
+                  toPeerId: p.peerId,
+                  fromName: guestNameRef.current.trim() || 'Convidado',
+                  sdp: { type: offer.type, sdp: offer.sdp || '' },
+                });
+              } catch {
+                // Retry via signaling on hello
+              }
+            })();
+          }
+        });
+
+        // Cleanup peers that left
+        const activeIds = new Set(list.map((p) => p.peerId));
+        peerConnectionsRef.current.forEach((pc, remoteId) => {
+          if (!activeIds.has(remoteId)) {
+            pc.close();
+            peerConnectionsRef.current.delete(remoteId);
+            setRemoteStreams((prev) => {
+              if (!prev[remoteId]) return prev;
+              const next = { ...prev };
+              delete next[remoteId];
+              return next;
+            });
+          }
+        });
+      }
+    );
+
+    const unsubSignals = subscribeInteractiveRoomSignals(
+      safeRoomId,
+      peerId,
+      (sig: InteractiveRoomWebRtcSignal) => {
+        void (async () => {
+          if (sig.type === 'peer-leave') {
+            const existing = peerConnectionsRef.current.get(sig.fromPeerId);
+            if (existing) {
+              existing.close();
+              peerConnectionsRef.current.delete(sig.fromPeerId);
+            }
+            setRemoteStreams((prev) => {
+              if (!prev[sig.fromPeerId]) return prev;
+              const next = { ...prev };
+              delete next[sig.fromPeerId];
+              return next;
+            });
+            return;
+          }
+
+          if (sig.type === 'peer-hello') {
+            if (!peerConnectionsRef.current.has(sig.fromPeerId) && peerId < sig.fromPeerId) {
+              const pc = getOrCreatePeerConnection(sig.fromPeerId);
+              const offer = await pc.createOffer({
+                offerToReceiveAudio: true,
+                offerToReceiveVideo: true,
+              });
+              await pc.setLocalDescription(offer);
+              await sendInteractiveRoomSignalToDb(safeRoomId, {
+                type: 'offer',
+                fromPeerId: peerId,
+                toPeerId: sig.fromPeerId,
+                fromName: guestNameRef.current.trim() || 'Convidado',
+                sdp: { type: offer.type, sdp: offer.sdp || '' },
+              });
+            }
+            return;
+          }
+
+          const pc = getOrCreatePeerConnection(sig.fromPeerId);
+
+          if (sig.type === 'offer' && sig.sdp) {
+            if (pc.signalingState !== 'stable') {
+              await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
+            }
+            await pc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
+            const queued = pendingIceMapRef.current.get(sig.fromPeerId) || [];
+            pendingIceMapRef.current.delete(sig.fromPeerId);
+            for (const c of queued) {
+              await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+            }
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            await sendInteractiveRoomSignalToDb(safeRoomId, {
+              type: 'answer',
+              fromPeerId: peerId,
+              toPeerId: sig.fromPeerId,
+              fromName: guestNameRef.current.trim() || 'Convidado',
+              sdp: { type: answer.type, sdp: answer.sdp || '' },
+            });
+          } else if (sig.type === 'answer' && sig.sdp) {
+            await pc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
+            const queued = pendingIceMapRef.current.get(sig.fromPeerId) || [];
+            pendingIceMapRef.current.delete(sig.fromPeerId);
+            for (const c of queued) {
+              await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+            }
+          } else if (sig.type === 'ice-candidate' && sig.candidate) {
+            if (pc.remoteDescription) {
+              await pc
+                .addIceCandidate(new RTCIceCandidate(sig.candidate))
+                .catch(() => {});
+            } else {
+              const list = pendingIceMapRef.current.get(sig.fromPeerId) || [];
+              list.push(sig.candidate);
+              pendingIceMapRef.current.set(sig.fromPeerId, list);
+            }
+          }
+        })();
+      }
+    );
+
+    const heartbeatId = window.setInterval(() => {
+      void upsertInteractiveRoomParticipantInDb(safeRoomId, {
         peerId,
-        name: (guestName.trim() || 'Convidado').slice(0, 120),
+        name: (guestNameRef.current.trim() || 'Convidado').slice(0, 120),
         roleLabel: currentUserName ? 'Participante' : 'Convidado',
         isOnline: true,
         isMuted: !micOn,
         isCamOn: camOn,
-        updatedAtMs: Date.now(),
-      },
-      { merge: true }
-    ).catch(() => {});
+      });
+    }, 25_000);
+
+    return () => {
+      active = false;
+      window.clearInterval(heartbeatId);
+      unsubRoom();
+      unsubMsgs();
+      unsubMedia();
+      unsubParticipants();
+      unsubSignals();
+      void sendInteractiveRoomSignalToDb(safeRoomId, {
+        type: 'peer-leave',
+        fromPeerId: peerId,
+        toPeerId: '*',
+        fromName: guestNameRef.current.trim() || 'Convidado',
+      });
+      void removeInteractiveRoomParticipantFromDb(safeRoomId, peerId);
+      peerConnectionsRef.current.forEach((pc) => pc.close());
+      peerConnectionsRef.current.clear();
+      setRemoteStreams({});
+    };
+  }, [isOpen, safeRoomId, peerId]);
+
+  // Sync participant mic/cam/name changes immediately to Firestore
+  useEffect(() => {
+    if (!isOpen) return;
+    void upsertInteractiveRoomParticipantInDb(safeRoomId, {
+      peerId,
+      name: (guestName.trim() || 'Convidado').slice(0, 120),
+      roleLabel: currentUserName ? 'Participante' : 'Convidado',
+      isOnline: true,
+      isMuted: !micOn,
+      isCamOn: camOn,
+    });
   }, [isOpen, safeRoomId, peerId, guestName, micOn, camOn, currentUserName]);
 
-  // Local Camera WebRTC stream (Frontal / Exterior switching)
+  // Real Microphone Audio Acquisition & Live Mute Toggle
+  useEffect(() => {
+    let active = true;
+
+    if (!isOpen) {
+      if (localAudioStreamRef.current) {
+        localAudioStreamRef.current.getTracks().forEach((t) => t.stop());
+        localAudioStreamRef.current = null;
+      }
+      return;
+    }
+
+    if (localAudioStreamRef.current) {
+      localAudioStreamRef.current.getAudioTracks().forEach((track) => {
+        track.enabled = micOn;
+      });
+      return;
+    }
+
+    if (!micOn || typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      return;
+    }
+
+    const startMic = async () => {
+      try {
+        const audioStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+          },
+          video: false,
+        });
+        if (!active) {
+          audioStream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        localAudioStreamRef.current = audioStream;
+        const audioTrack = audioStream.getAudioTracks()[0] || null;
+        if (audioTrack) {
+          audioTrack.enabled = micOn;
+          await syncAllPeerSenders('audio', audioTrack, audioStream);
+        }
+      } catch {
+        // User denied mic permission or unavailable
+      }
+    };
+
+    void startMic();
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen, micOn, safeRoomId]);
+
+  // Stop audio stream completely when room closes
+  useEffect(() => {
+    if (isOpen) return;
+    if (localAudioStreamRef.current) {
+      localAudioStreamRef.current.getTracks().forEach((t) => t.stop());
+      localAudioStreamRef.current = null;
+    }
+  }, [isOpen]);
+
+  // Real Local Camera WebRTC stream (Frontal / Exterior switching + sender replaceTrack)
   useEffect(() => {
     let active = true;
     const stopCam = () => {
-      if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach((t) => t.stop());
-        localStreamRef.current = null;
+      if (localVideoStreamRef.current) {
+        localVideoStreamRef.current.getTracks().forEach((t) => t.stop());
+        localVideoStreamRef.current = null;
       }
       if (localPipVideoRef.current) localPipVideoRef.current.srcObject = null;
-      if (localStageVideoRef.current)
-        localStageVideoRef.current.srcObject = null;
+      if (localStageVideoRef.current) localStageVideoRef.current.srcObject = null;
       setLocalCameraReady(false);
     };
 
     if (!isOpen || !camOn) {
       stopCam();
       setLocalCameraStatus('idle');
+      void syncAllPeerSenders('video', null, null);
       return;
     }
 
@@ -552,7 +792,7 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
-        localStreamRef.current = stream;
+        localVideoStreamRef.current = stream;
         if (localPipVideoRef.current) {
           localPipVideoRef.current.srcObject = stream;
           localPipVideoRef.current.play().catch(() => {});
@@ -560,6 +800,10 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
         if (localStageVideoRef.current) {
           localStageVideoRef.current.srcObject = stream;
           localStageVideoRef.current.play().catch(() => {});
+        }
+        const videoTrack = stream.getVideoTracks()[0] || null;
+        if (videoTrack) {
+          await syncAllPeerSenders('video', videoTrack, stream);
         }
         setLocalCameraReady(true);
         setLocalCameraStatus('live');
@@ -577,11 +821,11 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
       active = false;
       stopCam();
     };
-  }, [isOpen, camOn, cameraFacingMode]);
+  }, [isOpen, camOn, cameraFacingMode, safeRoomId]);
 
-  // Re-attach camera stream when swapping PiP <-> Main Stage
+  // Re-attach local camera stream when swapping PiP <-> Main Stage
   useEffect(() => {
-    const stream = localStreamRef.current;
+    const stream = localVideoStreamRef.current;
     if (!isOpen || !camOn || !stream) return;
     if (localPipVideoRef.current && localPipVideoRef.current.srcObject !== stream) {
       localPipVideoRef.current.srcObject = stream;
@@ -595,6 +839,40 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
       localStageVideoRef.current.play().catch(() => {});
     }
   }, [isOpen, camOn, stageFocus, localPipHidden]);
+
+  // Attach primary remote participant video stream to stage / remote PiP
+  const remoteStreamEntries = Object.entries(remoteStreams);
+  const primaryRemoteEntry = remoteStreamEntries.find(([, s]) =>
+    s.getVideoTracks().some((t) => t.readyState === 'live')
+  ) || remoteStreamEntries[0];
+  const primaryRemotePeerId = primaryRemoteEntry?.[0] || null;
+  const primaryRemoteStream = primaryRemoteEntry?.[1] || null;
+  const primaryRemoteHasVideo = Boolean(
+    primaryRemoteStream
+      ?.getVideoTracks()
+      .some((t) => t.readyState === 'live' && t.enabled)
+  );
+  const primaryRemoteParticipant = primaryRemotePeerId
+    ? participants.find((p) => p.peerId === primaryRemotePeerId) || null
+    : null;
+
+  useEffect(() => {
+    if (!primaryRemoteStream) return;
+    if (
+      remoteStageVideoRef.current &&
+      remoteStageVideoRef.current.srcObject !== primaryRemoteStream
+    ) {
+      remoteStageVideoRef.current.srcObject = primaryRemoteStream;
+      remoteStageVideoRef.current.play().catch(() => {});
+    }
+    if (
+      remotePipVideoRef.current &&
+      remotePipVideoRef.current.srcObject !== primaryRemoteStream
+    ) {
+      remotePipVideoRef.current.srcObject = primaryRemoteStream;
+      remotePipVideoRef.current.play().catch(() => {});
+    }
+  }, [primaryRemoteStream, stageFocus, sharedMedia]);
 
   useEffect(() => {
     if (showChat && chatEndRef.current) {
@@ -616,77 +894,69 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
     setSelectedMessageIds([]);
   };
 
-  const persistMessagesToRoom = async (nextMsgs: InteractiveRoomChatMessage[]) => {
-    try {
-      const compactMsgs = nextMsgs
-        .slice(-50)
-        .map((m) => ({
-          ...m,
-          media:
-            m.media && !m.media.isLocalObjectUrl
-              ? m.media
-              : undefined,
-        }));
-      await updateDoc(doc(db, 'meetingRooms', safeRoomId), {
-        chatMessages: compactMsgs,
-        updatedAt: serverTimestamp(),
-      });
-    } catch {
-      // keep channel + local state synchronized
-    }
-  };
-
   const handleShareMedia = (item: InteractiveRoomMediaItem) => {
     setSharedMedia(item);
     setSharedPhotoIndex(0);
     setStageFocus('media');
     setShowGallery(false);
     setShortcutsMenuOpen(false);
-    channelRef.current?.postMessage({
-      type: 'room_media_share',
-      media: item,
-      photoIndex: 0,
-    });
-    if (!item.isLocalObjectUrl && !item.url.startsWith('data:')) {
-      void updateDoc(doc(db, 'meetingRooms', safeRoomId), {
-        activeMedia: item,
-        updatedAt: serverTimestamp(),
-      }).catch(() => {});
-    }
+    void setActiveInteractiveRoomMediaInDb(safeRoomId, item);
   };
 
   const handleCloseSharedMedia = () => {
     setSharedMedia(null);
     setStageFocus((prev) => (prev === 'media' ? 'host' : prev));
-    channelRef.current?.postMessage({ type: 'room_media_close' });
+    void setActiveInteractiveRoomMediaInDb(safeRoomId, null);
   };
 
-  const handleGalleryUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleGalleryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
+    e.target.value = '';
     if (files.length === 0) return;
 
-    const uploaded: InteractiveRoomMediaItem[] = files.map((file, idx) => {
-      const isVideo = file.type.startsWith('video/');
-      const objectUrl = URL.createObjectURL(file);
-      objectUrlsRef.current.push(objectUrl);
-      const cleanTitle =
-        file.name.replace(/\.[^/.]+$/, '') || (isVideo ? 'Vídeo' : 'Foto');
-      return {
-        id: `room-media-${Date.now()}-${idx}`,
-        type: isVideo ? 'video' : 'photo',
-        title: cleanTitle,
-        url: objectUrl,
-        photos: isVideo ? undefined : [objectUrl],
-        isLocalObjectUrl: true,
-      };
-    });
+    setMediaUploadFeedback(null);
+    const savedItems: InteractiveRoomMediaItem[] = [];
 
-    setGalleryItems((prev) => [...uploaded, ...prev]);
-    if (uploaded[0]) {
-      handleShareMedia(uploaded[0]);
+    for (let idx = 0; idx < files.length; idx++) {
+      const file = files[idx];
+      try {
+        const result = await readAndCompressFileForDb(file);
+        if (!result.ok || !result.url) {
+          setMediaUploadFeedback(result.error || 'Falha ao guardar ficheiro.');
+          continue;
+        }
+        const cleanTitle =
+          file.name.replace(/\.[^/.]+$/, '') || (result.isVideo ? 'Vídeo' : 'Foto');
+        const newItem: InteractiveRoomMediaItem = {
+          id: `media_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+          type: result.isVideo ? 'video' : 'photo',
+          title: cleanTitle,
+          url: result.url,
+          photos: result.isVideo ? undefined : [result.url],
+          isLocalObjectUrl: false,
+        };
+        const persisted = await saveInteractiveRoomMediaInDb({
+          roomId: safeRoomId,
+          item: newItem,
+          uploadedByPeerId: peerId,
+          uploadedByName: guestName.trim() || 'Participante',
+          setActive: idx === 0,
+        });
+        savedItems.push(persisted);
+      } catch (err) {
+        setMediaUploadFeedback(
+          toUserFriendlyError(err, 'Erro ao guardar mídia na base de dados.')
+        );
+      }
     }
-    setShowCameraPanel(false);
-    e.target.value = '';
+
+    if (savedItems[0]) {
+      setSharedMedia(savedItems[0]);
+      setSharedPhotoIndex(0);
+      setStageFocus('media');
+      setShowGallery(false);
+      setShowCameraPanel(false);
+    }
   };
 
   const handleSwitchCameraFacing = () => {
@@ -695,7 +965,7 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
     setCameraFacingMode((prev) => (prev === 'user' ? 'environment' : 'user'));
   };
 
-  const handleCaptureCameraPhoto = () => {
+  const handleCaptureCameraPhoto = async () => {
     const videoEl = localPipVideoRef.current || localStageVideoRef.current;
     if (
       camOn &&
@@ -710,18 +980,36 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
       const ctx = canvas.getContext('2d');
       if (ctx) {
         ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
-        const snapItem: InteractiveRoomMediaItem = {
-          id: `cam-snap-${Date.now()}`,
-          type: 'photo',
-          title: 'Foto da Câmara',
-          url: dataUrl,
-          photos: [dataUrl],
-        };
-        setGalleryItems((prev) => [snapItem, ...prev]);
-        handleShareMedia(snapItem);
-        setShowCameraPanel(false);
-        return;
+        const rawDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        const compressedUrl = await compressImageDataUrlForDb(rawDataUrl);
+        if (compressedUrl) {
+          const snapItem: InteractiveRoomMediaItem = {
+            id: `snap_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+            type: 'photo',
+            title: 'Foto da Câmara',
+            url: compressedUrl,
+            photos: [compressedUrl],
+            isLocalObjectUrl: false,
+          };
+          try {
+            const persisted = await saveInteractiveRoomMediaInDb({
+              roomId: safeRoomId,
+              item: snapItem,
+              uploadedByPeerId: peerId,
+              uploadedByName: guestName.trim() || 'Participante',
+              setActive: true,
+            });
+            setSharedMedia(persisted);
+            setSharedPhotoIndex(0);
+            setStageFocus('media');
+            setShowCameraPanel(false);
+            return;
+          } catch (err) {
+            setMediaUploadFeedback(
+              toUserFriendlyError(err, 'Erro ao guardar foto na sala.')
+            );
+          }
+        }
       }
     }
     camCaptureInputRef.current?.click();
@@ -729,11 +1017,12 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
 
   const handleVideoPlaybackSync = (action: 'play' | 'pause' | 'seek') => {
     if (isSyncingVideoRef.current || !sharedVideoRef.current) return;
-    channelRef.current?.postMessage({
-      type: 'room_video_sync',
+    void syncInteractiveVideoPlaybackInDb(
+      safeRoomId,
+      peerId,
       action,
-      currentTime: sharedVideoRef.current.currentTime,
-    });
+      sharedVideoRef.current.currentTime
+    );
   };
 
   const handleCopyInviteLink = async () => {
@@ -751,27 +1040,26 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
       try {
         await navigator.share({
           title: shareTitle,
-          text: `Entre na sala ${shareTitle}`,
           url: inviteUrl,
         });
         return;
       } catch {
-        // Fallback to WhatsApp URL
+        // Fallback to clipboard copy
       }
     }
-    window.location.assign(
-      `https://wa.me/?text=${encodeURIComponent(`${shareTitle}: ${inviteUrl}`)}`
-    );
+    await handleCopyInviteLink();
   };
 
-  const handleRegenerateInviteLink = () => {
+  const handleRegenerateInviteLink = async () => {
     const nextRoomId = generateInteractiveRoomId(config.moduleKey);
-    setLinkCopied(false);
-    onUpdateRoomConfig?.({
+    const nextCfg: InteractiveRoomConfig = {
       ...config,
       roomId: nextRoomId,
       roomTitle,
-    });
+    };
+    setLinkCopied(false);
+    await createOrPersistInteractiveRoomInDb(nextCfg, guestName).catch(() => {});
+    onUpdateRoomConfig?.(nextCfg);
   };
 
   // Draggable PiP Pointer handlers
@@ -846,30 +1134,26 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
     }
   };
 
-  // Chat Handlers
-  const handleSendChat = (e: React.FormEvent) => {
+  // Real Firestore Chat Handlers
+  const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanText = chatInput.trim();
     if (!cleanText) return;
 
     if (editingMsg) {
-      const next = messages.map((m) =>
-        m.id === editingMsg.id ? { ...m, text: cleanText, edited: true } : m
-      );
-      setMessages(next);
-      channelRef.current?.postMessage({
-        type: 'room_chat_edit',
-        messageId: editingMsg.id,
-        text: cleanText,
-      });
-      void persistMessagesToRoom(next);
+      const targetId = editingMsg.id;
       setEditingMsg(null);
       setChatInput('');
+      try {
+        await editInteractiveRoomMessageInDb(safeRoomId, targetId, cleanText);
+      } catch (err) {
+        setChatFeedback(toUserFriendlyError(err, 'Erro ao editar mensagem.'));
+      }
       return;
     }
 
     const newMsg: InteractiveRoomChatMessage = {
-      id: `rm-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      id: `rm_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       senderId: peerId,
       sender: 'me',
       senderName: guestName.trim() || 'Convidado',
@@ -885,42 +1169,24 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
         : undefined,
     };
 
-    const next = [...messages, newMsg];
-    setMessages(next);
-    channelRef.current?.postMessage({
-      type: 'room_chat_msg',
-      message: newMsg,
-    });
-    void persistMessagesToRoom(next);
     setChatInput('');
     setReplyingTo(null);
+    try {
+      await saveInteractiveRoomMessageInDb(safeRoomId, newMsg);
+    } catch (err) {
+      setChatFeedback(toUserFriendlyError(err, 'Erro ao enviar mensagem.'));
+    }
   };
 
-  const handleDeleteMessagesByIds = (ids: string[]) => {
+  const handleDeleteMessagesByIds = async (ids: string[]) => {
     if (ids.length === 0) return;
-    const nowMs = Date.now();
-    const removeSet = new Set(ids);
-    const removedEntries = messages
-      .filter((m) => removeSet.has(m.id))
-      .map((m) => ({ message: m, deletedAt: nowMs }));
-
-    const next = messages.filter((m) => !removeSet.has(m.id));
-    setMessages(next);
-    setDeletedMessages((prev) => [
-      ...removedEntries,
-      ...prev.filter((d) => nowMs - d.deletedAt <= ROOM_DELETED_RECOVERY_LIMIT_MS),
-    ]);
     setSelectedMessageIds([]);
     setMultiSelectMode(false);
     setActiveMessageMenuId(null);
-    channelRef.current?.postMessage({
-      type: 'room_chat_delete',
-      messageIds: ids,
-    });
-    void persistMessagesToRoom(next);
+    await softDeleteInteractiveRoomMessagesInDb(safeRoomId, ids);
   };
 
-  const handleRecoverDeletedMessages = (ids?: string[]) => {
+  const handleRecoverDeletedMessages = async (ids?: string[]) => {
     const nowMs = Date.now();
     const valid = deletedMessages.filter(
       (entry) => nowMs - entry.deletedAt <= ROOM_DELETED_RECOVERY_LIMIT_MS
@@ -929,20 +1195,9 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
     const toRestore = valid.filter((e) =>
       targetSet ? targetSet.has(e.message.id) : true
     );
-    const remainingDeleted = valid.filter((e) =>
-      targetSet ? !targetSet.has(e.message.id) : false
-    );
     if (toRestore.length === 0) return;
-
-    const existingIds = new Set(messages.map((m) => m.id));
-    const restored = toRestore
-      .map((e) => e.message)
-      .filter((m) => !existingIds.has(m.id));
-    const next = [...messages, ...restored];
-    setMessages(next);
-    setDeletedMessages(remainingDeleted);
+    await recoverInteractiveRoomMessagesInDb(safeRoomId, toRestore);
     setShowDeletedRecovery(false);
-    void persistMessagesToRoom(next);
   };
 
   if (!isOpen) return null;
@@ -987,6 +1242,11 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
       aria-label={roomTitle || 'Sala Interativa'}
       className="fixed inset-0 z-[140] bg-black flex flex-col overflow-hidden select-none text-white"
     >
+      {/* Persistent Remote Peer WebRTC Audio Elements */}
+      {remoteStreamEntries.map(([rId, stream]) => (
+        <RemotePeerAudio key={rId} stream={stream} />
+      ))}
+
       <input
         ref={galleryInputRef}
         type="file"
@@ -1247,7 +1507,7 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation();
-                    handleCaptureCameraPhoto();
+                    void handleCaptureCameraPhoto();
                   }}
                   className="h-9 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-lg"
                 >
@@ -1259,7 +1519,14 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
           </div>
         ) : (
           <div className="relative w-full h-full flex flex-col items-center justify-center bg-[#090306]">
-            {config.hostAvatarUrl ? (
+            {primaryRemoteStream && primaryRemoteHasVideo ? (
+              <video
+                ref={remoteStageVideoRef}
+                autoPlay
+                playsInline
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            ) : config.hostAvatarUrl ? (
               <>
                 <img
                   src={config.hostAvatarUrl}
@@ -1271,41 +1538,43 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
               </>
             ) : null}
 
-            <div className="relative z-10 text-center px-5 max-w-md space-y-4">
-              <div className="space-y-1">
-                <span
-                  className={`text-xs font-extrabold tracking-wide ${accentText}`}
-                >
-                  {config.moduleLabel}
-                </span>
-                <h2 className="text-xl sm:text-2xl font-black text-white text-balance">
-                  {roomTitle}
-                </h2>
-              </div>
+            {(!primaryRemoteStream || !primaryRemoteHasVideo) && (
+              <div className="relative z-10 text-center px-5 max-w-md space-y-4">
+                <div className="space-y-1">
+                  <span
+                    className={`text-xs font-extrabold tracking-wide ${accentText}`}
+                  >
+                    {config.moduleLabel}
+                  </span>
+                  <h2 className="text-xl sm:text-2xl font-black text-white text-balance">
+                    {roomTitle}
+                  </h2>
+                </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowGallery(true)}
-                  className={`h-10 px-4 rounded-xl ${accentPrimaryBg} text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-lg`}
-                >
-                  <ImageIcon className="w-4 h-4" />
-                  <span>Galeria</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowInviteSheet(true)}
-                  className="h-10 px-4 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Link2 className="w-4 h-4" />
-                  <span>Convidar</span>
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowGallery(true)}
+                    className={`h-10 px-4 rounded-xl ${accentPrimaryBg} text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-lg`}
+                  >
+                    <ImageIcon className="w-4 h-4" />
+                    <span>Galeria</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowInviteSheet(true)}
+                    className="h-10 px-4 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Link2 className="w-4 h-4" />
+                    <span>Convidar</span>
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         )}
 
-        {/* Secondary Draggable PiP when Media is Shared */}
+        {/* Secondary Draggable PiP when Media is Shared or Remote Stream Active */}
         {sharedMedia && (
           <div
             role="button"
@@ -1335,20 +1604,32 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
             }`}
           >
             {activeStageFocus === 'media' ? (
-              <div className="w-full h-full flex items-center justify-center bg-[#0A2F5A]">
-                {config.hostAvatarUrl ? (
-                  <img
-                    src={config.hostAvatarUrl}
-                    alt={roomTitle}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover pointer-events-none"
-                  />
-                ) : (
-                  <span className="text-lg font-black text-white">
-                    {roomTitle.slice(0, 1).toUpperCase()}
-                  </span>
-                )}
-              </div>
+              primaryRemoteStream && primaryRemoteHasVideo ? (
+                <video
+                  ref={remotePipVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="w-full h-full object-cover pointer-events-none"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center bg-[#0A2F5A]">
+                  {config.hostAvatarUrl ? (
+                    <img
+                      src={config.hostAvatarUrl}
+                      alt={roomTitle}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover pointer-events-none"
+                    />
+                  ) : (
+                    <span className="text-lg font-black text-white">
+                      {(primaryRemoteParticipant?.name || roomTitle)
+                        .slice(0, 1)
+                        .toUpperCase()}
+                    </span>
+                  )}
+                </div>
+              )
             ) : sharedMedia.type === 'video' ? (
               <video
                 src={sharedMedia.url}
@@ -1366,7 +1647,9 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
               />
             )}
             <div className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-black/70 text-[9.5px] font-black text-white truncate pointer-events-none">
-              {activeStageFocus === 'media' ? config.moduleLabel : sharedMedia.title}
+              {activeStageFocus === 'media'
+                ? primaryRemoteParticipant?.name || config.moduleLabel
+                : sharedMedia.title}
             </div>
           </div>
         )}
@@ -1401,20 +1684,8 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setStageFocus(sharedMedia ? 'media' : 'host');
-                }}
-                aria-label="Minimizar minha câmara"
-                className="w-6 h-6 rounded-full bg-black/75 text-white border border-white/30 flex items-center justify-center cursor-pointer"
-              >
-                <Minimize2 className="w-3 h-3" />
-              </button>
-              <button
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setStageFocus(sharedMedia ? 'media' : 'host');
                   setLocalPipHidden(true);
+                  setStageFocus(sharedMedia ? 'media' : 'host');
                 }}
                 aria-label="Ocultar minha câmara"
                 className="w-6 h-6 rounded-full bg-black/75 hover:bg-red-600 text-white border border-white/30 flex items-center justify-center cursor-pointer"
@@ -1422,7 +1693,15 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
                 <X className="w-3 h-3" />
               </button>
             </div>
-            {config.hostAvatarUrl ? (
+            {primaryRemoteStream && primaryRemoteHasVideo ? (
+              <video
+                ref={remotePipVideoRef}
+                autoPlay
+                playsInline
+                muted
+                className="w-full h-full object-cover pointer-events-none"
+              />
+            ) : config.hostAvatarUrl ? (
               <img
                 src={config.hostAvatarUrl}
                 alt={roomTitle}
@@ -1431,11 +1710,13 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
               />
             ) : (
               <span className="text-sm font-black text-white">
-                {roomTitle.slice(0, 1).toUpperCase()}
+                {(primaryRemoteParticipant?.name || roomTitle)
+                  .slice(0, 1)
+                  .toUpperCase()}
               </span>
             )}
             <div className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-black/70 text-[10px] font-black text-white truncate pointer-events-none">
-              {roomTitle}
+              {primaryRemoteParticipant?.name || roomTitle}
             </div>
           </div>
         ) : localPipHidden ? (
@@ -1714,7 +1995,7 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
             {onUpdateRoomConfig && (
               <button
                 type="button"
-                onClick={handleRegenerateInviteLink}
+                onClick={() => void handleRegenerateInviteLink()}
                 className="w-full h-8 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-[11px] font-bold text-white/85 inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className="w-3 h-3" />
@@ -1812,7 +2093,7 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
               <button
                 type="button"
-                onClick={handleCaptureCameraPhoto}
+                onClick={() => void handleCaptureCameraPhoto()}
                 className="h-9 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Camera className="w-3.5 h-3.5" />
@@ -1876,7 +2157,7 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
           </div>
         )}
 
-        {/* Gallery & Items Drawer */}
+        {/* Gallery & Items Drawer (Persisted in Firestore) */}
         {showGallery && (
           <div
             className={`absolute inset-x-2 sm:inset-x-3 bottom-2.5 z-30 max-h-[68%] ${surfaceBg} backdrop-blur-xl border border-white/20 rounded-2xl p-2.5 sm:p-3 flex flex-col gap-2 shadow-2xl overflow-hidden`}
@@ -1908,7 +2189,7 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
               <div className="flex items-center gap-1.5 ml-auto shrink-0">
                 <button
                   type="button"
-                  onClick={handleCaptureCameraPhoto}
+                  onClick={() => void handleCaptureCameraPhoto()}
                   className="h-8 px-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
                 >
                   <Camera className="w-3.5 h-3.5" />
@@ -1932,6 +2213,12 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
                 </button>
               </div>
             </div>
+
+            {mediaUploadFeedback && (
+              <div className="px-2.5 py-1.5 rounded-xl bg-red-600/30 border border-red-400/50 text-[11px] font-bold text-red-100">
+                {mediaUploadFeedback}
+              </div>
+            )}
 
             {filteredGallery.length === 0 ? (
               <div className="py-8 text-center text-xs text-white/70">
@@ -2090,7 +2377,7 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleDeleteMessagesByIds(selectedMessageIds)}
+                    onClick={() => void handleDeleteMessagesByIds(selectedMessageIds)}
                     disabled={selectedMessageIds.length === 0}
                     aria-label="Apagar selecionadas"
                     className="w-7 h-7 rounded-full bg-red-600/80 disabled:opacity-40 text-white flex items-center justify-center cursor-pointer"
@@ -2181,7 +2468,7 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
                       <button
                         type="button"
                         onClick={() => {
-                          handleDeleteMessagesByIds([activeTargetMessage.id]);
+                          void handleDeleteMessagesByIds([activeTargetMessage.id]);
                           setShowChatDotsMenu(false);
                         }}
                         className="w-full px-3 py-2 text-left text-xs font-bold text-rose-400 hover:bg-red-500/20 flex items-center gap-2.5 cursor-pointer"
@@ -2237,7 +2524,7 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
                     {recoverableDeleted.length > 1 && (
                       <button
                         type="button"
-                        onClick={() => handleRecoverDeletedMessages()}
+                        onClick={() => void handleRecoverDeletedMessages()}
                         className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black cursor-pointer"
                       >
                         Recuperar todas
@@ -2273,7 +2560,7 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
                       <button
                         type="button"
                         onClick={() =>
-                          handleRecoverDeletedMessages([entry.message.id])
+                          void handleRecoverDeletedMessages([entry.message.id])
                         }
                         className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black cursor-pointer shrink-0"
                       >
@@ -2331,13 +2618,12 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
                                 key={emoji}
                                 type="button"
                                 onClick={() => {
-                                  const next = messages.map((msg) =>
-                                    msg.id === m.id
-                                      ? { ...msg, reaction: emoji }
-                                      : msg
-                                  );
-                                  setMessages(next);
                                   setActiveMessageMenuId(null);
+                                  void reactInteractiveRoomMessageInDb(
+                                    safeRoomId,
+                                    m.id,
+                                    emoji
+                                  );
                                 }}
                                 className="w-6 h-6 rounded-full text-xs flex items-center justify-center hover:scale-125 transition cursor-pointer"
                               >
@@ -2396,7 +2682,9 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
             {(editingMsg || replyingTo) && (
               <div className="px-2.5 py-1 bg-black/45 border-t border-white/15 flex items-center justify-between gap-2 text-[10.5px]">
                 <span className="text-amber-300 truncate font-bold">
-                  {editingMsg ? `Editando: ${editingMsg.text}` : `Respondendo: ${replyingTo?.text}`}
+                  {editingMsg
+                    ? `Editando: ${editingMsg.text}`
+                    : `Respondendo: ${replyingTo?.text}`}
                 </span>
                 <button
                   type="button"
@@ -2413,7 +2701,7 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
             )}
 
             <form
-              onSubmit={handleSendChat}
+              onSubmit={(e) => void handleSendChat(e)}
               className="p-2 bg-black/60 border-t border-white/10 flex items-center gap-1.5 shrink-0"
             >
               <button

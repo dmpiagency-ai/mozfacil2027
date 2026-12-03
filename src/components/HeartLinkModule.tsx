@@ -68,6 +68,7 @@ import {
   buildInteractiveRoomInviteUrl,
   generateInteractiveRoomId,
 } from '../types/interactiveRoom';
+import { createOrPersistInteractiveRoomInDb } from '../services/interactiveRoomService';
 import {
   buildSafetyShareUrl,
   compressImageDataUrl,
@@ -4453,6 +4454,25 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                     setDatingRoomShortcutsMenuOpen(false);
                     setDatingRoomInviteCopied(false);
                     setDatingRoomShowInvite(nextState);
+                    if (nextState) {
+                      void createOrPersistInteractiveRoomInDb({
+                        roomId: datingRoomInviteId,
+                        moduleKey: 'heartlink',
+                        moduleLabel: 'HeartLink',
+                        roomTitle: `HeartLink · ${activeDatingRoomPartner.name}`,
+                        accentTheme: 'heartlink',
+                        hostName: activeDatingRoomPartner.name,
+                        hostAvatarUrl: activeDatingRoomPartner.photo,
+                        initialItems: [
+                          {
+                            id: `hl_partner_${activeDatingRoomPartner.id}`,
+                            type: 'photo',
+                            title: activeDatingRoomPartner.name,
+                            url: activeDatingRoomPartner.photo,
+                          },
+                        ],
+                      }).catch(() => {});
+                    }
                   }}
                   aria-label="Convidar para a sala"
                   className={`h-8 sm:h-10 px-2 sm:px-2.5 rounded-full border text-[11px] sm:text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition shrink-0 ${
@@ -5468,6 +5488,15 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                             <button
                               type="button"
                               onClick={async () => {
+                                void createOrPersistInteractiveRoomInDb({
+                                  roomId: datingRoomInviteId,
+                                  moduleKey: 'heartlink',
+                                  moduleLabel: 'HeartLink',
+                                  roomTitle: roomTitleText,
+                                  accentTheme: 'heartlink',
+                                  hostName: activeDatingRoomPartner.name,
+                                  hostAvatarUrl: activeDatingRoomPartner.photo,
+                                }).catch(() => {});
                                 try {
                                   await navigator.clipboard?.writeText(guestUrl);
                                 } catch {
@@ -5497,6 +5526,15 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                             <button
                               type="button"
                               onClick={async () => {
+                                void createOrPersistInteractiveRoomInDb({
+                                  roomId: datingRoomInviteId,
+                                  moduleKey: 'heartlink',
+                                  moduleLabel: 'HeartLink',
+                                  roomTitle: roomTitleText,
+                                  accentTheme: 'heartlink',
+                                  hostName: activeDatingRoomPartner.name,
+                                  hostAvatarUrl: activeDatingRoomPartner.photo,
+                                }).catch(() => {});
                                 if (navigator.share) {
                                   try {
                                     await navigator.share({
@@ -5524,8 +5562,18 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                             <button
                               type="button"
                               onClick={() => {
-                                setDatingRoomInviteId(generateInteractiveRoomId('heartlink'));
+                                const nextId = generateInteractiveRoomId('heartlink');
+                                setDatingRoomInviteId(nextId);
                                 setDatingRoomInviteCopied(false);
+                                void createOrPersistInteractiveRoomInDb({
+                                  roomId: nextId,
+                                  moduleKey: 'heartlink',
+                                  moduleLabel: 'HeartLink',
+                                  roomTitle: roomTitleText,
+                                  accentTheme: 'heartlink',
+                                  hostName: activeDatingRoomPartner.name,
+                                  hostAvatarUrl: activeDatingRoomPartner.photo,
+                                }).catch(() => {});
                               }}
                               className="h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-black inline-flex items-center justify-center gap-1 cursor-pointer"
                             >

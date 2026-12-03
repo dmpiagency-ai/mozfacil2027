@@ -166,6 +166,7 @@ import {
   type InteractiveRoomMediaItem,
   parseInteractiveRoomInviteFromUrl,
 } from './types/interactiveRoom';
+import { fetchInteractiveRoomFromDb } from './services/interactiveRoomService';
 
 type AppView =
   | 'home'
@@ -874,11 +875,20 @@ export default function App() {
         }
       }
 
-      const preset = buildRoomPresetForModuleKey(mod, roomInvite.roomTitle);
+      const dbRoom = await fetchInteractiveRoomFromDb(roomInvite.roomId);
+      const resolvedModuleKey = dbRoom?.moduleKey || mod;
+      const resolvedTitle = dbRoom?.roomTitle || roomInvite.roomTitle;
+      const preset = buildRoomPresetForModuleKey(resolvedModuleKey, resolvedTitle);
       setActiveInteractiveRoomConfig({
         ...preset,
         roomId: roomInvite.roomId,
-        roomTitle: roomInvite.roomTitle || preset.roomTitle,
+        moduleKey: resolvedModuleKey,
+        moduleLabel: dbRoom?.moduleLabel || preset.moduleLabel,
+        roomTitle: resolvedTitle || preset.roomTitle,
+        accentTheme: dbRoom?.accentTheme || preset.accentTheme,
+        hostName: dbRoom?.hostName || preset.hostName,
+        hostAvatarUrl: dbRoom?.hostAvatarUrl || preset.hostAvatarUrl,
+        initialSharedMedia: dbRoom?.activeMedia || preset.initialSharedMedia,
       });
       return;
     }
@@ -4323,9 +4333,14 @@ export default function App() {
           <FloatingRoomButton
             roomPreset={currentFloatingRoomPreset}
             position={
-              activeView === 'directory' || activeView === 'heartlink'
-                ? 'left'
-                : 'right'
+              activeView === 'explore'
+                ? 'top-right'
+                : activeView === 'directory' || activeView === 'heartlink'
+                  ? 'left'
+                  : 'right'
+            }
+            currentUserName={
+              mozUser?.displayName || firebaseUser?.displayName || undefined
             }
             onEnterRoom={(roomCfg) => setActiveInteractiveRoomConfig(roomCfg)}
           />

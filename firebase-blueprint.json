@@ -1846,18 +1846,63 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "roomCode": { "type": "string", "minLength": 1, "maxLength": 128 },
         "title": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "status": { "type": "string", "enum": ["active", "ended"] },
+        "roomTitle": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "moduleKey": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "moduleLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "accentTheme": { "type": "string", "enum": ["heartlink", "mozfacil"] },
+        "status": { "type": "string", "enum": ["waiting", "active", "ended"] },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
         "startedAt": { "type": ["string", "null"], "format": "date-time" },
         "endedAt": { "type": ["string", "null"], "format": "date-time" },
+        "startedAtMs": { "type": "number" },
         "hostId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "hostName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "hostAvatarUrl": { "type": "string", "minLength": 0, "maxLength": 1024 },
         "createdAtIso": { "type": "string" },
         "updatedAtIso": { "type": "string" }
       },
       "required": ["id", "roomCode", "status", "createdBy"]
+    },
+    "InteractiveRoomMessage": {
+      "title": "InteractiveRoomMessage",
+      "description": "Persisted chat message in an interactive room with soft-delete timestamp for 30-day recovery.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "text": { "type": "string", "minLength": 0, "maxLength": 4000 },
+        "time": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "edited": { "type": "boolean" },
+        "forwarded": { "type": "boolean" },
+        "reaction": { "type": "string", "minLength": 0, "maxLength": 16 },
+        "deletedAtMs": { "type": ["number", "null"] },
+        "createdAtMs": { "type": "number" },
+        "updatedAtMs": { "type": "number" }
+      },
+      "required": ["id", "roomId", "senderId", "senderName", "text", "time", "createdAtMs"]
+    },
+    "InteractiveRoomMedia": {
+      "title": "InteractiveRoomMedia",
+      "description": "Persisted media item shared in an interactive room gallery or stage.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["photo", "video"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "subtitle": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "priceLabel": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "url": { "type": "string", "minLength": 1, "maxLength": 900000 },
+        "uploadedByPeerId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "uploadedByName": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "createdAtMs": { "type": "number" }
+      },
+      "required": ["id", "roomId", "type", "title", "url", "createdAtMs"]
     },
     "MeetingParticipantPresence": {
       "title": "MeetingParticipantPresence",
@@ -2119,6 +2164,14 @@
     "/meetingRooms/{roomId}/signals/{signalId}": {
       "schema": "MeetingWebRtcSignal",
       "description": "WebRTC SDP offer/answer and ICE candidate signaling messages."
+    },
+    "/meetingRooms/{roomId}/messages/{messageId}": {
+      "schema": "InteractiveRoomMessage",
+      "description": "Real-time chat messages and soft-deleted messages (30-day recovery) inside an interactive room."
+    },
+    "/meetingRooms/{roomId}/media/{mediaId}": {
+      "schema": "InteractiveRoomMedia",
+      "description": "Shared and uploaded media items stored for an interactive room."
     },
     "/meeting_transcripts/{meetingId}": {
       "schema": "MeetingTranscript",

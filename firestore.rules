@@ -2294,8 +2294,53 @@ service cloud.firestore {
     // 8. MOZFÁCIL MEETING ROOMS, PRESENCE, AND WEBRTC SIGNALING (/meetingRooms/{roomId})
     // =========================================================================
 
+    function isValidInteractiveRoomMessage(roomId, messageId, data) {
+      return isValidId(roomId) &&
+        isValidId(messageId) &&
+        data.keys().hasAll(['id', 'roomId', 'senderId', 'senderName', 'text', 'time', 'createdAtMs']) &&
+        data.keys().hasOnly([
+          'id', 'roomId', 'senderId', 'senderName', 'text', 'time',
+          'reaction', 'edited', 'forwarded', 'replyTo', 'media',
+          'deletedAtMs', 'createdAtMs', 'updatedAtMs'
+        ]) &&
+        data.id == messageId &&
+        data.roomId == roomId &&
+        data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120 &&
+        data.text is string && data.text.size() <= 4000 &&
+        data.time is string && data.time.size() >= 1 && data.time.size() <= 40 &&
+        data.createdAtMs is int &&
+        (!('deletedAtMs' in data) || data.deletedAtMs == null || data.deletedAtMs is int) &&
+        (!('updatedAtMs' in data) || data.updatedAtMs is int) &&
+        (!('edited' in data) || data.edited is bool) &&
+        (!('forwarded' in data) || data.forwarded is bool) &&
+        (!('reaction' in data) || data.reaction == null || (data.reaction is string && data.reaction.size() <= 16));
+    }
+
+    function isValidInteractiveRoomMedia(roomId, mediaId, data) {
+      return isValidId(roomId) &&
+        isValidId(mediaId) &&
+        data.keys().hasAll(['id', 'roomId', 'type', 'title', 'url', 'createdAtMs']) &&
+        data.keys().hasOnly([
+          'id', 'roomId', 'type', 'title', 'subtitle', 'priceLabel',
+          'url', 'photos', 'uploadedByPeerId', 'uploadedByName', 'createdAtMs'
+        ]) &&
+        data.id == mediaId &&
+        data.roomId == roomId &&
+        data.type is string && data.type in ['photo', 'video'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.url is string && data.url.size() >= 1 && data.url.size() <= 900000 &&
+        (!('subtitle' in data) || data.subtitle == null || (data.subtitle is string && data.subtitle.size() <= 200)) &&
+        (!('priceLabel' in data) || data.priceLabel == null || (data.priceLabel is string && data.priceLabel.size() <= 80)) &&
+        (!('uploadedByPeerId' in data) || (data.uploadedByPeerId is string && data.uploadedByPeerId.size() <= 128)) &&
+        (!('uploadedByName' in data) || (data.uploadedByName is string && data.uploadedByName.size() <= 120)) &&
+        (!('photos' in data) || (data.photos is list && data.photos.size() <= 10)) &&
+        data.createdAtMs is int;
+    }
+
     match /meetingRooms/{roomId} {
-      allow get, list: if isValidId(roomId);
+      allow get: if isValidId(roomId);
+      allow list: if resource.data.status in ['waiting', 'active', 'ended'];
 
       // Creating a meeting room sets the initial status ('waiting', 'active', or 'ended')
       allow create: if isValidId(roomId) &&
@@ -2329,7 +2374,8 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(roomId);
 
       match /participants/{peerId} {
-        allow get, list: if isValidId(roomId);
+        allow get: if isValidId(roomId) && isValidId(peerId);
+        allow list: if isValidId(roomId);
 
         allow create, update: if isValidId(roomId) &&
           isValidId(peerId) &&
@@ -2342,7 +2388,8 @@ service cloud.firestore {
       }
 
       match /signals/{signalId} {
-        allow get, list: if isValidId(roomId);
+        allow get: if isValidId(roomId) && isValidId(signalId);
+        allow list: if isValidId(roomId);
 
         allow create, update: if isValidId(roomId) &&
           isValidId(signalId) &&
@@ -2360,6 +2407,22 @@ service cloud.firestore {
           ];
 
         allow delete: if isValidId(roomId) && isValidId(signalId);
+      }
+
+      match /messages/{messageId} {
+        allow get: if isValidId(roomId) && isValidId(messageId);
+        allow list: if resource.data.roomId == roomId;
+
+        allow create, update: if isValidInteractiveRoomMessage(roomId, messageId, incoming());
+        allow delete: if isAdmin() && isValidId(roomId) && isValidId(messageId);
+      }
+
+      match /media/{mediaId} {
+        allow get: if isValidId(roomId) && isValidId(mediaId);
+        allow list: if resource.data.roomId == roomId;
+
+        allow create, update: if isValidInteractiveRoomMedia(roomId, mediaId, incoming());
+        allow delete: if isValidId(roomId) && isValidId(mediaId);
       }
     }
 
