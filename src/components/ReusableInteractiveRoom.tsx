@@ -207,6 +207,11 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
   const [showMore, setShowMore] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
 
+  // Screen / Media Capture states
+  const [capturedPhotoUrl, setCapturedPhotoUrl] = useState<string | null>(null);
+  const [captureModalOpen, setCaptureModalOpen] = useState(false);
+  const [captureActionFeedback, setCaptureActionFeedback] = useState<string | null>(null);
+
   // Chat state (persisted in Firestore subcollection with 30-day deleted recovery)
   const [messages, setMessages] = useState<InteractiveRoomChatMessage[]>([]);
   const [deletedMessages, setDeletedMessages] = useState<DeletedRoomChatRecord[]>([]);
@@ -909,6 +914,115 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
     void setActiveInteractiveRoomMediaInDb(safeRoomId, null);
   };
 
+  const handleCaptureScreenClick = async () => {
+    try {
+      let dataUrl = '';
+      if (sharedMedia?.type === 'photo' && sharedMedia.url) {
+        dataUrl = sharedMedia.url;
+      } else if (sharedVideoRef.current) {
+        const v = sharedVideoRef.current;
+        const canvas = document.createElement('canvas');
+        canvas.width = v.videoWidth || 1280;
+        canvas.height = v.videoHeight || 720;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+          dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        }
+      } else if (currentSharedPhotoUrl) {
+        dataUrl = currentSharedPhotoUrl;
+      }
+
+      if (dataUrl) {
+        const compressed = await compressImageDataUrlForDb(dataUrl);
+        setCapturedPhotoUrl(compressed || dataUrl);
+        setCaptureActionFeedback(null);
+        setCaptureModalOpen(true);
+      }
+    } catch {
+      if (currentSharedPhotoUrl) {
+        setCapturedPhotoUrl(currentSharedPhotoUrl);
+        setCaptureActionFeedback(null);
+        setCaptureModalOpen(true);
+      }
+    }
+  };
+
+  const handleSendCapturedToGallery = async () => {
+    if (!capturedPhotoUrl) return;
+    try {
+      setCaptureActionFeedback('A enviar para a galeria...');
+      const newItem = {
+        id: generateInteractiveRoomId('cap'),
+        type: 'photo' as const,
+        title: `${sharedMedia?.title || roomTitle} (Foto)`,
+        subtitle: `Capturado por ${guestNameRef.current || 'Participante'}`,
+        url: capturedPhotoUrl,
+      };
+      await saveInteractiveRoomMediaInDb({
+        roomId: safeRoomId,
+        item: newItem,
+        uploadedByPeerId: peerId,
+        uploadedByName: guestNameRef.current || 'Participante',
+        setActive: true,
+      });
+      setCaptureActionFeedback('Guardado na galeria com sucesso!');
+      setTimeout(() => {
+        setCaptureModalOpen(false);
+        setCapturedPhotoUrl(null);
+        setCaptureActionFeedback(null);
+      }, 1100);
+    } catch {
+      setCaptureActionFeedback('Erro ao enviar para a galeria.');
+    }
+  };
+
+  const handleShareCapturedExternal = async () => {
+    if (!capturedPhotoUrl) return;
+    try {
+      setCaptureActionFeedback('A partilhar...');
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        let fileToShare: File | null = null;
+        try {
+          const res = await fetch(capturedPhotoUrl);
+          const blob = await res.blob();
+          fileToShare = new File([blob], 'captura_sala.jpg', { type: 'image/jpeg' });
+        } catch {
+          // ignore
+        }
+
+        if (fileToShare && navigator.canShare && navigator.canShare({ files: [fileToShare] })) {
+          await navigator.share({
+            title: sharedMedia?.title || roomTitle,
+            text: 'Captura da tela da sala MozFácil',
+            files: [fileToShare],
+          });
+          setCaptureActionFeedback('Partilhado com sucesso!');
+          setTimeout(() => setCaptureModalOpen(false), 1100);
+          return;
+        }
+
+        await navigator.share({
+          title: sharedMedia?.title || roomTitle,
+          url: capturedPhotoUrl,
+        });
+        setCaptureActionFeedback('Partilhado com sucesso!');
+        setTimeout(() => setCaptureModalOpen(false), 1100);
+        return;
+      }
+
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(capturedPhotoUrl);
+        setCaptureActionFeedback('Link da imagem copiado!');
+      } else {
+        setCaptureActionFeedback('Partilha concluída.');
+      }
+      setTimeout(() => setCaptureModalOpen(false), 1200);
+    } catch {
+      setCaptureActionFeedback('Partilha cancelada.');
+    }
+  };
+
   const handleGalleryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
@@ -1431,6 +1545,15 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
                   {sharedMedia.priceLabel}
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => void handleCaptureScreenClick()}
+                aria-label="Fotografar tela"
+                className="h-6 sm:h-7 px-2 rounded-lg bg-white/15 hover:bg-white/25 text-[10.5px] sm:text-[11px] font-black text-white inline-flex items-center gap-1 cursor-pointer transition shrink-0"
+              >
+                <Camera className="w-3 h-3 text-amber-300" />
+                <span>Fotografar</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setShowGallery(true)}
@@ -2273,6 +2396,67 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {/* Capture Preview & Action Modal */}
+        {captureModalOpen && capturedPhotoUrl && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Opções após fotografar"
+            className="absolute inset-0 z-40 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4"
+          >
+            <div className={`w-full max-w-sm rounded-3xl ${surfaceBg} border border-white/20 p-4 shadow-2xl flex flex-col gap-3 text-white`}>
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Camera className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span className="text-xs font-black truncate">Foto capturada da tela</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCaptureModalOpen(false)}
+                  aria-label="Fechar"
+                  className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="relative h-48 sm:h-56 rounded-2xl overflow-hidden bg-black border border-white/15">
+                <img
+                  src={capturedPhotoUrl}
+                  alt="Captura"
+                  className="w-full h-full object-contain"
+                />
+              </div>
+
+              {captureActionFeedback && (
+                <div className="px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-xs font-bold text-amber-200 text-center">
+                  {captureActionFeedback}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void handleSendCapturedToGallery()}
+                  className={`h-11 px-3 rounded-xl ${accentPrimaryBg} hover:opacity-90 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shadow-md`}
+                >
+                  <ImageIcon className="w-4 h-4" />
+                  <span>Enviar para a Galeria</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleShareCapturedExternal()}
+                  className="h-11 px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shadow-md border border-white/20"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span>Partilhar</span>
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
