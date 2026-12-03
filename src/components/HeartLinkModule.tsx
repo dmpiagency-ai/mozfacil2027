@@ -50,15 +50,24 @@ import {
   CheckCheck,
   CheckSquare,
   Square,
+  RotateCcw,
+  Link2,
 } from 'lucide-react';
 import {
   collection,
   doc,
+  getDocs,
   onSnapshot,
+  query,
   setDoc,
   serverTimestamp,
+  where,
 } from 'firebase/firestore';
 import { db, auth } from '../firebase';
+import {
+  buildInteractiveRoomInviteUrl,
+  generateInteractiveRoomId,
+} from '../types/interactiveRoom';
 import {
   buildSafetyShareUrl,
   compressImageDataUrl,
@@ -137,6 +146,25 @@ interface ChatMessage {
   forwarded?: boolean;
   edited?: boolean;
 }
+
+const DELETED_MESSAGE_RECOVERY_DAYS = 30;
+const DELETED_MESSAGE_RECOVERY_MS = DELETED_MESSAGE_RECOVERY_DAYS * 24 * 60 * 60 * 1000;
+
+interface DeletedChatMessageRecord {
+  message: ChatMessage;
+  deletedAt: number;
+}
+
+const isDeletedMessageRecoverable = (
+  record: DeletedChatMessageRecord,
+  nowMs: number = Date.now()
+): boolean => nowMs - record.deletedAt <= DELETED_MESSAGE_RECOVERY_MS;
+
+const getRemainingRecoveryDays = (deletedAt: number, nowMs: number = Date.now()): number => {
+  const remainingMs = DELETED_MESSAGE_RECOVERY_MS - (nowMs - deletedAt);
+  if (remainingMs <= 0) return 0;
+  return Math.max(1, Math.ceil(remainingMs / (24 * 60 * 60 * 1000)));
+};
 
 const WHATSAPP_QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
 
@@ -549,6 +577,14 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   // Chat Modal & Notifications State (Efêmero — sem retenção persistente de histórico)
   const [activeChatContext, setActiveChatContext] = useState<ChatContext | null>(null);
   const [chatHistories, setChatHistories] = useState<Record<string, ChatMessage[]>>({});
+  const [deletedChatHistories, setDeletedChatHistories] = useState<
+    Record<string, DeletedChatMessageRecord[]>
+  >({});
+  const [deletedRoomMessagesByPartner, setDeletedRoomMessagesByPartner] = useState<
+    Record<string, DeletedChatMessageRecord[]>
+  >({});
+  const [showChatDeletedRecovery, setShowChatDeletedRecovery] = useState<boolean>(false);
+  const [showRoomDeletedRecovery, setShowRoomDeletedRecovery] = useState<boolean>(false);
   const [chatInput, setChatInput] = useState('');
   const [chatShowGallery, setChatShowGallery] = useState<boolean>(false);
   const [activeMessageMenuId, setActiveMessageMenuId] = useState<string | null>(null);
@@ -616,6 +652,12 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   const [datingRoomShortcutsMenuOpen, setDatingRoomShortcutsMenuOpen] = useState<boolean>(true);
   const [datingRoomShowGifts, setDatingRoomShowGifts] = useState<boolean>(false);
   const [datingRoomShowMore, setDatingRoomShowMore] = useState<boolean>(false);
+  const [datingRoomShowParticipants, setDatingRoomShowParticipants] = useState<boolean>(false);
+  const [datingRoomShowInvite, setDatingRoomShowInvite] = useState<boolean>(false);
+  const [datingRoomInviteId, setDatingRoomInviteId] = useState<string>(() =>
+    generateInteractiveRoomId('heartlink')
+  );
+  const [datingRoomInviteCopied, setDatingRoomInviteCopied] = useState<boolean>(false);
   const [activeRoomGiftBanner, setActiveRoomGiftBanner] = useState<{
     emoji: string;
     label: string;
@@ -728,6 +770,23 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     const key = getChatKey(activeChatContext);
     return chatHistories[key] || [];
   }, [activeChatContext, chatHistories]);
+
+  const currentRecoverableChatMessages = useMemo(() => {
+    if (!activeChatContext) return [];
+    const key = getChatKey(activeChatContext);
+    const nowMs = Date.now();
+    return (deletedChatHistories[key] || []).filter((entry) =>
+      isDeletedMessageRecoverable(entry, nowMs)
+    );
+  }, [activeChatContext, deletedChatHistories]);
+
+  const currentRecoverableRoomMessages = useMemo(() => {
+    if (!activeDatingRoomPartner) return [];
+    const nowMs = Date.now();
+    return (deletedRoomMessagesByPartner[activeDatingRoomPartner.id] || []).filter((entry) =>
+      isDeletedMessageRecoverable(entry, nowMs)
+    );
+  }, [activeDatingRoomPartner, deletedRoomMessagesByPartner]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -1288,6 +1347,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     setDatingRoomShowCameraPanel(false);
     setDatingRoomShowGifts(false);
     setDatingRoomShowMore(false);
+    setDatingRoomShowParticipants(false);
     setActiveRoomGiftBanner(null);
     setStageFocus('partner');
     setLocalPipHidden(false);
@@ -1296,6 +1356,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     setActivePipInteraction(null);
     pipGestureRef.current = null;
     setDatingRoomShowChat(false);
+    setShowRoomDeletedRecovery(false);
     setDatingRoomQyfOpen(false);
     setUnreadDatingChatCount(0);
     setShowMobileReactionsMenu(false);
@@ -1531,6 +1592,8 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     setShowConfirmOptionsMenu(false);
     setDatingRoomShowGifts(false);
     setDatingRoomShowMore(false);
+    setDatingRoomShowParticipants(false);
+    setDatingRoomShowInvite(false);
     setShowMobileReactionsMenu(false);
     setActiveRoomGiftBanner(null);
     setActiveRoomMessageMenuId(null);
@@ -1539,6 +1602,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     setReplyingToRoomMessage(null);
     setEditingRoomMessage(null);
     setShowRoomDotsMenu(false);
+    setShowRoomDeletedRecovery(false);
   };
 
   const resetChatSelectionState = () => {
@@ -1550,6 +1614,66 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     setReplyingToMessage(null);
     setEditingChatMessage(null);
     setShowChatDotsMenu(false);
+    setShowChatDeletedRecovery(false);
+  };
+
+  const loadRecoverableDeletedMessagesForConversation = async (conversationKey: string) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    try {
+      const q = query(
+        collection(db, 'heartlink_messages'),
+        where('conversationKey', '==', conversationKey)
+      );
+      const snap = await getDocs(q);
+      const nowMs = Date.now();
+      const loaded: DeletedChatMessageRecord[] = [];
+      snap.forEach((docSnap) => {
+        const data = docSnap.data() as Record<string, unknown>;
+        const deletedAtMs = Number(data.deletedAtMs || 0);
+        if (
+          data.isDeleted === true &&
+          (data.ownerUid === uid || !data.ownerUid) &&
+          deletedAtMs > 0 &&
+          nowMs - deletedAtMs <= DELETED_MESSAGE_RECOVERY_MS
+        ) {
+          loaded.push({
+            deletedAt: deletedAtMs,
+            message: {
+              id: String(data.originalMessageId || data.id || docSnap.id),
+              sender: data.sender === 'other' ? 'other' : 'me',
+              senderName: typeof data.senderName === 'string' ? data.senderName : undefined,
+              text: String(data.text || ''),
+              time: typeof data.time === 'string' ? data.time : undefined,
+              forwarded: Boolean(data.forwarded),
+              edited: Boolean(data.edited),
+            },
+          });
+        }
+      });
+      if (loaded.length > 0) {
+        setDeletedChatHistories((prev) => {
+          const existing = (prev[conversationKey] || []).filter((entry) =>
+            isDeletedMessageRecoverable(entry, nowMs)
+          );
+          const byId = new Map<string, DeletedChatMessageRecord>();
+          existing.forEach((entry) => byId.set(entry.message.id, entry));
+          loaded.forEach((entry) => {
+            if (!byId.has(entry.message.id)) {
+              byId.set(entry.message.id, entry);
+            }
+          });
+          return {
+            ...prev,
+            [conversationKey]: Array.from(byId.values()).sort(
+              (a, b) => b.deletedAt - a.deletedAt
+            ),
+          };
+        });
+      }
+    } catch {
+      // Mantém estado local se consulta não estiver disponível
+    }
   };
 
   const openDirectChat = (profile: HeartLinkProfile) => {
@@ -1569,6 +1693,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     setChatShowGallery(false);
     resetChatSelectionState();
     setActiveChatContext(ctx);
+    void loadRecoverableDeletedMessagesForConversation(key);
   };
 
   const openP2PChat = (roomName: string) => {
@@ -1582,6 +1707,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     setChatShowGallery(false);
     resetChatSelectionState();
     setActiveChatContext(ctx);
+    void loadRecoverableDeletedMessagesForConversation(key);
   };
 
   const closeChatSession = () => {
@@ -2513,9 +2639,72 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     chatInputRef.current?.focus();
   };
 
+  const archiveDeletedChatMessages = (conversationKey: string, messages: ChatMessage[]) => {
+    if (messages.length === 0) return;
+    const deletedAtMs = Date.now();
+    setDeletedChatHistories((prev) => {
+      const validExisting = (prev[conversationKey] || []).filter((entry) =>
+        isDeletedMessageRecoverable(entry, deletedAtMs)
+      );
+      const byId = new Map<string, DeletedChatMessageRecord>();
+      validExisting.forEach((entry) => byId.set(entry.message.id, entry));
+      messages.forEach((msg) => {
+        byId.set(msg.id, { message: msg, deletedAt: deletedAtMs });
+      });
+      return {
+        ...prev,
+        [conversationKey]: Array.from(byId.values()).sort((a, b) => b.deletedAt - a.deletedAt),
+      };
+    });
+
+    const uid = auth.currentUser?.uid;
+    if (uid) {
+      messages.forEach((msg) => {
+        const safeId = `del_${uid}_${msg.id}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+        setDoc(doc(db, 'heartlink_messages', safeId), {
+          id: safeId,
+          originalMessageId: msg.id,
+          conversationKey,
+          ownerUid: uid,
+          sender: msg.sender,
+          senderName: msg.senderName || '',
+          text: (msg.text || msg.media?.title || 'Mensagem').slice(0, 2000),
+          time: msg.time || '',
+          forwarded: Boolean(msg.forwarded),
+          edited: Boolean(msg.edited),
+          isDeleted: true,
+          deletedAtMs,
+          expiresAtMs: deletedAtMs + DELETED_MESSAGE_RECOVERY_MS,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      });
+    }
+  };
+
+  const archiveDeletedRoomMessages = (partnerId: string, messages: ChatMessage[]) => {
+    if (!partnerId || messages.length === 0) return;
+    const deletedAtMs = Date.now();
+    setDeletedRoomMessagesByPartner((prev) => {
+      const validExisting = (prev[partnerId] || []).filter((entry) =>
+        isDeletedMessageRecoverable(entry, deletedAtMs)
+      );
+      const byId = new Map<string, DeletedChatMessageRecord>();
+      validExisting.forEach((entry) => byId.set(entry.message.id, entry));
+      messages.forEach((msg) => {
+        byId.set(msg.id, { message: msg, deletedAt: deletedAtMs });
+      });
+      return {
+        ...prev,
+        [partnerId]: Array.from(byId.values()).sort((a, b) => b.deletedAt - a.deletedAt),
+      };
+    });
+  };
+
   const handleClearCurrentChat = () => {
     if (!activeChatContext) return;
     const key = getChatKey(activeChatContext);
+    const msgsToArchive = chatHistories[key] || [];
+    archiveDeletedChatMessages(key, msgsToArchive);
     setChatHistories((prev) => ({
       ...prev,
       [key]: [],
@@ -2576,6 +2765,8 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     if (!activeChatContext || messageIds.length === 0) return;
     const key = getChatKey(activeChatContext);
     const idsSet = new Set(messageIds);
+    const deletedItems = (chatHistories[key] || []).filter((m) => idsSet.has(m.id));
+    archiveDeletedChatMessages(key, deletedItems);
     setChatHistories((prev) => ({
       ...prev,
       [key]: (prev[key] || []).filter((m) => !idsSet.has(m.id)),
@@ -2597,6 +2788,76 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     );
   };
 
+  const handleRecoverDeletedChatMessages = (targetMessageIds?: string[]) => {
+    if (!activeChatContext) return;
+    const key = getChatKey(activeChatContext);
+    const nowMs = Date.now();
+    const entries = deletedChatHistories[key] || [];
+    const targetSet = targetMessageIds ? new Set(targetMessageIds) : null;
+    const recoverable = entries.filter(
+      (entry) =>
+        isDeletedMessageRecoverable(entry, nowMs) &&
+        (!targetSet || targetSet.has(entry.message.id))
+    );
+    if (recoverable.length === 0) {
+      setDeletedChatHistories((prev) => ({
+        ...prev,
+        [key]: (prev[key] || []).filter((entry) => isDeletedMessageRecoverable(entry, nowMs)),
+      }));
+      setChatActionFeedback('Prazo de 30 dias expirado para estas mensagens.');
+      return;
+    }
+
+    const recoveredIds = new Set(recoverable.map((entry) => entry.message.id));
+    setChatHistories((prev) => {
+      const existing = prev[key] || [];
+      const existingIds = new Set(existing.map((m) => m.id));
+      const restored = recoverable
+        .map((entry) => entry.message)
+        .filter((msg) => !existingIds.has(msg.id));
+      return {
+        ...prev,
+        [key]: [...existing, ...restored],
+      };
+    });
+
+    const remainingCount = entries.filter(
+      (entry) => isDeletedMessageRecoverable(entry, nowMs) && !recoveredIds.has(entry.message.id)
+    ).length;
+
+    setDeletedChatHistories((prev) => ({
+      ...prev,
+      [key]: (prev[key] || []).filter(
+        (entry) =>
+          isDeletedMessageRecoverable(entry, nowMs) && !recoveredIds.has(entry.message.id)
+      ),
+    }));
+
+    const uid = auth.currentUser?.uid;
+    if (uid) {
+      recoverable.forEach(({ message }) => {
+        const safeId = `del_${uid}_${message.id}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+        setDoc(doc(db, 'heartlink_messages', safeId), {
+          id: safeId,
+          conversationKey: key,
+          text: (message.text || message.media?.title || 'Mensagem').slice(0, 2000),
+          isDeleted: false,
+          recoveredAtMs: nowMs,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      });
+    }
+
+    if (remainingCount === 0) {
+      setShowChatDeletedRecovery(false);
+    }
+    setChatActionFeedback(
+      recoverable.length > 1
+        ? `${recoverable.length} mensagens recuperadas!`
+        : 'Mensagem recuperada!'
+    );
+  };
+
   const handleToggleSelectChatMessage = (msgId: string) => {
     setChatActionFeedback(null);
     setSelectedChatMessageIds((prev) =>
@@ -2615,6 +2876,10 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   const handleDeleteRoomMessagesByIds = (messageIds: string[]) => {
     if (messageIds.length === 0) return;
     const idsSet = new Set(messageIds);
+    const deletedItems = datingRoomMessages.filter((m) => idsSet.has(m.id));
+    if (activeDatingRoomPartner) {
+      archiveDeletedRoomMessages(activeDatingRoomPartner.id, deletedItems);
+    }
     setDatingRoomMessages((prev) =>
       prev.filter((m) => {
         if (idsSet.has(m.id) && m.media && sharedRoomMedia?.id === m.media.id) {
@@ -2631,6 +2896,64 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     setActiveRoomMessageMenuId(null);
     if (selectedRoomMessageIds.length <= messageIds.length) {
       setRoomMultiSelectMode(false);
+    }
+  };
+
+  const handleClearRoomMessages = () => {
+    if (activeDatingRoomPartner && datingRoomMessages.length > 0) {
+      archiveDeletedRoomMessages(activeDatingRoomPartner.id, datingRoomMessages);
+    }
+    setDatingRoomMessages([]);
+    setActiveRoomMessageMenuId(null);
+    setRoomMultiSelectMode(false);
+    setSelectedRoomMessageIds([]);
+    setShowRoomDotsMenu(false);
+  };
+
+  const handleRecoverDeletedRoomMessages = (targetMessageIds?: string[]) => {
+    if (!activeDatingRoomPartner) return;
+    const partnerId = activeDatingRoomPartner.id;
+    const nowMs = Date.now();
+    const entries = deletedRoomMessagesByPartner[partnerId] || [];
+    const targetSet = targetMessageIds ? new Set(targetMessageIds) : null;
+    const recoverable = entries.filter(
+      (entry) =>
+        isDeletedMessageRecoverable(entry, nowMs) &&
+        (!targetSet || targetSet.has(entry.message.id))
+    );
+    if (recoverable.length === 0) {
+      setDeletedRoomMessagesByPartner((prev) => ({
+        ...prev,
+        [partnerId]: (prev[partnerId] || []).filter((entry) =>
+          isDeletedMessageRecoverable(entry, nowMs)
+        ),
+      }));
+      return;
+    }
+
+    const recoveredIds = new Set(recoverable.map((entry) => entry.message.id));
+    setDatingRoomMessages((prev) => {
+      const existingIds = new Set(prev.map((m) => m.id));
+      const restored = recoverable
+        .map((entry) => entry.message)
+        .filter((msg) => !existingIds.has(msg.id));
+      return [...prev, ...restored];
+    });
+
+    const remainingCount = entries.filter(
+      (entry) => isDeletedMessageRecoverable(entry, nowMs) && !recoveredIds.has(entry.message.id)
+    ).length;
+
+    setDeletedRoomMessagesByPartner((prev) => ({
+      ...prev,
+      [partnerId]: (prev[partnerId] || []).filter(
+        (entry) =>
+          isDeletedMessageRecoverable(entry, nowMs) && !recoveredIds.has(entry.message.id)
+      ),
+    }));
+
+    if (remainingCount === 0) {
+      setShowRoomDeletedRecovery(false);
     }
   };
 
@@ -4125,15 +4448,39 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    const nextState = !datingRoomShowMore;
+                    const nextState = !datingRoomShowInvite;
                     closeAllRoomDrawers();
                     setDatingRoomShortcutsMenuOpen(false);
-                    setDatingRoomShowMore(nextState);
+                    setDatingRoomInviteCopied(false);
+                    setDatingRoomShowInvite(nextState);
                   }}
-                  aria-label="Participantes e créditos da sala"
-                  className="h-8 sm:h-10 px-2 sm:px-3 rounded-full bg-[#381820]/90 hover:bg-[#461e28] border-[1.5px] border-amber-400 text-[11px] sm:text-xs font-extrabold text-white tabular-nums inline-flex items-center gap-1 sm:gap-1.5 cursor-pointer transition shadow-[0_0_10px_rgba(245,158,11,0.25)] shrink-0"
+                  aria-label="Convidar para a sala"
+                  className={`h-8 sm:h-10 px-2 sm:px-2.5 rounded-full border text-[11px] sm:text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition shrink-0 ${
+                    datingRoomShowInvite
+                      ? 'bg-amber-500 text-neutral-950 border-amber-300'
+                      : 'bg-[#381820]/90 hover:bg-[#461e28] border-white/15 text-amber-300'
+                  }`}
                 >
-                  <Users className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-white shrink-0" />
+                  <Link2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Link</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextState = !datingRoomShowParticipants;
+                    closeAllRoomDrawers();
+                    setDatingRoomShortcutsMenuOpen(false);
+                    setDatingRoomShowParticipants(nextState);
+                  }}
+                  aria-label="Participantes na sala"
+                  className={`h-8 sm:h-10 px-2 sm:px-3 rounded-full border-[1.5px] text-[11px] sm:text-xs font-extrabold text-white tabular-nums inline-flex items-center gap-1 sm:gap-1.5 cursor-pointer transition shadow-[0_0_10px_rgba(245,158,11,0.25)] shrink-0 ${
+                    datingRoomShowParticipants
+                      ? 'bg-amber-500 text-neutral-950 border-amber-300'
+                      : 'bg-[#381820]/90 hover:bg-[#461e28] border-amber-400'
+                  }`}
+                >
+                  <Users className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                   <span>{Math.max(12, profiles.filter((p) => p.isOnline).length)}</span>
                 </button>
 
@@ -5084,6 +5431,213 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   </div>
                 )}
 
+                {/* Painel Compacto de Link de Convite para Convidados */}
+                {datingRoomShowInvite && (
+                  <div className="absolute top-2.5 right-2.5 z-30 w-72 sm:w-80 max-w-[calc(100%-20px)] rounded-2xl bg-[#14060c]/95 backdrop-blur-xl border border-amber-400/70 p-3 shadow-2xl space-y-2.5">
+                    {(() => {
+                      const roomTitleText = `HeartLink · ${activeDatingRoomPartner.name}`;
+                      const guestUrl = buildInteractiveRoomInviteUrl({
+                        roomId: datingRoomInviteId,
+                        moduleKey: 'heartlink',
+                        roomTitle: roomTitleText,
+                      });
+                      return (
+                        <>
+                          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Link2 className="w-4 h-4 text-amber-400 shrink-0" />
+                              <span className="text-xs font-black text-white truncate">
+                                Link da sala
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setDatingRoomShowInvite(false)}
+                              aria-label="Fechar link da sala"
+                              className="w-6.5 h-6.5 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer shrink-0"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="px-2.5 py-2 rounded-xl bg-black/45 border border-white/15 text-[10.5px] font-mono text-amber-200 break-all select-all">
+                            {guestUrl}
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard?.writeText(guestUrl);
+                                } catch {
+                                  // ignore clipboard fallback
+                                }
+                                setDatingRoomInviteCopied(true);
+                              }}
+                              className={`h-8 rounded-xl text-[11px] font-black inline-flex items-center justify-center gap-1 cursor-pointer ${
+                                datingRoomInviteCopied
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-white/10 hover:bg-white/20 text-white'
+                              }`}
+                            >
+                              {datingRoomInviteCopied ? (
+                                <>
+                                  <Check className="w-3 h-3" />
+                                  Copiado
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3 h-3" />
+                                  Copiar
+                                </>
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (navigator.share) {
+                                  try {
+                                    await navigator.share({
+                                      title: roomTitleText,
+                                      url: guestUrl,
+                                    });
+                                    return;
+                                  } catch {
+                                    // ignore cancel
+                                  }
+                                }
+                                try {
+                                  await navigator.clipboard?.writeText(guestUrl);
+                                } catch {
+                                  // ignore
+                                }
+                                setDatingRoomInviteCopied(true);
+                              }}
+                              className="h-8 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-[11px] font-black inline-flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <Share2 className="w-3 h-3" />
+                              Partilhar
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDatingRoomInviteId(generateInteractiveRoomId('heartlink'));
+                                setDatingRoomInviteCopied(false);
+                              }}
+                              className="h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-black inline-flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <RefreshCw className="w-3 h-3" />
+                              Novo
+                            </button>
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </div>
+                )}
+
+                {/* Vista Limpa de Participantes na Sala (acionada ao clicar no contador da barra superior) */}
+                {datingRoomShowParticipants && (
+                  <div className="absolute top-2.5 right-2.5 z-30 w-64 sm:w-72 max-w-[calc(100%-20px)] rounded-2xl bg-[#14060c]/95 backdrop-blur-xl border border-amber-400/70 p-3 shadow-2xl space-y-2.5">
+                    {(() => {
+                      const roomParticipantsCount = Math.max(
+                        12,
+                        profiles.filter((p) => p.isOnline).length
+                      );
+                      const onlineParticipants = profiles.filter(
+                        (p) => p.isOnline && p.id !== activeDatingRoomPartner.id
+                      );
+                      const listedParticipants = [
+                        {
+                          id: 'me',
+                          name: currentUserName?.trim() || 'Você',
+                          city: 'Na sala agora',
+                          photo: '',
+                        },
+                        {
+                          id: activeDatingRoomPartner.id,
+                          name: activeDatingRoomPartner.name,
+                          city: activeDatingRoomPartner.city,
+                          photo: activeDatingRoomPartner.photo,
+                        },
+                        ...onlineParticipants.slice(0, 6).map((p) => ({
+                          id: p.id,
+                          name: p.name,
+                          city: p.city,
+                          photo: p.photo,
+                        })),
+                      ];
+                      const remainingCount = Math.max(
+                        0,
+                        roomParticipantsCount - listedParticipants.length
+                      );
+
+                      return (
+                        <>
+                          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Users className="w-4 h-4 text-amber-400 shrink-0" />
+                              <span className="text-xs font-black text-white truncate">
+                                {roomParticipantsCount} pessoas na sala
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setDatingRoomShowParticipants(false)}
+                              aria-label="Fechar lista de participantes"
+                              className="w-6.5 h-6.5 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer shrink-0"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="max-h-48 overflow-y-auto space-y-1.5 pr-0.5">
+                            {listedParticipants.map((participant) => (
+                              <div
+                                key={participant.id}
+                                className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl bg-white/5"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  {participant.photo ? (
+                                    <img
+                                      src={participant.photo}
+                                      alt={participant.name}
+                                      referrerPolicy="no-referrer"
+                                      className="w-6 h-6 rounded-full object-cover shrink-0 border border-white/20"
+                                    />
+                                  ) : (
+                                    <div className="w-6 h-6 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                                      {participant.name.slice(0, 1).toUpperCase()}
+                                    </div>
+                                  )}
+                                  <div className="min-w-0">
+                                    <div className="text-[11px] font-bold text-white truncate">
+                                      {participant.name}
+                                    </div>
+                                    <div className="text-[9.5px] text-white/60 truncate">
+                                      {participant.city}
+                                    </div>
+                                  </div>
+                                </div>
+                                <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                              </div>
+                            ))}
+
+                            {remainingCount > 0 && (
+                              <div className="px-2 py-1 text-[10.5px] font-bold text-amber-300 text-center">
+                                +{remainingCount} participantes ativos na sala
+                              </div>
+                            )}
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </div>
+                )}
+
                 {/* Gaveta "Mais" (Créditos, Câmara no Palco, Opções da Sala) */}
                 {datingRoomShowMore && (
                   <div className="absolute inset-x-2 sm:inset-x-3 bottom-2.5 sm:bottom-3 z-30 bg-[#14060c]/95 backdrop-blur-xl border-2 border-amber-400/70 rounded-2xl p-2.5 sm:p-3 flex flex-col gap-2 shadow-2xl overflow-hidden">
@@ -5367,20 +5921,18 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                                 <span className="truncate">Chat · {activeDatingRoomPartner.name}</span>
                               </span>
                               <div className="flex items-center gap-1 shrink-0">
-                                {datingRoomMessages.length > 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setShowRoomDotsMenu((prev) => !prev);
-                                    }}
-                                    title="Opções do chat"
-                                    aria-label="Opções do chat"
-                                    className="w-6.5 h-6.5 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
-                                  >
-                                    <MoreVertical className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setShowRoomDotsMenu((prev) => !prev);
+                                  }}
+                                  title="Opções do chat"
+                                  aria-label="Opções do chat"
+                                  className="w-6.5 h-6.5 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                                >
+                                  <MoreVertical className="w-3.5 h-3.5" />
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -5389,6 +5941,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                                     setReplyingToRoomMessage(null);
                                     setEditingRoomMessage(null);
                                     setShowRoomDotsMenu(false);
+                                    setShowRoomDeletedRecovery(false);
                                     setDatingRoomShowChat(false);
                                   }}
                                   className="w-6.5 h-6.5 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer shrink-0"
@@ -5404,7 +5957,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                           {showRoomDotsMenu && (
                             <div
                               onClick={(e) => e.stopPropagation()}
-                              className="absolute right-2 top-full mt-1 w-44 rounded-2xl bg-[#1f0a14] border border-white/15 shadow-2xl py-1 z-40 flex flex-col text-white"
+                              className="absolute right-2 top-full mt-1 w-56 rounded-2xl bg-[#1f0a14] border border-white/15 shadow-2xl py-1 z-40 flex flex-col text-white"
                             >
                               {activeRoomTargetMsg ? (
                                 <>
@@ -5476,6 +6029,27 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                                       <span>Selecionar várias</span>
                                     </button>
                                   )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setShowRoomDotsMenu(false);
+                                      setActiveRoomMessageMenuId(null);
+                                      setRoomMultiSelectMode(false);
+                                      setSelectedRoomMessageIds([]);
+                                      setShowRoomDeletedRecovery(true);
+                                    }}
+                                    className="w-full px-3 py-2 text-left text-xs font-semibold hover:bg-white/10 flex items-center justify-between gap-2 cursor-pointer"
+                                  >
+                                    <span className="flex items-center gap-2.5 min-w-0">
+                                      <RotateCcw className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                                      <span className="truncate">Recuperar mensagens apagadas</span>
+                                    </span>
+                                    {currentRecoverableRoomMessages.length > 0 && (
+                                      <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/25 text-emerald-200 text-[9.5px] font-black tabular-nums shrink-0">
+                                        {currentRecoverableRoomMessages.length}
+                                      </span>
+                                    )}
+                                  </button>
                                   <div className="my-1 border-t border-white/10" />
                                   <button
                                     type="button"
@@ -5495,29 +6069,51 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                                 </>
                               ) : (
                                 <>
+                                  {datingRoomMessages.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setRoomMultiSelectMode(true);
+                                        setSelectedRoomMessageIds([]);
+                                        setShowRoomDotsMenu(false);
+                                      }}
+                                      className="w-full px-3 py-2 text-left text-xs font-semibold hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                                    >
+                                      <CheckSquare className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                                      <span>Selecionar mensagens</span>
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      setRoomMultiSelectMode(true);
-                                      setSelectedRoomMessageIds([]);
                                       setShowRoomDotsMenu(false);
+                                      setShowRoomDeletedRecovery(true);
                                     }}
-                                    className="w-full px-3 py-2 text-left text-xs font-semibold hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                                    className="w-full px-3 py-2 text-left text-xs font-semibold hover:bg-white/10 flex items-center justify-between gap-2 cursor-pointer"
                                   >
-                                    <CheckSquare className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                                    <span>Selecionar mensagens</span>
+                                    <span className="flex items-center gap-2.5 min-w-0">
+                                      <RotateCcw className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                                      <span className="truncate">Recuperar mensagens apagadas</span>
+                                    </span>
+                                    {currentRecoverableRoomMessages.length > 0 && (
+                                      <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/25 text-emerald-200 text-[9.5px] font-black tabular-nums shrink-0">
+                                        {currentRecoverableRoomMessages.length}
+                                      </span>
+                                    )}
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setDatingRoomMessages([]);
-                                      setShowRoomDotsMenu(false);
-                                    }}
-                                    className="w-full px-3 py-2 text-left text-xs font-bold text-rose-400 hover:bg-red-500/20 flex items-center gap-2.5 cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                                    <span>Limpar conversa</span>
-                                  </button>
+                                  {datingRoomMessages.length > 0 && (
+                                    <>
+                                      <div className="my-1 border-t border-white/10" />
+                                      <button
+                                        type="button"
+                                        onClick={handleClearRoomMessages}
+                                        className="w-full px-3 py-2 text-left text-xs font-bold text-rose-400 hover:bg-red-500/20 flex items-center gap-2.5 cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                        <span>Limpar conversa</span>
+                                      </button>
+                                    </>
+                                  )}
                                 </>
                               )}
                             </div>
@@ -5526,13 +6122,80 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       );
                     })()}
 
-                    <div
-                      onClick={() => {
-                        setActiveRoomMessageMenuId(null);
-                        setShowRoomDotsMenu(false);
-                      }}
-                      className="flex-1 p-2.5 overflow-y-auto space-y-2"
-                    >
+                    {showRoomDeletedRecovery ? (
+                      <div className="flex-1 p-2.5 overflow-y-auto space-y-2 bg-[#1a0811]">
+                        <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <RotateCcw className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                            <span className="text-[11px] font-black text-white truncate">
+                              Mensagens apagadas (até 30 dias)
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {currentRecoverableRoomMessages.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleRecoverDeletedRoomMessages()}
+                                className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black cursor-pointer"
+                              >
+                                Recuperar todas
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setShowRoomDeletedRecovery(false)}
+                              aria-label="Voltar ao chat"
+                              className="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {currentRecoverableRoomMessages.length === 0 ? (
+                          <div className="py-6 text-center px-3 text-[11px] font-semibold text-white/65">
+                            Nenhuma mensagem apagada nos últimos 30 dias. Mensagens com mais de 30 dias não são recuperáveis.
+                          </div>
+                        ) : (
+                          currentRecoverableRoomMessages.map((entry) => {
+                            const daysLeft = getRemainingRecoveryDays(entry.deletedAt);
+                            return (
+                              <div
+                                key={entry.message.id}
+                                className="p-2 rounded-xl bg-white/10 border border-white/10 flex items-center justify-between gap-2"
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-[11px] font-bold text-white truncate">
+                                    {entry.message.text}
+                                  </div>
+                                  <div className="text-[9.5px] text-emerald-300 font-semibold">
+                                    Restam {daysLeft} {daysLeft === 1 ? 'dia' : 'dias'}
+                                    {entry.message.time ? ` · ${entry.message.time}` : ''}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleRecoverDeletedRoomMessages([entry.message.id])
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black inline-flex items-center gap-1 cursor-pointer shrink-0"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>Recuperar</span>
+                                </button>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    ) : (
+                      <div
+                        onClick={() => {
+                          setActiveRoomMessageMenuId(null);
+                          setShowRoomDotsMenu(false);
+                        }}
+                        className="flex-1 p-2.5 overflow-y-auto space-y-2"
+                      >
                       {datingRoomMessages.length === 0 ? (
                         <div className="h-full flex items-center justify-center text-center px-4 text-[11px] font-semibold text-white/60">
                           Escreva uma mensagem ou partilhe uma foto da galeria na sala.
@@ -5650,6 +6313,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       )}
                       <div ref={datingChatEndRef} />
                     </div>
+                    )}
 
                     {editingRoomMessage && (
                       <div className="px-2.5 py-1.5 bg-[#1e0a14] border-t border-amber-400/40 flex items-center justify-between gap-2 shrink-0">
@@ -6164,7 +6828,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   {showChatDotsMenu && (
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="absolute right-2.5 top-full mt-1 w-48 rounded-2xl bg-white border border-neutral-200 shadow-2xl py-1.5 z-40 flex flex-col text-neutral-800"
+                      className="absolute right-2.5 top-full mt-1 w-60 rounded-2xl bg-white border border-neutral-200 shadow-2xl py-1.5 z-40 flex flex-col text-neutral-800"
                     >
                       {activeTargetMsg ? (
                         <>
@@ -6260,6 +6924,28 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                             </button>
                           )}
 
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowChatDotsMenu(false);
+                              setActiveMessageMenuId(null);
+                              setChatMultiSelectMode(false);
+                              setSelectedChatMessageIds([]);
+                              setShowChatDeletedRecovery(true);
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-semibold hover:bg-neutral-100 flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              <RotateCcw className="w-4 h-4 text-emerald-600 shrink-0" />
+                              <span className="truncate">Recuperar mensagens apagadas</span>
+                            </span>
+                            {currentRecoverableChatMessages.length > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black tabular-nums shrink-0">
+                                {currentRecoverableChatMessages.length}
+                              </span>
+                            )}
+                          </button>
+
                           <div className="my-1 border-t border-neutral-100" />
 
                           <button
@@ -6295,6 +6981,26 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                                 : 'Selecionar todas'}
                             </span>
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowChatDotsMenu(false);
+                              setChatMultiSelectMode(false);
+                              setSelectedChatMessageIds([]);
+                              setShowChatDeletedRecovery(true);
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-semibold hover:bg-neutral-100 flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              <RotateCcw className="w-4 h-4 text-emerald-600 shrink-0" />
+                              <span className="truncate">Recuperar mensagens apagadas</span>
+                            </span>
+                            {currentRecoverableChatMessages.length > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black tabular-nums shrink-0">
+                                {currentRecoverableChatMessages.length}
+                              </span>
+                            )}
+                          </button>
                           <div className="my-1 border-t border-neutral-100" />
                           <button
                             type="button"
@@ -6321,6 +7027,24 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                           >
                             <ImageIcon className="w-4 h-4 text-rose-600 shrink-0" />
                             <span>Galeria de mídia</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowChatDotsMenu(false);
+                              setShowChatDeletedRecovery(true);
+                            }}
+                            className="w-full px-3.5 py-2 text-left text-xs font-semibold hover:bg-neutral-100 flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              <RotateCcw className="w-4 h-4 text-emerald-600 shrink-0" />
+                              <span className="truncate">Recuperar mensagens apagadas</span>
+                            </span>
+                            {currentRecoverableChatMessages.length > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black tabular-nums shrink-0">
+                                {currentRecoverableChatMessages.length}
+                              </span>
+                            )}
                           </button>
                           {currentChatMessages.length > 0 && (
                             <>
@@ -6439,6 +7163,71 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               </div>
             )}
 
+            {showChatDeletedRecovery ? (
+              <div className="flex-1 p-3 sm:p-4 overflow-y-auto space-y-2.5 bg-neutral-50">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-neutral-200">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <RotateCcw className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span className="text-xs font-black text-neutral-900 truncate">
+                      Mensagens apagadas (limite de 30 dias)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {currentRecoverableChatMessages.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRecoverDeletedChatMessages()}
+                        className="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black cursor-pointer"
+                      >
+                        Recuperar todas
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowChatDeletedRecovery(false)}
+                      aria-label="Voltar à conversa"
+                      className="w-7 h-7 rounded-full bg-neutral-200 hover:bg-neutral-300 text-neutral-700 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {currentRecoverableChatMessages.length === 0 ? (
+                  <div className="py-10 text-center px-4 text-xs font-semibold text-neutral-500">
+                    Sem mensagens apagadas nos últimos 30 dias. Após 30 dias da eliminação, não podem ser recuperadas.
+                  </div>
+                ) : (
+                  currentRecoverableChatMessages.map((entry) => {
+                    const daysLeft = getRemainingRecoveryDays(entry.deletedAt);
+                    return (
+                      <div
+                        key={entry.message.id}
+                        className="p-2.5 rounded-2xl bg-white border border-neutral-200 shadow-2xs flex items-center justify-between gap-2.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-neutral-800 truncate">
+                            {entry.message.text}
+                          </div>
+                          <div className="text-[10.5px] font-semibold text-emerald-700">
+                            Restam {daysLeft} {daysLeft === 1 ? 'dia' : 'dias'} para recuperar
+                            {entry.message.time ? ` · ${entry.message.time}` : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRecoverDeletedChatMessages([entry.message.id])}
+                          className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Recuperar</span>
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            ) : (
             <div
               onClick={() => {
                 setActiveMessageMenuId(null);
@@ -6643,6 +7432,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               )}
               <div ref={chatEndRef} />
             </div>
+            )}
 
             {editingChatMessage && (
               <div className="px-3 py-2 bg-amber-50 border-t border-amber-200 flex items-center justify-between gap-2 shrink-0">

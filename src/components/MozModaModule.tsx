@@ -34,7 +34,17 @@ import {
   Eye,
   SlidersHorizontal,
   Share2,
+  Play,
+  RefreshCw,
+  VideoOff,
+  Radio,
+  Layers,
 } from 'lucide-react';
+import type {
+  LiveShowcaseSyncMessage,
+  ServiceExpansionSlots,
+  ShowcaseMediaItem,
+} from '../types/liveShowcase';
 import {
   collection,
   doc,
@@ -130,6 +140,7 @@ export interface MozModaItem {
 
 interface MozModaModuleProps {
   onBackToExplore?: () => void;
+  extensionSlots?: ServiceExpansionSlots;
 }
 
 interface CategoryDefinition {
@@ -498,7 +509,10 @@ function normalizeStoreCategory(raw?: string): StoreCategoryId {
   return 'Moda e Vestuário';
 }
 
-export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore }) => {
+export const MozModaModule: React.FC<MozModaModuleProps> = ({
+  onBackToExplore,
+  extensionSlots,
+}) => {
   // Navigation hierarchy state:
   // Categorias -> Lista de lojas -> Perfil da loja (com Catálogo) -> Full Screen -> Mini Detalhe -> Comprar
   const [screen, setScreen] = useState<ModuleScreen>('categories');
@@ -572,7 +586,40 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
   const [panelError, setPanelError] = useState<string | null>(null);
   const [panelSuccess, setPanelSuccess] = useState<string | null>(null);
 
+  // Live Presentation & Joint Gallery Viewing State (Roupa - Moda e Vestuário)
+  const [liveShowcaseOpen, setLiveShowcaseOpen] = useState(false);
+  const [liveShowcaseMedia, setLiveShowcaseMedia] =
+    useState<ShowcaseMediaItem | null>(null);
+  const [liveShowcasePhotoIdx, setLiveShowcasePhotoIdx] = useState(0);
+  const [liveShowcaseGalleryOpen, setLiveShowcaseGalleryOpen] = useState(false);
+  const [liveGalleryFilter, setLiveGalleryFilter] = useState<
+    'all' | 'piece' | 'photo' | 'video'
+  >('all');
+  const [pulledGalleryMedia, setPulledGalleryMedia] = useState<
+    ShowcaseMediaItem[]
+  >([]);
+  const [liveSelectedVariant, setLiveSelectedVariant] = useState('');
+  const [liveStageFocus, setLiveStageFocus] = useState<'media' | 'camera'>(
+    'media'
+  );
+  const [liveCamOn, setLiveCamOn] = useState(false);
+  const [liveCamFacing, setLiveCamFacing] = useState<'user' | 'environment'>(
+    'user'
+  );
+  const [liveCamReady, setLiveCamReady] = useState(false);
+  const [liveCamPipHidden, setLiveCamPipHidden] = useState(false);
+
   const touchStartXRef = useRef<number | null>(null);
+  const liveChannelRef = useRef<BroadcastChannel | null>(null);
+  const liveObjectUrlsRef = useRef<string[]>([]);
+  const liveGalleryInputRef = useRef<HTMLInputElement | null>(null);
+  const liveCamCaptureInputRef = useRef<HTMLInputElement | null>(null);
+  const liveCamVideoRef = useRef<HTMLVideoElement | null>(null);
+  const liveCamStageVideoRef = useRef<HTMLVideoElement | null>(null);
+  const liveCamStreamRef = useRef<MediaStream | null>(null);
+  const liveSharedVideoRef = useRef<HTMLVideoElement | null>(null);
+  const isSyncingLiveVideoRef = useRef(false);
+
   const allProvinces = getProvinces();
   const availableDistricts = getDistrictsByProvince(storeProvinceInput);
   const availableNeighborhoods = storeCityInput
@@ -774,6 +821,161 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [fullscreenProduct, showBuyModal, showMiniDetail]);
 
+  // Real-Time Joint Showcase Channel (Roupa - Peças e Galeria em Tempo Real)
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      typeof BroadcastChannel === 'undefined'
+    ) {
+      return;
+    }
+    const channel = new BroadcastChannel('mozfacil_roupa_live_showcase');
+    liveChannelRef.current = channel;
+
+    channel.onmessage = (event) => {
+      const payload = event.data as LiveShowcaseSyncMessage | undefined;
+      if (!payload || typeof payload !== 'object') return;
+
+      if (payload.type === 'showcase_media_share') {
+        setLiveShowcaseMedia(payload.item);
+        setLiveShowcasePhotoIdx(payload.photoIndex ?? 0);
+        setLiveSelectedVariant(
+          payload.selectedVariant ?? payload.item.variants?.[0] ?? ''
+        );
+        setLiveStageFocus('media');
+      } else if (payload.type === 'showcase_photo_index') {
+        setLiveShowcasePhotoIdx(payload.photoIndex);
+      } else if (payload.type === 'showcase_variant_select') {
+        setLiveSelectedVariant(payload.variant);
+      } else if (
+        payload.type === 'showcase_video_sync' &&
+        liveSharedVideoRef.current
+      ) {
+        const videoEl = liveSharedVideoRef.current;
+        isSyncingLiveVideoRef.current = true;
+        if (
+          typeof payload.currentTime === 'number' &&
+          Math.abs(videoEl.currentTime - payload.currentTime) > 0.8
+        ) {
+          videoEl.currentTime = payload.currentTime;
+        }
+        if (payload.action === 'play') {
+          videoEl.play().catch(() => {});
+        } else if (payload.action === 'pause') {
+          videoEl.pause();
+        }
+        isSyncingLiveVideoRef.current = false;
+      } else if (payload.type === 'showcase_media_close') {
+        setLiveShowcaseMedia(null);
+      }
+    };
+
+    return () => {
+      channel.close();
+      liveChannelRef.current = null;
+    };
+  }, []);
+
+  // ObjectURL cleanup on unmount
+  useEffect(() => {
+    return () => {
+      liveObjectUrlsRef.current.forEach((url) => {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          // ignore
+        }
+      });
+      liveObjectUrlsRef.current = [];
+    };
+  }, []);
+
+  // Live Presenter Camera Lifecycle (supports front & exterior/rear switching)
+  useEffect(() => {
+    let active = true;
+    const stopStream = () => {
+      if (liveCamStreamRef.current) {
+        liveCamStreamRef.current.getTracks().forEach((t) => t.stop());
+        liveCamStreamRef.current = null;
+      }
+      if (liveCamVideoRef.current) liveCamVideoRef.current.srcObject = null;
+      if (liveCamStageVideoRef.current)
+        liveCamStageVideoRef.current.srcObject = null;
+      setLiveCamReady(false);
+    };
+
+    if (!liveShowcaseOpen || !liveCamOn) {
+      stopStream();
+      return;
+    }
+
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia
+    ) {
+      setLiveCamReady(false);
+      return;
+    }
+
+    const startCamera = async () => {
+      stopStream();
+      try {
+        let stream: MediaStream | null = null;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { exact: liveCamFacing } },
+            audio: false,
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: liveCamFacing } },
+            audio: false,
+          });
+        }
+        if (!active) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        liveCamStreamRef.current = stream;
+        if (liveCamVideoRef.current) {
+          liveCamVideoRef.current.srcObject = stream;
+          liveCamVideoRef.current.play().catch(() => {});
+        }
+        if (liveCamStageVideoRef.current) {
+          liveCamStageVideoRef.current.srcObject = stream;
+          liveCamStageVideoRef.current.play().catch(() => {});
+        }
+        setLiveCamReady(true);
+      } catch {
+        if (active) setLiveCamReady(false);
+      }
+    };
+
+    startCamera();
+
+    return () => {
+      active = false;
+      stopStream();
+    };
+  }, [liveShowcaseOpen, liveCamOn, liveCamFacing]);
+
+  // Attach active camera stream when swapping camera stage / PiP view
+  useEffect(() => {
+    const stream = liveCamStreamRef.current;
+    if (!liveShowcaseOpen || !liveCamOn || !stream) return;
+    if (liveCamVideoRef.current && liveCamVideoRef.current.srcObject !== stream) {
+      liveCamVideoRef.current.srcObject = stream;
+      liveCamVideoRef.current.play().catch(() => {});
+    }
+    if (
+      liveCamStageVideoRef.current &&
+      liveCamStageVideoRef.current.srcObject !== stream
+    ) {
+      liveCamStageVideoRef.current.srcObject = stream;
+      liveCamStageVideoRef.current.play().catch(() => {});
+    }
+  }, [liveShowcaseOpen, liveCamOn, liveStageFocus, liveCamPipHidden]);
+
   // Request user geolocation ONLY on explicit user action ("Perto de mim")
   const handleToggleNearMe = () => {
     if (nearMeFilter) {
@@ -922,6 +1124,166 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
       location: `${product.neighborhood} / ${product.district}, ${product.province} (${product.province})`,
     });
     window.location.assign(url);
+  };
+
+  // Live Presentation & Joint Gallery Handlers (Roupa)
+  const productToShowcaseItem = (product: MozModaItem): ShowcaseMediaItem => ({
+    id: `piece-${product.id}`,
+    domain: 'roupa',
+    kind: 'piece',
+    title: product.title,
+    url: product.photo,
+    photos:
+      product.photos && product.photos.length > 0
+        ? product.photos
+        : [product.photo],
+    productId: product.id,
+    storeId: product.storeId,
+    priceLabel: product.formattedPrice,
+    variants: product.variants,
+    categoryLabel: product.boutiqueName,
+    description: product.description,
+  });
+
+  const handleSelectLiveMedia = (item: ShowcaseMediaItem) => {
+    setLiveShowcaseMedia(item);
+    setLiveShowcasePhotoIdx(0);
+    setLiveSelectedVariant(item.variants?.[0] || '');
+    setLiveStageFocus('media');
+    setLiveShowcaseGalleryOpen(false);
+    liveChannelRef.current?.postMessage({
+      type: 'showcase_media_share',
+      domain: 'roupa',
+      item,
+      photoIndex: 0,
+      selectedVariant: item.variants?.[0] || '',
+    } satisfies LiveShowcaseSyncMessage);
+  };
+
+  const handleOpenLiveShowcase = (initialProduct?: MozModaItem) => {
+    const targetProduct =
+      initialProduct ||
+      products.find(
+        (p) =>
+          p.storeId === activeStore?.id && p.category === 'Moda e Vestuário'
+      ) ||
+      products.find((p) => p.category === 'Moda e Vestuário') ||
+      products[0];
+
+    setLiveShowcaseOpen(true);
+    setLiveShowcaseGalleryOpen(false);
+    setLiveStageFocus('media');
+
+    if (targetProduct) {
+      const showcaseItem = productToShowcaseItem(targetProduct);
+      handleSelectLiveMedia(showcaseItem);
+    }
+  };
+
+  const handleCloseLiveShowcase = () => {
+    setLiveShowcaseOpen(false);
+    setLiveShowcaseGalleryOpen(false);
+    setLiveCamOn(false);
+    liveChannelRef.current?.postMessage({
+      type: 'showcase_media_close',
+      domain: 'roupa',
+    } satisfies LiveShowcaseSyncMessage);
+  };
+
+  const handleLiveGalleryFileUpload = (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    const newItems: ShowcaseMediaItem[] = files.map((file, idx) => {
+      const isVideo = file.type.startsWith('video/');
+      const objectUrl = URL.createObjectURL(file);
+      liveObjectUrlsRef.current.push(objectUrl);
+      const cleanTitle =
+        file.name.replace(/\.[^/.]+$/, '') || (isVideo ? 'Vídeo' : 'Foto');
+      return {
+        id: `gallery-roupa-${Date.now()}-${idx}`,
+        domain: 'roupa',
+        kind: isVideo ? 'gallery_video' : 'gallery_photo',
+        title: cleanTitle,
+        url: objectUrl,
+        photos: isVideo ? undefined : [objectUrl],
+        isLocalObjectUrl: true,
+        categoryLabel: isVideo ? 'Vídeo da Galeria' : 'Foto da Galeria',
+      };
+    });
+
+    setPulledGalleryMedia((prev) => [...newItems, ...prev]);
+    if (newItems[0]) {
+      handleSelectLiveMedia(newItems[0]);
+    }
+    e.target.value = '';
+  };
+
+  const handleCaptureLiveCameraPhoto = () => {
+    const videoEl = liveCamVideoRef.current || liveCamStageVideoRef.current;
+    if (
+      liveCamOn &&
+      liveCamReady &&
+      videoEl &&
+      videoEl.videoWidth > 0 &&
+      videoEl.videoHeight > 0
+    ) {
+      const canvas = document.createElement('canvas');
+      canvas.width = videoEl.videoWidth;
+      canvas.height = videoEl.videoHeight;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+        const captured: ShowcaseMediaItem = {
+          id: `cam-roupa-${Date.now()}`,
+          domain: 'roupa',
+          kind: 'gallery_photo',
+          title: 'Foto da Câmara',
+          url: dataUrl,
+          photos: [dataUrl],
+          categoryLabel: 'Câmara',
+        };
+        setPulledGalleryMedia((prev) => [captured, ...prev]);
+        handleSelectLiveMedia(captured);
+        return;
+      }
+    }
+    liveCamCaptureInputRef.current?.click();
+  };
+
+  const handleLiveVideoPlaybackSync = (action: 'play' | 'pause' | 'seek') => {
+    if (
+      isSyncingLiveVideoRef.current ||
+      !liveSharedVideoRef.current ||
+      !liveShowcaseMedia
+    ) {
+      return;
+    }
+    liveChannelRef.current?.postMessage({
+      type: 'showcase_video_sync',
+      itemId: liveShowcaseMedia.id,
+      action,
+      currentTime: liveSharedVideoRef.current.currentTime,
+    } satisfies LiveShowcaseSyncMessage);
+  };
+
+  const handleCycleLivePhoto = (delta: number) => {
+    if (!liveShowcaseMedia) return;
+    const list =
+      liveShowcaseMedia.photos && liveShowcaseMedia.photos.length > 0
+        ? liveShowcaseMedia.photos
+        : [liveShowcaseMedia.url];
+    if (list.length <= 1) return;
+    const nextIdx = ((liveShowcasePhotoIdx + delta) % list.length + list.length) % list.length;
+    setLiveShowcasePhotoIdx(nextIdx);
+    liveChannelRef.current?.postMessage({
+      type: 'showcase_photo_index',
+      itemId: liveShowcaseMedia.id,
+      photoIndex: nextIdx,
+    } satisfies LiveShowcaseSyncMessage);
   };
 
   // Filtered Stores for Store List
@@ -1301,6 +1663,568 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
   };
 
   // ============================================================================
+  // APRESENTAÇÃO AO VIVO & PARTILHA CONJUNTA DA GALERIA (ROUPA - MODA E VESTUÁRIO)
+  // ============================================================================
+  if (liveShowcaseOpen) {
+    const roupaPieces = products
+      .filter((p) => p.category === 'Moda e Vestuário')
+      .map(productToShowcaseItem);
+    const activeShowcaseProduct = liveShowcaseMedia?.productId
+      ? products.find((p) => p.id === liveShowcaseMedia.productId) || null
+      : null;
+    const allShowcaseItems: ShowcaseMediaItem[] = [
+      ...pulledGalleryMedia,
+      ...roupaPieces,
+    ];
+    const filteredShowcaseItems = allShowcaseItems.filter((item) => {
+      if (liveGalleryFilter === 'all') return true;
+      if (liveGalleryFilter === 'piece') return item.kind === 'piece';
+      if (liveGalleryFilter === 'photo') return item.kind === 'gallery_photo';
+      return item.kind === 'gallery_video';
+    });
+
+    const stagePhotos =
+      liveShowcaseMedia?.photos && liveShowcaseMedia.photos.length > 0
+        ? liveShowcaseMedia.photos
+        : liveShowcaseMedia?.url
+          ? [liveShowcaseMedia.url]
+          : [];
+    const activeStagePhotoUrl =
+      stagePhotos[liveShowcasePhotoIdx] || stagePhotos[0] || '';
+    const canBuyActivePiece =
+      Boolean(activeShowcaseProduct) &&
+      ((Boolean(activeShowcaseProduct?.whatsapp) &&
+        activeShowcaseProduct!.whatsapp.replace(/\D+/g, '').length >= 9) ||
+        (Boolean(activeShowcaseProduct?.phone) &&
+          activeShowcaseProduct!.phone.replace(/\D+/g, '').length >= 9));
+
+    return (
+      <div className="fixed inset-0 z-[130] bg-neutral-950 flex flex-col overflow-hidden select-none text-white">
+        <input
+          ref={liveGalleryInputRef}
+          type="file"
+          accept="image/*,video/*"
+          multiple
+          onChange={handleLiveGalleryFileUpload}
+          className="hidden"
+        />
+        <input
+          ref={liveCamCaptureInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={handleLiveGalleryFileUpload}
+          className="hidden"
+        />
+
+        {/* Barra Superior Compacta */}
+        <div className="shrink-0 px-3 py-2.5 bg-[#0A2F5A]/95 border-b border-white/15 flex items-center justify-between gap-2 z-30">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={handleCloseLiveShowcase}
+              aria-label="Voltar"
+              className="h-9 px-3 rounded-full bg-black/50 hover:bg-black/75 text-white text-xs font-bold flex items-center gap-1.5 border border-white/20 cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Voltar</span>
+            </button>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                <span className="text-[11px] font-extrabold text-emerald-300 whitespace-nowrap">
+                  Ao Vivo
+                </span>
+                <span className="text-white/40 text-xs">·</span>
+                <h2 className="text-xs sm:text-sm font-extrabold text-white truncate">
+                  {liveShowcaseMedia?.title || 'Moda e Vestuário'}
+                </h2>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setLiveCamOn((prev) => {
+                  const next = !prev;
+                  if (next) setLiveCamPipHidden(false);
+                  if (!next && liveStageFocus === 'camera') {
+                    setLiveStageFocus('media');
+                  }
+                  return next;
+                });
+              }}
+              aria-label="Alternar câmara"
+              className={`h-9 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 border cursor-pointer transition whitespace-nowrap ${
+                liveCamOn
+                  ? 'bg-emerald-600 border-emerald-400 text-white'
+                  : 'bg-white/10 hover:bg-white/20 border-white/20 text-white'
+              }`}
+            >
+              {liveCamOn ? (
+                <Video className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <VideoOff className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>Câmara</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setLiveShowcaseGalleryOpen((prev) => !prev)}
+              aria-label="Abrir galeria"
+              className={`h-9 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 border cursor-pointer transition whitespace-nowrap ${
+                liveShowcaseGalleryOpen
+                  ? 'bg-[#FF6B00] border-[#FF6B00] text-white'
+                  : 'bg-white/10 hover:bg-white/20 border-white/20 text-white'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 shrink-0" />
+              <span>Galeria</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Palco Principal Conjunto */}
+        <div className="relative flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden bg-neutral-950">
+          {liveStageFocus === 'camera' && liveCamOn ? (
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => setLiveStageFocus('media')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setLiveStageFocus('media');
+                }
+              }}
+              className="w-full h-full flex items-center justify-center bg-neutral-950 cursor-pointer relative"
+            >
+              <video
+                ref={liveCamStageVideoRef}
+                autoPlay
+                playsInline
+                muted
+                className={`w-full h-full object-contain ${
+                  liveCamFacing === 'user' ? 'scale-x-[-1]' : ''
+                }`}
+              />
+            </div>
+          ) : liveShowcaseMedia ? (
+            liveShowcaseMedia.kind === 'gallery_video' ? (
+              <video
+                ref={liveSharedVideoRef}
+                key={liveShowcaseMedia.url}
+                src={liveShowcaseMedia.url}
+                controls
+                autoPlay
+                playsInline
+                onPlay={() => handleLiveVideoPlaybackSync('play')}
+                onPause={() => handleLiveVideoPlaybackSync('pause')}
+                onSeeked={() => handleLiveVideoPlaybackSync('seek')}
+                className="w-full h-full object-contain bg-black"
+              />
+            ) : (
+              <div className="relative w-full h-full flex items-center justify-center">
+                <img
+                  src={activeStagePhotoUrl}
+                  alt={liveShowcaseMedia.title}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    const target = e.currentTarget;
+                    if (target.src !== '/assets/aistudio/explore_mod7_moz_moda.jpg') {
+                      target.src = '/assets/aistudio/explore_mod7_moz_moda.jpg';
+                    }
+                  }}
+                  className="w-full h-full object-contain"
+                />
+
+                {stagePhotos.length > 1 && (
+                  <>
+                    <div className="absolute top-3 left-3 z-20 h-8 px-3 rounded-full bg-black/65 backdrop-blur-md text-white font-bold text-xs flex items-center border border-white/20 tabular-nums">
+                      {liveShowcasePhotoIdx + 1} / {stagePhotos.length}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCycleLivePhoto(-1)}
+                      aria-label="Fotografia anterior"
+                      className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/20 flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCycleLivePhoto(1)}
+                      aria-label="Próxima fotografia"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/20 flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronRight className="w-5 h-5" />
+                    </button>
+                  </>
+                )}
+              </div>
+            )
+          ) : (
+            <button
+              type="button"
+              onClick={() => setLiveShowcaseGalleryOpen(true)}
+              className="px-5 py-3 rounded-2xl bg-[#FF6B00] hover:bg-[#e66000] text-white font-extrabold text-sm flex items-center gap-2 cursor-pointer shadow-lg"
+            >
+              <Upload className="w-4 h-4" />
+              <span>Escolher Peça ou Galeria</span>
+            </button>
+          )}
+
+          {/* Miniatura PiP da Câmara (estilo HeartLink: alternar frontal/exterior + swap com palco) */}
+          {liveCamOn && !liveCamPipHidden && (
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() =>
+                setLiveStageFocus((prev) =>
+                  prev === 'camera' ? 'media' : 'camera'
+                )
+              }
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setLiveStageFocus((prev) =>
+                    prev === 'camera' ? 'media' : 'camera'
+                  );
+                }
+              }}
+              className="absolute top-3 right-3 z-20 w-24 h-32 sm:w-28 sm:h-36 rounded-2xl overflow-hidden bg-[#0A2F5A]/90 border-2 border-[#FF6B00] shadow-2xl cursor-pointer flex items-center justify-center"
+            >
+              <span className="absolute top-1.5 left-1.5 z-10 w-2 h-2 rounded-full bg-emerald-400 pointer-events-none" />
+
+              <div className="absolute top-1 right-1 z-20 flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setLiveCamFacing((prev) =>
+                      prev === 'user' ? 'environment' : 'user'
+                    );
+                  }}
+                  aria-label={
+                    liveCamFacing === 'user'
+                      ? 'Mudar para câmara exterior'
+                      : 'Mudar para câmara frontal'
+                  }
+                  className={`w-6 h-6 rounded-full border border-white/30 flex items-center justify-center cursor-pointer transition ${
+                    liveCamFacing === 'environment'
+                      ? 'bg-[#FF6B00] text-white'
+                      : 'bg-black/75 hover:bg-[#FF6B00] text-white'
+                  }`}
+                >
+                  <RefreshCw className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setLiveCamPipHidden(true);
+                    if (liveStageFocus === 'camera') setLiveStageFocus('media');
+                  }}
+                  aria-label="Ocultar miniatura da câmara"
+                  className="w-6 h-6 rounded-full bg-black/75 hover:bg-red-600 text-white border border-white/30 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+
+              {liveStageFocus === 'camera' && liveShowcaseMedia ? (
+                liveShowcaseMedia.kind === 'gallery_video' ? (
+                  <video
+                    src={liveShowcaseMedia.url}
+                    muted
+                    playsInline
+                    className="w-full h-full object-cover pointer-events-none"
+                  />
+                ) : (
+                  <img
+                    src={activeStagePhotoUrl}
+                    alt={liveShowcaseMedia.title}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover pointer-events-none"
+                  />
+                )
+              ) : (
+                <video
+                  ref={liveCamVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  onLoadedMetadata={() => setLiveCamReady(true)}
+                  className={`w-full h-full object-cover pointer-events-none ${
+                    liveCamFacing === 'user' ? 'scale-x-[-1]' : ''
+                  } ${liveCamReady ? 'opacity-100' : 'opacity-0'}`}
+                />
+              )}
+
+              <div className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-black/70 text-[10px] font-bold text-white truncate pointer-events-none">
+                {liveStageFocus === 'camera'
+                  ? liveShowcaseMedia?.title || 'Peça'
+                  : 'Câmara'}
+              </div>
+            </div>
+          )}
+
+          {liveCamOn && liveCamPipHidden && (
+            <button
+              type="button"
+              onClick={() => setLiveCamPipHidden(false)}
+              className="absolute top-3 right-3 z-20 h-8 px-3 rounded-full bg-[#0A2F5A]/90 border border-[#FF6B00] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-lg"
+            >
+              <Camera className="w-3.5 h-3.5 text-[#FF6B00]" />
+              <span>Câmara</span>
+            </button>
+          )}
+
+          {/* Gaveta de Peças & Galeria (Puxar Fotos e Vídeos para Visualização Conjunta) */}
+          {liveShowcaseGalleryOpen && (
+            <div className="absolute inset-x-2 sm:inset-x-4 bottom-3 z-30 max-h-[65%] bg-[#071D38]/95 backdrop-blur-xl border border-white/20 rounded-2xl p-3 flex flex-col gap-2.5 shadow-2xl overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1 min-w-0 overflow-x-auto no-scrollbar">
+                  {(
+                    [
+                      { id: 'all', label: 'Tudo' },
+                      { id: 'piece', label: 'Peças' },
+                      { id: 'photo', label: 'Fotos' },
+                      { id: 'video', label: 'Vídeos' },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setLiveGalleryFilter(tab.id)}
+                      className={`h-8 px-2.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition ${
+                        liveGalleryFilter === tab.id
+                          ? 'bg-[#FF6B00] text-white'
+                          : 'bg-white/10 hover:bg-white/20 text-white/80'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                  <button
+                    type="button"
+                    onClick={handleCaptureLiveCameraPhoto}
+                    className="h-8 px-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1 cursor-pointer transition"
+                  >
+                    <Camera className="w-3.5 h-3.5 shrink-0" />
+                    <span>Câmara</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => liveGalleryInputRef.current?.click()}
+                    className="h-8 px-2.5 rounded-xl bg-[#FF6B00] hover:bg-[#e66000] text-white text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1 cursor-pointer transition"
+                  >
+                    <Upload className="w-3.5 h-3.5 shrink-0" />
+                    <span>Puxar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLiveShowcaseGalleryOpen(false)}
+                    aria-label="Fechar galeria"
+                    className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white shrink-0 flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {filteredShowcaseItems.length === 0 ? (
+                <div className="py-6 text-center text-xs text-slate-300">
+                  Sem itens nesta categoria.
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 overflow-y-auto pr-0.5">
+                  {filteredShowcaseItems.map((item) => {
+                    const isActive = liveShowcaseMedia?.id === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleSelectLiveMedia(item)}
+                        className={`group relative h-28 sm:h-32 rounded-xl overflow-hidden bg-black/60 border text-left cursor-pointer transition ${
+                          isActive
+                            ? 'border-[#FF6B00] ring-2 ring-[#FF6B00]/50'
+                            : 'border-white/15 hover:border-[#FF6B00]'
+                        }`}
+                      >
+                        {item.kind === 'gallery_video' ? (
+                          <video
+                            src={item.url}
+                            muted
+                            playsInline
+                            preload="metadata"
+                            className="w-full h-full object-cover opacity-85 group-hover:opacity-100 transition"
+                          />
+                        ) : (
+                          <img
+                            src={item.url}
+                            alt={item.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition"
+                          />
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent flex flex-col justify-between p-2">
+                          <span
+                            className={`self-start px-2 py-0.5 rounded-md text-[10px] font-bold inline-flex items-center gap-1 ${
+                              item.kind === 'gallery_video'
+                                ? 'bg-red-600 text-white'
+                                : item.kind === 'piece'
+                                  ? 'bg-[#FF6B00] text-white'
+                                  : 'bg-white/20 backdrop-blur-xs text-white'
+                            }`}
+                          >
+                            {item.kind === 'gallery_video' ? (
+                              <>
+                                <Play className="w-2.5 h-2.5 fill-current" />
+                                <span>Vídeo</span>
+                              </>
+                            ) : item.kind === 'piece' ? (
+                              <>
+                                <Shirt className="w-2.5 h-2.5" />
+                                <span>Peça</span>
+                              </>
+                            ) : (
+                              <>
+                                <ImageIcon className="w-2.5 h-2.5" />
+                                <span>Foto</span>
+                              </>
+                            )}
+                          </span>
+
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-extrabold text-white truncate">
+                              {item.title}
+                            </p>
+                            {item.priceLabel && (
+                              <p className="text-[10.5px] font-black text-amber-300 tabular-nums">
+                                {item.priceLabel}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Barra Inferior Compacta da Peça / Mídia em Apresentação */}
+        {!liveShowcaseGalleryOpen && liveShowcaseMedia && (
+          <div className="shrink-0 bg-[#0A2F5A]/95 border-t border-white/15 px-3 py-2.5">
+            <div className="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 min-w-0">
+                  <p className="text-xs sm:text-sm font-extrabold text-white truncate">
+                    {liveShowcaseMedia.title}
+                  </p>
+                  {liveShowcaseMedia.priceLabel && (
+                    <span className="text-xs sm:text-sm font-black text-[#FF6B00] tabular-nums shrink-0">
+                      {liveShowcaseMedia.priceLabel}
+                    </span>
+                  )}
+                </div>
+
+                {liveShowcaseMedia.variants &&
+                  liveShowcaseMedia.variants.length > 0 && (
+                    <div className="flex items-center gap-1 mt-1.5 overflow-x-auto no-scrollbar">
+                      {liveShowcaseMedia.variants.map((variant) => {
+                        const active = liveSelectedVariant === variant;
+                        return (
+                          <button
+                            key={variant}
+                            type="button"
+                            onClick={() => {
+                              setLiveSelectedVariant(variant);
+                              liveChannelRef.current?.postMessage({
+                                type: 'showcase_variant_select',
+                                itemId: liveShowcaseMedia.id,
+                                variant,
+                              } satisfies LiveShowcaseSyncMessage);
+                            }}
+                            className={`h-7 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer shrink-0 transition ${
+                              active
+                                ? 'bg-[#FF6B00] text-white border-[#FF6B00]'
+                                : 'bg-white/10 text-white/85 border-white/20 hover:bg-white/20'
+                            }`}
+                          >
+                            {variant}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => liveGalleryInputRef.current?.click()}
+                  className="h-9 px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5 text-[#FF6B00]" />
+                  <span>Galeria</span>
+                </button>
+
+                {activeShowcaseProduct && canBuyActivePiece && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedVariant(liveSelectedVariant);
+                      handleBuyViaWhatsApp(activeShowcaseProduct);
+                    }}
+                    className="h-9 px-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>WhatsApp</span>
+                  </button>
+                )}
+
+                {activeShowcaseProduct && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleCloseLiveShowcase();
+                      handleOpenFullscreenProduct(activeShowcaseProduct);
+                      if (liveSelectedVariant) {
+                        setSelectedVariant(liveSelectedVariant);
+                      }
+                      setShowBuyModal(true);
+                    }}
+                    className="h-9 px-3.5 rounded-xl bg-[#FF6B00] hover:bg-[#e66000] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5" />
+                    <span>Comprar</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Espaço estrutural reservado para expansão futura de Serviços (sem sobrecarga no fluxo atual) */}
+        {extensionSlots?.renderDemoStageSlot?.()}
+        {extensionSlots?.renderContractManagerSlot?.()}
+        {extensionSlots?.renderInternalBoardSlot?.()}
+      </div>
+    );
+  }
+
+  // ============================================================================
   // SECÇÃO 8, 9 e 10: VISUALIZAÇÃO DO PRODUTO EM TELA CHEIA + MINI DETALHE + COMPRAR
   // ============================================================================
   if (fullscreenProduct) {
@@ -1356,12 +2280,25 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
             <span>Voltar</span>
           </button>
 
-          {/* Elemento Permanente 2: Indicador de Fotografias (ex.: 1 / 50) */}
-          <div
-            aria-label={`Fotografia ${fullscreenPhotoIndex + 1} de ${totalProductPhotos}`}
-            className="absolute top-3 right-3 z-30 h-10 px-3.5 rounded-full bg-black/65 backdrop-blur-md text-white font-bold text-xs sm:text-sm flex items-center justify-center border border-white/20 tabular-nums"
-          >
-            {fullscreenPhotoIndex + 1} / {totalProductPhotos}
+          {/* Elemento Permanente 2: Acção Ao Vivo + Indicador de Fotografias (ex.: 1 / 50) */}
+          <div className="absolute top-3 right-3 z-30 flex items-center gap-2">
+            {fullscreenProduct.category === 'Moda e Vestuário' && (
+              <button
+                type="button"
+                onClick={() => handleOpenLiveShowcase(fullscreenProduct)}
+                aria-label="Apresentar ao vivo"
+                className="h-10 px-3.5 rounded-full bg-[#0A2F5A]/90 hover:bg-[#0A2F5A] backdrop-blur-md text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 border border-white/25 cursor-pointer whitespace-nowrap"
+              >
+                <Radio className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                <span>Ao Vivo</span>
+              </button>
+            )}
+            <div
+              aria-label={`Fotografia ${fullscreenPhotoIndex + 1} de ${totalProductPhotos}`}
+              className="h-10 px-3.5 rounded-full bg-black/65 backdrop-blur-md text-white font-bold text-xs sm:text-sm flex items-center justify-center border border-white/20 tabular-nums"
+            >
+              {fullscreenPhotoIndex + 1} / {totalProductPhotos}
+            </div>
           </div>
 
           {/* Elemento Permanente 3: Setas Discretas para Navegar entre Fotografias */}
@@ -1405,6 +2342,18 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
               </div>
 
               <div className="flex items-center gap-2">
+                {fullscreenProduct.category === 'Moda e Vestuário' && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenLiveShowcase(fullscreenProduct)}
+                    aria-label="Apresentar ao vivo"
+                    className="h-10 px-3 rounded-xl bg-[#0A2F5A]/90 hover:bg-[#0A2F5A] backdrop-blur-md text-white font-bold text-xs flex items-center gap-1.5 border border-white/25 cursor-pointer"
+                  >
+                    <Radio className="w-3.5 h-3.5 text-[#FF6B00]" />
+                    <span>Ao Vivo</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setShowMiniDetail(true)}
@@ -1688,6 +2637,15 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
               Categorias
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => handleOpenLiveShowcase()}
+            className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Radio className="w-3.5 h-3.5 text-[#FF6B00]" />
+            <span>Ao Vivo</span>
+          </button>
 
           <button
             type="button"
@@ -2100,6 +3058,17 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {activeStore.category === 'Moda e Vestuário' && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenLiveShowcase(activeStoreProducts[0])}
+                    className="h-8 px-3 rounded-lg bg-[#FF6B00] hover:bg-[#e66000] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Radio className="w-3.5 h-3.5" />
+                    <span>Apresentar ao Vivo</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => handleShareStoreSos(activeStore)}

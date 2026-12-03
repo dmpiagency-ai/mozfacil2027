@@ -159,6 +159,13 @@ import { OndeDormirModule } from './components/OndeDormirModule';
 import { RentACarModule } from './components/RentACarModule';
 import { MozModaModule } from './components/MozModaModule';
 import { TxopelaMotoTaxiModule } from './components/TxopelaMotoTaxiModule';
+import { FloatingRoomButton } from './components/FloatingRoomButton';
+import { ReusableInteractiveRoom } from './components/ReusableInteractiveRoom';
+import {
+  type InteractiveRoomConfig,
+  type InteractiveRoomMediaItem,
+  parseInteractiveRoomInviteFromUrl,
+} from './types/interactiveRoom';
 
 type AppView =
   | 'home'
@@ -608,6 +615,8 @@ export default function App() {
   const [myProfilesRecommendationMetrics, setMyProfilesRecommendationMetrics] = useState<
     Record<string, ProfessionalRecommendationMetrics>
   >({});
+  const [activeInteractiveRoomConfig, setActiveInteractiveRoomConfig] =
+    useState<InteractiveRoomConfig | null>(null);
 
   // Client-side History Navigation Helper (Preserves Browser Back / Forward & Active Referral Attribution)
   const navigateTo = useCallback(
@@ -676,9 +685,204 @@ export default function App() {
     ]
   );
 
+  const buildRoomPresetForModuleKey = useCallback(
+    (
+      moduleKey: string,
+      overrideTitle?: string
+    ): Omit<InteractiveRoomConfig, 'roomId'> => {
+      const normalized = (moduleKey || '').trim();
+
+      if (normalized === 'moz_moda' || normalized === 'shopping_opportunities') {
+        const items: InteractiveRoomMediaItem[] = [
+          {
+            id: 'mozmoda_1',
+            type: 'photo',
+            title: 'Coleção Moz Moda',
+            subtitle: 'Moz Moda',
+            url: '/assets/aistudio/explore_mod7_moz_moda.jpg',
+            photos: ['/assets/aistudio/explore_mod7_moz_moda.jpg'],
+          },
+          {
+            id: 'mozmoda_2',
+            type: 'photo',
+            title: 'Calçado Couro Artesanal',
+            subtitle: 'Moz Moda',
+            url: '/assets/images/calcado_couro_artesanal_1796140135409.jpg',
+            photos: ['/assets/images/calcado_couro_artesanal_1796140135409.jpg'],
+          },
+          {
+            id: 'mozmoda_3',
+            type: 'photo',
+            title: 'Poltrona Madeira Umbila',
+            subtitle: 'Moz Moda',
+            url: '/assets/images/poltrona_madeira_umbila_1796140138319.jpg',
+            photos: ['/assets/images/poltrona_madeira_umbila_1796140138319.jpg'],
+          },
+        ];
+        return {
+          moduleKey: normalized,
+          moduleLabel: 'Moz Moda',
+          roomTitle: overrideTitle || 'Moz Moda',
+          accentTheme: 'mozfacil',
+          initialItems: items,
+          initialSharedMedia: items[0],
+        };
+      }
+
+      if (normalized === 'onde_dormir' || normalized === 'real_estate_accommodation') {
+        const mod = getModuleById('real_estate_accommodation');
+        return {
+          moduleKey: normalized,
+          moduleLabel: 'Onde Dormir',
+          roomTitle: overrideTitle || 'Onde Dormir',
+          accentTheme: 'mozfacil',
+          initialItems: mod?.imagePath
+            ? [
+                {
+                  id: 'ondedormir_1',
+                  type: 'photo',
+                  title: 'Onde Dormir',
+                  url: mod.imagePath,
+                },
+              ]
+            : [],
+        };
+      }
+
+      if (normalized === 'rent_a_car' || normalized === 'transport_vehicles') {
+        const mod = getModuleById('transport_vehicles');
+        return {
+          moduleKey: normalized,
+          moduleLabel: 'Rent-a-Car',
+          roomTitle: overrideTitle || 'Rent-a-Car',
+          accentTheme: 'mozfacil',
+          initialItems: mod?.imagePath
+            ? [
+                {
+                  id: 'rentacar_1',
+                  type: 'photo',
+                  title: 'Rent-a-Car',
+                  url: mod.imagePath,
+                },
+              ]
+            : [],
+        };
+      }
+
+      if (normalized === 'heartlink' || normalized === 's2s_relationships') {
+        const mod = getModuleById('s2s_relationships');
+        return {
+          moduleKey: normalized,
+          moduleLabel: 'HeartLink',
+          roomTitle: overrideTitle || 'HeartLink',
+          accentTheme: 'heartlink',
+          initialItems: mod?.imagePath
+            ? [
+                {
+                  id: 'heartlink_1',
+                  type: 'photo',
+                  title: 'HeartLink',
+                  url: mod.imagePath,
+                },
+              ]
+            : [],
+        };
+      }
+
+      if (normalized === 'txopela_moto_taxi' || normalized === 'tourism_travel') {
+        const mod = getModuleById('tourism_travel');
+        return {
+          moduleKey: normalized,
+          moduleLabel: 'Txopela & Moto Táxi',
+          roomTitle: overrideTitle || 'Txopela & Moto Táxi',
+          accentTheme: 'mozfacil',
+          initialItems: mod?.imagePath
+            ? [
+                {
+                  id: 'txopela_1',
+                  type: 'photo',
+                  title: 'Txopela & Moto Táxi',
+                  url: mod.imagePath,
+                },
+              ]
+            : [],
+        };
+      }
+
+      const matchedModule = getModuleById(normalized);
+      return {
+        moduleKey: normalized || 'explore',
+        moduleLabel: matchedModule?.title || 'MozFácil',
+        roomTitle: overrideTitle || matchedModule?.title || 'Sala MozFácil',
+        accentTheme: 'mozfacil',
+        initialItems: matchedModule?.imagePath
+          ? [
+              {
+                id: `mod_${matchedModule.id}`,
+                type: 'photo',
+                title: matchedModule.title,
+                url: matchedModule.imagePath,
+              },
+            ]
+          : [],
+      };
+    },
+    []
+  );
+
   // Parse and validate incoming Professional/Company Review Links (?avaliar= / ?avaliar_empresa=) and Referral Invitation Links (?convite=...)
   const processIncomingUrlParams = useCallback(async () => {
     if (typeof window === 'undefined') return;
+
+    const roomInvite = parseInteractiveRoomInviteFromUrl(window.location.search);
+    if (roomInvite) {
+      const mod = roomInvite.moduleKey;
+      if (mod === 'moz_moda' || mod === 'shopping_opportunities') {
+        setActiveView('moz_moda');
+        setSelectedModuleId('shopping_opportunities');
+      } else if (mod === 'onde_dormir' || mod === 'real_estate_accommodation') {
+        setActiveView('onde_dormir');
+        setSelectedModuleId('real_estate_accommodation');
+      } else if (mod === 'rent_a_car' || mod === 'transport_vehicles') {
+        setActiveView('rent_a_car');
+        setSelectedModuleId('transport_vehicles');
+      } else if (mod === 'heartlink' || mod === 's2s_relationships') {
+        setActiveView('heartlink');
+        setSelectedModuleId('s2s_relationships');
+      } else if (mod === 'txopela_moto_taxi' || mod === 'tourism_travel') {
+        setActiveView('txopela_moto_taxi');
+        setSelectedModuleId('tourism_travel');
+      } else if (
+        mod === 'companies_directory' ||
+        mod === 'company_detail' ||
+        mod === 'companies_institutions'
+      ) {
+        setActiveView('companies_directory');
+        setSelectedModuleId('companies_institutions');
+      } else if (
+        mod === 'directory' ||
+        mod === 'detail' ||
+        mod === 'professionals_services'
+      ) {
+        setActiveView('directory');
+        setSelectedModuleId('professionals_services');
+      } else {
+        const matched = getModuleById(mod);
+        setActiveView('explore');
+        if (matched) {
+          setSelectedModuleId(matched.id);
+        }
+      }
+
+      const preset = buildRoomPresetForModuleKey(mod, roomInvite.roomTitle);
+      setActiveInteractiveRoomConfig({
+        ...preset,
+        roomId: roomInvite.roomId,
+        roomTitle: roomInvite.roomTitle || preset.roomTitle,
+      });
+      return;
+    }
+
     const parsed = parseIncomingLinkParams(window.location.search, window.location.pathname);
 
     if (parsed.linkPurpose === 'review') {
@@ -763,7 +967,7 @@ export default function App() {
         }
       }
     }
-  }, [initialLockedReferralLink, userAttribution]);
+  }, [initialLockedReferralLink, userAttribution, buildRoomPresetForModuleKey]);
 
   // Sync initial history entry and listen to browser back/forward (popstate)
   useEffect(() => {
@@ -2169,6 +2373,109 @@ export default function App() {
     activeView === 'company_detail' ||
     activeView === 'utente_registration' ||
     activeView === 'meeting';
+
+  const currentFloatingRoomPreset = useMemo<Omit<InteractiveRoomConfig, 'roomId'> | null>(() => {
+    if (activeView === 'detail' && selectedProfile) {
+      const profileItems: InteractiveRoomMediaItem[] = (
+        mediaByProfileId[selectedProfile.id] || []
+      )
+        .filter((m) => Boolean(m.storageRef))
+        .map((m) => ({
+          id: m.id,
+          type: String(m.fileType).toLowerCase().includes('video') ? 'video' : 'photo',
+          title: m.caption || selectedProfile.displayName,
+          url: m.storageRef,
+        }));
+      return {
+        moduleKey: 'detail',
+        moduleLabel: 'Profissionais e Serviços',
+        roomTitle: selectedProfile.displayName,
+        hostName: selectedProfile.displayName,
+        hostAvatarUrl: selectedProfile.photoUrl,
+        accentTheme: 'mozfacil',
+        initialItems:
+          profileItems.length > 0
+            ? profileItems
+            : selectedProfile.photoUrl
+              ? [
+                  {
+                    id: `prof_${selectedProfile.id}`,
+                    type: 'photo',
+                    title: selectedProfile.displayName,
+                    url: selectedProfile.photoUrl,
+                  },
+                ]
+              : [],
+      };
+    }
+
+    if (activeView === 'company_detail' && selectedCompany) {
+      const compItems: InteractiveRoomMediaItem[] = selectedCompanyMedia
+        .filter((m) => Boolean(m.storageRef))
+        .map((m) => ({
+          id: m.id,
+          type:
+            m.mediaType === 'video' || String(m.fileType).toLowerCase().includes('video')
+              ? 'video'
+              : 'photo',
+          title: m.caption || selectedCompany.tradeName || selectedCompany.displayName,
+          url: m.storageRef,
+        }));
+      const companyTitle =
+        selectedCompany.tradeName || selectedCompany.displayName || selectedCompany.officialName;
+      const fallbackUrl = selectedCompany.photoUrl || selectedCompany.logoUrl;
+      return {
+        moduleKey: 'company_detail',
+        moduleLabel: 'Empresas e Instituições',
+        roomTitle: companyTitle,
+        hostName: companyTitle,
+        hostAvatarUrl: selectedCompany.logoUrl || selectedCompany.photoUrl,
+        accentTheme: 'mozfacil',
+        initialItems:
+          compItems.length > 0
+            ? compItems
+            : fallbackUrl
+              ? [
+                  {
+                    id: `comp_${selectedCompany.id}`,
+                    type: 'photo',
+                    title: companyTitle,
+                    url: fallbackUrl,
+                  },
+                ]
+              : [],
+      };
+    }
+
+    if (
+      activeView === 'explore' ||
+      activeView === 'module_info'
+    ) {
+      return buildRoomPresetForModuleKey(selectedModule.id, selectedModule.title);
+    }
+
+    if (
+      activeView === 'moz_moda' ||
+      activeView === 'onde_dormir' ||
+      activeView === 'rent_a_car' ||
+      activeView === 'heartlink' ||
+      activeView === 'txopela_moto_taxi' ||
+      activeView === 'companies_directory' ||
+      activeView === 'directory'
+    ) {
+      return buildRoomPresetForModuleKey(activeView);
+    }
+
+    return null;
+  }, [
+    activeView,
+    selectedProfile,
+    mediaByProfileId,
+    selectedCompany,
+    selectedCompanyMedia,
+    selectedModule,
+    buildRoomPresetForModuleKey,
+  ]);
 
   return (
     <MozErrorBoundary>
@@ -4010,6 +4317,32 @@ export default function App() {
           </div>
         </nav>
       )}
+
+        {/* Discreet Floating "Sala" Button Across Applicable Modules */}
+        {currentFloatingRoomPreset && !activeInteractiveRoomConfig && (
+          <FloatingRoomButton
+            roomPreset={currentFloatingRoomPreset}
+            position={
+              activeView === 'directory' || activeView === 'heartlink'
+                ? 'left'
+                : 'right'
+            }
+            onEnterRoom={(roomCfg) => setActiveInteractiveRoomConfig(roomCfg)}
+          />
+        )}
+
+        {/* Independent Reusable Interactive Room (Adapted from HeartLink) */}
+        {activeInteractiveRoomConfig && (
+          <ReusableInteractiveRoom
+            isOpen={Boolean(activeInteractiveRoomConfig)}
+            config={activeInteractiveRoomConfig}
+            currentUserName={
+              mozUser?.displayName || firebaseUser?.displayName || undefined
+            }
+            onClose={() => setActiveInteractiveRoomConfig(null)}
+            onUpdateRoomConfig={(nextCfg) => setActiveInteractiveRoomConfig(nextCfg)}
+          />
+        )}
       </div>
     </MozErrorBoundary>
   );
