@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   ArrowLeft,
   Heart,
@@ -13,6 +13,9 @@ import {
   Upload,
   Phone,
   Share2,
+  MessageCircle,
+  Info,
+  CalendarCheck,
 } from 'lucide-react';
 import {
   collection,
@@ -602,9 +605,13 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
     researcherOrigin,
   } = useSmartResearcherGps('maputo_polana');
 
-  // Detail modal state
+  // Detail modal state (Estilo Unificado Moz Moda)
   const [activeVehicle, setActiveVehicle] = useState<RentACarVehicle | null>(null);
   const [activePhotoIdx, setActivePhotoIdx] = useState<number>(0);
+  const [showDetailSheet, setShowDetailSheet] = useState<boolean>(true);
+  const [showReserveModal, setShowReserveModal] = useState<boolean>(false);
+  const [selectedDriveOption, setSelectedDriveOption] = useState<string>('Condução Própria');
+  const touchStartXRef = useRef<number | null>(null);
 
   // Renter Verification state (Anti-Roubo de Viaturas)
   const [verifiedRenter, setVerifiedRenter] = useState<VerifiedRenterProfile | null>(null);
@@ -854,8 +861,9 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
               : `Condução Própria (Carta ${renter.license})`
           }*`
         : '';
+      const driveModeLine = selectedDriveOption ? `\n• Modalidade pretendida: *${selectedDriveOption}*` : '';
       const msg = encodeURIComponent(
-        `Olá! Vi a viatura *${car.model}* (${car.neighborhood}, ${car.city}) no Rent-a-Car Moçambique.${renterBlock}\nGostaria de confirmar disponibilidade para aluguer.`
+        `Olá! Vi a viatura *${car.model}* (${car.neighborhood}, ${car.city}) no Rent-a-Car Moçambique.${renterBlock}${driveModeLine}\nGostaria de confirmar disponibilidade para aluguer.`
       );
       const link = document.createElement('a');
       link.href = `https://wa.me/${car.whatsapp}?text=${msg}`;
@@ -876,9 +884,14 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
     executeContact(car, type, verifiedRenter);
   };
 
-  const handleOpenVehicleDetail = (car: RentACarVehicle) => {
+  const handleOpenVehicleDetail = (car: RentACarVehicle, initialPhotoIndex = 0) => {
     setActiveVehicle(car);
-    setActivePhotoIdx(0);
+    setActivePhotoIdx(initialPhotoIndex);
+    setShowDetailSheet(true);
+    setShowReserveModal(false);
+    setSelectedDriveOption(
+      car.withDriverAvailable ? 'Com Motorista' : 'Condução Própria'
+    );
   };
 
   const handleRenterSelfieUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1168,6 +1181,47 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
       ? activeVehicle.photos
       : [activeVehicle.photo];
   }, [activeVehicle]);
+
+  useEffect(() => {
+    if (!activeVehicle) return;
+    const total = Math.max(1, activePhotos.length);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (showReserveModal) {
+          setShowReserveModal(false);
+        } else if (showDetailSheet) {
+          setShowDetailSheet(false);
+        } else {
+          setActiveVehicle(null);
+        }
+      } else if (e.key === 'ArrowRight') {
+        setActivePhotoIdx((prev) => (prev + 1) % total);
+      } else if (e.key === 'ArrowLeft') {
+        setActivePhotoIdx((prev) => ((prev - 1) % total + total) % total);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeVehicle, activePhotos.length, showReserveModal, showDetailSheet]);
+
+  const handleDetailTouchStart = (e: React.TouchEvent) => {
+    touchStartXRef.current = e.touches[0]?.clientX ?? null;
+  };
+
+  const handleDetailTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartXRef.current === null || !activeVehicle) return;
+    const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
+    const deltaX = endX - touchStartXRef.current;
+    touchStartXRef.current = null;
+    const total = Math.max(1, activePhotos.length);
+    if (Math.abs(deltaX) > 40 && total > 1) {
+      if (deltaX < 0) {
+        setActivePhotoIdx((prev) => (prev + 1) % total);
+      } else {
+        setActivePhotoIdx((prev) => ((prev - 1) % total + total) % total);
+      }
+    }
+  };
 
   return (
     <div className="relative bg-[#fafafa] text-[#171717] rounded-[28px] overflow-hidden shadow-xl border border-amber-500/20 max-w-6xl w-full mx-auto mb-6 pb-10 pt-2 sm:pt-3">
@@ -1581,10 +1635,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
                         <button
                           key={`${car.id}-thumb-${i}`}
                           type="button"
-                          onClick={() => {
-                            setActiveVehicle(car);
-                            setActivePhotoIdx(i + 1);
-                          }}
+                          onClick={() => handleOpenVehicleDetail(car, i + 1)}
                           className="h-22 sm:h-26 rounded-2xl overflow-hidden bg-neutral-100 cursor-pointer group/thumb"
                         >
                           <img
@@ -1709,208 +1760,378 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({ onBackToExplore 
         </section>
       </div>
 
-      {/* 4. MODAL DE DETALHE DA VIATURA (GALERIA INTERATIVA + ROTA GPS + CONTACTO) */}
-      {activeVehicle && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setActiveVehicle(null)}
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto"
-        >
+      {/* 4. VISUALIZAÇÃO EM TELA CHEIA + MINI DETALHE (ESTILO UNIFICADO MOZ MODA) */}
+      {activeVehicle && (() => {
+        const totalVehiclePhotos = Math.max(1, activePhotos.length);
+        const liveDistKm = haversineKm(
+          researcherOrigin.lat,
+          researcherOrigin.lng,
+          activeVehicle.lat ?? -25.9685,
+          activeVehicle.lng ?? 32.5832
+        );
+        const liveDistLabel = formatDistanceFromResearcher(
+          liveDistKm,
+          researcherOrigin.isLiveGps,
+          researcherOrigin.shortLabel
+        );
+        const routeHref = buildDirectionsUrl(researcherOrigin, {
+          lat: activeVehicle.lat ?? -25.9685,
+          lng: activeVehicle.lng ?? 32.5832,
+        });
+        const formattedDailyPrice = `${activeVehicle.ratePerDay.toLocaleString('pt-MZ')} MT`;
+        const sosHref = buildSafetyShareUrl({
+          moduleName: 'Rent-a-Car & Viaturas',
+          subjectName: `${activeVehicle.ownerName} (${activeVehicle.model})`,
+          details: [
+            `Matrícula: ${activeVehicle.plateNumber}`,
+            `Marca/Modelo: ${activeVehicle.brand} / ${activeVehicle.model}`,
+            `Contacto do motorista/proprietário: ${activeVehicle.phone}`,
+          ],
+          location: `${activeVehicle.neighborhood} / ${activeVehicle.city}, ${activeVehicle.province} (${activeVehicle.province})`,
+        });
+        const driveOptions = activeVehicle.withDriverAvailable
+          ? ['Com Motorista', 'Condução Própria']
+          : ['Condução Própria'];
+
+        return (
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl border border-neutral-200 my-auto"
+            role="dialog"
+            aria-modal="true"
+            onTouchStart={handleDetailTouchStart}
+            onTouchEnd={handleDetailTouchEnd}
+            className="fixed inset-0 z-[120] bg-neutral-950 flex flex-col overflow-hidden select-none"
           >
-            {/* Palco Principal da Foto com Setas */}
-            <div className="relative h-72 sm:h-96 bg-neutral-950 overflow-hidden">
+            {/* TOP STAGE: Fotografia em Tela Cheia ajustada ao viewport visível */}
+            <div className="relative flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden bg-neutral-950">
               <img
                 src={activePhotos[activePhotoIdx] || activeVehicle.photo}
                 alt={`${activeVehicle.model} - Foto ${activePhotoIdx + 1}`}
-                className="w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+                onClick={() => setShowDetailSheet((prev) => !prev)}
+                className="w-full h-full object-contain cursor-pointer transition-opacity duration-200"
               />
 
+              {/* Elemento Permanente 1: Botão Voltar */}
               <button
                 type="button"
-                onClick={() => setActiveVehicle(null)}
-                aria-label="Fechar detalhes"
-                className="absolute top-3.5 right-3.5 z-20 w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer transition"
+                onClick={() => {
+                  setActiveVehicle(null);
+                  setShowDetailSheet(false);
+                  setShowReserveModal(false);
+                }}
+                aria-label="Voltar ao catálogo"
+                className="absolute top-3 left-3 z-30 h-10 px-3.5 rounded-full bg-black/65 hover:bg-black/85 backdrop-blur-md text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 border border-white/20 transition-colors cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <ArrowLeft className="w-4 h-4" />
+                <span>Voltar</span>
               </button>
 
-              {activePhotos.length > 1 && (
+              {/* Elemento Permanente 2: Favorito + Indicador de Fotografias (1 / N) */}
+              <div className="absolute top-3 right-3 z-30 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={(e) => toggleSave(activeVehicle.id, e)}
+                  aria-label="Guardar nos favoritos"
+                  className="w-10 h-10 rounded-full bg-black/65 hover:bg-black/85 backdrop-blur-md border border-white/20 text-white flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <Heart
+                    className={`w-4 h-4 ${
+                      savedIds.includes(activeVehicle.id)
+                        ? 'fill-rose-500 text-rose-500'
+                        : 'text-white'
+                    }`}
+                  />
+                </button>
+
+                <div
+                  aria-label={`Fotografia ${activePhotoIdx + 1} de ${totalVehiclePhotos}`}
+                  className="h-10 px-3.5 rounded-full bg-black/65 backdrop-blur-md text-white font-bold text-xs sm:text-sm flex items-center justify-center border border-white/20 tabular-nums"
+                >
+                  {activePhotoIdx + 1} / {totalVehiclePhotos}
+                </div>
+              </div>
+
+              {/* Elemento Permanente 3: Setas Discretas para Navegar entre Fotografias */}
+              {totalVehiclePhotos > 1 && (
                 <>
                   <button
                     type="button"
-                    onClick={() =>
-                      setActivePhotoIdx((prev) =>
-                        prev === 0 ? activePhotos.length - 1 : prev - 1
-                      )
-                    }
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActivePhotoIdx(
+                        (prev) => ((prev - 1) % totalVehiclePhotos + totalVehiclePhotos) % totalVehiclePhotos
+                      );
+                    }}
                     aria-label="Foto anterior"
-                    className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/45 hover:bg-black/75 text-white flex items-center justify-center cursor-pointer transition"
+                    className="absolute left-2.5 sm:left-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-black/45 hover:bg-black/75 backdrop-blur-xs text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
                   >
                     <ChevronLeft className="w-5 h-5" />
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      setActivePhotoIdx((prev) =>
-                        prev === activePhotos.length - 1 ? 0 : prev + 1
-                      )
-                    }
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActivePhotoIdx((prev) => (prev + 1) % totalVehiclePhotos);
+                    }}
                     aria-label="Próxima foto"
-                    className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/45 hover:bg-black/75 text-white flex items-center justify-center cursor-pointer transition"
+                    className="absolute right-2.5 sm:right-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-black/45 hover:bg-black/75 backdrop-blur-xs text-white flex items-center justify-center border border-white/20 transition-all cursor-pointer"
                   >
                     <ChevronRight className="w-5 h-5" />
                   </button>
                 </>
               )}
+
+              {/* Elemento Permanente 4: Barra Flutuante quando o Mini Detalhe está recolhido */}
+              {!showDetailSheet && (
+                <div className="absolute bottom-3 inset-x-3 z-30 flex items-center justify-between gap-2 max-w-md mx-auto">
+                  <div className="px-3.5 py-2 rounded-xl bg-black/75 backdrop-blur-md border border-white/20 text-white font-black text-base sm:text-lg tabular-nums shadow-lg">
+                    {formattedDailyPrice}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowDetailSheet(true)}
+                      aria-label="Ver detalhes da viatura"
+                      className="h-10 px-3 rounded-xl bg-white/20 hover:bg-white/30 backdrop-blur-md text-white font-bold text-xs flex items-center gap-1.5 border border-white/25 cursor-pointer"
+                    >
+                      <Info className="w-3.5 h-3.5" />
+                      <span>Detalhes</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowReserveModal(true)}
+                      aria-label="Reservar viatura"
+                      className="h-10 px-4 rounded-xl bg-[#FF6B00] hover:bg-[#e66000] text-white font-extrabold text-xs sm:text-sm flex items-center gap-1.5 shadow-lg transition-colors cursor-pointer"
+                    >
+                      <CalendarCheck className="w-4 h-4" />
+                      <span>Reservar</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
-            {/* Tira de Miniaturas */}
-            {activePhotos.length > 1 && (
-              <div className="px-4 pt-3 flex items-center gap-2 overflow-x-auto no-scrollbar">
-                {activePhotos.map((url, idx) => (
+            {/* MINI DETALHE DA VIATURA (Bottom Sheet Branco Uniformizado) */}
+            {showDetailSheet && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="shrink-0 w-full max-w-lg mx-auto bg-white text-slate-900 rounded-t-3xl shadow-2xl border-t border-slate-200 flex flex-col max-h-[58%] overflow-hidden z-40"
+              >
+                <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mt-2 shrink-0" />
+
+                {/* Linha 1: Modelo, Proprietário/Matrícula/Distância, Tarifa e Fechar */}
+                <div className="shrink-0 px-3 sm:px-4 pt-2 pb-1.5 flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-base font-extrabold text-[#0A2F5A] leading-tight truncate">
+                      {activeVehicle.model}
+                    </h2>
+                    <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-500 flex-wrap">
+                      <span className="font-semibold text-emerald-700 truncate">
+                        {activeVehicle.ownerName}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono">{activeVehicle.plateNumber}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-bold text-[#0A2F5A] tabular-nums">
+                        {liveDistLabel}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    <div className="text-right">
+                      <span className="text-base sm:text-lg font-black text-[#FF6B00] tabular-nums whitespace-nowrap">
+                        {formattedDailyPrice}
+                      </span>
+                      <span className="block text-[10px] font-semibold text-slate-400 leading-none">
+                        / dia
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowDetailSheet(false)}
+                      aria-label="Fechar detalhe"
+                      className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Linha 2: Botões Principais (Reservar + WhatsApp + Ligar + SOS) */}
+                <div className="shrink-0 px-3 sm:px-4 py-1.5 flex items-center gap-1.5 border-b border-slate-100 overflow-x-auto no-scrollbar">
                   <button
-                    key={`detail-thumb-${idx}`}
                     type="button"
-                    onClick={() => setActivePhotoIdx(idx)}
-                    className={`relative w-20 h-14 rounded-xl overflow-hidden shrink-0 cursor-pointer border-2 transition ${
-                      idx === activePhotoIdx
-                        ? 'border-orange-600 scale-[1.02]'
-                        : 'border-transparent opacity-65 hover:opacity-100'
-                    }`}
+                    onClick={() => setShowReserveModal(true)}
+                    className="flex-1 min-w-0 h-10 sm:h-11 px-2.5 sm:px-3 rounded-xl bg-[#FF6B00] hover:bg-[#e66000] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <img
-                      src={url}
-                      alt={`Miniatura ${idx + 1}`}
-                      className="w-full h-full object-cover"
-                    />
+                    <CalendarCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    <span>Reservar</span>
                   </button>
-                ))}
+
+                  <button
+                    type="button"
+                    onClick={(e) => initiateRentalContact(activeVehicle, 'whatsapp', e)}
+                    className="h-10 sm:h-11 px-2.5 sm:px-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-[11.5px] sm:text-xs flex items-center justify-center gap-1 shadow-xs transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>WhatsApp</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={(e) => initiateRentalContact(activeVehicle, 'call', e)}
+                    className="h-10 sm:h-11 px-2.5 sm:px-3 rounded-xl bg-[#0A2F5A] hover:bg-[#0d3b70] text-white font-extrabold text-[11.5px] sm:text-xs flex items-center justify-center gap-1 shadow-xs transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    <Phone className="w-3.5 h-3.5 shrink-0" />
+                    <span>Ligar</span>
+                  </button>
+
+                  <a
+                    href={sosHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Partilhar dados da viatura com um familiar (Alerta de Segurança)"
+                    className="h-10 sm:h-11 px-2 sm:px-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-[#0A2F5A] font-extrabold text-[11.5px] sm:text-xs flex items-center justify-center gap-1 transition-colors shrink-0 whitespace-nowrap"
+                  >
+                    <Share2 className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                    <span>SOS</span>
+                  </a>
+                </div>
+
+                {/* Linha 3: Descrição curta + Modalidade / Especificações + Rota GPS */}
+                <div className="overflow-y-auto min-h-0 px-3 sm:px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2">
+                  <p className="text-xs text-slate-600 leading-snug line-clamp-2">
+                    {activeVehicle.description || `${activeVehicle.categoryLabel} · ${activeVehicle.seats} Lugares · ${activeVehicle.transmission} · ${activeVehicle.fuel}`}
+                  </p>
+
+                  <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5 flex-wrap">
+                    <span>{activeVehicle.categoryLabel}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{activeVehicle.seats} Lugares</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{activeVehicle.transmission}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{activeVehicle.fuel}</span>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="block text-[11px] font-bold text-slate-700">
+                      Modalidade / Localização:
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {driveOptions.map((option) => {
+                        const active = selectedDriveOption === option;
+                        return (
+                          <button
+                            key={option}
+                            type="button"
+                            onClick={() => setSelectedDriveOption(option)}
+                            className={`h-7 px-2.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#0A2F5A] text-white border-[#0A2F5A]'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {option}
+                          </button>
+                        );
+                      })}
+                      <a
+                        href={routeHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-7 px-2.5 rounded-lg text-xs font-bold border border-orange-300 bg-orange-50 hover:bg-orange-100 text-orange-800 inline-flex items-center gap-1 transition-colors"
+                      >
+                        <Navigation className="w-3 h-3 shrink-0" />
+                        <span>Rota GPS</span>
+                      </a>
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
 
-            {/* Corpo de Detalhes Limpo */}
-            <div className="p-5 sm:p-6 space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-xl font-bold text-neutral-900">
-                    {activeVehicle.model}
-                  </h2>
-                  <p className="text-xs text-neutral-500 flex items-center gap-1 mt-1 flex-wrap">
-                    <MapPin className="w-3.5 h-3.5 text-orange-600 shrink-0" />
-                    <span>
-                      {activeVehicle.neighborhood}, {activeVehicle.city} ({activeVehicle.province})
-                    </span>
-                    <span>•</span>
-                    <strong className="text-emerald-700 font-extrabold">
-                      {formatDistanceFromResearcher(
-                        haversineKm(
-                          researcherOrigin.lat,
-                          researcherOrigin.lng,
-                          activeVehicle.lat ?? -25.9685,
-                          activeVehicle.lng ?? 32.5832
-                        ),
-                        researcherOrigin.isLiveGps,
-                        researcherOrigin.shortLabel
-                      )}
-                    </strong>
-                  </p>
-                </div>
-
-                <div className="text-right">
-                  <div className="text-2xl font-black text-orange-600">
-                    {activeVehicle.ratePerDay.toLocaleString('pt-MZ')} MT
+            {/* JANELA RESERVAR VIATURA (Estilo Unificado Moz Moda) */}
+            {showReserveModal && (
+              <div
+                onClick={() => setShowReserveModal(false)}
+                className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 space-y-4 text-slate-900"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-base font-extrabold text-[#0A2F5A]">
+                        Reservar Viatura
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {activeVehicle.model} · {formattedDailyPrice}/dia
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowReserveModal(false)}
+                      aria-label="Fechar janela reservar viatura"
+                      className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
-                  <span className="text-[11px] text-neutral-400">por dia</span>
+
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Escolha como pretende contactar directamente o proprietário da frota para confirmar a disponibilidade da viatura:
+                  </p>
+
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={(e) => initiateRentalContact(activeVehicle, 'whatsapp', e)}
+                      className="w-full h-11 px-4 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      <span>Reservar via WhatsApp</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={(e) => initiateRentalContact(activeVehicle, 'call', e)}
+                      className="w-full h-11 px-4 rounded-xl bg-[#0A2F5A] hover:bg-[#0d3b70] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+                    >
+                      <Phone className="w-4 h-4" />
+                      <span>Ligar ({activeVehicle.phone})</span>
+                    </button>
+
+                    <a
+                      href={routeHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full h-10 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0A2F5A] font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Navigation className="w-3.5 h-3.5" />
+                      <span>Abrir Rota GPS ({liveDistLabel})</span>
+                    </a>
+
+                    <a
+                      href={sosHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full h-10 px-4 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-[#0A2F5A] font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Share2 className="w-3.5 h-3.5 text-[#FF6B00]" />
+                      <span>Partilhar Viatura (SOS)</span>
+                    </a>
+                  </div>
                 </div>
               </div>
-
-              <p className="text-sm text-neutral-600 leading-relaxed">
-                {activeVehicle.description}
-              </p>
-
-              {/* Especificações em Chips Limpos */}
-              <div className="flex flex-wrap gap-1.5">
-                <span className="px-3 py-1 rounded-full bg-neutral-100 text-neutral-700 text-xs font-medium">
-                  🚙 {activeVehicle.categoryLabel}
-                </span>
-                <span className="px-3 py-1 rounded-full bg-neutral-100 text-neutral-700 text-xs font-medium">
-                  👥 {activeVehicle.seats} Lugares
-                </span>
-                <span className="px-3 py-1 rounded-full bg-neutral-100 text-neutral-700 text-xs font-medium">
-                  ⚙️ {activeVehicle.transmission}
-                </span>
-                <span className="px-3 py-1 rounded-full bg-neutral-100 text-neutral-700 text-xs font-medium">
-                  ⛽ {activeVehicle.fuel}
-                </span>
-                <span className="px-3 py-1 rounded-full bg-neutral-100 text-neutral-700 text-xs font-medium">
-                  {activeVehicle.withDriverAvailable
-                    ? '👨‍✈️ Com Motorista ou Self-Drive'
-                    : '🔑 Condução Própria (Self-Drive)'}
-                </span>
-                <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold">
-                  ✓ {activeVehicle.ownerName} ({activeVehicle.plateNumber})
-                </span>
-              </div>
-
-              {/* Ações Diretas: Rota GPS, Ligar e WhatsApp */}
-              <div className="pt-2 flex flex-wrap sm:flex-nowrap items-center gap-2.5">
-                <a
-                  href={buildDirectionsUrl(researcherOrigin, {
-                    lat: activeVehicle.lat ?? -25.9685,
-                    lng: activeVehicle.lng ?? 32.5832,
-                  })}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="h-12 px-4 rounded-2xl bg-orange-50 hover:bg-orange-100 border border-orange-200 text-orange-900 font-bold text-xs flex items-center justify-center gap-1.5 transition"
-                >
-                  <Navigation className="w-3.5 h-3.5 text-orange-600" />
-                  <span>Rota GPS</span>
-                </a>
-
-                <a
-                  href={buildSafetyShareUrl({
-                    moduleName: 'Rent-a-Car & Viaturas',
-                    subjectName: `${activeVehicle.ownerName} (${activeVehicle.model})`,
-                    details: [
-                      `Matrícula: ${activeVehicle.plateNumber}`,
-                      `Marca/Modelo: ${activeVehicle.brand} / ${activeVehicle.model}`,
-                      `Contacto do motorista/proprietário: ${activeVehicle.phone}`,
-                    ],
-                    location: `${activeVehicle.neighborhood} / ${activeVehicle.city}, ${activeVehicle.province} (${activeVehicle.province})`,
-                  })}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="Partilhar dados da viatura com um familiar (Alerta de Segurança)"
-                  className="h-12 px-4 rounded-2xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-neutral-900 font-bold text-xs flex items-center justify-center gap-1.5 transition"
-                >
-                  <Share2 className="w-3.5 h-3.5 text-orange-600" />
-                  <span>Partilhar (SOS)</span>
-                </a>
-
-                <button
-                  type="button"
-                  onClick={(e) => initiateRentalContact(activeVehicle, 'call', e)}
-                  className="h-12 px-4 rounded-2xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-bold text-xs flex items-center justify-center transition cursor-pointer"
-                >
-                  Ligar ({activeVehicle.phone})
-                </button>
-
-                <button
-                  type="button"
-                  onClick={(e) => initiateRentalContact(activeVehicle, 'whatsapp', e)}
-                  className="flex-1 h-12 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm flex items-center justify-center transition shadow-md cursor-pointer"
-                >
-                  Reservar via WhatsApp
-                </button>
-              </div>
-            </div>
+            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* 5. MODAL DE REGISTO DE LOCATÁRIO (FUNCIONAL E SEM BLOQUEIOS OCULTOS) */}
       {showRenterVerifyModal && (

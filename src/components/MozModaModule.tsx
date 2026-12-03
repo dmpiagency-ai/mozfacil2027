@@ -1438,7 +1438,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
             <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mt-2 shrink-0" />
 
             {/* Linha 1: Título, Disponibilidade/SKU, Preço e Fechar */}
-            <div className="shrink-0 px-4 pt-2 pb-1.5 flex items-start justify-between gap-2">
+            <div className="shrink-0 px-3 sm:px-4 pt-2 pb-1.5 flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <h2 className="text-sm sm:text-base font-extrabold text-[#0A2F5A] leading-tight truncate">
                   {fullscreenProduct.title}
@@ -1452,7 +1452,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <span className="text-base sm:text-lg font-black text-[#FF6B00] tabular-nums">
                   {fullscreenProduct.formattedPrice}
                 </span>
@@ -1468,13 +1468,13 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
             </div>
 
             {/* Linha 2 (SEMPRE VISÍVEL NO VIEWPORT): Botão Comprar + WhatsApp + Ligar + SOS */}
-            <div className="shrink-0 px-4 py-1.5 flex items-center gap-1.5 border-b border-slate-100">
+            <div className="shrink-0 px-3 sm:px-4 py-1.5 flex items-center gap-1.5 border-b border-slate-100 overflow-x-auto no-scrollbar">
               <button
                 type="button"
                 onClick={() => setShowBuyModal(true)}
-                className="flex-1 h-10 sm:h-11 px-3 rounded-xl bg-[#FF6B00] hover:bg-[#e66000] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md transition-colors cursor-pointer"
+                className="flex-1 min-w-0 h-10 sm:h-11 px-2.5 sm:px-3 rounded-xl bg-[#FF6B00] hover:bg-[#e66000] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md transition-colors cursor-pointer whitespace-nowrap"
               >
-                <ShoppingBag className="w-4 h-4 shrink-0" />
+                <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span>Comprar</span>
               </button>
 
@@ -1482,7 +1482,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
                 <button
                   type="button"
                   onClick={() => handleBuyViaWhatsApp(fullscreenProduct)}
-                  className="h-10 sm:h-11 px-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs flex items-center justify-center gap-1 shadow-xs transition-colors cursor-pointer shrink-0"
+                  className="h-10 sm:h-11 px-2.5 sm:px-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-[11.5px] sm:text-xs flex items-center justify-center gap-1 shadow-xs transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                 >
                   <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                   <span>WhatsApp</span>
@@ -1493,7 +1493,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
                 <button
                   type="button"
                   onClick={() => handleBuyViaCall(fullscreenProduct)}
-                  className="h-10 sm:h-11 px-2.5 rounded-xl bg-[#0A2F5A] hover:bg-[#0d3b70] text-white font-extrabold text-xs flex items-center justify-center gap-1 shadow-xs transition-colors cursor-pointer shrink-0"
+                  className="h-10 sm:h-11 px-2.5 sm:px-3 rounded-xl bg-[#0A2F5A] hover:bg-[#0d3b70] text-white font-extrabold text-[11.5px] sm:text-xs flex items-center justify-center gap-1 shadow-xs transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                 >
                   <Phone className="w-3.5 h-3.5 shrink-0" />
                   <span>Ligar</span>
@@ -1504,7 +1504,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
                 type="button"
                 onClick={() => handleShareProductSos(fullscreenProduct)}
                 title="Partilhar dados da loja e produto com um familiar (Alerta de Segurança)"
-                className="h-10 sm:h-11 px-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-[#0A2F5A] font-extrabold text-xs flex items-center justify-center gap-1 transition-colors cursor-pointer shrink-0"
+                className="h-10 sm:h-11 px-2 sm:px-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-[#0A2F5A] font-extrabold text-[11.5px] sm:text-xs flex items-center justify-center gap-1 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <Share2 className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
                 <span>SOS</span>
@@ -1512,7 +1512,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({ onBackToExplore })
             </div>
 
             {/* Linha 3: Descrição curta e Tamanhos / Variantes com scroll interno seguro */}
-            <div className="overflow-y-auto min-h-0 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2">
+            <div className="overflow-y-auto min-h-0 px-3 sm:px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2">
               {fullscreenProduct.description && (
                 <p className="text-xs text-slate-600 leading-snug line-clamp-2">
                   {fullscreenProduct.description}

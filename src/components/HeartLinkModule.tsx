@@ -961,10 +961,17 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   // WebRTC Camera + Real Microphone Lifecycle for Sala de Namoro (Meeting)
   useEffect(() => {
     let mounted = true;
+    const previousDeviceId = localStreamRef.current
+      ?.getVideoTracks()?.[0]
+      ?.getSettings?.()?.deviceId;
+
     const stopStream = () => {
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((t) => t.stop());
         localStreamRef.current = null;
+      }
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = null;
       }
       setLocalCameraReady(false);
     };
@@ -975,25 +982,120 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       return;
     }
 
+    const acquireCameraStream = async (
+      targetFacing: 'user' | 'environment',
+      prevDevId?: string
+    ): Promise<MediaStream> => {
+      const md = navigator.mediaDevices;
+
+      // 1. Exact facingMode guarantees Android/iOS switches physical lens (Frontal <-> Exterior/Traseira)
+      try {
+        return await md.getUserMedia({
+          video: { facingMode: { exact: targetFacing } },
+          audio: true,
+        });
+      } catch {
+        // Retry exact facingMode without audio in case mic is busy/denied
+        try {
+          return await md.getUserMedia({
+            video: { facingMode: { exact: targetFacing } },
+            audio: false,
+          });
+        } catch {
+          // 2. Enumerate devices to explicitly select rear/exterior or front lens by label / different deviceId
+          try {
+            const devices = await md.enumerateDevices();
+            const videoInputs = devices.filter((d) => d.kind === 'videoinput');
+            const matchedDevice =
+              targetFacing === 'environment'
+                ? videoInputs.find((d) =>
+                    /back|rear|traseira|extern|environment|wide|camera2 0/i.test(d.label)
+                  ) ||
+                  videoInputs.find((d) => Boolean(prevDevId) && d.deviceId !== prevDevId) ||
+                  (videoInputs.length > 1 ? videoInputs[videoInputs.length - 1] : undefined)
+                : videoInputs.find((d) =>
+                    /front|frontal|user|selfie|facetime|camera2 1/i.test(d.label)
+                  ) ||
+                  videoInputs.find((d) => Boolean(prevDevId) && d.deviceId !== prevDevId) ||
+                  videoInputs[0];
+
+            if (matchedDevice?.deviceId) {
+              try {
+                return await md.getUserMedia({
+                  video: { deviceId: { exact: matchedDevice.deviceId } },
+                  audio: true,
+                });
+              } catch {
+                return await md.getUserMedia({
+                  video: { deviceId: { exact: matchedDevice.deviceId } },
+                  audio: false,
+                });
+              }
+            }
+          } catch {
+            // Continue to ideal/generic fallbacks
+          }
+
+          // 3. Ideal facingMode fallback
+          try {
+            return await md.getUserMedia({
+              video: { facingMode: { ideal: targetFacing } },
+              audio: true,
+            });
+          } catch {
+            try {
+              return await md.getUserMedia({
+                video: { facingMode: { ideal: targetFacing } },
+                audio: false,
+              });
+            } catch {
+              // 4. Generic video fallback (single-webcam desktops)
+              try {
+                return await md.getUserMedia({ video: true, audio: true });
+              } catch {
+                return await md.getUserMedia({ video: true, audio: false });
+              }
+            }
+          }
+        }
+      }
+    };
+
     if (datingRoomCamOn) {
       setLocalCameraStatus('initializing');
       if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-        navigator.mediaDevices
-          .getUserMedia({
-            video: { facingMode: cameraFacingMode },
-            audio: true,
-          })
-          .then((stream) => {
+        // Release previous hardware sensor before acquiring the opposite lens
+        stopStream();
+        acquireCameraStream(cameraFacingMode, previousDeviceId)
+          .then(async (stream) => {
             if (!mounted) {
               stream.getTracks().forEach((t) => t.stop());
               return;
             }
+            if (stream.getAudioTracks().length === 0) {
+              try {
+                const audioOnly = await navigator.mediaDevices.getUserMedia({
+                  video: false,
+                  audio: true,
+                });
+                if (!mounted) {
+                  audioOnly.getTracks().forEach((t) => t.stop());
+                  stream.getTracks().forEach((t) => t.stop());
+                  return;
+                }
+                audioOnly.getAudioTracks().forEach((track) => stream.addTrack(track));
+              } catch {
+                // Continue with camera video even if mic isn't available
+              }
+            }
+
             stream.getAudioTracks().forEach((track) => {
               track.enabled = datingRoomMicOn;
             });
             localStreamRef.current = stream;
             if (localVideoRef.current) {
               localVideoRef.current.srcObject = stream;
+              localVideoRef.current.play().catch(() => {});
             }
             const hasActiveVideoTrack = stream
               .getVideoTracks()
@@ -1037,7 +1139,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     };
   }, [activeDatingRoomPartner, datingRoomCamOn, cameraRetryCount, cameraFacingMode]);
 
-  // Mantém o stream da câmara sincronizado com o elemento de vídeo ao alternar entre Palco, PiP e ocultar/reexibir
+  // Mantém o stream da câmara sincronizado com o elemento de vídeo ao alternar entre Palco, PiP, câmara frontal/traseira e ocultar/reexibir
   useEffect(() => {
     if (localVideoRef.current && localStreamRef.current && datingRoomCamOn) {
       if (localVideoRef.current.srcObject !== localStreamRef.current) {
@@ -1045,7 +1147,14 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       }
       localVideoRef.current.play().catch(() => {});
     }
-  }, [activeStageFocus, sharedRoomMedia, datingRoomCamOn, localCameraStatus, localPipHidden]);
+  }, [
+    activeStageFocus,
+    sharedRoomMedia,
+    datingRoomCamOn,
+    localCameraStatus,
+    localPipHidden,
+    cameraFacingMode,
+  ]);
 
   // Toggle audio tracks without restarting camera video stream
   useEffect(() => {
@@ -1285,7 +1394,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     const dx = e.clientX - g.startClientX;
     const dy = e.clientY - g.startClientY;
 
-    if (!g.moved && Math.hypot(dx, dy) > 5) {
+    if (!g.moved && Math.hypot(dx, dy) > 8) {
       g.moved = true;
     }
     if (!g.moved) return;
@@ -1597,6 +1706,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
 
   const handleSwitchCameraFacingMode = () => {
     setDatingRoomCamOn(true);
+    setLocalPipHidden(false);
     setCameraFacingMode((prev) => (prev === 'user' ? 'environment' : 'user'));
   };
 
@@ -4093,7 +4203,19 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   </div>
                 ) : activeStageFocus === 'local' ? (
                   /* CÂMARA DO UTILIZADOR EM DESTAQUE NO PALCO PRINCIPAL (APÓS TROCA ATIVADA) */
-                  <div className="relative w-full h-full bg-[#090306] flex items-center justify-center overflow-hidden">
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setStageFocus(sharedRoomMedia ? 'media' : 'partner')}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setStageFocus(sharedRoomMedia ? 'media' : 'partner');
+                      }
+                    }}
+                    aria-label="Voltar ao vídeo principal"
+                    className="relative w-full h-full bg-[#090306] flex items-center justify-center overflow-hidden cursor-pointer"
+                  >
                     {datingRoomCamOn && (
                       <video
                         ref={localVideoRef}
@@ -4104,12 +4226,41 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                           setLocalCameraReady(true);
                           setLocalCameraStatus('live');
                         }}
+                        onCanPlay={() => {
+                          setLocalCameraReady(true);
+                          setLocalCameraStatus('live');
+                        }}
                         className={`absolute inset-0 w-full h-full object-cover ${
+                          cameraFacingMode === 'user' ? 'scale-x-[-1]' : ''
+                        } ${
                           localCameraReady && localCameraStatus === 'live'
                             ? 'opacity-100'
                             : 'opacity-0 pointer-events-none'
                         }`}
                       />
+                    )}
+                    {datingRoomCamOn && !datingRoomShortcutsMenuOpen && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSwitchCameraFacingMode();
+                        }}
+                        aria-label={
+                          cameraFacingMode === 'user'
+                            ? 'Mudar para câmara exterior (traseira)'
+                            : 'Mudar para câmara frontal'
+                        }
+                        title={
+                          cameraFacingMode === 'user'
+                            ? 'Mudar para câmara exterior (traseira)'
+                            : 'Mudar para câmara frontal'
+                        }
+                        className="absolute top-2.5 left-2.5 z-20 w-8 h-8 rounded-full bg-black/65 hover:bg-amber-500 hover:text-neutral-950 text-white border border-white/25 flex items-center justify-center cursor-pointer transition shadow-md"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      </button>
                     )}
                     {(!datingRoomCamOn || !localCameraReady || localCameraStatus !== 'live') && (
                       <div
@@ -4122,7 +4273,11 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         </div>
                         <button
                           type="button"
-                          onClick={handleCapturePhotoFromRoomCamera}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleCapturePhotoFromRoomCamera();
+                          }}
                           className="h-8 sm:h-9 px-3 sm:px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-[11px] sm:text-xs font-black inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition shadow-lg shrink-0"
                         >
                           <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
@@ -4444,7 +4599,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   </button>
                 )}
 
-                {/* Quadrado Picture-in-Picture (PiP) Arrastável e Redimensionável — Suporta Toque/Arrasto Livre, Redimensionamento pelo Canto ou Botão e Botão X para ocultar/recuperar */}
+                {/* Quadrado Picture-in-Picture (PiP) Arrastável — Suporta Toque/Arrasto Livre, Alternar Câmara e Swap entre Ecrãs */}
                 {activeStageFocus === 'local' ? (
                   <div
                     role="button"
@@ -4467,7 +4622,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         setStageFocus(sharedRoomMedia ? 'media' : 'partner');
                       }
                     }}
-                    title="Arraste para mover, puxe o canto para redimensionar ou toque para devolver destaque à participante"
+                    title="Arraste para mover ou toque para restaurar destaque"
                     style={{
                       ...(localPipBox.x === null
                         ? { right: 10 }
@@ -4484,7 +4639,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   >
                     <span className="absolute top-1.5 left-1.5 z-10 w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-sm pointer-events-none" />
 
-                    {/* Botões rápidos no canto do PiP: Minimizar câmara, Alternar tamanho e Ocultar câmara */}
+                    {/* Botões rápidos no canto do PiP: Minimizar câmara e Ocultar câmara */}
                     <div className="absolute top-1 right-1 z-20 flex items-center gap-1">
                       <button
                         type="button"
@@ -4495,19 +4650,9 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         }}
                         aria-label="Minimizar minha câmara"
                         title="Minimizar minha câmara"
-                        className="w-5 h-5 rounded-full bg-black/75 hover:bg-amber-500 hover:text-neutral-950 text-white border border-white/30 flex items-center justify-center cursor-pointer transition shadow-sm"
+                        className="w-6 h-6 rounded-full bg-black/75 hover:bg-amber-500 hover:text-neutral-950 text-white border border-white/30 flex items-center justify-center cursor-pointer transition shadow-sm"
                       >
-                        <Minimize2 className="w-2.5 h-2.5 stroke-[2.5]" />
-                      </button>
-                      <button
-                        type="button"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={(e) => handleCyclePipSize('local', e)}
-                        aria-label="Redimensionar quadrado de vídeo"
-                        title="Alternar tamanho (Pequeno / Médio / Grande)"
-                        className="w-5 h-5 rounded-full bg-black/75 hover:bg-amber-500 hover:text-neutral-950 text-amber-300 border border-white/30 flex items-center justify-center cursor-pointer transition shadow-sm"
-                      >
-                        <Maximize2 className="w-2.5 h-2.5 stroke-[2.5]" />
+                        <Minimize2 className="w-3 h-3 stroke-[2.5]" />
                       </button>
                       <button
                         type="button"
@@ -4519,7 +4664,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         }}
                         aria-label="Ocultar minha câmara"
                         title="Ocultar minha câmara"
-                        className="w-5 h-5 rounded-full bg-black/75 hover:bg-rose-600 text-white border border-white/30 flex items-center justify-center cursor-pointer transition shadow-sm"
+                        className="w-6 h-6 rounded-full bg-black/75 hover:bg-rose-600 text-white border border-white/30 flex items-center justify-center cursor-pointer transition shadow-sm"
                       >
                         <X className="w-3 h-3 stroke-[2.5]" />
                       </button>
@@ -4532,25 +4677,8 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       draggable={false}
                       className="w-full h-full object-cover pointer-events-none"
                     />
-                    <div className="absolute inset-x-0 bottom-0 pl-1.5 pr-6 py-0.5 bg-black/70 text-[10px] font-black text-white truncate text-left pointer-events-none">
+                    <div className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-black/70 text-[10px] font-black text-white truncate text-left pointer-events-none">
                       {activeDatingRoomPartner.name.split(' ')[0]}
-                    </div>
-
-                    {/* Alça de Redimensionamento Contínuo (Canto Inferior Direito) */}
-                    <div
-                      role="presentation"
-                      onPointerDown={(e) => handlePipPointerDown('local', 'resize', e)}
-                      onPointerMove={handlePipPointerMove}
-                      onPointerUp={(e) =>
-                        handlePipPointerUpOrCancel('local', () => {}, e)
-                      }
-                      onPointerCancel={(e) =>
-                        handlePipPointerUpOrCancel('local', () => {}, e)
-                      }
-                      title="Arraste para redimensionar"
-                      className="absolute bottom-0 right-0 z-30 w-6 h-6 flex items-end justify-end p-1 cursor-nwse-resize touch-none"
-                    >
-                      <span className="w-3 h-3 border-r-2 border-b-2 border-amber-300 rounded-br-xs opacity-95" />
                     </div>
                   </div>
                 ) : localPipHidden ? (
@@ -4586,7 +4714,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         setStageFocus('local');
                       }
                     }}
-                    title="Arraste para mover, puxe o canto para redimensionar ou toque para trocar destaque"
+                    title="Arraste para mover ou toque para ampliar"
                     style={{
                       ...(localPipBox.x === null
                         ? { right: 10 }
@@ -4606,17 +4734,32 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                     {/* Ponto Verde Online no Canto Superior Esquerdo */}
                     <span className="absolute top-1.5 left-1.5 z-10 w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-sm pointer-events-none" />
 
-                    {/* Botões superiores do Card PiP: Alternar Tamanho + Botão "X" para ocultar */}
+                    {/* Botões superiores do Card PiP: Alternar Câmara (Frontal/Traseira) + Botão "X" */}
                     <div className="absolute top-1 right-1 z-20 flex items-center gap-1">
                       <button
                         type="button"
                         onPointerDown={(e) => e.stopPropagation()}
-                        onClick={(e) => handleCyclePipSize('local', e)}
-                        aria-label="Redimensionar quadrado da minha câmara"
-                        title="Alternar tamanho (Pequeno / Médio / Grande)"
-                        className="w-5 h-5 rounded-full bg-black/75 hover:bg-amber-500 hover:text-neutral-950 text-amber-300 border border-white/30 flex items-center justify-center cursor-pointer transition shadow-sm"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSwitchCameraFacingMode();
+                        }}
+                        aria-label={
+                          cameraFacingMode === 'user'
+                            ? 'Mudar para câmara exterior (traseira)'
+                            : 'Mudar para câmara frontal'
+                        }
+                        title={
+                          cameraFacingMode === 'user'
+                            ? 'Mudar para câmara exterior (traseira)'
+                            : 'Mudar para câmara frontal'
+                        }
+                        className={`w-6 h-6 rounded-full border border-white/30 flex items-center justify-center cursor-pointer transition shadow-sm ${
+                          cameraFacingMode === 'environment'
+                            ? 'bg-amber-500 text-neutral-950'
+                            : 'bg-black/75 hover:bg-amber-500 hover:text-neutral-950 text-white'
+                        }`}
                       >
-                        <Maximize2 className="w-2.5 h-2.5 stroke-[2.5]" />
+                        <RefreshCw className="w-3 h-3 stroke-[2.5]" />
                       </button>
                       <button
                         type="button"
@@ -4627,7 +4770,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         }}
                         aria-label="Ocultar quadrado da minha câmara"
                         title="Ocultar minha câmara"
-                        className="w-5 h-5 rounded-full bg-black/75 hover:bg-rose-600 text-white border border-white/30 flex items-center justify-center cursor-pointer transition shadow-sm"
+                        className="w-6 h-6 rounded-full bg-black/75 hover:bg-rose-600 text-white border border-white/30 flex items-center justify-center cursor-pointer transition shadow-sm"
                       >
                         <X className="w-3 h-3 stroke-[2.5]" />
                       </button>
@@ -4643,7 +4786,13 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                           setLocalCameraReady(true);
                           setLocalCameraStatus('live');
                         }}
+                        onCanPlay={() => {
+                          setLocalCameraReady(true);
+                          setLocalCameraStatus('live');
+                        }}
                         className={`w-full h-full object-cover absolute inset-0 pointer-events-none ${
+                          cameraFacingMode === 'user' ? 'scale-x-[-1]' : ''
+                        } ${
                           localCameraReady && localCameraStatus === 'live'
                             ? 'opacity-100'
                             : 'opacity-0'
@@ -4658,8 +4807,10 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                     )}
 
                     {/* Legenda compacta e indicadores discretos */}
-                    <div className="absolute inset-x-0 bottom-0 pl-1.5 pr-6 py-0.5 bg-black/65 flex items-center justify-between gap-1 pointer-events-none">
-                      <span className="text-[9.5px] font-black text-white truncate">Eu</span>
+                    <div className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-black/65 flex items-center justify-between gap-1 pointer-events-none">
+                      <span className="text-[9.5px] font-black text-white truncate">
+                        Eu
+                      </span>
                       <div className="flex items-center gap-0.5 shrink-0">
                         {!datingRoomMicOn && (
                           <span className="w-3.5 h-3.5 rounded-full bg-red-600/90 text-white flex items-center justify-center">
@@ -4672,23 +4823,6 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                           </span>
                         )}
                       </div>
-                    </div>
-
-                    {/* Alça de Redimensionamento Contínuo (Canto Inferior Direito) */}
-                    <div
-                      role="presentation"
-                      onPointerDown={(e) => handlePipPointerDown('local', 'resize', e)}
-                      onPointerMove={handlePipPointerMove}
-                      onPointerUp={(e) =>
-                        handlePipPointerUpOrCancel('local', () => {}, e)
-                      }
-                      onPointerCancel={(e) =>
-                        handlePipPointerUpOrCancel('local', () => {}, e)
-                      }
-                      title="Arraste para redimensionar"
-                      className="absolute bottom-0 right-0 z-30 w-6 h-6 flex items-end justify-end p-1 cursor-nwse-resize touch-none"
-                    >
-                      <span className="w-3 h-3 border-r-2 border-b-2 border-amber-300 rounded-br-xs opacity-95" />
                     </div>
                   </div>
                 )}
@@ -4733,10 +4867,14 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       <button
                         type="button"
                         onClick={handleSwitchCameraFacingMode}
-                        className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition"
+                        className={`h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                          cameraFacingMode === 'environment'
+                            ? 'bg-amber-500 text-neutral-950'
+                            : 'bg-white/10 hover:bg-white/20 text-white'
+                        }`}
                       >
                         <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-                        <span>{cameraFacingMode === 'user' ? 'Frontal' : 'Traseira'}</span>
+                        <span>{cameraFacingMode === 'user' ? 'Frontal' : 'Exterior'}</span>
                       </button>
 
                       <button
@@ -5011,7 +5149,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       >
                         <RefreshCw className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                         <span className="truncate">
-                          Câmara: {cameraFacingMode === 'user' ? 'Frontal' : 'Traseira'}
+                          Câmara: {cameraFacingMode === 'user' ? 'Frontal' : 'Exterior'}
                         </span>
                       </button>
 
