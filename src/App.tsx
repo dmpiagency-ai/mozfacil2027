@@ -4354,6 +4354,10 @@ export default function App() {
             currentUserName={
               mozUser?.displayName || firebaseUser?.displayName || undefined
             }
+            currentUserPhone={mozUser?.phone || undefined}
+            currentUserProvince={mozUser?.province || undefined}
+            isRegisteredUtente={Boolean(mozUser && mozUser.termsAccepted)}
+            userCreditsBalance={mozUser?.creditsBalance ?? 0}
             onClose={() => setActiveInteractiveRoomConfig(null)}
             onUpdateRoomConfig={(nextCfg) => setActiveInteractiveRoomConfig(nextCfg)}
           />

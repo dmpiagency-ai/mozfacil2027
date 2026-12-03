@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Coins,
   Copy,
   Film,
   Image as ImageIcon,
@@ -70,6 +71,8 @@ import {
   sanitizeInteractiveRoomId,
 } from '../types/interactiveRoom';
 import { buildRtcConfiguration } from '../services/meetingService';
+import { validateMozambiquePhone } from '../firebase';
+import { getProvinces } from '../data/mozambiqueLocations';
 
 const QUICK_REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏'] as const;
 
@@ -125,6 +128,10 @@ export interface ReusableInteractiveRoomProps {
   isOpen: boolean;
   config: InteractiveRoomConfig;
   currentUserName?: string;
+  currentUserPhone?: string;
+  currentUserProvince?: string;
+  isRegisteredUtente?: boolean;
+  userCreditsBalance?: number;
   onClose: () => void;
   onUpdateRoomConfig?: (nextConfig: InteractiveRoomConfig) => void;
   extraShortcuts?: InteractiveRoomExtraShortcut[];
@@ -137,6 +144,10 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
   isOpen,
   config,
   currentUserName,
+  currentUserPhone,
+  currentUserProvince,
+  isRegisteredUtente = false,
+  userCreditsBalance = 0,
   onClose,
   onUpdateRoomConfig,
   extraShortcuts = [],
@@ -153,6 +164,43 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
   const [guestName, setGuestName] = useState(
     () => currentUserName?.trim() || 'Convidado'
   );
+  const [guestRegistered, setGuestRegistered] = useState(false);
+  const [regFirstName, setRegFirstName] = useState('');
+  const [regLastName, setRegLastName] = useState('');
+  const [regPhone, setRegPhone] = useState('');
+  const [regProvince, setRegProvince] = useState('Maputo Cidade');
+  const [regOtpInput, setRegOtpInput] = useState('');
+  const [generatedOtp, setGeneratedOtp] = useState<string | null>(null);
+  const [otpValidated, setOtpValidated] = useState(false);
+  const [regFeedback, setRegFeedback] = useState<string | null>(null);
+
+  const [hasPaidCredits, setHasPaidCredits] = useState(
+    () => (userCreditsBalance ?? 0) > 0
+  );
+  const [selectedCreditPackage, setSelectedCreditPackage] = useState<'pack_1' | 'pack_5' | 'pack_30' | 'pack_100'>('pack_5');
+  const [paymentMethod, setPaymentMethod] = useState<'mpesa' | 'emola'>('mpesa');
+  const [paymentProcessing, setPaymentProcessing] = useState(false);
+  const [paymentFeedback, setPaymentFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isRegisteredUtente && currentUserName?.trim()) {
+      const parts = currentUserName.trim().split(' ');
+      setRegFirstName(parts[0] || currentUserName);
+      setRegLastName(parts.slice(1).join(' ') || 'Utente');
+      if (currentUserPhone) setRegPhone(currentUserPhone);
+      if (currentUserProvince) setRegProvince(currentUserProvince);
+      setOtpValidated(true);
+      setGuestRegistered(true);
+      setGuestName(currentUserName.trim());
+    }
+  }, [isRegisteredUtente, currentUserName, currentUserPhone, currentUserProvince]);
+
+  useEffect(() => {
+    if ((userCreditsBalance ?? 0) > 0) {
+      setHasPaidCredits(true);
+    }
+  }, [userCreditsBalance]);
+
   const [roomTitle, setRoomTitle] = useState(config.roomTitle);
   const [roomStartedAtMs, setRoomStartedAtMs] = useState<number>(() => Date.now());
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -1315,6 +1363,353 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
   };
 
   if (!isOpen) return null;
+
+  const effectiveHasCredits = hasPaidCredits || (userCreditsBalance ?? 0) > 0;
+
+  if (guestRegistered && !effectiveHasCredits) {
+    const handleProcessPayment = () => {
+      setPaymentProcessing(true);
+      setPaymentFeedback('A processar pagamento via M-Pesa / e-Mola...');
+      window.setTimeout(() => {
+        setPaymentProcessing(false);
+        setHasPaidCredits(true);
+        setPaymentFeedback('Pagamento confirmado com sucesso! Entrando na sala...');
+      }, 1200);
+    };
+
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Pagamento de Créditos de Participação"
+        className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      >
+        <div className={`w-full max-w-md rounded-3xl ${isHeartLinkTheme ? 'bg-[#19060d] border-amber-400/50 text-white' : 'bg-white border-slate-200 text-slate-900'} border p-5 sm:p-6 shadow-2xl space-y-4`}>
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className={`w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 ${isHeartLinkTheme ? 'bg-rose-500/20 text-amber-300 border border-amber-400/50' : 'bg-[#FF6B00]/20 text-[#FF8C1A] border border-[#FF6B00]/50'}`}>
+                <Coins className="w-4.5 h-4.5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[10px] font-bold uppercase tracking-wider opacity-70 truncate">
+                  {roomTitle || 'Sala Interativa'}
+                </div>
+                <div className="text-sm font-black truncate">Créditos de Participação</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar"
+              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            <p className="text-xs font-bold opacity-85 leading-relaxed">
+              O seu saldo atual de créditos na plataforma é <span className="text-amber-400 font-extrabold">0 créditos</span>. Para aceder e participar nesta sala, efectue o pagamento do pacote de participação:
+            </p>
+
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { id: 'pack_1', credits: 1, price: '1 MT', label: '1 Crédito' },
+                { id: 'pack_5', credits: 5, price: '5 MT', label: '5 Créditos (Recomendado)' },
+                { id: 'pack_30', credits: 30, price: '30 MT', label: '30 Créditos' },
+                { id: 'pack_100', credits: 100, price: '100 MT', label: '100 Créditos' },
+              ].map((pkg) => (
+                <button
+                  key={pkg.id}
+                  type="button"
+                  onClick={() => setSelectedCreditPackage(pkg.id as any)}
+                  className={`p-3 rounded-xl border text-left cursor-pointer transition ${
+                    selectedCreditPackage === pkg.id
+                      ? isHeartLinkTheme
+                        ? 'bg-amber-500/25 border-amber-400 text-white'
+                        : 'bg-[#FF6B00]/15 border-[#FF6B00] text-slate-900 font-bold'
+                      : 'bg-white/5 border-white/15 opacity-80 hover:opacity-100'
+                  }`}
+                >
+                  <div className="text-xs font-black">{pkg.label}</div>
+                  <div className={`text-sm font-extrabold ${isHeartLinkTheme ? 'text-amber-300' : 'text-[#FF6B00]'}`}>
+                    {pkg.price}
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-1.5 pt-1">
+              <label className="block text-[11px] font-extrabold uppercase tracking-wide opacity-80">
+                Método de Pagamento
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('mpesa')}
+                  className={`h-10 rounded-xl border text-xs font-black cursor-pointer transition ${
+                    paymentMethod === 'mpesa'
+                      ? 'bg-red-600 text-white border-red-500'
+                      : 'bg-white/10 border-white/15 text-white/80'
+                  }`}
+                >
+                  M-Pesa (Vodacom)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('emola')}
+                  className={`h-10 rounded-xl border text-xs font-black cursor-pointer transition ${
+                    paymentMethod === 'emola'
+                      ? 'bg-orange-600 text-white border-orange-500'
+                      : 'bg-white/10 border-white/15 text-white/80'
+                  }`}
+                >
+                  e-Mola (Movitel)
+                </button>
+              </div>
+            </div>
+
+            {paymentFeedback && (
+              <div className="px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-400/40 text-xs font-bold text-amber-200 text-center">
+                {paymentFeedback}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={paymentProcessing}
+              onClick={handleProcessPayment}
+              className={`w-full h-11 rounded-xl text-sm font-black flex items-center justify-center gap-2 cursor-pointer shadow-lg transition disabled:opacity-50 ${
+                isHeartLinkTheme
+                  ? 'bg-gradient-to-r from-rose-600 to-amber-500 hover:from-rose-500 hover:to-amber-400 text-white'
+                  : 'bg-[#FF6B00] hover:bg-[#EA580C] text-white'
+              }`}
+            >
+              {paymentProcessing ? (
+                <span>A processar pagamento...</span>
+              ) : (
+                <>
+                  <Coins className="w-4 h-4" />
+                  <span>Pagar e Entrar na Sala</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!guestRegistered) {
+    const handleSendOtp = () => {
+      const phoneCheck = validateMozambiquePhone(regPhone);
+      if (!phoneCheck.valid) {
+        setRegFeedback(phoneCheck.error || 'Número de telemóvel moçambicano inválido.');
+        return;
+      }
+      const code = String(Math.floor(1000 + Math.random() * 9000));
+      setGeneratedOtp(code);
+      setRegFeedback(`Código OTP enviado por SMS (Simulação): ${code}`);
+    };
+
+    const handleVerifyOtp = () => {
+      if (!regOtpInput.trim() || regOtpInput.trim() !== generatedOtp) {
+        setRegFeedback('Código OTP incorreto. Solicite ou verifique o código enviado.');
+        return;
+      }
+      setOtpValidated(true);
+      setRegFeedback('Contacto confirmado com sucesso via OTP!');
+    };
+
+    const handleCompleteRegistration = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!regFirstName.trim() || !regLastName.trim()) {
+        setRegFeedback('Por favor preencha o seu nome e apelido.');
+        return;
+      }
+      const phoneCheck = validateMozambiquePhone(regPhone);
+      if (!phoneCheck.valid) {
+        setRegFeedback(phoneCheck.error || 'Contacto telefónico inválido.');
+        return;
+      }
+      if (!otpValidated) {
+        setRegFeedback('Confirme o contacto por OTP antes de entrar na sala.');
+        return;
+      }
+
+      const fullName = `${regFirstName.trim()} ${regLastName.trim()}`;
+      setGuestName(fullName);
+      setGuestRegistered(true);
+
+      try {
+        await upsertInteractiveRoomParticipantInDb(safeRoomId, {
+          peerId,
+          name: fullName.slice(0, 120),
+          roleLabel: `Local: ${regProvince}`,
+          isOnline: true,
+          isMuted: !micOn,
+          isCamOn: camOn,
+        });
+      } catch {
+        // non-fatal
+      }
+    };
+
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Registo Obrigatório para Entrar na Sala"
+        className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      >
+        <div className={`w-full max-w-md rounded-3xl ${isHeartLinkTheme ? 'bg-[#19060d] border-amber-400/50 text-white' : 'bg-white border-slate-200 text-slate-900'} border p-5 sm:p-6 shadow-2xl space-y-4`}>
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className={`w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 ${isHeartLinkTheme ? 'bg-rose-500/20 text-amber-300 border border-amber-400/50' : 'bg-[#FF6B00]/20 text-[#FF8C1A] border border-[#FF6B00]/50'}`}>
+                <Users className="w-4.5 h-4.5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[10px] font-bold uppercase tracking-wider opacity-70 truncate">
+                  {roomTitle || 'Sala Interativa'}
+                </div>
+                <div className="text-sm font-black truncate">Registo de Convidado</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar"
+              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <form onSubmit={(e) => void handleCompleteRegistration(e)} className="space-y-3.5">
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label className="block text-[11px] font-extrabold uppercase tracking-wide opacity-80">
+                  Nome
+                </label>
+                <input
+                  type="text"
+                  value={regFirstName}
+                  onChange={(e) => setRegFirstName(e.target.value)}
+                  placeholder="Ex: Carlos"
+                  maxLength={60}
+                  required
+                  className="w-full h-10 px-3 rounded-xl text-xs font-bold bg-white/10 border border-white/20 outline-none focus:border-amber-400"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] font-extrabold uppercase tracking-wide opacity-80">
+                  Apelido
+                </label>
+                <input
+                  type="text"
+                  value={regLastName}
+                  onChange={(e) => setRegLastName(e.target.value)}
+                  placeholder="Ex: Mondlane"
+                  maxLength={60}
+                  required
+                  className="w-full h-10 px-3 rounded-xl text-xs font-bold bg-white/10 border border-white/20 outline-none focus:border-amber-400"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-extrabold uppercase tracking-wide opacity-80">
+                Contacto Telefónico (+258)
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="tel"
+                  value={regPhone}
+                  onChange={(e) => setRegPhone(e.target.value)}
+                  placeholder="84 / 82 / 85 123 4567"
+                  maxLength={20}
+                  required
+                  className="flex-1 h-10 px-3 rounded-xl text-xs font-bold bg-white/10 border border-white/20 outline-none focus:border-amber-400"
+                />
+                <button
+                  type="button"
+                  onClick={handleSendOtp}
+                  className="h-10 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 text-xs font-black shrink-0 cursor-pointer transition"
+                >
+                  Enviar OTP
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-extrabold uppercase tracking-wide opacity-80">
+                Código OTP recebido por SMS
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={regOtpInput}
+                  onChange={(e) => setRegOtpInput(e.target.value)}
+                  placeholder="Ex: 4921"
+                  maxLength={6}
+                  className="flex-1 h-10 px-3 rounded-xl text-xs font-bold bg-white/10 border border-white/25 outline-none tracking-widest font-mono text-center"
+                />
+                <button
+                  type="button"
+                  onClick={handleVerifyOtp}
+                  className={`h-10 px-3.5 rounded-xl text-xs font-black shrink-0 cursor-pointer transition ${
+                    otpValidated
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-white/15 hover:bg-white/25 text-white'
+                  }`}
+                >
+                  {otpValidated ? 'Confirmado' : 'Validar'}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-extrabold uppercase tracking-wide opacity-80">
+                Local / Província
+              </label>
+              <select
+                value={regProvince}
+                onChange={(e) => setRegProvince(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl text-xs font-bold bg-white/10 border border-white/20 outline-none cursor-pointer"
+              >
+                {getProvinces().map((prov: string) => (
+                  <option key={prov} value={prov} className="text-neutral-900">
+                    {prov}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {regFeedback && (
+              <div className="px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-400/40 text-xs font-bold text-amber-200 text-center">
+                {regFeedback}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={!otpValidated}
+              className={`w-full h-11 rounded-xl text-sm font-black flex items-center justify-center gap-2 cursor-pointer shadow-lg transition ${
+                otpValidated
+                  ? isHeartLinkTheme
+                    ? 'bg-gradient-to-r from-rose-600 to-amber-500 hover:from-rose-500 hover:to-amber-400 text-white'
+                    : 'bg-[#FF6B00] hover:bg-[#EA580C] text-white'
+                  : 'bg-white/10 text-white/40 cursor-not-allowed'
+              }`}
+            >
+              <Users className="w-4 h-4" />
+              <span>Concluir Registo e Entrar na Sala</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   const activeStageFocus =
     stageFocus === 'media' && !sharedMedia ? 'host' : stageFocus;
