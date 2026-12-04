@@ -31,7 +31,10 @@ export interface PersistedInteractiveRoomSnapshot {
   roomTitle: string;
   accentTheme: 'heartlink' | 'mozfacil';
   hostName?: string;
+  hostProvince?: string;
   hostAvatarUrl?: string;
+  sharedByName?: string;
+  sharedByCode?: string;
   createdBy?: string;
   allowScreenCapture: boolean;
   status: 'waiting' | 'active' | 'ended';
@@ -209,6 +212,23 @@ export async function createOrPersistInteractiveRoomInDb(
               }
             : null;
 
+      const resolvedHostName = (
+        config.sharedByName ||
+        config.hostName ||
+        creatorName ||
+        'Anfitrião'
+      )
+        .trim()
+        .slice(0, 120);
+      const resolvedHostProvince = (config.hostProvince || '').trim().slice(0, 80);
+      const resolvedSharedCode = (config.sharedByReferralCode || '')
+        .trim()
+        .toUpperCase()
+        .slice(0, 40);
+      const resolvedCreatedBy = config.isInviteEntry
+        ? ''
+        : auth.currentUser?.uid || sanitizeDocId(creatorName || 'host', 'host');
+
       await setDoc(docRef, {
         id: safeRoomId,
         roomId: safeRoomId,
@@ -218,11 +238,14 @@ export async function createOrPersistInteractiveRoomInDb(
         moduleKey: (config.moduleKey || 'explore').slice(0, 80),
         moduleLabel: (config.moduleLabel || 'MozFácil').slice(0, 120),
         accentTheme: config.accentTheme === 'heartlink' ? 'heartlink' : 'mozfacil',
-        hostName: (config.hostName || creatorName || 'Anfitrião').slice(0, 120),
+        hostName: resolvedHostName,
+        ...(resolvedHostProvince ? { hostProvince: resolvedHostProvince } : {}),
         hostAvatarUrl: (config.hostAvatarUrl || '').slice(0, 1000),
+        sharedByName: resolvedHostName,
+        ...(resolvedSharedCode ? { sharedByCode: resolvedSharedCode } : {}),
         allowScreenCapture: Boolean(config.allowScreenCapture),
         status: 'active',
-        createdBy: auth.currentUser?.uid || sanitizeDocId(creatorName || 'host', 'host'),
+        createdBy: resolvedCreatedBy,
         startedAt: serverTimestamp(),
         endedAt: null,
         startedAtMs: nowMs,
@@ -270,12 +293,19 @@ export async function createOrPersistInteractiveRoomInDb(
         moduleLabel: String(raw.moduleLabel || config.moduleLabel || 'MozFácil'),
         roomTitle: String(raw.roomTitle || safeTitle),
         accentTheme: raw.accentTheme === 'heartlink' ? 'heartlink' : 'mozfacil',
-        hostName: typeof raw.hostName === 'string' ? raw.hostName : config.hostName,
+        hostName: typeof raw.hostName === 'string' ? raw.hostName : resolvedHostName,
+        hostProvince:
+          typeof raw.hostProvince === 'string' ? raw.hostProvince : config.hostProvince,
         hostAvatarUrl:
           typeof raw.hostAvatarUrl === 'string'
             ? raw.hostAvatarUrl
             : config.hostAvatarUrl,
-        createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : undefined,
+        sharedByName:
+          typeof raw.sharedByName === 'string' ? raw.sharedByName : resolvedHostName,
+        sharedByCode:
+          typeof raw.sharedByCode === 'string' ? raw.sharedByCode : resolvedSharedCode || undefined,
+        createdBy:
+          typeof raw.createdBy === 'string' && raw.createdBy ? raw.createdBy : undefined,
         allowScreenCapture: Boolean(raw.allowScreenCapture),
         status: 'active',
         startedAtMs:
@@ -287,23 +317,78 @@ export async function createOrPersistInteractiveRoomInDb(
     }
 
     const raw = existing.data();
-    await updateDoc(docRef, {
-      roomTitle: safeTitle,
-      title: safeTitle,
-      status: 'active',
+    const existingCreatedBy =
+      typeof raw.createdBy === 'string' && raw.createdBy.trim()
+        ? raw.createdBy.trim()
+        : '';
+    const currentUid = auth.currentUser?.uid || '';
+    const isAuthorizedEditor = Boolean(
+      config.isHostSession || (currentUid && existingCreatedBy === currentUid)
+    );
+    const persistedTitle =
+      typeof raw.roomTitle === 'string' && raw.roomTitle.trim()
+        ? raw.roomTitle.trim()
+        : typeof raw.title === 'string' && raw.title.trim()
+          ? raw.title.trim()
+          : safeTitle;
+    const nextRoomTitle = isAuthorizedEditor ? safeTitle : persistedTitle;
+    const nextStatus = raw.status === 'ended' ? 'ended' : 'active';
+
+    const updatePayload: Record<string, unknown> = {
+      status: nextStatus,
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (isAuthorizedEditor) {
+      updatePayload.roomTitle = nextRoomTitle;
+      updatePayload.title = nextRoomTitle;
+      if (config.sharedByName || config.hostName) {
+        updatePayload.sharedByName = (
+          config.sharedByName ||
+          config.hostName ||
+          raw.sharedByName ||
+          ''
+        )
+          .trim()
+          .slice(0, 120);
+      }
+      if (config.hostProvince) {
+        updatePayload.hostProvince = config.hostProvince.trim().slice(0, 80);
+      }
+      if (config.sharedByReferralCode) {
+        updatePayload.sharedByCode = config.sharedByReferralCode
+          .trim()
+          .toUpperCase()
+          .slice(0, 40);
+      }
+      if (!existingCreatedBy && currentUid && !config.isInviteEntry) {
+        updatePayload.createdBy = currentUid;
+      }
+    }
+
+    await updateDoc(docRef, updatePayload);
 
     return {
       roomId: safeRoomId,
       moduleKey: String(raw.moduleKey || config.moduleKey || 'explore'),
       moduleLabel: String(raw.moduleLabel || config.moduleLabel || 'MozFácil'),
-      roomTitle: String(raw.roomTitle || safeTitle),
+      roomTitle: nextRoomTitle,
       accentTheme: raw.accentTheme === 'heartlink' ? 'heartlink' : 'mozfacil',
       hostName: typeof raw.hostName === 'string' ? raw.hostName : config.hostName,
+      hostProvince:
+        typeof raw.hostProvince === 'string' ? raw.hostProvince : config.hostProvince,
       hostAvatarUrl:
         typeof raw.hostAvatarUrl === 'string' ? raw.hostAvatarUrl : config.hostAvatarUrl,
-      createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : undefined,
+      sharedByName:
+        typeof raw.sharedByName === 'string'
+          ? raw.sharedByName
+          : typeof raw.hostName === 'string'
+            ? raw.hostName
+            : config.sharedByName || config.hostName,
+      sharedByCode:
+        typeof raw.sharedByCode === 'string'
+          ? raw.sharedByCode
+          : config.sharedByReferralCode || undefined,
+      createdBy: existingCreatedBy || undefined,
       allowScreenCapture: Boolean(raw.allowScreenCapture),
       status: (raw.status as 'waiting' | 'active' | 'ended') || 'active',
       startedAtMs:
@@ -325,6 +410,43 @@ export async function createOrPersistInteractiveRoomInDb(
   }
 }
 
+export async function updateInteractiveRoomShareMetaInDb(params: {
+  roomId: string;
+  roomTitle?: string;
+  sharedByName?: string;
+  hostProvince?: string;
+  sharedByCode?: string;
+  isAuthorizedHost?: boolean;
+}): Promise<void> {
+  const safeRoomId = sanitizeInteractiveRoomId(params.roomId);
+  try {
+    const docRef = doc(db, 'meetingRooms', safeRoomId);
+    const snap = await getDoc(docRef);
+    if (!snap.exists()) return;
+    const raw = snap.data() || {};
+    const updatePayload: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    if (params.isAuthorizedHost && params.roomTitle?.trim()) {
+      const cleanTitle = params.roomTitle.trim().slice(0, 120);
+      updatePayload.roomTitle = cleanTitle;
+      updatePayload.title = cleanTitle;
+    }
+    if (params.sharedByName?.trim() && (!raw.sharedByName || params.isAuthorizedHost)) {
+      updatePayload.sharedByName = params.sharedByName.trim().slice(0, 120);
+    }
+    if (params.hostProvince?.trim() && (!raw.hostProvince || params.isAuthorizedHost)) {
+      updatePayload.hostProvince = params.hostProvince.trim().slice(0, 80);
+    }
+    if (params.sharedByCode?.trim() && (!raw.sharedByCode || params.isAuthorizedHost)) {
+      updatePayload.sharedByCode = params.sharedByCode.trim().toUpperCase().slice(0, 40);
+    }
+    await updateDoc(docRef, updatePayload);
+  } catch {
+    // Non-fatal share metadata sync
+  }
+}
+
 export async function fetchInteractiveRoomFromDb(
   roomId: string
 ): Promise<PersistedInteractiveRoomSnapshot | null> {
@@ -341,9 +463,17 @@ export async function fetchInteractiveRoomFromDb(
       roomTitle: String(raw.roomTitle || raw.title || 'Sala Interativa'),
       accentTheme: raw.accentTheme === 'heartlink' ? 'heartlink' : 'mozfacil',
       hostName: typeof raw.hostName === 'string' ? raw.hostName : undefined,
+      hostProvince: typeof raw.hostProvince === 'string' ? raw.hostProvince : undefined,
       hostAvatarUrl:
         typeof raw.hostAvatarUrl === 'string' ? raw.hostAvatarUrl : undefined,
-      createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : undefined,
+      sharedByName:
+        typeof raw.sharedByName === 'string'
+          ? raw.sharedByName
+          : typeof raw.hostName === 'string'
+            ? raw.hostName
+            : undefined,
+      sharedByCode: typeof raw.sharedByCode === 'string' ? raw.sharedByCode : undefined,
+      createdBy: typeof raw.createdBy === 'string' && raw.createdBy ? raw.createdBy : undefined,
       allowScreenCapture: Boolean(raw.allowScreenCapture),
       status: (raw.status as 'waiting' | 'active' | 'ended') || 'active',
       startedAtMs:
@@ -385,9 +515,18 @@ export async function listSavedRoomsByModuleInDb(
         roomTitle: String(raw.roomTitle || raw.title || 'Sala'),
         accentTheme: raw.accentTheme === 'heartlink' ? 'heartlink' : 'mozfacil',
         hostName: typeof raw.hostName === 'string' ? raw.hostName : undefined,
+        hostProvince: typeof raw.hostProvince === 'string' ? raw.hostProvince : undefined,
         hostAvatarUrl:
           typeof raw.hostAvatarUrl === 'string' ? raw.hostAvatarUrl : undefined,
-        createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : undefined,
+        sharedByName:
+          typeof raw.sharedByName === 'string'
+            ? raw.sharedByName
+            : typeof raw.hostName === 'string'
+              ? raw.hostName
+              : undefined,
+        sharedByCode: typeof raw.sharedByCode === 'string' ? raw.sharedByCode : undefined,
+        createdBy:
+          typeof raw.createdBy === 'string' && raw.createdBy ? raw.createdBy : undefined,
         allowScreenCapture: Boolean(raw.allowScreenCapture),
         status: (raw.status as 'waiting' | 'active' | 'ended') || 'active',
         startedAtMs:
@@ -423,9 +562,18 @@ export function subscribeInteractiveRoomDocument(
         roomTitle: String(raw.roomTitle || raw.title || 'Sala Interativa'),
         accentTheme: raw.accentTheme === 'heartlink' ? 'heartlink' : 'mozfacil',
         hostName: typeof raw.hostName === 'string' ? raw.hostName : undefined,
+        hostProvince: typeof raw.hostProvince === 'string' ? raw.hostProvince : undefined,
         hostAvatarUrl:
           typeof raw.hostAvatarUrl === 'string' ? raw.hostAvatarUrl : undefined,
-        createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : undefined,
+        sharedByName:
+          typeof raw.sharedByName === 'string'
+            ? raw.sharedByName
+            : typeof raw.hostName === 'string'
+              ? raw.hostName
+              : undefined,
+        sharedByCode: typeof raw.sharedByCode === 'string' ? raw.sharedByCode : undefined,
+        createdBy:
+          typeof raw.createdBy === 'string' && raw.createdBy ? raw.createdBy : undefined,
         allowScreenCapture: Boolean(raw.allowScreenCapture),
         status: (raw.status as 'waiting' | 'active' | 'ended') || 'active',
         startedAtMs:

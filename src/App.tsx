@@ -167,6 +167,8 @@ import {
   type InteractiveRoomConfig,
   type InteractiveRoomMediaItem,
   parseInteractiveRoomInviteFromUrl,
+  clearInteractiveRoomUrlParams,
+  syncInteractiveRoomUrlParams,
 } from './types/interactiveRoom';
 import { fetchInteractiveRoomFromDb } from './services/interactiveRoomService';
 
@@ -244,6 +246,28 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
     return { view: 'home', moduleId: null, profileId: null, editingProfileId: null };
   }
   const searchParams = new URLSearchParams(window.location.search);
+  const roomInvite = parseInteractiveRoomInviteFromUrl(window.location.search);
+  if (roomInvite) {
+    const mod = roomInvite.moduleKey;
+    const view =
+      mod === 'heartlink' || mod === 's2s_relationships'
+        ? 'heartlink'
+        : mod === 'onde_dormir' || mod === 'real_estate_accommodation'
+          ? 'onde_dormir'
+          : mod === 'rent_a_car' || mod === 'transport_vehicles'
+            ? 'rent_a_car'
+            : mod === 'txopela_moto_taxi' || mod === 'tourism_travel'
+              ? 'txopela_moto_taxi'
+              : mod === 'imoveis' || mod === 'imoveis_residencias'
+                ? 'imoveis'
+                : 'explore';
+    return {
+      view,
+      moduleId: (mod || 'professionals_services') as MozfacilModuleId,
+      profileId: null,
+      editingProfileId: null,
+    };
+  }
   if (searchParams.get('meetingRoom') || searchParams.get('sala')) {
     return {
       view: 'meeting',
@@ -916,18 +940,26 @@ export default function App() {
       const resolvedModuleKey = dbRoom?.moduleKey || mod;
       const resolvedTitle = dbRoom?.roomTitle || roomInvite.roomTitle;
       const preset = buildRoomPresetForModuleKey(resolvedModuleKey, resolvedTitle);
-      setActiveInteractiveRoomConfig({
-        ...preset,
-        roomId: roomInvite.roomId,
-        moduleKey: resolvedModuleKey,
-        moduleLabel: dbRoom?.moduleLabel || preset.moduleLabel,
-        roomTitle: resolvedTitle || preset.roomTitle,
-        accentTheme: dbRoom?.accentTheme || preset.accentTheme,
-        hostName: dbRoom?.hostName || preset.hostName,
-        hostAvatarUrl: dbRoom?.hostAvatarUrl || preset.hostAvatarUrl,
-        initialSharedMedia: dbRoom?.activeMedia || preset.initialSharedMedia,
+      
+      // Only set room config if not already matching to prevent refresh loop
+      setActiveInteractiveRoomConfig((prev) => {
+        if (prev && prev.roomId === roomInvite.roomId) return prev;
+        return {
+          ...preset,
+          roomId: roomInvite.roomId,
+          moduleKey: resolvedModuleKey,
+          moduleLabel: dbRoom?.moduleLabel || preset.moduleLabel,
+          roomTitle: resolvedTitle || preset.roomTitle,
+          accentTheme: dbRoom?.accentTheme || preset.accentTheme,
+          hostName: roomInvite.hostName || dbRoom?.hostName || preset.hostName,
+          hostProvince: roomInvite.hostProvince || dbRoom?.hostProvince,
+          sharedByName: dbRoom?.sharedByName || roomInvite.hostName,
+          sharedByReferralCode: roomInvite.referralCode || dbRoom?.sharedByCode,
+          hostAvatarUrl: dbRoom?.hostAvatarUrl || preset.hostAvatarUrl,
+          initialSharedMedia: dbRoom?.activeMedia || preset.initialSharedMedia,
+          isHostSession: false,
+        };
       });
-      return;
     }
 
     const txopelaRecProviderId = parseDriverRecommendationParam(window.location.search);
@@ -2844,6 +2876,8 @@ export default function App() {
             <div className="pt-1">
               <HeartLinkModule
                 currentUserName={mozUser?.displayName || firebaseUser?.displayName || undefined}
+                currentUserProvince={mozUser?.province || undefined}
+                ownReferralCode={ownReferralLink?.code || undefined}
                 onBackToExplore={() => navigateTo('explore', { moduleId: 's2s_relationships' })}
               />
             </div>
@@ -4428,6 +4462,8 @@ export default function App() {
             currentUserName={
               mozUser?.displayName || firebaseUser?.displayName || undefined
             }
+            currentUserProvince={mozUser?.province || undefined}
+            ownReferralCode={ownReferralLink?.code || undefined}
             onEnterRoom={(roomCfg) => setActiveInteractiveRoomConfig(roomCfg)}
           />
         )}
@@ -4442,10 +4478,14 @@ export default function App() {
             }
             currentUserPhone={mozUser?.phone || undefined}
             currentUserProvince={mozUser?.province || undefined}
+            ownReferralCode={ownReferralLink?.code || undefined}
             isRegisteredUtente={Boolean(mozUser && mozUser.termsAccepted)}
             isPlatformAdmin={isAdmin}
             userCreditsBalance={mozUser?.creditsBalance ?? 0}
-            onClose={() => setActiveInteractiveRoomConfig(null)}
+            onClose={() => {
+              clearInteractiveRoomUrlParams();
+              setActiveInteractiveRoomConfig(null);
+            }}
             onUpdateRoomConfig={(nextCfg) => setActiveInteractiveRoomConfig(nextCfg)}
           />
         )}

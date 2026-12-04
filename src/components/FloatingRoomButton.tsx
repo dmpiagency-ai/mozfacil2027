@@ -25,6 +25,8 @@ export interface FloatingRoomButtonProps {
   roomPreset: Omit<InteractiveRoomConfig, 'roomId'>;
   position?: 'left' | 'right' | 'top-right';
   currentUserName?: string;
+  currentUserProvince?: string;
+  ownReferralCode?: string;
   onEnterRoom: (config: InteractiveRoomConfig) => void;
 }
 
@@ -32,6 +34,8 @@ export const FloatingRoomButton: React.FC<FloatingRoomButtonProps> = ({
   roomPreset,
   position = 'right',
   currentUserName,
+  currentUserProvince,
+  ownReferralCode,
   onEnterRoom,
 }) => {
   const [modalOpen, setModalOpen] = useState(false);
@@ -62,16 +66,19 @@ export const FloatingRoomButton: React.FC<FloatingRoomButtonProps> = ({
         roomId,
         moduleKey: roomPreset.moduleKey,
         roomTitle: effectiveTitle,
+        hostName: currentUserName,
+        hostProvince: currentUserProvince,
+        referralCode: ownReferralCode,
       }),
-    [roomId, roomPreset.moduleKey, effectiveTitle]
+    [roomId, roomPreset.moduleKey, effectiveTitle, currentUserName, currentUserProvince, ownReferralCode]
   );
 
   const whatsappShareUrl = useMemo(
     () =>
       `https://wa.me/?text=${encodeURIComponent(
-        `${effectiveTitle}\n${inviteUrl}`
+        `${effectiveTitle} (Organizado por ${currentUserName || 'MozFácil'})\n${inviteUrl}`
       )}`,
-    [effectiveTitle, inviteUrl]
+    [effectiveTitle, currentUserName, inviteUrl]
   );
 
   const ensurePersistedInDb = async (
@@ -86,6 +93,10 @@ export const FloatingRoomButton: React.FC<FloatingRoomButtonProps> = ({
           ...roomPreset,
           roomId: targetRoomId,
           roomTitle: targetTitle,
+          hostName: currentUserName || roomPreset.hostName,
+          hostProvince: currentUserProvince || roomPreset.hostProvince,
+          sharedByName: currentUserName,
+          sharedByCode: ownReferralCode,
         },
         currentUserName
       );

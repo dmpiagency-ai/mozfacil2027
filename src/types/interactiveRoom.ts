@@ -55,7 +55,13 @@ export interface InteractiveRoomConfig {
   roomTitle: string;
   accentTheme?: RoomTheme;
   hostName?: string;
+  hostProvince?: string;
   hostAvatarUrl?: string;
+  sharedByName?: string;
+  sharedByReferralCode?: string;
+  sharedByCode?: string;
+  isInviteEntry?: boolean;
+  createdBy?: string;
   allowScreenCapture?: boolean;
   isHostSession?: boolean;
   initialItems?: InteractiveRoomMediaItem[];
@@ -94,10 +100,23 @@ export function generateInteractiveRoomId(prefix = 'sala'): string {
   return sanitizeInteractiveRoomId(`${safePrefix}_${Date.now()}_${rand}`);
 }
 
+export interface ParsedInteractiveRoomInvite {
+  roomId: string;
+  moduleKey: string;
+  roomTitle: string;
+  isInvite: boolean;
+  hostName: string;
+  hostProvince: string;
+  referralCode: string;
+}
+
 export function buildInteractiveRoomInviteUrl(params: {
   roomId: string;
   moduleKey?: string;
   roomTitle?: string;
+  hostName?: string;
+  hostProvince?: string;
+  referralCode?: string;
 }): string {
   const safeRoomId = sanitizeInteractiveRoomId(params.roomId);
   const host =
@@ -110,20 +129,28 @@ export function buildInteractiveRoomInviteUrl(params: {
       : host;
   const url = new URL(origin);
   url.searchParams.set('salaLink', safeRoomId);
+  url.searchParams.set('invite', '1');
   if (params.moduleKey) {
     url.searchParams.set('mod', params.moduleKey);
   }
   if (params.roomTitle) {
-    url.searchParams.set('titulo', params.roomTitle.slice(0, 80));
+    url.searchParams.set('titulo', params.roomTitle.trim().slice(0, 80));
+  }
+  if (params.hostName && params.hostName.trim()) {
+    url.searchParams.set('host', params.hostName.trim().slice(0, 80));
+  }
+  if (params.hostProvince && params.hostProvince.trim()) {
+    url.searchParams.set('province', params.hostProvince.trim().slice(0, 60));
+  }
+  if (params.referralCode && params.referralCode.trim()) {
+    url.searchParams.set('convite', params.referralCode.trim().toUpperCase().slice(0, 40));
   }
   return url.toString();
 }
 
-export function parseInteractiveRoomInviteFromUrl(search: string): {
-  roomId: string;
-  moduleKey: string;
-  roomTitle: string;
-} | null {
+export function parseInteractiveRoomInviteFromUrl(
+  search: string
+): ParsedInteractiveRoomInvite | null {
   if (!search) return null;
   const params = new URLSearchParams(search);
   const rawRoomId = params.get('salaLink');
@@ -132,5 +159,85 @@ export function parseInteractiveRoomInviteFromUrl(search: string): {
     roomId: sanitizeInteractiveRoomId(rawRoomId),
     moduleKey: (params.get('mod') || 'explore').trim(),
     roomTitle: (params.get('titulo') || 'Sala Interativa').trim(),
+    isInvite:
+      params.get('invite') === '1' ||
+      params.get('quickJoin') === '1' ||
+      Boolean((params.get('host') || '').trim()),
+    hostName: (params.get('host') || '').trim(),
+    hostProvince: (params.get('province') || '').trim(),
+    referralCode: (params.get('convite') || '').trim().toUpperCase(),
   };
+}
+
+export function syncInteractiveRoomUrlParams(params: {
+  roomId: string;
+  moduleKey?: string;
+  roomTitle?: string;
+  hostName?: string;
+  hostProvince?: string;
+  referralCode?: string;
+  isInvite?: boolean;
+}): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const safeRoomId = sanitizeInteractiveRoomId(params.roomId);
+    const nextParams = new URLSearchParams(window.location.search);
+    nextParams.set('salaLink', safeRoomId);
+    if (params.isInvite) {
+      nextParams.set('invite', '1');
+    }
+    if (params.moduleKey) {
+      nextParams.set('mod', params.moduleKey);
+    }
+    if (params.roomTitle && params.roomTitle.trim()) {
+      nextParams.set('titulo', params.roomTitle.trim().slice(0, 80));
+    }
+    if (params.hostName && params.hostName.trim()) {
+      nextParams.set('host', params.hostName.trim().slice(0, 80));
+    }
+    if (params.hostProvince && params.hostProvince.trim()) {
+      nextParams.set('province', params.hostProvince.trim().slice(0, 60));
+    }
+    if (params.referralCode && params.referralCode.trim() && !nextParams.get('convite')) {
+      nextParams.set('convite', params.referralCode.trim().toUpperCase().slice(0, 40));
+    }
+    const nextSearch = `?${nextParams.toString()}`;
+    if (window.location.search !== nextSearch) {
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${window.location.pathname}${nextSearch}`
+      );
+    }
+  } catch {
+    // Ignore replaceState restrictions in sandboxed environments
+  }
+}
+
+export function clearInteractiveRoomUrlParams(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const nextParams = new URLSearchParams(window.location.search);
+    const hadRoomParams =
+      nextParams.has('salaLink') ||
+      nextParams.has('mod') ||
+      nextParams.has('titulo') ||
+      nextParams.has('invite') ||
+      nextParams.has('host') ||
+      nextParams.has('province');
+    if (!hadRoomParams) return;
+    nextParams.delete('salaLink');
+    nextParams.delete('mod');
+    nextParams.delete('titulo');
+    nextParams.delete('invite');
+    nextParams.delete('host');
+    nextParams.delete('province');
+    const serialized = nextParams.toString();
+    const targetUrl = serialized
+      ? `${window.location.pathname}?${serialized}`
+      : window.location.pathname;
+    window.history.replaceState(window.history.state, '', targetUrl);
+  } catch {
+    // Ignore replaceState restrictions
+  }
 }

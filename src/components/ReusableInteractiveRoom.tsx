@@ -60,6 +60,7 @@ import {
   subscribeInteractiveRoomSignals,
   syncInteractiveVideoPlaybackInDb,
   upsertInteractiveRoomParticipantInDb,
+  updateInteractiveRoomShareMetaInDb,
   type InteractiveRoomWebRtcSignal,
 } from '../services/interactiveRoomService';
 import {
@@ -73,6 +74,8 @@ import {
   buildInteractiveRoomInviteUrl,
   generateInteractiveRoomId,
   sanitizeInteractiveRoomId,
+  syncInteractiveRoomUrlParams,
+  clearInteractiveRoomUrlParams,
 } from '../types/interactiveRoom';
 import { buildRtcConfiguration } from '../services/meetingService';
 import { validateMozambiquePhone } from '../firebase';
@@ -135,6 +138,7 @@ export interface ReusableInteractiveRoomProps {
   currentUserName?: string;
   currentUserPhone?: string;
   currentUserProvince?: string;
+  ownReferralCode?: string;
   isRegisteredUtente?: boolean;
   isPlatformAdmin?: boolean;
   userCreditsBalance?: number;
@@ -152,6 +156,7 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
   currentUserName,
   currentUserPhone,
   currentUserProvince,
+  ownReferralCode,
   isRegisteredUtente = false,
   isPlatformAdmin = false,
   userCreditsBalance = 0,
@@ -165,29 +170,71 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
   const safeRoomId = sanitizeInteractiveRoomId(config.roomId);
   const isHeartLinkTheme = config.accentTheme === 'heartlink';
 
+  const sessionKey = `mozfacil_interactive_room_session_v1_${safeRoomId}`;
+  const initialSession = useMemo(() => {
+    if (typeof window === 'undefined') return { registered: false, otp: false, paid: false };
+    try {
+      const raw = sessionStorage.getItem(sessionKey);
+      if (raw) return JSON.parse(raw) as { registered: boolean; otp: boolean; paid: boolean };
+    } catch {
+      // ignore
+    }
+    return { registered: false, otp: false, paid: false };
+  }, [sessionKey]);
+
   const [peerId] = useState(
     () => `peer_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
   );
   const [guestName, setGuestName] = useState(
     () => currentUserName?.trim() || 'Convidado'
   );
-  const [guestRegistered, setGuestRegistered] = useState(false);
+  const [guestRegistered, setGuestRegistered] = useState(() => initialSession.registered);
   const [regFirstName, setRegFirstName] = useState('');
   const [regLastName, setRegLastName] = useState('');
   const [regPhone, setRegPhone] = useState('');
   const [regProvince, setRegProvince] = useState('Maputo Cidade');
   const [regOtpInput, setRegOtpInput] = useState('');
   const [generatedOtp, setGeneratedOtp] = useState<string | null>(null);
-  const [otpValidated, setOtpValidated] = useState(false);
+  const [otpValidated, setOtpValidated] = useState(() => initialSession.otp);
   const [regFeedback, setRegFeedback] = useState<string | null>(null);
 
   const [hasPaidCredits, setHasPaidCredits] = useState(
-    () => (userCreditsBalance ?? 0) > 0
+    () => initialSession.paid || (userCreditsBalance ?? 0) > 0
   );
   const [selectedCreditPackage, setSelectedCreditPackage] = useState<'pack_1' | 'pack_5' | 'pack_30' | 'pack_100'>('pack_5');
   const [paymentMethod, setPaymentMethod] = useState<'mpesa' | 'emola'>('mpesa');
   const [paymentProcessing, setPaymentProcessing] = useState(false);
   const [paymentFeedback, setPaymentFeedback] = useState<string | null>(null);
+
+  // Sync session state to sessionStorage
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      sessionStorage.setItem(
+        sessionKey,
+        JSON.stringify({
+          registered: guestRegistered,
+          otp: otpValidated,
+          paid: hasPaidCredits,
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }, [sessionKey, guestRegistered, otpValidated, hasPaidCredits]);
+
+  // Sync URL params while open
+  useEffect(() => {
+    if (!isOpen) return;
+    syncInteractiveRoomUrlParams({
+      roomId: safeRoomId,
+      moduleKey: config.moduleKey,
+      roomTitle: config.roomTitle,
+      hostName: config.hostName || currentUserName,
+      hostProvince: config.hostProvince || currentUserProvince,
+      referralCode: config.sharedByReferralCode || ownReferralCode,
+    });
+  }, [isOpen, safeRoomId, config, currentUserName, currentUserProvince, ownReferralCode]);
 
   useEffect(() => {
     if (isRegisteredUtente && currentUserName?.trim()) {

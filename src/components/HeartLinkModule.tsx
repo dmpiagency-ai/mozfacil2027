@@ -232,6 +232,8 @@ type ChatContext =
 interface HeartLinkModuleProps {
   onBackToExplore?: () => void;
   currentUserName?: string;
+  currentUserProvince?: string;
+  ownReferralCode?: string;
 }
 
 const INITIAL_PROFILES: HeartLinkProfile[] = [
@@ -471,6 +473,8 @@ const MOZAMBIQUE_PROVINCES = [
 export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   onBackToExplore,
   currentUserName,
+  currentUserProvince,
+  ownReferralCode,
 }) => {
   const [profiles, setProfiles] = useState<HeartLinkProfile[]>(INITIAL_PROFILES);
   const [searchQuery, setSearchQuery] = useState('');
@@ -5460,6 +5464,9 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         roomId: datingRoomInviteId,
                         moduleKey: 'heartlink',
                         roomTitle: roomTitleText,
+                        hostName: currentUserName || activeDatingRoomPartner.name,
+                        hostProvince: currentUserProvince,
+                        referralCode: ownReferralCode,
                       });
                       return (
                         <>
