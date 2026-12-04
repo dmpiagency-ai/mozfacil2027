@@ -421,12 +421,12 @@ export const TxopelaProfileModal: React.FC<TxopelaProfileModalProps> = ({
         </div>
 
         <div className="px-4 pb-6 pt-3 flex justify-center bg-gradient-to-t from-black/80 to-transparent z-10">
-          <div className="w-full max-w-md px-5 py-2.5 rounded-xl bg-[#0A2F5A] border-2 border-[#FF6B00] shadow-xl flex items-center justify-center gap-2">
-            <span className="text-white font-black text-base sm:text-lg tracking-tight truncate">
+          <div className="flex items-center justify-center gap-2">
+            <span className="text-white font-black text-lg sm:text-xl tracking-tight truncate">
               {provider.fullName}
             </span>
             {provider.verified && (
-              <BareOrangeCheckmark className="w-4 h-4 sm:w-5 sm:h-5" />
+              <BareOrangeCheckmark className="w-5 h-5 sm:w-6 sm:h-6" />
             )}
           </div>
         </div>
@@ -531,14 +531,15 @@ export const TxopelaProfileModal: React.FC<TxopelaProfileModalProps> = ({
               className="w-full h-full object-cover object-top group-hover:scale-[1.02] transition-transform duration-300"
             />
 
-            {/* Faixa Premium Inferior: fundo azul-escuro #0A2F5A e contorno laranja #FF6B00 */}
-            <div className="absolute inset-x-3 bottom-3 px-4 py-2 rounded-xl bg-[#0A2F5A]/95 border-2 border-[#FF6B00] shadow-lg flex items-center justify-center gap-2">
-              <span className="text-white font-black text-base sm:text-lg tracking-tight truncate">
-                {provider.fullName}
-              </span>
-              {provider.verified && <BareOrangeCheckmark className="w-4 h-4" />}
-            </div>
           </button>
+
+          {/* Nome e Sinal de Confirmado (Sem barra) */}
+          <div className="mt-2.5 px-1 flex items-center justify-center gap-2">
+            <h2 className="text-base sm:text-lg font-black text-[#0A2F5A] tracking-tight truncate">
+              {provider.fullName}
+            </h2>
+            {provider.verified && <BareOrangeCheckmark className="w-4 h-4 sm:w-5 sm:h-5" />}
+          </div>
 
           {/* Resumo Rápido de Métricas: Estrelas + R estilizado + Corridas */}
           <div className="mt-3 grid grid-cols-3 gap-2 py-2 px-2.5 rounded-2xl bg-slate-50 border border-slate-200/80 text-center">

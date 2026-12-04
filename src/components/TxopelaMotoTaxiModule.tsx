@@ -1787,15 +1787,17 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
                     className="w-full h-full object-cover object-top group-hover:scale-[1.02] transition-transform duration-300"
                   />
 
-                  <div className="absolute inset-x-2.5 bottom-2.5 px-3.5 py-1.5 rounded-xl bg-[#0A2F5A]/95 border-2 border-[#FF6B00] shadow-md flex items-center justify-center gap-1.5">
-                    <span className="text-white font-black text-sm sm:text-base tracking-tight truncate">
-                      {provider.fullName}
-                    </span>
-                    {provider.verified && (
-                      <BareOrangeCheckmark className="w-4 h-4" />
-                    )}
-                  </div>
                 </button>
+
+                {/* Nome e Sinal de Confirmado (Sem barra) */}
+                <div className="px-1 flex items-center justify-between gap-2">
+                  <span className="font-black text-sm sm:text-base text-[#0A2F5A] tracking-tight truncate">
+                    {provider.fullName}
+                  </span>
+                  {provider.verified && (
+                    <BareOrangeCheckmark className="w-4 h-4" />
+                  )}
+                </div>
 
                 {/* Tipo de serviço + Estrelas | R estilizado recomendações | Corridas */}
                 <div className="space-y-2">
