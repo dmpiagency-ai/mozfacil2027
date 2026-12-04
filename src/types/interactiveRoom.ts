@@ -56,6 +56,8 @@ export interface InteractiveRoomConfig {
   accentTheme?: RoomTheme;
   hostName?: string;
   hostAvatarUrl?: string;
+  allowScreenCapture?: boolean;
+  isHostSession?: boolean;
   initialItems?: InteractiveRoomMediaItem[];
   initialSharedMedia?: InteractiveRoomMediaItem | null;
 }

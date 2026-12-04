@@ -32,6 +32,8 @@ export interface PersistedInteractiveRoomSnapshot {
   accentTheme: 'heartlink' | 'mozfacil';
   hostName?: string;
   hostAvatarUrl?: string;
+  createdBy?: string;
+  allowScreenCapture: boolean;
   status: 'waiting' | 'active' | 'ended';
   startedAtMs: number;
   activeMedia: InteractiveRoomMediaItem | null;
@@ -218,6 +220,7 @@ export async function createOrPersistInteractiveRoomInDb(
         accentTheme: config.accentTheme === 'heartlink' ? 'heartlink' : 'mozfacil',
         hostName: (config.hostName || creatorName || 'Anfitrião').slice(0, 120),
         hostAvatarUrl: (config.hostAvatarUrl || '').slice(0, 1000),
+        allowScreenCapture: Boolean(config.allowScreenCapture),
         status: 'active',
         createdBy: auth.currentUser?.uid || sanitizeDocId(creatorName || 'host', 'host'),
         startedAt: serverTimestamp(),
@@ -272,6 +275,8 @@ export async function createOrPersistInteractiveRoomInDb(
           typeof raw.hostAvatarUrl === 'string'
             ? raw.hostAvatarUrl
             : config.hostAvatarUrl,
+        createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : undefined,
+        allowScreenCapture: Boolean(raw.allowScreenCapture),
         status: 'active',
         startedAtMs:
           extractMillis(raw.startedAt) ??
@@ -298,6 +303,8 @@ export async function createOrPersistInteractiveRoomInDb(
       hostName: typeof raw.hostName === 'string' ? raw.hostName : config.hostName,
       hostAvatarUrl:
         typeof raw.hostAvatarUrl === 'string' ? raw.hostAvatarUrl : config.hostAvatarUrl,
+      createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : undefined,
+      allowScreenCapture: Boolean(raw.allowScreenCapture),
       status: (raw.status as 'waiting' | 'active' | 'ended') || 'active',
       startedAtMs:
         extractMillis(raw.startedAt) ??
@@ -336,6 +343,8 @@ export async function fetchInteractiveRoomFromDb(
       hostName: typeof raw.hostName === 'string' ? raw.hostName : undefined,
       hostAvatarUrl:
         typeof raw.hostAvatarUrl === 'string' ? raw.hostAvatarUrl : undefined,
+      createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : undefined,
+      allowScreenCapture: Boolean(raw.allowScreenCapture),
       status: (raw.status as 'waiting' | 'active' | 'ended') || 'active',
       startedAtMs:
         extractMillis(raw.startedAt) ??
@@ -378,6 +387,8 @@ export async function listSavedRoomsByModuleInDb(
         hostName: typeof raw.hostName === 'string' ? raw.hostName : undefined,
         hostAvatarUrl:
           typeof raw.hostAvatarUrl === 'string' ? raw.hostAvatarUrl : undefined,
+        createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : undefined,
+        allowScreenCapture: Boolean(raw.allowScreenCapture),
         status: (raw.status as 'waiting' | 'active' | 'ended') || 'active',
         startedAtMs:
           extractMillis(raw.updatedAt) ??
@@ -414,6 +425,8 @@ export function subscribeInteractiveRoomDocument(
         hostName: typeof raw.hostName === 'string' ? raw.hostName : undefined,
         hostAvatarUrl:
           typeof raw.hostAvatarUrl === 'string' ? raw.hostAvatarUrl : undefined,
+        createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : undefined,
+        allowScreenCapture: Boolean(raw.allowScreenCapture),
         status: (raw.status as 'waiting' | 'active' | 'ended') || 'active',
         startedAtMs:
           extractMillis(raw.startedAt) ??
@@ -433,6 +446,26 @@ export function subscribeInteractiveRoomDocument(
       }
     }
   );
+}
+
+export async function setInteractiveRoomScreenCapturePermissionInDb(
+  roomId: string,
+  allowScreenCapture: boolean
+): Promise<void> {
+  const safeRoomId = sanitizeInteractiveRoomId(roomId);
+  const path = `meetingRooms/${safeRoomId}`;
+  try {
+    await updateDoc(doc(db, 'meetingRooms', safeRoomId), {
+      allowScreenCapture: Boolean(allowScreenCapture),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    try {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    } catch {
+      throw error;
+    }
+  }
 }
 
 export function subscribeInteractiveRoomMessages(

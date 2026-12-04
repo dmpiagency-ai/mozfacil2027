@@ -14,9 +14,19 @@ import {
 } from '../src/data/mozambiqueLocations.ts';
 import {
   MOZFACIL_MODULES,
+  EXPLORE_CAROUSEL_MODULE_IDS,
+  getExploreCarouselModules,
   getModuleById,
   getModuleByRoutePath,
 } from '../src/data/mozfacilModules.ts';
+import {
+  INITIAL_IMOVEIS_FILTERS,
+  buildPropertyWhatsAppUrl,
+  computeValidPricePerM2,
+  filterAndSortProperties,
+  formatPropertyPriceMzn,
+  type PropertyListing,
+} from '../src/types/imoveis.ts';
 import {
   CONSENT_SECURITY_TESTS,
   DIRTY_DOZEN_TESTS,
@@ -100,6 +110,34 @@ import {
   type VerifiedDriverSafetyProfile,
   type VerifiedPassengerProfile,
 } from '../src/utils/txopelaSafetySystem.ts';
+import {
+  attemptCopyDriverRecommendationLink,
+  buildDriverPlatformReferralShareData,
+  canRecommendDriver,
+  computeDriverRecommendationsTotal,
+  computePlatformReferralStats,
+  isDriverProfileOwner,
+  OWNER_SELF_RECOMMENDATION_BLOCK_MESSAGE,
+  parseDriverRecommendationParam,
+} from '../src/utils/txopelaRecommendations.ts';
+import {
+  RENTAL_CLASS_LIST,
+  RENTAL_PURPOSE_LIST,
+  VEHICLE_BODY_TYPE_LIST,
+  type RentACarBooking,
+} from '../src/types/rentACar.ts';
+import { INITIAL_RENTACAR_VEHICLES } from '../src/data/rentACarInitialVehicles.ts';
+import {
+  DEFAULT_RENTACAR_FILTERS,
+  buildRentACarCallUrl,
+  buildRentACarWhatsAppUrl,
+  canTransitionBookingStatus,
+  computeOwnerKpis,
+  extractValidPhotosFromSlots,
+  filterAndSortRentACarVehicles,
+  formatPriceMzn,
+  hasBookingDateConflict,
+} from '../src/utils/rentACarValidation.ts';
 
 async function runAuditAndLogicTests() {
   console.log('=== 1. TESTE DE NORMALIZAÇÃO E ANTI-DUPLICAÇÃO DE CATEGORIAS DINÂMICAS ===');
@@ -4848,6 +4886,603 @@ async function runAuditAndLogicTests() {
     '✓ Todos os 15 cenários obrigatórios do Sistema de Segurança Bilateral MOZFÁCIL Txopela & Moto Táxi validados com sucesso!'
   );
 
+  console.log(
+    '\n=== 11. TESTES DA PERMISSÃO DE CAPTURA NA SALA E MÓDULO MOZFÁCIL IMÓVEIS ==='
+  );
+
+  // 11A: Room screen capture permission control
+  const reusableRoomContent = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/ReusableInteractiveRoom.tsx'),
+    'utf-8'
+  );
+  const interactiveServiceContent = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/services/interactiveRoomService.ts'),
+    'utf-8'
+  );
+  assert(
+    reusableRoomContent.includes('const canCaptureScreen = isRoomAdmin || allowScreenCapture;') &&
+      reusableRoomContent.includes('setInteractiveRoomScreenCapturePermissionInDb') &&
+      reusableRoomContent.includes('Não autorizado: o administrador da sala não autorizou') &&
+      interactiveServiceContent.includes('allowScreenCapture: Boolean(allowScreenCapture)'),
+    'Sala interativa deve controlar captura/screenshot pelo administrador da sala e bloquear participantes sem permissão'
+  );
+
+  // 11B: Imóveis codebase hygiene (no localStorage/sessionStorage/setTimeout/fake phone)
+  const imoveisFiles = [
+    'src/types/imoveis.ts',
+    'src/services/imoveisService.ts',
+    'src/components/imoveis/ImoveisModule.tsx',
+    'src/components/imoveis/PropertyFullScreenViewer.tsx',
+    'src/components/imoveis/PropertyMapExplorer.tsx',
+    'src/components/imoveis/PropertyRegistrationWizard.tsx',
+  ];
+  for (const rel of imoveisFiles) {
+    const fileContent = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf-8');
+    for (const check of bannedMockPatterns) {
+      assert(
+        !check.pattern.test(fileContent),
+        `Padrão proibido detetado em ${rel}: ${check.reason}`
+      );
+    }
+  }
+
+  // 11C: Strict separation between Rent House, Buy House, Buy Land + status exclusion + pricePerM2 validation
+  const nowMs = Date.now();
+  const sampleListings: PropertyListing[] = [
+    {
+      id: 'prop_rent_1',
+      referenceCode: 'MZ-AL-0001',
+      ownerId: 'u1',
+      ownerName: 'Ana',
+      ownerRole: 'proprietario',
+      purpose: 'rent_house',
+      title: 'Casa T2 para alugar',
+      description: 'Casa acolhedora',
+      province: 'Maputo Cidade',
+      district: 'KaMpfumo',
+      municipality: 'Maputo',
+      neighborhood: 'Polana',
+      locality: 'Maputo',
+      hideExactAddress: false,
+      priceMzn: 30000,
+      consultPrice: false,
+      negotiable: false,
+      bedrooms: 2,
+      builtAreaM2: 100,
+      photos: [],
+      mainPhotoIndex: 0,
+      contactWhatsapp: '+258 84 123 4567',
+      allowInquiryForm: true,
+      planTier: 'gratuito',
+      isFeatured: false,
+      verificationStatus: 'verificado',
+      status: 'available',
+      viewsCount: 0,
+      inquiriesCount: 0,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    },
+    {
+      id: 'prop_rent_rented',
+      referenceCode: 'MZ-AL-0002',
+      ownerId: 'u1',
+      ownerName: 'Ana',
+      ownerRole: 'proprietario',
+      purpose: 'rent_house',
+      title: 'Casa já alugada',
+      description: 'Indisponível',
+      province: 'Maputo Cidade',
+      district: 'KaMpfumo',
+      municipality: 'Maputo',
+      neighborhood: 'Polana',
+      locality: 'Maputo',
+      hideExactAddress: false,
+      priceMzn: 25000,
+      consultPrice: false,
+      negotiable: false,
+      bedrooms: 2,
+      builtAreaM2: 90,
+      photos: [],
+      mainPhotoIndex: 0,
+      allowInquiryForm: true,
+      planTier: 'gratuito',
+      isFeatured: false,
+      verificationStatus: 'verificado',
+      status: 'rented',
+      viewsCount: 0,
+      inquiriesCount: 0,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    },
+    {
+      id: 'prop_buy_house_1',
+      referenceCode: 'MZ-VC-0001',
+      ownerId: 'u2',
+      ownerName: 'Carlos',
+      ownerRole: 'agente',
+      purpose: 'buy_house',
+      title: 'Vivenda T4 à venda',
+      description: 'Vivenda ampla',
+      province: 'Maputo Cidade',
+      district: 'KaMavota',
+      municipality: 'Maputo',
+      neighborhood: 'Costa do Sol',
+      locality: 'Maputo',
+      hideExactAddress: true,
+      priceMzn: null,
+      consultPrice: true,
+      negotiable: true,
+      bedrooms: 4,
+      builtAreaM2: 320,
+      photos: [],
+      mainPhotoIndex: 0,
+      allowInquiryForm: true,
+      planTier: 'premium',
+      isFeatured: true,
+      verificationStatus: 'em_analise',
+      status: 'available',
+      viewsCount: 0,
+      inquiriesCount: 0,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    },
+    {
+      id: 'prop_buy_land_1',
+      referenceCode: 'MZ-VT-0001',
+      ownerId: 'u3',
+      ownerName: 'Pedro',
+      ownerRole: 'proprietario',
+      purpose: 'buy_land',
+      title: 'Terreno 20x40 em Marracuene',
+      description: 'Terreno plano',
+      province: 'Maputo Província',
+      district: 'Marracuene',
+      municipality: 'Marracuene',
+      neighborhood: 'Kumbeza',
+      locality: 'Marracuene',
+      hideExactAddress: false,
+      priceMzn: 400000,
+      consultPrice: false,
+      negotiable: true,
+      landAreaM2: 800,
+      landDimensionsText: '20m x 40m',
+      photos: [],
+      mainPhotoIndex: 0,
+      allowInquiryForm: true,
+      planTier: 'basico',
+      isFeatured: false,
+      verificationStatus: 'verificado',
+      status: 'available',
+      viewsCount: 0,
+      inquiriesCount: 0,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    },
+  ];
+
+  const rentResults = filterAndSortProperties(
+    sampleListings,
+    'rent_house',
+    INITIAL_IMOVEIS_FILTERS,
+    null
+  );
+  assert.strictEqual(rentResults.length, 1, 'Deve retornar apenas casas disponíveis para aluguer (excluindo alugadas)');
+  assert.strictEqual(rentResults[0].id, 'prop_rent_1');
+
+  const buyHouseResults = filterAndSortProperties(
+    sampleListings,
+    'buy_house',
+    INITIAL_IMOVEIS_FILTERS,
+    null
+  );
+  assert.strictEqual(buyHouseResults.length, 1);
+  assert.strictEqual(buyHouseResults[0].id, 'prop_buy_house_1');
+
+  const buyLandResults = filterAndSortProperties(
+    sampleListings,
+    'buy_land',
+    INITIAL_IMOVEIS_FILTERS,
+    null
+  );
+  assert.strictEqual(buyLandResults.length, 1);
+  assert.strictEqual(buyLandResults[0].id, 'prop_buy_land_1');
+
+  assert.strictEqual(
+    computeValidPricePerM2(400000, 800, false),
+    500,
+    'Deve calcular preço por m² apenas com preço e área válidos'
+  );
+  assert.strictEqual(
+    computeValidPricePerM2(null, 320, true),
+    null,
+    'Não deve calcular preço por m² para imóveis com CONSULTAR PREÇO'
+  );
+  assert.strictEqual(
+    computeValidPricePerM2(400000, 0, false),
+    null,
+    'Não deve calcular preço por m² quando a área for zero ou inválida'
+  );
+  assert.strictEqual(
+    formatPropertyPriceMzn(sampleListings[2]),
+    'CONSULTAR PREÇO'
+  );
+  assert(
+    buildPropertyWhatsAppUrl(sampleListings[0])?.includes('MZ-AL-0001'),
+    'Link WhatsApp deve incluir o código de referência do imóvel'
+  );
+  assert.strictEqual(
+    buildPropertyWhatsAppUrl(sampleListings[2]),
+    null,
+    'Não deve fabricar link WhatsApp quando não existe número registado'
+  );
+  assert(
+    EXPLORE_CAROUSEL_MODULE_IDS.includes('imoveis_residencias') &&
+      getExploreCarouselModules().some((m) => m.id === 'imoveis_residencias' && m.number === 8) &&
+      getModuleById('imoveis_residencias')?.routePath === '/residencias-terrenos',
+    'Slide 8 (Residências e Terrenos) deve estar integrado no carrossel Explore sem quebrar os 12 módulos base'
+  );
+
+  console.log('\n=== 23. REMODELAÇÃO MOTO TÁXI & TXOPELA — RECOMENDAÇÕES, BÓNUS E REGRAS DE ECRÃ ===');
+  const sampleRemodeledDriver = {
+    id: 'txopela-1',
+    fullName: 'Mateus Bila',
+    ownerId: 'driver_uid_1',
+    ownerPhoneE164: '+258846204410',
+    phone: '+258 84 620 4410',
+    whatsapp: '258846204410',
+  };
+
+  // Owner identity checks (UID & phone match)
+  assert.strictEqual(
+    isDriverProfileOwner(sampleRemodeledDriver, { userId: 'driver_uid_1' }),
+    true,
+    'Deve reconhecer dono por UID'
+  );
+  assert.strictEqual(
+    isDriverProfileOwner(sampleRemodeledDriver, {
+      userId: 'other_account_uid',
+      phone: '84 620 4410',
+    }),
+    true,
+    'Deve bloquear auto-recomendação via segunda conta com o mesmo número'
+  );
+
+  // Copy link blocking for owner with exact message + Partilhar MOZFÁCIL CTA
+  const ownerCopyDecision = attemptCopyDriverRecommendationLink({
+    driver: sampleRemodeledDriver,
+    viewer: { userId: 'driver_uid_1' },
+  });
+  assert.strictEqual(ownerCopyDecision.blocked, true);
+  assert.strictEqual(
+    ownerCopyDecision.message,
+    OWNER_SELF_RECOMMENDATION_BLOCK_MESSAGE
+  );
+  assert.strictEqual(ownerCopyDecision.url, null);
+  assert.strictEqual(ownerCopyDecision.showShareMozfacilCta, true);
+
+  // Copy link allowed for third party
+  const clientCopyDecision = attemptCopyDriverRecommendationLink({
+    driver: sampleRemodeledDriver,
+    viewer: { userId: 'client_uid_2', phone: '+258 84 111 2222' },
+    originOverride: 'https://mozfacil.mz',
+  });
+  assert.strictEqual(clientCopyDecision.blocked, false);
+  assert.strictEqual(
+    clientCopyDecision.url,
+    'https://mozfacil.mz/?recomendar_motorista=txopela-1'
+  );
+  assert.strictEqual(
+    parseDriverRecommendationParam('?recomendar_motorista=txopela-1'),
+    'txopela-1'
+  );
+
+  // Recommendation permission guards (owner UID, owner phone, duplicate UID, duplicate phone)
+  assert.strictEqual(
+    canRecommendDriver({
+      driver: sampleRemodeledDriver,
+      viewer: { userId: 'driver_uid_1', isRegisteredUser: true },
+      existingRecommendations: [],
+    }).allowed,
+    false
+  );
+  assert.strictEqual(
+    canRecommendDriver({
+      driver: sampleRemodeledDriver,
+      viewer: {
+        userId: 'clone_uid_9',
+        phone: '+258 84 620 4410',
+        isRegisteredUser: true,
+      },
+      existingRecommendations: [],
+    }).reasonCode,
+    'SELF_PHONE_MATCH'
+  );
+  assert.strictEqual(
+    canRecommendDriver({
+      driver: sampleRemodeledDriver,
+      viewer: {
+        userId: 'client_uid_2',
+        phone: '+258 84 333 4444',
+        isRegisteredUser: true,
+      },
+      existingRecommendations: [
+        {
+          id: 'client_uid_2_txopela-1',
+          providerId: 'txopela-1',
+          ownerId: 'driver_uid_1',
+          recommenderUserId: 'client_uid_2',
+          recommenderName: 'Cliente 2',
+          recommenderPhoneE164: '+258843334444',
+          comment: 'Ótimo!',
+          status: 'valid',
+        },
+      ],
+    }).reasonCode,
+    'ALREADY_RECOMMENDED_UID'
+  );
+
+  // Strict separation: platform referrals/bonuses do NOT increase driver R recommendations count
+  const dbRecs = [
+    {
+      id: 'c1_txopela-1',
+      providerId: 'txopela-1',
+      ownerId: 'driver_uid_1',
+      recommenderUserId: 'c1',
+      recommenderName: 'Ana',
+      comment: 'Pontual',
+      status: 'valid' as const,
+    },
+  ];
+  const driverRTotalBefore = computeDriverRecommendationsTotal({
+    baseCount: 240,
+    verifiedDbEntries: dbRecs,
+    providerId: 'txopela-1',
+  });
+  const platformReferralStats = computePlatformReferralStats({
+    attributions: [
+      { referredUserId: 'ref_u1', lifecycleState: 'attributed' },
+      { referredUserId: 'ref_u2', lifecycleState: 'rewarded' },
+      { referredUserId: 'ref_u3', lifecycleState: 'pending_attribution' },
+    ],
+    rewards: [
+      { rewardState: 'credited', rewardCredits: 10 },
+      { rewardState: 'pending', rewardCredits: 5 },
+    ],
+  });
+  assert.strictEqual(driverRTotalBefore, 241);
+  assert.strictEqual(platformReferralStats.pessoasIndicadas, 3);
+  assert.strictEqual(platformReferralStats.registosConfirmados, 2);
+  assert.strictEqual(platformReferralStats.bonusPendentes, 5);
+  assert.strictEqual(platformReferralStats.bonusAtribuidos, 10);
+  const sharePayload = buildDriverPlatformReferralShareData({
+    referralCode: 'MF-MATEUS',
+    driverName: 'Mateus Bila',
+    originOverride: 'https://mozfacil.mz',
+  });
+  assert.strictEqual(sharePayload.url, 'https://mozfacil.mz/?convite=MF-MATEUS');
+
+  // UI Structure & Anti-Bloat Audit on TxopelaMotoTaxiModule.tsx & TxopelaProfileModal.tsx
+  const txopelaModuleSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/TxopelaMotoTaxiModule.tsx'),
+    'utf-8'
+  );
+  const txopelaModalSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/TxopelaProfileModal.tsx'),
+    'utf-8'
+  );
+
+  for (const fileSrc of [txopelaModuleSrc, txopelaModalSrc]) {
+    for (const check of bannedMockPatterns) {
+      assert(!check.pattern.test(fileSrc), `Padrão proibido em Txopela: ${check.reason}`);
+    }
+  }
+
+  assert(
+    txopelaModalSrc.includes("activeProfileTab === 'perfil'") &&
+      txopelaModalSrc.includes("activeProfileTab === 'moto'") &&
+      !txopelaModalSrc.includes('>Verificado<'),
+    'Perfil individual deve ter apenas 2 separadores (Perfil e Moto Táxi) e nenhum 3º separador Verificado'
+  );
+  assert(
+    !txopelaModalSrc.includes('1 / 1') &&
+      !txopelaModalSrc.includes('Ver fotos'),
+    'Tela cheia deve conter apenas a foto principal e faixa Premium sem contadores multi-foto ou botão extra'
+  );
+  assert(
+    rulesContent.includes('match /txopela_recommendations/{recId}') &&
+      rulesContent.includes('incoming().ownerId != request.auth.uid'),
+    'firestore.rules deve impedir auto-recomendação em /txopela_recommendations'
+  );
+
+  // =========================================================================
+  // 24. REMODELAÇÃO COMPLETA DO MÓDULO RENT A CAR (SECÇÕES 1 A 20)
+  // =========================================================================
+  console.log('\n=== 24. RENT A CAR REMODELAÇÃO COMPLETA: CATÁLOGO, CASAMENTOS, 5 FOTOS, RESERVAS E SEGURANÇA ===');
+
+  assert.strictEqual(VEHICLE_BODY_TYPE_LIST.length, 13, 'Devem existir 13 tipos comerciais de viaturas');
+  assert.strictEqual(RENTAL_CLASS_LIST.length, 6, 'Devem existir 6 classes de aluguer independentes');
+  assert.strictEqual(RENTAL_PURPOSE_LIST.length, 12, 'Devem existir 12 finalidades de aluguer');
+
+  // Filtering by cascading geography, class, purpose, modality, and price
+  const maputoLuxury = filterAndSortRentACarVehicles({
+    vehicles: INITIAL_RENTACAR_VEHICLES,
+    filters: {
+      ...DEFAULT_RENTACAR_FILTERS,
+      province: 'Maputo Cidade',
+      rentalClass: 'casamentos_cerimonias',
+      modality: 'com_motorista',
+    },
+    originLat: -25.9685,
+    originLng: 32.5932,
+  });
+  assert(
+    maputoLuxury.length >= 1 &&
+      maputoLuxury.every(
+        (item) =>
+          item.vehicle.province === 'Maputo Cidade' &&
+          item.vehicle.rentalClasses.includes('casamentos_cerimonias')
+      ),
+    'Filtro geográfico + classe de casamentos deve retornar apenas viaturas compatíveis'
+  );
+
+  // Booking overlap conflict detection & exclusion from date search
+  const activeBookings: RentACarBooking[] = [
+    {
+      id: 'res_conflict_1',
+      vehicleId: 'car-1',
+      vehicleModel: 'Toyota Hilux Revo',
+      ownerId: 'fleet-1',
+      ownerName: 'Frota 1',
+      requesterId: 'client-1',
+      clientName: 'Cliente Teste',
+      clientPhone: '+258841234567',
+      modality: 'with_driver',
+      startDateTime: '2026-12-20T08:00:00',
+      endDateTime: '2026-12-22T18:00:00',
+      pickupLocation: 'Polana',
+      returnLocation: 'Polana',
+      purpose: 'viagens',
+      status: 'CONFIRMADA',
+      createdAt: '2026-12-01T10:00:00Z',
+      updatedAt: '2026-12-01T10:00:00Z',
+    },
+  ];
+  assert.strictEqual(
+    hasBookingDateConflict(
+      activeBookings,
+      'car-1',
+      '2026-12-21T09:00:00',
+      '2026-12-23T10:00:00'
+    ),
+    true,
+    'Deve bloquear sobreposição de datas para reserva CONFIRMADA'
+  );
+  assert.strictEqual(
+    hasBookingDateConflict(
+      activeBookings,
+      'car-1',
+      '2026-12-23T09:00:00',
+      '2026-12-25T10:00:00'
+    ),
+    false,
+    'Datas fora do período reservado devem ficar livres'
+  );
+
+  const dateFilteredCars = filterAndSortRentACarVehicles({
+    vehicles: INITIAL_RENTACAR_VEHICLES,
+    filters: {
+      ...DEFAULT_RENTACAR_FILTERS,
+      startDate: '2026-12-21',
+      endDate: '2026-12-22',
+    },
+    bookings: activeBookings,
+    originLat: -25.9685,
+    originLng: 32.5932,
+  });
+  assert(
+    !dateFilteredCars.some((item) => item.vehicle.id === 'car-1'),
+    'Pesquisa por datas ocupadas deve ocultar viatura com conflito'
+  );
+
+  // Booking state transitions
+  assert.strictEqual(canTransitionBookingStatus('PENDENTE', 'ACEITE'), true);
+  assert.strictEqual(canTransitionBookingStatus('ACEITE', 'AGUARDANDO_PAGAMENTO'), true);
+  assert.strictEqual(canTransitionBookingStatus('CONFIRMADA', 'EM_UTILIZACAO'), true);
+  assert.strictEqual(canTransitionBookingStatus('EM_UTILIZACAO', 'CONCLUIDA'), true);
+  assert.strictEqual(canTransitionBookingStatus('REJEITADA', 'CONFIRMADA'), false);
+  assert.strictEqual(canTransitionBookingStatus('CONCLUIDA', 'CANCELADA'), false);
+
+  // Maximum 5 photo slots enforcement
+  const sixSlotCandidate = [
+    { slotKey: 'frontal' as const, label: '1', url: 'https://cdn.example/1.jpg' },
+    { slotKey: 'traseira' as const, label: '2', url: 'https://cdn.example/2.jpg' },
+    { slotKey: 'lateral' as const, label: '3', url: 'https://cdn.example/3.jpg' },
+    { slotKey: 'interior' as const, label: '4', url: 'https://cdn.example/4.jpg' },
+    { slotKey: 'adicional' as const, label: '5', url: 'https://cdn.example/5.jpg' },
+    { slotKey: 'adicional' as const, label: '6', url: 'https://cdn.example/6.jpg' },
+  ];
+  const extractedPhotos = extractValidPhotosFromSlots(sixSlotCandidate, 2);
+  assert.strictEqual(extractedPhotos.photos.length, 5, 'Máximo obrigatório de 5 fotografias por viatura');
+  assert.strictEqual(extractedPhotos.photo, 'https://cdn.example/3.jpg');
+
+  // Conditional WhatsApp / Call URLs & non-fabricated pricing
+  assert.strictEqual(
+    buildRentACarWhatsAppUrl({ whatsapp: '', vehicleLabel: 'Toyota Hilux' }),
+    null,
+    'Sem WhatsApp registado não deve inventar link'
+  );
+  assert.strictEqual(
+    buildRentACarCallUrl(''),
+    null,
+    'Sem telefone registado não deve inventar link tel:'
+  );
+  const waUrl = buildRentACarWhatsAppUrl({
+    whatsapp: '+258 84 310 8899',
+    vehicleLabel: 'Toyota Hilux Revo',
+    periodLabel: '20 a 22 de Dezembro',
+  });
+  assert(
+    Boolean(waUrl) && waUrl!.includes('MOZF%C3%81CIL%20RENT%20A%20CAR'),
+    'WhatsApp deve incluir a mensagem pré-preenchida oficial do MOZFÁCIL RENT A CAR'
+  );
+  assert.strictEqual(
+    formatPriceMzn(null),
+    'Sob confirmação do proprietário',
+    'Preços não configurados nunca devem ser inventados'
+  );
+
+  // Owner KPIs calculation
+  const kpis = computeOwnerKpis(INITIAL_RENTACAR_VEHICLES.slice(0, 2), activeBookings);
+  assert.strictEqual(kpis.totalVehicles, 2);
+  assert.strictEqual(kpis.confirmedBookings, 1);
+
+  // Clean Fullscreen Viewer + No banned patterns across Rent a Car files
+  const rentacarFiles = [
+    'src/components/RentACarModule.tsx',
+    'src/components/rentacar/RentACarFullScreenViewer.tsx',
+    'src/components/rentacar/RentACarVehicleForm.tsx',
+    'src/components/rentacar/RentACarVehicleDetailModal.tsx',
+    'src/components/rentacar/RentACarOwnerDashboard.tsx',
+    'src/components/rentacar/RentACarWeddingsView.tsx',
+    'src/components/rentacar/RentACarAdminPanel.tsx',
+    'src/data/rentACarInitialVehicles.ts',
+    'src/services/rentACarService.ts',
+    'src/utils/rentACarValidation.ts',
+  ];
+  for (const relPath of rentacarFiles) {
+    const fileSrc = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf-8');
+    for (const check of bannedMockPatterns) {
+      assert(!check.pattern.test(fileSrc), `Padrão proibido em ${relPath}: ${check.reason}`);
+    }
+    assert(!fileSrc.includes('images.unsplash.com'), `URL externa Unsplash proibida em ${relPath}`);
+  }
+
+  const fullscreenSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/rentacar/RentACarFullScreenViewer.tsx'),
+    'utf-8'
+  );
+  assert(
+    fullscreenSrc.includes('h-[100dvh]') &&
+      fullscreenSrc.includes('object-contain') &&
+      !fullscreenSrc.includes('WhatsApp') &&
+      !fullscreenSrc.includes('buildDirectionsUrl'),
+    'Visualizador em ecrã inteiro deve usar h-[100dvh], object-contain e manter-se livre de contactos/GPS/formulários'
+  );
+
+  // Firestore rules checks for Rent a Car collections
+  assert(
+    rulesContent.includes('match /rentacar_vehicles/{vehicleId}') &&
+      rulesContent.includes('match /private_docs/{docId}') &&
+      rulesContent.includes('match /rentacar_bookings/{bookingId}') &&
+      rulesContent.includes('match /rentacar_availability/{slotId}') &&
+      rulesContent.includes('match /rentacar_categories/{catId}') &&
+      rulesContent.includes('match /rentacar_wedding_quotes/{quoteId}') &&
+      rulesContent.includes('match /rentacar_reviews/{reviewId}') &&
+      rulesContent.includes('match /rentacar_reports/{reportId}'),
+    'firestore.rules deve proteger todas as coleções do módulo Rent a Car e private_docs'
+  );
+
+  console.log('✓ SECÇÃO 24 (RENT A CAR REMODELAÇÃO COMPLETA) VALIDADA COM SUCESSO!');
   console.log(
     '\n✓ FASE 5 CONCLUÍDA: TODOS OS CENÁRIOS OBRIGATÓRIOS E TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO!'
   );

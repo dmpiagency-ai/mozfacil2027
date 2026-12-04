@@ -10,7 +10,8 @@ export type MozfacilModuleId =
   | 'faith_traditional_medicine'
   | 'tourism_travel'
   | 's2s_relationships'
-  | 'turma_dos_vencedores';
+  | 'turma_dos_vencedores'
+  | 'imoveis_residencias';
 
 export interface MozfacilModuleDefinition {
   id: MozfacilModuleId;
@@ -179,15 +180,29 @@ export const MOZFACIL_MODULES: readonly MozfacilModuleDefinition[] = [
   },
 ] as const;
 
+const IMOVEIS_RESIDENCIAS_DEFINITION: MozfacilModuleDefinition = {
+  id: 'imoveis_residencias',
+  number: 8,
+  title: 'Residências e Terrenos',
+  titleLines: ['Residências e', 'Terrenos'],
+  description: 'Aluguer, compra e venda de casas e terrenos, tudo na palma da mão.',
+  descriptionLines: ['Aluguer, compra e venda de casas', 'e terrenos, tudo na palma da mão.'],
+  routePath: '/residencias-terrenos',
+  imagePath: '/assets/aistudio/explore_mod8_imoveis.jpg',
+  isAvailable: true,
+};
+
 export function getModuleById(
   id: MozfacilModuleId | string | null | undefined
 ): MozfacilModuleDefinition | undefined {
   if (!id) return undefined;
+  if (id === 'imoveis_residencias') return IMOVEIS_RESIDENCIAS_DEFINITION;
   return MOZFACIL_MODULES.find((m) => m.id === id);
 }
 
 export function getModuleByRoutePath(pathname: string): MozfacilModuleDefinition | undefined {
   const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/residencias-terrenos') return IMOVEIS_RESIDENCIAS_DEFINITION;
   return MOZFACIL_MODULES.find((m) => m.routePath === clean);
 }
 
@@ -209,6 +224,7 @@ export const ACTIVE_PRODUCTION_MODULE_IDS: readonly MozfacilModuleId[] = [
   's2s_relationships',
   'tourism_travel',
   'transport_vehicles',
+  'imoveis_residencias',
 ] as const;
 
 export function isProductionModuleActive(
@@ -219,7 +235,7 @@ export function isProductionModuleActive(
 }
 
 /**
- * Ordem oficial do carrossel Explore (Os 7 Módulos Ativos),
+ * Ordem oficial do carrossel Explore (Os 8 Módulos Ativos),
  * iniciando sempre no Módulo 1 (Profissionais e Serviços).
  */
 export const EXPLORE_CAROUSEL_MODULE_IDS: readonly MozfacilModuleId[] = [
@@ -230,10 +246,18 @@ export const EXPLORE_CAROUSEL_MODULE_IDS: readonly MozfacilModuleId[] = [
   's2s_relationships',          // Módulo 5 — Heart Link (Relacionamentos)
   'tourism_travel',             // Módulo 6 — Txopela & Moto Táxi
   'transport_vehicles',         // Módulo 7 — Rent-a-Car
+  'imoveis_residencias',        // Módulo 8 — Residências e Terrenos (Imóveis)
 ] as const;
 
 export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
   return EXPLORE_CAROUSEL_MODULE_IDS.map((id, idx) => {
+    if (id === 'imoveis_residencias') {
+      return {
+        ...IMOVEIS_RESIDENCIAS_DEFINITION,
+        number: idx + 1,
+        isAvailable: true,
+      };
+    }
     const base = MOZFACIL_MODULES.find((m) => m.id === id) || MOZFACIL_MODULES[0];
     if (base.id === 'shopping_opportunities') {
       return {

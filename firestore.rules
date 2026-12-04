@@ -2345,6 +2345,7 @@ service cloud.firestore {
       // Creating a meeting room sets the initial status ('waiting', 'active', or 'ended')
       allow create: if isValidId(roomId) &&
         (!('status' in incoming()) || incoming().status in ['waiting', 'active', 'ended']) &&
+        (!('allowScreenCapture' in incoming()) || incoming().allowScreenCapture is bool) &&
         (!('createdBy' in incoming()) || (incoming().createdBy is string && incoming().createdBy.size() <= 128));
 
       // Updating a meeting room:
@@ -2365,6 +2366,10 @@ service cloud.firestore {
           incoming().startedAt == existing().startedAt ||
           (isSignedIn() && existing().createdBy == request.auth.uid) ||
           isAdmin()
+        ) &&
+        (
+          !('allowScreenCapture' in incoming()) ||
+          incoming().allowScreenCapture is bool
         ) &&
         (
           !('status' in incoming()) ||
@@ -2646,7 +2651,8 @@ service cloud.firestore {
 
     match /rentacar_vehicles/{vehicleId} {
       allow get, list: if isValidId(vehicleId);
-      allow create, update: if isValidId(vehicleId) &&
+      allow create: if isSignedIn() &&
+        isValidId(vehicleId) &&
         incoming().id == vehicleId &&
         incoming().model is string &&
         incoming().model.size() >= 3 &&
@@ -2656,15 +2662,40 @@ service cloud.firestore {
         incoming().plateNumber.size() <= 20 &&
         incoming().province is string &&
         incoming().province.size() <= 80 &&
-        incoming().ratePerDay is number &&
-        incoming().ratePerDay >= 1500 &&
+        (!('ratePerDay' in incoming()) || (incoming().ratePerDay is number && incoming().ratePerDay >= 0)) &&
         incoming().securityVerified == true &&
         incoming().ownerBiUploaded == true &&
         incoming().livreteUploaded == true &&
         incoming().vehiclePhotoUploaded == true &&
+        (!('ownerId' in incoming()) || isAdmin() || incoming().ownerId == request.auth.uid) &&
         !('ownerBi' in incoming()) &&
         !('biNumber' in incoming());
+      allow update: if isValidId(vehicleId) && (
+        isAdmin() ||
+        (
+          isSignedIn() &&
+          (!('ownerId' in existing()) || existing().ownerId == request.auth.uid) &&
+          incoming().id == vehicleId &&
+          !('ownerBi' in incoming()) &&
+          !('biNumber' in incoming())
+        ) ||
+        incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount']) ||
+        incoming().diff(existing()).affectedKeys().hasOnly(['bookingsCount'])
+      );
       allow delete: if isAdmin() && isValidId(vehicleId);
+
+      match /private_docs/{docId} {
+        allow get, list: if isValidId(vehicleId) && isValidId(docId) && (
+          isAdmin() ||
+          (isSignedIn() && resource.data.ownerId == request.auth.uid)
+        );
+        allow create, update: if isSignedIn() &&
+          isValidId(vehicleId) &&
+          isValidId(docId) &&
+          incoming().vehicleId == vehicleId &&
+          incoming().ownerId == request.auth.uid;
+        allow delete: if isAdmin() && isValidId(vehicleId) && isValidId(docId);
+      }
     }
 
     match /rentacar_renters/{renterId} {
@@ -2712,9 +2743,35 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(itemId);
     }
 
+    function isValidTxopelaRecommendation(data) {
+      return data.keys().hasAll([
+        'id', 'providerId', 'ownerId', 'recommenderUserId', 'recommenderName',
+        'comment', 'status', 'createdAtIso', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'providerId', 'ownerId', 'recommenderUserId', 'recommenderName',
+        'comment', 'status', 'createdAtIso', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isValidId(data.providerId) &&
+      isValidId(data.ownerId) &&
+      isValidId(data.recommenderUserId) &&
+      data.recommenderName is string &&
+      data.recommenderName.size() >= 1 &&
+      data.recommenderName.size() <= 120 &&
+      data.comment is string &&
+      data.comment.size() <= 400 &&
+      data.status is string &&
+      data.status in ['valid', 'removed'] &&
+      data.createdAtIso is string &&
+      data.createdAtIso.size() <= 40 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     match /txopela_providers/{providerId} {
       allow get, list: if isValidId(providerId);
-      allow create, update: if isValidId(providerId) &&
+      allow create: if isValidId(providerId) &&
         incoming().id == providerId &&
         incoming().fullName is string &&
         incoming().fullName.size() >= 4 &&
@@ -2724,6 +2781,7 @@ service cloud.firestore {
         incoming().plateNumber.size() <= 20 &&
         incoming().province is string &&
         incoming().province.size() <= 80 &&
+        (!('ownerId' in incoming()) || (isSignedIn() && incoming().ownerId == request.auth.uid)) &&
         incoming().securityVerified == true &&
         incoming().biFrontUploaded == true &&
         incoming().biBackUploaded == true &&
@@ -2735,7 +2793,325 @@ service cloud.firestore {
         incoming().privacyPolicyAccepted == true &&
         !('biNumber' in incoming()) &&
         !('emergencyContactPhone' in incoming());
+      allow update: if isValidId(providerId) && (
+        isAdmin() ||
+        (
+          isSignedIn() &&
+          (!('ownerId' in existing()) || existing().ownerId == request.auth.uid) &&
+          (!('ownerId' in incoming()) || incoming().ownerId == request.auth.uid) &&
+          incoming().id == providerId &&
+          incoming().fullName is string &&
+          incoming().fullName.size() >= 4 &&
+          incoming().fullName.size() <= 140 &&
+          incoming().plateNumber is string &&
+          incoming().plateNumber.size() >= 5 &&
+          incoming().plateNumber.size() <= 20 &&
+          incoming().province is string &&
+          incoming().province.size() <= 80 &&
+          !('biNumber' in incoming()) &&
+          !('emergencyContactPhone' in incoming())
+        )
+      );
       allow delete: if isAdmin() && isValidId(providerId);
+    }
+
+    match /txopela_recommendations/{recId} {
+      allow get: if isValidId(recId) && (
+        resource == null ||
+        existing().status == 'valid' ||
+        (isSignedIn() && existing().recommenderUserId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.status == 'valid' ||
+        (isSignedIn() && resource.data.recommenderUserId == request.auth.uid) ||
+        isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(recId) &&
+        !exists(/databases/$(database)/documents/txopela_recommendations/$(recId)) &&
+        isValidTxopelaRecommendation(incoming()) &&
+        incoming().id == recId &&
+        incoming().id == (request.auth.uid + '_' + incoming().providerId) &&
+        incoming().recommenderUserId == request.auth.uid &&
+        incoming().ownerId != request.auth.uid &&
+        (
+          !exists(/databases/$(database)/documents/txopela_providers/$(incoming().providerId)) ||
+          !('ownerId' in get(/databases/$(database)/documents/txopela_providers/$(incoming().providerId)).data) ||
+          get(/databases/$(database)/documents/txopela_providers/$(incoming().providerId)).data.ownerId != request.auth.uid
+        ) &&
+        incoming().status == 'valid' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(recId) &&
+        isValidTxopelaRecommendation(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().providerId == existing().providerId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().recommenderUserId == existing().recommenderUserId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(recId);
+    }
+
+    match /txopela_recommendation_phone_guards/{guardId} {
+      allow get: if isSignedIn() && isValidId(guardId);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(guardId) &&
+        !exists(/databases/$(database)/documents/txopela_recommendation_phone_guards/$(guardId)) &&
+        incoming().keys().hasAll(['id', 'providerId', 'recommenderUserId', 'createdAt']) &&
+        incoming().keys().hasOnly(['id', 'providerId', 'recommenderUserId', 'createdAt']) &&
+        incoming().id == guardId &&
+        isValidId(incoming().providerId) &&
+        incoming().recommenderUserId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if isAdmin() && isValidId(guardId);
+    }
+
+    // =========================================================================
+    // 11. MOZFÁCIL IMÓVEIS (ALUGUER E VENDA DE CASAS E TERRENOS)
+    // =========================================================================
+    match /imoveis_listings/{propertyId} {
+      allow get: if isValidId(propertyId) && (
+        resource.data.status in ['available', 'reserved'] ||
+        (isSignedIn() && resource.data.ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.status in ['available', 'reserved'] ||
+        (isSignedIn() && resource.data.ownerId == request.auth.uid) ||
+        isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidId(propertyId) &&
+        incoming().id == propertyId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().purpose in ['rent_house', 'buy_house', 'buy_land'] &&
+        incoming().title is string && incoming().title.size() >= 3 && incoming().title.size() <= 180 &&
+        incoming().province is string && incoming().province.size() >= 2 &&
+        incoming().planTier in ['gratuito', 'basico', 'premium', 'patrocinado'] &&
+        incoming().verificationStatus == 'pendente_analise' &&
+        incoming().status in ['available', 'reserved', 'unavailable'] &&
+        !('biNumberMasked' in incoming()) &&
+        !('biFrontDataUrl' in incoming()) &&
+        !('propertyDocDataUrl' in incoming());
+
+      allow update: if isValidId(propertyId) && (
+        isAdmin() ||
+        (
+          isSignedIn() &&
+          existing().ownerId == request.auth.uid &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().verificationStatus == existing().verificationStatus &&
+          incoming().status in ['available', 'reserved', 'rented', 'sold', 'unavailable', 'suspended'] &&
+          !('biNumberMasked' in incoming()) &&
+          !('biFrontDataUrl' in incoming()) &&
+          !('propertyDocDataUrl' in incoming())
+        ) ||
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['inquiriesCount'])
+        )
+      );
+
+      allow delete: if isAdmin() && isValidId(propertyId);
+
+      match /private_docs/{docId} {
+        allow get, list: if isValidId(propertyId) && isValidId(docId) && (
+          isAdmin() ||
+          (isSignedIn() && resource.data.ownerId == request.auth.uid)
+        );
+        allow create, update: if isSignedIn() &&
+          isValidId(propertyId) &&
+          isValidId(docId) &&
+          incoming().propertyId == propertyId &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().legitimacyDeclared == true;
+        allow delete: if isAdmin() && isValidId(propertyId) && isValidId(docId);
+      }
+    }
+
+    match /imoveis_favorites/{favId} {
+      allow get, list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create, update: if isSignedIn() &&
+        isValidId(favId) &&
+        incoming().userId == request.auth.uid;
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    match /imoveis_inquiries/{inquiryId} {
+      allow get, list: if isSignedIn() && (
+        resource.data.requesterId == request.auth.uid ||
+        resource.data.ownerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(inquiryId) &&
+        incoming().id == inquiryId &&
+        incoming().requesterId == request.auth.uid &&
+        incoming().message is string &&
+        incoming().message.size() >= 1 &&
+        incoming().message.size() <= 2000 &&
+        incoming().status == 'pendente';
+      allow update: if isSignedIn() &&
+        isValidId(inquiryId) && (
+          isAdmin() ||
+          existing().ownerId == request.auth.uid
+        );
+      allow delete: if isAdmin() && isValidId(inquiryId);
+    }
+
+    match /imoveis_reports/{reportId} {
+      allow get, list: if isSignedIn() && (
+        resource.data.reporterId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(reportId) &&
+        incoming().id == reportId &&
+        incoming().reporterId == request.auth.uid &&
+        incoming().status == 'aberto';
+      allow update, delete: if isAdmin() && isValidId(reportId);
+    }
+
+    match /imoveis_config/{configId} {
+      allow get, list: if isValidId(configId);
+      allow create, update, delete: if isAdmin() && isValidId(configId);
+    }
+
+    // =========================================================================
+    // 12. MOZFÁCIL RENT A CAR — RESERVAS, DISPONIBILIDADE, EVENTOS E MODERAÇÃO
+    // =========================================================================
+    match /rentacar_bookings/{bookingId} {
+      allow get, list: if isSignedIn() && isValidId(bookingId) && (
+        resource.data.requesterId == request.auth.uid ||
+        resource.data.ownerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(bookingId) &&
+        incoming().id == bookingId &&
+        incoming().requesterId == request.auth.uid &&
+        incoming().vehicleId is string &&
+        incoming().vehicleId.size() >= 2 &&
+        incoming().clientName is string &&
+        incoming().clientName.size() >= 2 &&
+        incoming().clientName.size() <= 120 &&
+        incoming().clientPhone is string &&
+        incoming().clientPhone.size() >= 6 &&
+        incoming().status == 'PENDENTE';
+      allow update: if isSignedIn() &&
+        isValidId(bookingId) &&
+        incoming().id == existing().id &&
+        incoming().requesterId == existing().requesterId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().vehicleId == existing().vehicleId &&
+        incoming().status in [
+          'PENDENTE',
+          'ACEITE',
+          'REJEITADA',
+          'AGUARDANDO_PAGAMENTO',
+          'CONFIRMADA',
+          'EM_UTILIZACAO',
+          'CONCLUIDA',
+          'CANCELADA'
+        ] && (
+          isAdmin() ||
+          existing().ownerId == request.auth.uid ||
+          existing().requesterId == request.auth.uid
+        );
+      allow delete: if isAdmin() && isValidId(bookingId);
+    }
+
+    match /rentacar_availability/{slotId} {
+      allow get, list: if isValidId(slotId);
+      allow create: if isSignedIn() &&
+        isValidId(slotId) &&
+        incoming().keys().hasOnly([
+          'id',
+          'vehicleId',
+          'bookingId',
+          'startDateTime',
+          'endDateTime',
+          'status'
+        ]) &&
+        incoming().id == slotId &&
+        incoming().status == 'PENDENTE';
+      allow update: if isSignedIn() &&
+        isValidId(slotId) &&
+        incoming().keys().hasOnly([
+          'id',
+          'vehicleId',
+          'bookingId',
+          'startDateTime',
+          'endDateTime',
+          'status'
+        ]) &&
+        incoming().id == existing().id &&
+        incoming().vehicleId == existing().vehicleId &&
+        incoming().status in [
+          'PENDENTE',
+          'ACEITE',
+          'REJEITADA',
+          'AGUARDANDO_PAGAMENTO',
+          'CONFIRMADA',
+          'EM_UTILIZACAO',
+          'CONCLUIDA',
+          'CANCELADA'
+        ];
+      allow delete: if isAdmin() && isValidId(slotId);
+    }
+
+    match /rentacar_categories/{catId} {
+      allow get, list: if isValidId(catId);
+      allow create, update, delete: if isAdmin() && isValidId(catId);
+    }
+
+    match /rentacar_wedding_quotes/{quoteId} {
+      allow get, list: if isSignedIn() && isValidId(quoteId) && (
+        resource.data.requesterId == request.auth.uid ||
+        resource.data.ownerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(quoteId) &&
+        incoming().id == quoteId &&
+        incoming().requesterId == request.auth.uid &&
+        incoming().status == 'PENDENTE';
+      allow update: if isSignedIn() && isValidId(quoteId) && (
+        isAdmin() ||
+        existing().ownerId == request.auth.uid ||
+        existing().requesterId == request.auth.uid
+      );
+      allow delete: if isAdmin() && isValidId(quoteId);
+    }
+
+    match /rentacar_reviews/{reviewId} {
+      allow get, list: if isValidId(reviewId);
+      allow create: if isSignedIn() &&
+        isValidId(reviewId) &&
+        !exists(/databases/$(database)/documents/rentacar_reviews/$(reviewId)) &&
+        incoming().id == reviewId &&
+        incoming().id == (request.auth.uid + '_' + incoming().vehicleId) &&
+        incoming().reviewerUserId == request.auth.uid &&
+        incoming().ownerId != request.auth.uid &&
+        incoming().rating is number &&
+        incoming().rating >= 1 &&
+        incoming().rating <= 5 &&
+        incoming().status == 'approved';
+      allow update, delete: if isAdmin() && isValidId(reviewId);
+    }
+
+    match /rentacar_reports/{reportId} {
+      allow get, list: if isSignedIn() && (
+        resource.data.reporterId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(reportId) &&
+        incoming().id == reportId &&
+        incoming().reporterId == request.auth.uid &&
+        incoming().status == 'open';
+      allow update, delete: if isAdmin() && isValidId(reportId);
     }
   }
 }

@@ -49,6 +49,7 @@ interface ExploreSlideRichConfig {
   headerBadgeText?: string;
   badgeNumberOverride?: string;
   bodyCopy: string;
+  bodyHighlight?: string;
   mediaImageUrl: string;
   videoUrl: string;
   primaryCtaLabel?: string;
@@ -205,6 +206,18 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
       'https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=900&q=85',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-students-studying-together-in-a-library-42598-large.mp4',
+    testimonials: DEFAULT_MODULE_TESTIMONIALS,
+  },
+  imoveis_residencias: {
+    headerTitle: 'RESIDÊNCIAS E TERRENOS',
+    badgeNumberOverride: '8',
+    bodyCopy: 'Aluguer, compra e venda de casas e terrenos,',
+    bodyHighlight: 'tudo na palma da mão.',
+    mediaImageUrl: '/assets/aistudio/explore_mod8_imoveis.jpg',
+    videoUrl:
+      'https://assets.mixkit.co/videos/preview/mixkit-aerial-view-of-city-buildings-on-a-sunny-day-41465-large.mp4',
+    primaryCtaLabel: 'Acessar módulo',
+    secondaryCtaLabel: 'Ver testemunhos reais',
     testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
 };
@@ -642,7 +655,7 @@ export const ExploreModulesScreen: React.FC<ExploreModulesScreenProps> = ({
           <p className="text-[14.5px] min-[380px]:text-[15.5px] sm:text-[16.5px] lg:text-[17px] text-white font-normal leading-[1.38] text-left px-0.5">
             {slideMeta.bodyCopy}{' '}
             <strong className="font-extrabold text-[#F97316]">
-              todos na palma da mão.
+              {slideMeta.bodyHighlight || 'todos na palma da mão.'}
             </strong>
           </p>
 

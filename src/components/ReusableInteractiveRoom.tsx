@@ -13,6 +13,7 @@ import {
   Film,
   Image as ImageIcon,
   Link2,
+  Lock,
   Maximize2,
   MessageCircle,
   Mic,
@@ -28,6 +29,8 @@ import {
   RotateCcw,
   Send,
   Share2,
+  ShieldAlert,
+  ShieldCheck,
   Trash2,
   Upload,
   Users,
@@ -35,7 +38,7 @@ import {
   VideoOff,
   X,
 } from 'lucide-react';
-import { toUserFriendlyError } from '../firebase';
+import { auth, toUserFriendlyError } from '../firebase';
 import {
   compressImageDataUrlForDb,
   createOrPersistInteractiveRoomInDb,
@@ -48,6 +51,7 @@ import {
   saveInteractiveRoomMessageInDb,
   sendInteractiveRoomSignalToDb,
   setActiveInteractiveRoomMediaInDb,
+  setInteractiveRoomScreenCapturePermissionInDb,
   softDeleteInteractiveRoomMessagesInDb,
   subscribeInteractiveRoomDocument,
   subscribeInteractiveRoomMedia,
@@ -132,6 +136,7 @@ export interface ReusableInteractiveRoomProps {
   currentUserPhone?: string;
   currentUserProvince?: string;
   isRegisteredUtente?: boolean;
+  isPlatformAdmin?: boolean;
   userCreditsBalance?: number;
   onClose: () => void;
   onUpdateRoomConfig?: (nextConfig: InteractiveRoomConfig) => void;
@@ -148,6 +153,7 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
   currentUserPhone,
   currentUserProvince,
   isRegisteredUtente = false,
+  isPlatformAdmin = false,
   userCreditsBalance = 0,
   onClose,
   onUpdateRoomConfig,
@@ -256,7 +262,13 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
   const [showMore, setShowMore] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
 
-  // Screen / Media Capture states
+  // Screen / Media Capture states & Host Authorization Control
+  const [allowScreenCapture, setAllowScreenCapture] = useState<boolean>(
+    Boolean(config.allowScreenCapture)
+  );
+  const [roomCreatedBy, setRoomCreatedBy] = useState<string | null>(null);
+  const [togglingCapturePerm, setTogglingCapturePerm] = useState(false);
+  const [captureBlockedBanner, setCaptureBlockedBanner] = useState<string | null>(null);
   const [capturedPhotoUrl, setCapturedPhotoUrl] = useState<string | null>(null);
   const [captureModalOpen, setCaptureModalOpen] = useState(false);
   const [captureActionFeedback, setCaptureActionFeedback] = useState<string | null>(null);
@@ -484,6 +496,8 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
         if (!active) return;
         setRoomStartedAtMs(persisted.startedAtMs);
         if (persisted.roomTitle) setRoomTitle(persisted.roomTitle);
+        if (persisted.createdBy) setRoomCreatedBy(persisted.createdBy);
+        setAllowScreenCapture(Boolean(persisted.allowScreenCapture));
         if (persisted.activeMedia) {
           setSharedMedia(persisted.activeMedia);
           setStageFocus('media');
@@ -516,6 +530,8 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
     const unsubRoom = subscribeInteractiveRoomDocument(safeRoomId, (snap) => {
       setRoomStartedAtMs(snap.startedAtMs);
       if (snap.roomTitle) setRoomTitle(snap.roomTitle);
+      if (snap.createdBy) setRoomCreatedBy(snap.createdBy);
+      setAllowScreenCapture(Boolean(snap.allowScreenCapture));
       setSharedMedia(snap.activeMedia || null);
       if (!snap.activeMedia) {
         setStageFocus((prev) => (prev === 'media' ? 'host' : prev));
@@ -963,7 +979,70 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
     void setActiveInteractiveRoomMediaInDb(safeRoomId, null);
   };
 
+  const isRoomAdmin = Boolean(
+    isPlatformAdmin ||
+      config.isHostSession ||
+      (auth.currentUser?.uid &&
+        roomCreatedBy &&
+        auth.currentUser.uid === roomCreatedBy)
+  );
+  const canCaptureScreen = isRoomAdmin || allowScreenCapture;
+
+  useEffect(() => {
+    if (!isOpen || canCaptureScreen) return;
+    const handleScreenshotKey = (e: KeyboardEvent) => {
+      const isPrintScreen = e.key === 'PrintScreen';
+      const isMacShot =
+        e.metaKey && e.shiftKey && ['3', '4', '5'].includes(e.key);
+      const isWinSnip =
+        (e.ctrlKey || e.metaKey) &&
+        e.shiftKey &&
+        e.key.toLowerCase() === 's';
+      if (isPrintScreen || isMacShot || isWinSnip) {
+        e.preventDefault();
+        setCaptureModalOpen(false);
+        setCaptureBlockedBanner(
+          'Captura de tela bloqueada: não está autorizado pelo administrador da sala.'
+        );
+      }
+    };
+    window.addEventListener('keydown', handleScreenshotKey);
+    window.addEventListener('keyup', handleScreenshotKey);
+    return () => {
+      window.removeEventListener('keydown', handleScreenshotKey);
+      window.removeEventListener('keyup', handleScreenshotKey);
+    };
+  }, [isOpen, canCaptureScreen]);
+
+  const handleToggleScreenCapturePermission = async () => {
+    if (!isRoomAdmin || togglingCapturePerm) return;
+    const nextValue = !allowScreenCapture;
+    setTogglingCapturePerm(true);
+    try {
+      await setInteractiveRoomScreenCapturePermissionInDb(safeRoomId, nextValue);
+      setAllowScreenCapture(nextValue);
+      setCaptureBlockedBanner(
+        nextValue
+          ? 'Permissão ativada: os participantes já podem fotografar a tela.'
+          : 'Permissão desativada: captura de tela bloqueada para participantes.'
+      );
+    } catch (err) {
+      setCaptureBlockedBanner(
+        toUserFriendlyError(err, 'Não foi possível atualizar a permissão da sala.')
+      );
+    } finally {
+      setTogglingCapturePerm(false);
+    }
+  };
+
   const handleCaptureScreenClick = async () => {
+    if (!canCaptureScreen) {
+      setCaptureModalOpen(false);
+      setCaptureBlockedBanner(
+        'Não autorizado: o administrador da sala não autorizou fotografar ou tirar screenshot da tela.'
+      );
+      return;
+    }
     try {
       let dataUrl = '';
       if (sharedMedia?.type === 'photo' && sharedMedia.url) {
@@ -986,12 +1065,14 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
         const compressed = await compressImageDataUrlForDb(dataUrl);
         setCapturedPhotoUrl(compressed || dataUrl);
         setCaptureActionFeedback(null);
+        setCaptureBlockedBanner(null);
         setCaptureModalOpen(true);
       }
     } catch {
       if (currentSharedPhotoUrl) {
         setCapturedPhotoUrl(currentSharedPhotoUrl);
         setCaptureActionFeedback(null);
+        setCaptureBlockedBanner(null);
         setCaptureModalOpen(true);
       }
     }
@@ -1129,6 +1210,12 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
   };
 
   const handleCaptureCameraPhoto = async () => {
+    if (!canCaptureScreen) {
+      setCaptureBlockedBanner(
+        'Não autorizado: o administrador da sala não autorizou fotografar ou tirar screenshot da tela.'
+      );
+      return;
+    }
     const videoEl = localPipVideoRef.current || localStageVideoRef.current;
     if (
       camOn &&
@@ -1809,6 +1896,38 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
         </div>
 
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          {isRoomAdmin && (
+            <button
+              type="button"
+              disabled={togglingCapturePerm}
+              onClick={() => void handleToggleScreenCapturePermission()}
+              title={
+                allowScreenCapture
+                  ? 'Participantes autorizados a fotografar a tela'
+                  : 'Captura de tela bloqueada para participantes'
+              }
+              aria-label={
+                allowScreenCapture
+                  ? 'Bloquear fotografia de tela'
+                  : 'Autorizar fotografia de tela'
+              }
+              className={`h-8 sm:h-10 px-2 sm:px-3 rounded-full border text-[10.5px] sm:text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition shrink-0 whitespace-nowrap disabled:opacity-60 ${
+                allowScreenCapture
+                  ? 'bg-emerald-600/90 hover:bg-emerald-500 border-emerald-400/60 text-white'
+                  : 'bg-rose-600/85 hover:bg-rose-500 border-rose-400/60 text-white'
+              }`}
+            >
+              {allowScreenCapture ? (
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="hidden sm:inline">
+                {allowScreenCapture ? 'Captura Ativa' : 'Captura Bloq.'}
+              </span>
+            </button>
+          )}
+
           <div className="h-8 sm:h-10 px-2 sm:px-3 rounded-full bg-white/10 border border-white/15 text-[11px] sm:text-xs font-extrabold text-white tabular-nums inline-flex items-center gap-1 sm:gap-1.5 shrink-0">
             <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
             <span>{formatDuration(elapsedSeconds)}</span>
@@ -1940,9 +2059,17 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
                 type="button"
                 onClick={() => void handleCaptureScreenClick()}
                 aria-label="Fotografar tela"
-                className="h-6 sm:h-7 px-2 rounded-lg bg-white/15 hover:bg-white/25 text-[10.5px] sm:text-[11px] font-black text-white inline-flex items-center gap-1 cursor-pointer transition shrink-0"
+                className={`h-6 sm:h-7 px-2 rounded-lg text-[10.5px] sm:text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition shrink-0 ${
+                  canCaptureScreen
+                    ? 'bg-white/15 hover:bg-white/25 text-white'
+                    : 'bg-rose-600/40 hover:bg-rose-600/60 border border-rose-400/50 text-rose-100'
+                }`}
               >
-                <Camera className="w-3 h-3 text-amber-300" />
+                {canCaptureScreen ? (
+                  <Camera className="w-3 h-3 text-amber-300" />
+                ) : (
+                  <Lock className="w-3 h-3 text-rose-200" />
+                )}
                 <span>Fotografar</span>
               </button>
               <button
@@ -2868,6 +2995,29 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
               </button>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {isRoomAdmin && (
+                <button
+                  type="button"
+                  disabled={togglingCapturePerm}
+                  onClick={() => void handleToggleScreenCapturePermission()}
+                  className={`h-9 px-2.5 rounded-xl text-xs font-black flex items-center justify-center gap-1 cursor-pointer col-span-2 sm:col-span-4 ${
+                    allowScreenCapture
+                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                      : 'bg-rose-600 hover:bg-rose-500 text-white'
+                  }`}
+                >
+                  {allowScreenCapture ? (
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                  ) : (
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {allowScreenCapture
+                      ? 'Autorização de Fotografia de Tela: ATIVA (Clique para bloquear)'
+                      : 'Autorização de Fotografia de Tela: BLOQUEADA (Clique para autorizar)'}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -2922,6 +3072,29 @@ export const ReusableInteractiveRoom: React.FC<ReusableInteractiveRoomProps> = (
                 <span>{linkCopied ? 'Copiado' : 'Copiar link'}</span>
               </button>
             </div>
+          </div>
+        )}
+
+        {/* Authorization Warning / Permission Status Banner */}
+        {captureBlockedBanner && (
+          <div
+            role="alert"
+            className="absolute top-3 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md rounded-2xl bg-slate-950/95 border-2 border-rose-500 px-3.5 py-2.5 shadow-2xl flex items-center justify-between gap-2.5 text-white"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0" />
+              <span className="text-xs font-bold leading-snug">
+                {captureBlockedBanner}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCaptureBlockedBanner(null)}
+              aria-label="Fechar aviso"
+              className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
 

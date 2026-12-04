@@ -1861,6 +1861,7 @@
         "hostId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "hostName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "hostAvatarUrl": { "type": "string", "minLength": 0, "maxLength": 1024 },
+        "allowScreenCapture": { "type": "boolean" },
         "createdAtIso": { "type": "string" },
         "updatedAtIso": { "type": "string" }
       },
@@ -2070,6 +2071,223 @@
         "consentConfirmed": { "type": "boolean" }
       },
       "required": ["meetingId", "transcriptionActive", "language", "consentConfirmed"]
+    },
+    "PropertyListing": {
+      "title": "PropertyListing",
+      "description": "Real estate listing for MOZFÁCIL IMÓVEIS (rent house, buy house, buy land).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "referenceCode": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "purpose": { "type": "string", "enum": ["rent_house", "buy_house", "buy_land"] },
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "province": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "district": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "neighborhood": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "planTier": { "type": "string", "enum": ["gratuito", "basico", "premium", "patrocinado"] },
+        "verificationStatus": { "type": "string", "enum": ["pendente_analise", "em_analise", "verificado", "nao_verificado", "rejeitado", "suspenso"] },
+        "status": { "type": "string", "enum": ["available", "reserved", "rented", "sold", "unavailable", "suspended"] }
+      },
+      "required": ["id", "referenceCode", "ownerId", "purpose", "title", "province", "verificationStatus", "status"]
+    },
+    "PropertyPrivateDoc": {
+      "title": "PropertyPrivateDoc",
+      "description": "Restricted private identification & legitimacy documents stored exclusively in subcollection readable by owner and admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "propertyId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "legitimacyDeclared": { "type": "boolean" }
+      },
+      "required": ["id", "propertyId", "ownerId", "legitimacyDeclared"]
+    },
+    "PropertyFavorite": {
+      "title": "PropertyFavorite",
+      "description": "Visitor saved favorite property reference.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "propertyId": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "userId", "propertyId"]
+    },
+    "PropertyInquiry": {
+      "title": "PropertyInquiry",
+      "description": "Direct visitor inquiry to property advertiser and advertiser reply.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "propertyId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "requesterId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["pendente", "respondido", "arquivado"] }
+      },
+      "required": ["id", "propertyId", "ownerId", "requesterId", "message", "status"]
+    },
+    "PropertyReport": {
+      "title": "PropertyReport",
+      "description": "Abuse/fraud report for moderation by admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "propertyId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reason": { "type": "string" },
+        "status": { "type": "string", "enum": ["aberto", "em_revisao", "resolvido", "descartado"] }
+      },
+      "required": ["id", "propertyId", "reporterId", "reason", "status"]
+    },
+    "TxopelaRecommendation": {
+      "title": "TxopelaRecommendation",
+      "description": "Verified third-party client recommendation for a Moto Táxi or Txopela driver (strictly anti-self-recommendation).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recommenderUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recommenderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "comment": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "status": { "type": "string", "enum": ["valid", "removed"] },
+        "createdAtIso": { "type": "string", "minLength": 0, "maxLength": 40 }
+      },
+      "required": ["id", "providerId", "ownerId", "recommenderUserId", "recommenderName", "status"]
+    },
+    "TxopelaRecommendationPhoneGuard": {
+      "title": "TxopelaRecommendationPhoneGuard",
+      "description": "Deterministic phone guard preventing duplicate accounts sharing a phone number from double-recommending the same driver.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recommenderUserId": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "providerId", "recommenderUserId"]
+    },
+    "RentACarVehicle": {
+      "title": "RentACarVehicle",
+      "description": "Public Rent a Car vehicle listing across Mozambique.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "brand": { "type": "string" },
+        "model": { "type": "string" },
+        "year": { "type": "number" },
+        "plateNumber": { "type": "string" },
+        "vehicleType": { "type": "string" },
+        "province": { "type": "string" },
+        "district": { "type": "string" },
+        "municipality": { "type": "string" },
+        "neighborhood": { "type": "string" },
+        "availabilityStatus": { "type": "string", "enum": ["disponivel", "reservada", "indisponivel", "suspensa"] },
+        "approvalStatus": { "type": "string", "enum": ["aprovada", "pendente", "rejeitada", "suspensa"] },
+        "ownerId": { "type": "string" },
+        "ratePerDay": { "type": "number" }
+      },
+      "required": ["id", "model", "plateNumber", "province"]
+    },
+    "RentACarPrivateDoc": {
+      "title": "RentACarPrivateDoc",
+      "description": "Restricted private verification documents (BI and Livrete) for vehicle owners.",
+      "type": "object",
+      "properties": {
+        "vehicleId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "ownerBiFileName": { "type": "string" },
+        "livreteFileName": { "type": "string" }
+      },
+      "required": ["vehicleId", "ownerId"]
+    },
+    "RentACarBooking": {
+      "title": "RentACarBooking",
+      "description": "Private vehicle reservation record between client and fleet owner.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "vehicleId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "requesterId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "clientPhone": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["PENDENTE", "ACEITE", "REJEITADA", "AGUARDANDO_PAGAMENTO", "CONFIRMADA", "EM_UTILIZACAO", "CONCLUIDA", "CANCELADA"]
+        }
+      },
+      "required": ["id", "vehicleId", "ownerId", "requesterId", "clientName", "status"]
+    },
+    "RentACarAvailabilitySlot": {
+      "title": "RentACarAvailabilitySlot",
+      "description": "Non-PII booking time ranges used to block overlapping reservations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "vehicleId": { "type": "string" },
+        "bookingId": { "type": "string" },
+        "startDateTime": { "type": "string" },
+        "endDateTime": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["id", "vehicleId", "bookingId", "startDateTime", "endDateTime", "status"]
+    },
+    "RentACarCategoryConfig": {
+      "title": "RentACarCategoryConfig",
+      "description": "Admin-managed dynamic Rent a Car vehicle categories.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" }
+      },
+      "required": ["id", "name", "active"]
+    },
+    "RentACarWeddingQuote": {
+      "title": "RentACarWeddingQuote",
+      "description": "Custom quote requests for weddings, ceremonies, and corporate events.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "requesterId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "clientPhone": { "type": "string" },
+        "eventType": { "type": "string" },
+        "eventDate": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["id", "requesterId", "clientName", "clientPhone", "eventType", "status"]
+    },
+    "RentACarReview": {
+      "title": "RentACarReview",
+      "description": "Verified third-party client ratings and comments for rental vehicles.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "vehicleId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "reviewerUserId": { "type": "string" },
+        "rating": { "type": "number" },
+        "status": { "type": "string", "enum": ["approved", "hidden"] }
+      },
+      "required": ["id", "vehicleId", "ownerId", "reviewerUserId", "rating", "status"]
+    },
+    "RentACarReport": {
+      "title": "RentACarReport",
+      "description": "User abuse or fraud reports on Rent a Car vehicles.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "vehicleId": { "type": "string" },
+        "reporterId": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string", "enum": ["open", "reviewed", "dismissed"] }
+      },
+      "required": ["id", "vehicleId", "reporterId", "reason", "status"]
     }
   },
   "firestore": {
@@ -2200,6 +2418,66 @@
     "/phone_verification_challenges/{challengeId}": {
       "schema": "PhoneVerificationChallenge",
       "description": "Server-managed phone verification challenge state (admin/server-only)."
+    },
+    "/imoveis_listings/{propertyId}": {
+      "schema": "PropertyListing",
+      "description": "Public real estate listings for rent house, buy house, and buy land in Mozambique."
+    },
+    "/imoveis_listings/{propertyId}/private_docs/{docId}": {
+      "schema": "PropertyPrivateDoc",
+      "description": "Restricted private documents submitted by owners, readable only by owner and admin."
+    },
+    "/imoveis_favorites/{favId}": {
+      "schema": "PropertyFavorite",
+      "description": "User-saved real estate favorite entries."
+    },
+    "/imoveis_inquiries/{inquiryId}": {
+      "schema": "PropertyInquiry",
+      "description": "Direct visitor information requests and advertiser replies."
+    },
+    "/imoveis_reports/{reportId}": {
+      "schema": "PropertyReport",
+      "description": "User reports against listings for administrative review."
+    },
+    "/txopela_recommendations/{recId}": {
+      "schema": "TxopelaRecommendation",
+      "description": "Verified third-party client recommendations for Moto Táxi & Txopela drivers."
+    },
+    "/txopela_recommendation_phone_guards/{guardId}": {
+      "schema": "TxopelaRecommendationPhoneGuard",
+      "description": "Anti-duplicate phone guard for Moto Táxi & Txopela recommendations."
+    },
+    "/rentacar_vehicles/{vehicleId}": {
+      "schema": "RentACarVehicle",
+      "description": "Public Rent a Car vehicle catalog listings."
+    },
+    "/rentacar_vehicles/{vehicleId}/private_docs/{docId}": {
+      "schema": "RentACarPrivateDoc",
+      "description": "Restricted private verification documents (owner BI / Livrete) readable only by owner and admin."
+    },
+    "/rentacar_bookings/{bookingId}": {
+      "schema": "RentACarBooking",
+      "description": "Private vehicle reservations managed between requester and fleet owner."
+    },
+    "/rentacar_availability/{slotId}": {
+      "schema": "RentACarAvailabilitySlot",
+      "description": "Non-PII reservation intervals preventing overlapping double bookings."
+    },
+    "/rentacar_categories/{catId}": {
+      "schema": "RentACarCategoryConfig",
+      "description": "Admin-managed Rent a Car vehicle body categories."
+    },
+    "/rentacar_wedding_quotes/{quoteId}": {
+      "schema": "RentACarWeddingQuote",
+      "description": "Wedding, ceremony, and event fleet quote requests."
+    },
+    "/rentacar_reviews/{reviewId}": {
+      "schema": "RentACarReview",
+      "description": "Third-party reviews on Rent a Car vehicles."
+    },
+    "/rentacar_reports/{reportId}": {
+      "schema": "RentACarReport",
+      "description": "Abuse and safety reports submitted against Rent a Car listings."
     }
   }
 }

@@ -19,7 +19,13 @@ import {
   Link2,
   ExternalLink,
   Save,
+  Home,
+  FileCheck2,
+  Flag,
+  X,
+  Car,
 } from 'lucide-react';
+import { RentACarAdminPanel } from './rentacar/RentACarAdminPanel';
 import {
   getExploreCarouselModules,
   MozfacilModuleId,
@@ -60,6 +66,31 @@ import {
   proposeOrSelectCategory,
   proposeOrSelectCompanyCategory,
 } from '../services/mozfacilService';
+import {
+  AVAILABILITY_STATUS_LABELS,
+  DEFAULT_PROPERTY_PLANS,
+  PROPERTY_PURPOSE_LABELS,
+  VERIFICATION_STATUS_LABELS,
+  type PropertyAvailabilityStatus,
+  type PropertyListing,
+  type PropertyPlanConfig,
+  type PropertyPlanTier,
+  type PropertyPrivateDocument,
+  type PropertyReport,
+  type PropertyVerificationStatus,
+  formatMznNumber,
+  formatPropertyPriceMzn,
+  getMainPhotoUrl,
+} from '../types/imoveis';
+import {
+  adminModeratePropertyInDb,
+  adminModerateReportInDb,
+  adminUpdatePlansConfigInDb,
+  fetchPropertyPrivateDocAdmin,
+  subscribeAllPropertyListingsAdmin,
+  subscribeImoveisPlansConfig,
+  subscribePropertyReportsAdmin,
+} from '../services/imoveisService';
 
 interface AdminDashboardProps {
   profiles: ProfessionalProfile[];
@@ -149,6 +180,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     | 'profiles'
     | 'companies'
     | 'public_places'
+    | 'imoveis'
+    | 'rent_a_car'
     | 'reviews'
     | 'categories'
     | 'custom_fields'
@@ -223,6 +256,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return () => {
       unsubProf();
       unsubComp();
+    };
+  }, []);
+
+  // Imóveis & Terrenos Admin state
+  const [adminProperties, setAdminProperties] = useState<PropertyListing[]>([]);
+  const [adminPropertyReports, setAdminPropertyReports] = useState<PropertyReport[]>([]);
+  const [adminPlansDraft, setAdminPlansDraft] =
+    useState<Record<PropertyPlanTier, PropertyPlanConfig>>(DEFAULT_PROPERTY_PLANS);
+  const [imoveisAdminSubTab, setImoveisAdminSubTab] = useState<
+    'anuncios' | 'denuncias' | 'planos'
+  >('anuncios');
+  const [imoveisBusyId, setImoveisBusyId] = useState<string | null>(null);
+  const [imoveisFeedback, setImoveisFeedback] = useState<string | null>(null);
+  const [inspectingPrivateDoc, setInspectingPrivateDoc] = useState<{
+    listing: PropertyListing;
+    doc: PropertyPrivateDocument | null;
+    loading: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    const unsubProps = subscribeAllPropertyListingsAdmin(setAdminProperties);
+    const unsubReps = subscribePropertyReportsAdmin(setAdminPropertyReports);
+    const unsubPlans = subscribeImoveisPlansConfig(setAdminPlansDraft);
+    return () => {
+      unsubProps();
+      unsubReps();
+      unsubPlans();
     };
   }, []);
 
@@ -824,6 +884,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             >
               <Landmark className="w-3.5 h-3.5" />
               <span>Instituições Públicas ({publicPlaces.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('imoveis')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'imoveis'
+                  ? 'bg-[#F97316] text-white'
+                  : 'text-blue-100 hover:text-white'
+              }`}
+            >
+              <Home className="w-3.5 h-3.5" />
+              <span>Imóveis ({adminProperties.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('rent_a_car')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'rent_a_car'
+                  ? 'bg-[#F97316] text-white'
+                  : 'text-blue-100 hover:text-white'
+              }`}
+            >
+              <Car className="w-3.5 h-3.5" />
+              <span>Rent a Car</span>
             </button>
             <button
               type="button"
@@ -2521,6 +2605,467 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
         )}
+
+        {/* ================================================================= */}
+        {/* TAB: IMÓVEIS & TERRENOS (MODERAÇÃO, DOCUMENTOS E PLANOS)          */}
+        {/* ================================================================= */}
+        {activeTab === 'imoveis' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setImoveisAdminSubTab('anuncios')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
+                    imoveisAdminSubTab === 'anuncios'
+                      ? 'bg-[#092452] text-white'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  Anúncios ({adminProperties.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImoveisAdminSubTab('denuncias')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
+                    imoveisAdminSubTab === 'denuncias'
+                      ? 'bg-[#092452] text-white'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  Denúncias ({adminPropertyReports.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImoveisAdminSubTab('planos')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
+                    imoveisAdminSubTab === 'planos'
+                      ? 'bg-[#092452] text-white'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  Configuração de Planos
+                </button>
+              </div>
+
+              {imoveisFeedback && (
+                <span className="text-xs font-bold text-[#092452] bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-lg">
+                  {imoveisFeedback}
+                </span>
+              )}
+            </div>
+
+            {imoveisAdminSubTab === 'anuncios' && (
+              <div className="space-y-3">
+                {adminProperties.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-slate-200">
+                    Ainda não existem imóveis publicados diretamente pelos utilizadores no
+                    Firestore.
+                  </div>
+                ) : (
+                  adminProperties.map((prop) => (
+                    <div
+                      key={prop.id}
+                      className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3"
+                    >
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                        <div className="flex items-start gap-3 min-w-0">
+                          {getMainPhotoUrl(prop) ? (
+                            <img
+                              src={getMainPhotoUrl(prop)}
+                              alt={prop.title}
+                              className="w-16 h-14 rounded-lg object-cover shrink-0 border border-slate-200"
+                            />
+                          ) : (
+                            <div className="w-16 h-14 rounded-lg bg-slate-200 flex items-center justify-center shrink-0">
+                              <Home className="w-5 h-5 text-slate-400" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                              <span className="px-2 py-0.5 rounded bg-[#092452] text-white">
+                                {PROPERTY_PURPOSE_LABELS[prop.purpose]}
+                              </span>
+                              <span className="px-2 py-0.5 rounded bg-white border border-slate-300 text-slate-700 font-mono">
+                                {prop.referenceCode}
+                              </span>
+                              <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900">
+                                {VERIFICATION_STATUS_LABELS[prop.verificationStatus]}
+                              </span>
+                              <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-700">
+                                {AVAILABILITY_STATUS_LABELS[prop.status]}
+                              </span>
+                            </div>
+                            <h4 className="text-xs sm:text-sm font-extrabold text-[#092452] truncate mt-1">
+                              {prop.title}
+                            </h4>
+                            <p className="text-[11px] text-slate-600">
+                              {prop.ownerName} · {prop.neighborhood}, {prop.district} ·{' '}
+                              <strong className="text-[#F97316]">
+                                {formatPropertyPriceMzn(prop)}
+                              </strong>
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setInspectingPrivateDoc({
+                                listing: prop,
+                                doc: null,
+                                loading: true,
+                              });
+                              try {
+                                const priv = await fetchPropertyPrivateDocAdmin(prop.id);
+                                setInspectingPrivateDoc({
+                                  listing: prop,
+                                  doc: priv,
+                                  loading: false,
+                                });
+                              } catch {
+                                setInspectingPrivateDoc({
+                                  listing: prop,
+                                  doc: null,
+                                  loading: false,
+                                });
+                              }
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-bold text-[#092452] inline-flex items-center gap-1"
+                          >
+                            <FileCheck2 className="w-3.5 h-3.5 text-[#F97316]" />
+                            <span>Ver Docs</span>
+                          </button>
+
+                          <select
+                            disabled={imoveisBusyId === prop.id}
+                            value={prop.verificationStatus}
+                            onChange={async (e) => {
+                              const nextStatus = e.target
+                                .value as PropertyVerificationStatus;
+                              setImoveisBusyId(prop.id);
+                              try {
+                                await adminModeratePropertyInDb(prop.id, {
+                                  verificationStatus: nextStatus,
+                                });
+                                setImoveisFeedback(
+                                  `Verificação de ${prop.referenceCode} alterada para "${VERIFICATION_STATUS_LABELS[nextStatus]}".`
+                                );
+                              } catch (err) {
+                                setImoveisFeedback(
+                                  toUserFriendlyError(err, 'Erro ao moderar imóvel.')
+                                );
+                              } finally {
+                                setImoveisBusyId(null);
+                              }
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-bold"
+                          >
+                            {Object.entries(VERIFICATION_STATUS_LABELS).map(([k, v]) => (
+                              <option key={k} value={k}>
+                                {v}
+                              </option>
+                            ))}
+                          </select>
+
+                          <select
+                            disabled={imoveisBusyId === prop.id}
+                            value={prop.status}
+                            onChange={async (e) => {
+                              const nextAvail = e.target
+                                .value as PropertyAvailabilityStatus;
+                              setImoveisBusyId(prop.id);
+                              try {
+                                await adminModeratePropertyInDb(prop.id, {
+                                  status: nextAvail,
+                                });
+                                setImoveisFeedback(
+                                  `Disponibilidade de ${prop.referenceCode} atualizada para "${AVAILABILITY_STATUS_LABELS[nextAvail]}".`
+                                );
+                              } catch (err) {
+                                setImoveisFeedback(
+                                  toUserFriendlyError(err, 'Erro ao atualizar estado.')
+                                );
+                              } finally {
+                                setImoveisBusyId(null);
+                              }
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-bold"
+                          >
+                            {Object.entries(AVAILABILITY_STATUS_LABELS).map(([k, v]) => (
+                              <option key={k} value={k}>
+                                {v}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {imoveisAdminSubTab === 'denuncias' && (
+              <div className="space-y-3">
+                {adminPropertyReports.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-slate-200">
+                    Nenhuma denúncia registada.
+                  </div>
+                ) : (
+                  adminPropertyReports.map((rep) => (
+                    <div
+                      key={rep.id}
+                      className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="text-[10px] font-mono text-slate-500">
+                            {rep.propertyRef}
+                          </span>
+                          <h4 className="text-xs font-extrabold text-[#092452]">
+                            {rep.propertyTitle}
+                          </h4>
+                          <p className="text-[11px] text-slate-600">
+                            Denunciante: {rep.reporterName} · Motivo: {rep.reason}
+                          </p>
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-white border border-slate-300 text-[10px] font-bold uppercase">
+                          {rep.status}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-800 bg-white p-2.5 rounded-lg border border-slate-200">
+                        {rep.details}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(['em_revisao', 'resolvido', 'descartado'] as const).map(
+                          (st) => (
+                            <button
+                              key={st}
+                              type="button"
+                              disabled={imoveisBusyId === rep.id}
+                              onClick={async () => {
+                                setImoveisBusyId(rep.id);
+                                try {
+                                  await adminModerateReportInDb(
+                                    rep.id,
+                                    st,
+                                    `Moderado por ${adminName}`
+                                  );
+                                  setImoveisFeedback(`Denúncia marcada como ${st}.`);
+                                } catch (err) {
+                                  setImoveisFeedback(
+                                    toUserFriendlyError(err, 'Erro ao moderar denúncia.')
+                                  );
+                                } finally {
+                                  setImoveisBusyId(null);
+                                }
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-[#092452]"
+                            >
+                              Marcar: {st}
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {imoveisAdminSubTab === 'planos' && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {(['gratuito', 'basico', 'premium', 'patrocinado'] as PropertyPlanTier[]).map(
+                    (tier) => {
+                      const plan = adminPlansDraft[tier];
+                      return (
+                        <div
+                          key={tier}
+                          className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between">
+                            <h4 className="text-sm font-extrabold text-[#092452]">
+                              {plan.name}
+                            </h4>
+                            <span className="text-xs font-bold text-[#F97316]">
+                              {plan.priceMzn === 0
+                                ? 'Gratuito'
+                                : formatMznNumber(plan.priceMzn)}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 text-xs">
+                            <div>
+                              <label className="block text-[10px] font-bold text-slate-600">
+                                Preço (MT)
+                              </label>
+                              <input
+                                type="number"
+                                value={plan.priceMzn}
+                                onChange={(e) =>
+                                  setAdminPlansDraft((prev) => ({
+                                    ...prev,
+                                    [tier]: {
+                                      ...prev[tier],
+                                      priceMzn: Number(e.target.value) || 0,
+                                    },
+                                  }))
+                                }
+                                className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-slate-600">
+                                Máx. Fotos
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={30}
+                                value={plan.maxPhotos}
+                                onChange={(e) =>
+                                  setAdminPlansDraft((prev) => ({
+                                    ...prev,
+                                    [tier]: {
+                                      ...prev[tier],
+                                      maxPhotos: Number(e.target.value) || 4,
+                                    },
+                                  }))
+                                }
+                                className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-slate-600">
+                                Vídeo
+                              </label>
+                              <select
+                                value={plan.allowVideo ? 'yes' : 'no'}
+                                onChange={(e) =>
+                                  setAdminPlansDraft((prev) => ({
+                                    ...prev,
+                                    [tier]: {
+                                      ...prev[tier],
+                                      allowVideo: e.target.value === 'yes',
+                                    },
+                                  }))
+                                }
+                                className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white"
+                              >
+                                <option value="no">Não</option>
+                                <option value="yes">Sim</option>
+                              </select>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    }
+                  )}
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={imoveisBusyId === 'plans'}
+                    onClick={async () => {
+                      setImoveisBusyId('plans');
+                      try {
+                        await adminUpdatePlansConfigInDb(adminPlansDraft);
+                        setImoveisFeedback(
+                          'Configuração de planos do módulo Imóveis guardada com sucesso!'
+                        );
+                      } catch (err) {
+                        setImoveisFeedback(
+                          toUserFriendlyError(err, 'Não foi possível guardar os planos.')
+                        );
+                      } finally {
+                        setImoveisBusyId(null);
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-[#092452] hover:bg-[#0D316E] text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <Save className="w-3.5 h-3.5 text-[#F97316]" />
+                    <span>Guardar Planos Imóveis</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Modal Documentos Privados do Imóvel */}
+            {inspectingPrivateDoc && (
+              <div className="fixed inset-0 z-[160] bg-black/60 flex items-center justify-center p-4">
+                <div className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-3 shadow-xl max-h-[90dvh] overflow-y-auto">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-sm font-extrabold text-[#092452]">
+                      Documentos Privados — {inspectingPrivateDoc.listing.referenceCode}
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() => setInspectingPrivateDoc(null)}
+                      className="text-slate-500 hover:text-slate-900"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  {inspectingPrivateDoc.loading ? (
+                    <p className="text-xs text-slate-500 py-6 text-center">
+                      A carregar documentos confidenciais...
+                    </p>
+                  ) : !inspectingPrivateDoc.doc ? (
+                    <p className="text-xs text-slate-600 py-4 text-center">
+                      O anunciante ainda não submeteu documentos privados para este imóvel.
+                    </p>
+                  ) : (
+                    <div className="space-y-3 text-xs">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                          <span className="text-slate-500 block">BI (Identidade)</span>
+                          <strong>
+                            {inspectingPrivateDoc.doc.biNumberMasked || 'Não informado'}
+                          </strong>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                          <span className="text-slate-500 block">Doc. Imóvel</span>
+                          <strong>
+                            {inspectingPrivateDoc.doc.propertyDocNumber || 'Não informado'}
+                          </strong>
+                        </div>
+                      </div>
+                      {inspectingPrivateDoc.doc.biFrontDataUrl && (
+                        <div>
+                          <span className="block font-bold text-slate-700 mb-1">
+                            Foto BI:
+                          </span>
+                          <img
+                            src={inspectingPrivateDoc.doc.biFrontDataUrl}
+                            alt="BI"
+                            className="w-full max-h-56 object-contain rounded-lg border border-slate-200"
+                          />
+                        </div>
+                      )}
+                      {inspectingPrivateDoc.doc.propertyDocDataUrl && (
+                        <div>
+                          <span className="block font-bold text-slate-700 mb-1">
+                            Comprovativo do Imóvel:
+                          </span>
+                          <img
+                            src={inspectingPrivateDoc.doc.propertyDocDataUrl}
+                            alt="Comprovativo"
+                            className="w-full max-h-56 object-contain rounded-lg border border-slate-200"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'rent_a_car' && <RentACarAdminPanel />}
       </div>
     </div>
   );

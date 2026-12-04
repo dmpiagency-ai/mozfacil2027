@@ -126,6 +126,7 @@ import {
   parseIncomingLinkParams,
   resolveImmutableIncomingReferralLink,
 } from './utils/referralValidation';
+import { parseDriverRecommendationParam } from './utils/txopelaRecommendations';
 import { normalizeCategoryName } from './utils/categoryNormalization';
 import {
   ContextualActionGateResult,
@@ -159,6 +160,7 @@ import { OndeDormirModule } from './components/OndeDormirModule';
 import { RentACarModule } from './components/RentACarModule';
 import { MozModaModule } from './components/MozModaModule';
 import { TxopelaMotoTaxiModule } from './components/TxopelaMotoTaxiModule';
+import { ImoveisModule } from './components/imoveis/ImoveisModule';
 import { FloatingRoomButton } from './components/FloatingRoomButton';
 import { ReusableInteractiveRoom } from './components/ReusableInteractiveRoom';
 import {
@@ -188,7 +190,8 @@ type AppView =
   | 'onde_dormir'
   | 'rent_a_car'
   | 'moz_moda'
-  | 'txopela_moto_taxi';
+  | 'txopela_moto_taxi'
+  | 'imoveis';
 
 interface NavigationStateSnapshot {
   view: AppView;
@@ -378,6 +381,14 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
       editingProfileId: null,
     };
   }
+  if (pathname === '/residencias-terrenos') {
+    return {
+      view: 'imoveis',
+      moduleId: 'imoveis_residencias',
+      profileId: null,
+      editingProfileId: null,
+    };
+  }
   const matchedModule = getModuleByRoutePath(pathname);
   if (matchedModule) {
     if (matchedModule.id === 'companies_institutions') {
@@ -397,6 +408,9 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
     }
     if (matchedModule.id === 'transport_vehicles') {
       return { view: 'rent_a_car', moduleId: 'transport_vehicles', profileId: null, editingProfileId: null };
+    }
+    if (matchedModule.id === 'imoveis_residencias') {
+      return { view: 'imoveis', moduleId: 'imoveis_residencias', profileId: null, editingProfileId: null };
     }
     if (matchedModule.isAvailable) {
       return { view: 'directory', moduleId: matchedModule.id, profileId: null, editingProfileId: null };
@@ -426,6 +440,8 @@ function resolvePathForNavigation(snap: NavigationStateSnapshot): string {
       return '/compras';
     case 'txopela_moto_taxi':
       return '/turismo';
+    case 'imoveis':
+      return '/residencias-terrenos';
     case 'companies_directory':
       return '/empresas';
     case 'company_registration':
@@ -618,6 +634,7 @@ export default function App() {
   >({});
   const [activeInteractiveRoomConfig, setActiveInteractiveRoomConfig] =
     useState<InteractiveRoomConfig | null>(null);
+  const [txopelaInitialProviderId, setTxopelaInitialProviderId] = useState<string | null>(null);
 
   // Client-side History Navigation Helper (Preserves Browser Back / Forward & Active Referral Attribution)
   const navigateTo = useCallback(
@@ -810,6 +827,23 @@ export default function App() {
         };
       }
 
+      if (normalized === 'imoveis' || normalized === 'imoveis_residencias') {
+        return {
+          moduleKey: normalized,
+          moduleLabel: 'Residências e Terrenos',
+          roomTitle: overrideTitle || 'MozFácil Imóveis',
+          accentTheme: 'mozfacil',
+          initialItems: [
+            {
+              id: 'imoveis_cover_1',
+              type: 'photo',
+              title: 'MozFácil Imóveis — Casas e Terrenos',
+              url: '/assets/aistudio/explore_mod8_imoveis.jpg',
+            },
+          ],
+        };
+      }
+
       const matchedModule = getModuleById(normalized);
       return {
         moduleKey: normalized || 'explore',
@@ -853,6 +887,9 @@ export default function App() {
       } else if (mod === 'txopela_moto_taxi' || mod === 'tourism_travel') {
         setActiveView('txopela_moto_taxi');
         setSelectedModuleId('tourism_travel');
+      } else if (mod === 'imoveis' || mod === 'imoveis_residencias') {
+        setActiveView('imoveis');
+        setSelectedModuleId('imoveis_residencias');
       } else if (
         mod === 'companies_directory' ||
         mod === 'company_detail' ||
@@ -890,6 +927,15 @@ export default function App() {
         hostAvatarUrl: dbRoom?.hostAvatarUrl || preset.hostAvatarUrl,
         initialSharedMedia: dbRoom?.activeMedia || preset.initialSharedMedia,
       });
+      return;
+    }
+
+    const txopelaRecProviderId = parseDriverRecommendationParam(window.location.search);
+    if (txopelaRecProviderId) {
+      // Link de recomendação directa de motorista (sem gerar atribuição de convite/bónus da plataforma)
+      setTxopelaInitialProviderId(txopelaRecProviderId);
+      setActiveView('txopela_moto_taxi');
+      setSelectedModuleId('tourism_travel');
       return;
     }
 
@@ -1060,6 +1106,8 @@ export default function App() {
         navigateTo('onde_dormir', { moduleId: 'real_estate_accommodation' });
       } else if (module.id === 'transport_vehicles') {
         navigateTo('rent_a_car', { moduleId: 'transport_vehicles' });
+      } else if (module.id === 'imoveis_residencias') {
+        navigateTo('imoveis', { moduleId: 'imoveis_residencias' });
       }
       // Os restantes módulos permanecem inativos por enquanto em produção
     },
@@ -2470,6 +2518,7 @@ export default function App() {
       activeView === 'rent_a_car' ||
       activeView === 'heartlink' ||
       activeView === 'txopela_moto_taxi' ||
+      activeView === 'imoveis' ||
       activeView === 'companies_directory' ||
       activeView === 'directory'
     ) {
@@ -2815,6 +2864,14 @@ export default function App() {
           {activeView === 'rent_a_car' && (
             <div className="pt-1">
               <RentACarModule
+                currentUserId={firebaseUser?.uid || ''}
+                currentUserName={
+                  mozUser?.displayName || firebaseUser?.displayName || ''
+                }
+                currentUserPhone={mozUser?.whatsapp || mozUser?.phone || ''}
+                isRegisteredUser={Boolean(mozUser && mozUser.termsAccepted)}
+                isAdmin={isAdmin}
+                onRequireAuth={() => setActiveSidebarModal('register_choice')}
                 onBackToExplore={() =>
                   navigateTo('explore', { moduleId: 'transport_vehicles' })
                 }
@@ -2837,8 +2894,35 @@ export default function App() {
           {activeView === 'txopela_moto_taxi' && (
             <div className="pt-0.5">
               <TxopelaMotoTaxiModule
+                currentUserId={firebaseUser?.uid || ''}
+                currentUserName={
+                  mozUser?.displayName || firebaseUser?.displayName || ''
+                }
+                currentUserPhone={mozUser?.whatsapp || mozUser?.phone || ''}
+                isRegisteredUser={Boolean(mozUser && mozUser.termsAccepted)}
+                ownReferralLink={ownReferralLink}
+                initialProviderId={txopelaInitialProviderId}
+                onRequireAuth={() => setActiveSidebarModal('register_choice')}
                 onBackToExplore={() =>
                   navigateTo('explore', { moduleId: 'tourism_travel' })
+                }
+              />
+            </div>
+          )}
+
+          {/* VIEW 0.496: MOZFÁCIL IMÓVEIS — CASAS E TERRENOS (SLIDE 8) */}
+          {activeView === 'imoveis' && (
+            <div className="pt-0.5">
+              <ImoveisModule
+                currentUserId={firebaseUser?.uid || ''}
+                currentUserName={
+                  mozUser?.displayName || firebaseUser?.displayName || ''
+                }
+                currentUserPhone={mozUser?.phone || ''}
+                isRegisteredUser={Boolean(mozUser && mozUser.termsAccepted)}
+                onRequireAuth={() => setActiveSidebarModal('register_choice')}
+                onBackToExplore={() =>
+                  navigateTo('explore', { moduleId: 'imoveis_residencias' })
                 }
               />
             </div>
@@ -4303,6 +4387,7 @@ export default function App() {
                 activeView === 'heartlink' ||
                 activeView === 'onde_dormir' ||
                 activeView === 'rent_a_car' ||
+                activeView === 'imoveis' ||
                 (activeView === 'explore' &&
                   selectedModuleId !== 'companies_institutions' &&
                   selectedModuleId !== 'professionals_services')
@@ -4315,6 +4400,7 @@ export default function App() {
               {(activeView === 'heartlink' ||
                 activeView === 'onde_dormir' ||
                 activeView === 'rent_a_car' ||
+                activeView === 'imoveis' ||
                 (activeView === 'explore' &&
                   selectedModuleId !== 'companies_institutions' &&
                   selectedModuleId !== 'professionals_services')) && (
@@ -4357,6 +4443,7 @@ export default function App() {
             currentUserPhone={mozUser?.phone || undefined}
             currentUserProvince={mozUser?.province || undefined}
             isRegisteredUtente={Boolean(mozUser && mozUser.termsAccepted)}
+            isPlatformAdmin={isAdmin}
             userCreditsBalance={mozUser?.creditsBalance ?? 0}
             onClose={() => setActiveInteractiveRoomConfig(null)}
             onUpdateRoomConfig={(nextCfg) => setActiveInteractiveRoomConfig(nextCfg)}

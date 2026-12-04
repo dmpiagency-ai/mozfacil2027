@@ -156,6 +156,7 @@ export const FloatingRoomButton: React.FC<FloatingRoomButtonProps> = ({
       ...roomPreset,
       roomId,
       roomTitle: effectiveTitle,
+      isHostSession: true,
     });
   };
 
