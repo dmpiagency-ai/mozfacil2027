@@ -1,0 +1,1092 @@
+PROMPT TÉCNICO — ACTUALIZAÇÃO E REFORMULAÇÃO DO MÓDULO MOTO TÁXI & TXOPELA — MOZFÁCIL
+## INTEGRAÇÃO COM IDENTIDADE DIGITAL MF, SISTEMA MOTO SEGURO MF, CONTABILIDADE DE VIAGENS E CLASSIFICAÇÃO POR ESTRELAS
+
+## 1. OBJECTIVO
+
+Actualizar e reformular o módulo Moto Táxi & Txopela do MOZFÁCIL, melhorando a experiência de utilização, a identificação dos intervenientes, o registo das viagens, a contabilidade operacional e os mecanismos de segurança e protecção.
+
+A implementação deverá aproveitar integralmente o Cadastro Geral e a Identidade Digital MF já existentes na plataforma.
+
+O módulo deverá evoluir de um simples directório de motociclistas para um sistema de transporte com identificação digital, registo operacional, incentivos à utilização da plataforma, reputação digital e mecanismos de protecção dos passageiros e motociclistas.
+
+**PRINCÍPIO FUNDAMENTAL:**
+
+Nenhum utilizador poderá solicitar ou participar numa viagem sem possuir um código MF válido e activo.
+
+O MF será a referência central de identificação do passageiro e do motociclista.
+
+Não criar novos cadastros gerais dentro deste módulo. Utilizar os dados existentes e solicitar apenas informações complementares necessárias à actividade.
+
+A funcionalidade de segurança deverá adoptar a designação:
+
+**MOZFÁCIL — MOTO SEGURO MF**
+
+---
+
+## 2. INTEGRAÇÃO COM A IDENTIDADE DIGITAL MF
+
+O módulo deverá utilizar automaticamente a identidade central do utilizador.
+
+Cada interveniente terá um código MF permanente.
+
+O sistema deverá reconhecer:
+
+- MF do passageiro.
+- MF do motociclista.
+- Nome completo.
+- Fotografia de perfil, quando disponível e autorizada.
+- Número de telefone principal confirmado.
+- Estado da conta.
+- Estado de validação da identidade.
+- Contacto de confiança e respectivo estado de confirmação, apenas para utilização interna autorizada.
+
+O motociclista não deverá ter acesso indiscriminado aos dados pessoais do passageiro.
+
+O sistema poderá disponibilizar ao motociclista apenas os dados necessários à operação, nomeadamente:
+
+- Nome do passageiro.
+- Fotografia de perfil, quando autorizada e necessária à identificação.
+- MF do passageiro.
+- Número de telefone principal, quando necessário à operação.
+
+Não apresentar:
+
+- Residência do passageiro.
+- Contacto da pessoa de confiança.
+- Dados pessoais não necessários.
+- Histórico privado de operações.
+- Dados de autenticação.
+
+O mesmo princípio de protecção deverá aplicar-se ao passageiro relativamente aos dados privados do motociclista.
+
+O MF não substitui os mecanismos de autenticação nem o PIN de segurança da viagem.
+
+## 3. IDENTIFICAÇÃO E VALIDAÇÃO DO MOTOCICLISTA
+
+O perfil público do motociclista deverá permitir ao passageiro verificar a identidade profissional antes de estabelecer contacto.
+
+Apresentar, de acordo com os dados existentes e validados:
+
+- Fotografia do motociclista.
+- Nome ou identificação profissional.
+- Código MF.
+- Fotografia da motocicleta, quando disponível.
+- Marca e modelo da motocicleta.
+- Matrícula.
+- Estado de validação do perfil profissional.
+- Estado de validação da documentação do veículo, quando aplicável.
+- Contactos profissionais autorizados.
+
+A plataforma deverá distinguir claramente:
+
+1. Perfil registado.
+2. Identidade MF validada.
+3. Documentação profissional verificada.
+4. Veículo/documentação verificados.
+
+Não apresentar um perfil como totalmente verificado quando ainda existirem documentos pendentes.
+
+A consulta pública deverá limitar-se às informações profissionais autorizadas.
+
+## 4. NOVO PROCESSO DE SOLICITAÇÃO DE VIAGENS
+
+Simplificar completamente o processo actual.
+
+O funcionamento deverá envolver três intervenientes:
+
+1. Passageiro.
+2. Motociclista.
+3. Plataforma MOZFÁCIL.
+
+### ETAPA 1 — CONTACTO DIRECTO
+
+O passageiro consulta o perfil do motociclista no MOZFÁCIL.
+
+Poderá estabelecer contacto através de:
+
+- Ligação telefónica.
+- WhatsApp.
+
+Não será necessário preencher um formulário complexo de solicitação dentro da plataforma.
+
+O passageiro comunica ao motociclista:
+
+1. O seu código MF.
+2. O local de partida.
+3. O destino.
+
+O passageiro deverá possuir um MF válido e activo.
+
+### ETAPA 2 — REGISTO DA VIAGEM PELO MOTOCICLISTA
+
+Depois de receber a solicitação, o motociclista acede à sua área de trabalho no MOZFÁCIL.
+
+A plataforma deverá disponibilizar um formulário simples com os seguintes campos:
+
+1. Código MF do passageiro.
+2. Local de partida.
+3. Destino.
+4. Hora prevista da partida.
+
+O motociclista introduz o MF fornecido pelo passageiro.
+
+O sistema pesquisa automaticamente o código na base de dados e identifica o respectivo titular.
+
+Se o código for válido, recupera internamente as informações necessárias.
+
+Não solicitar novamente nome, número de telefone ou localização residencial.
+
+Se o MF não existir, estiver inválido ou não estiver elegível para realizar a operação, impedir a criação da viagem.
+
+Apresentar a mensagem:
+
+"Código MF não encontrado ou não autorizado. Solicite ao passageiro um código válido."
+
+### CONTROLO DE CRÉDITOS
+
+O passageiro sem crédito suficiente não deverá conseguir utilizar o serviço quando este exigir créditos.
+
+Nesse caso, deverá ser encaminhado para o processo de aquisição de créditos definido pelo MOZFÁCIL.
+
+O sistema deverá validar a elegibilidade antes de permitir a criação da viagem.
+
+A validação deverá ser feita no servidor, evitando que o utilizador consiga contornar a regra através da interface.
+
+## 5. GERAÇÃO AUTOMÁTICA DA VIAGEM E DO PIN
+
+Depois da identificação do passageiro e do preenchimento dos dados da viagem, o motociclista selecciona:
+
+**[GERAR VIAGEM]**
+
+O sistema deverá:
+
+1. Criar um identificador único para a viagem.
+2. Associar o MF do passageiro.
+3. Associar automaticamente o MF do motociclista autenticado.
+4. Associar o veículo registado ao motociclista.
+5. Guardar o local de partida.
+6. Guardar o destino.
+7. Guardar a hora prevista da partida.
+8. Registar a data e hora da criação.
+9. Gerar automaticamente um PIN aleatório de quatro dígitos.
+10. Enviar o PIN através de SMS simples para o número principal confirmado do passageiro.
+
+O PIN deverá ser exclusivo daquela viagem.
+
+### REQUISITOS DE SEGURANÇA DO PIN
+
+- Validade configurável.
+- Utilização única.
+- Limite de tentativas.
+- Expiração automática.
+- Não permitir reutilização.
+- Armazenamento seguro através de hash.
+- Não apresentar o PIN ao motociclista antes da confirmação pelo passageiro.
+- Invalidar o PIN quando a viagem for cancelada.
+- Implementar um mecanismo seguro de reenvio, quando necessário.
+
+A plataforma deverá apresentar ao motociclista:
+
+**AGUARDANDO CONFIRMAÇÃO DO PASSAGEIRO.**
+
+### MENSAGEM SMS AO PASSAGEIRO
+
+"MOZFÁCIL: O seu PIN de segurança para confirmar a viagem é 4827. Não partilhe este código com terceiros, excepto para confirmar o início da viagem com o motociclista."
+
+O texto deverá ser ajustado ao funcionamento efectivo do PIN e não deverá conter informações pessoais desnecessárias.
+
+## 6. CONFIRMAÇÃO DO PASSAGEIRO
+
+O passageiro recebe um SMS com o PIN de quatro dígitos.
+
+O passageiro comunica pessoalmente o PIN ao motociclista.
+
+O motociclista introduz o código na plataforma.
+
+O sistema verifica:
+
+- Se o PIN corresponde à viagem.
+- Se está dentro do prazo de validade.
+- Se ainda não foi utilizado.
+- Se pertence à viagem correcta.
+- Se a viagem não foi cancelada.
+- Se o motociclista autenticado corresponde ao titular da viagem.
+
+Se estiver correcto, a plataforma altera o estado para:
+
+**PIN CONFIRMADO.**
+
+Se estiver incorrecto ou expirado, não deverá permitir iniciar a viagem.
+
+O sistema deverá registar as tentativas de validação e aplicar limites contra tentativas abusivas.
+
+A confirmação do PIN deverá ser obrigatória, independentemente de o passageiro ou motociclista autorizar a partilha de informações com os respectivos contactos de confiança.
+
+### 6.1. CONTABILIZAÇÃO AUTOMÁTICA E ATRIBUIÇÃO DO R
+
+No momento em que o motociclista introduzir correctamente o PIN e o sistema confirmar a sua validade, deverá ocorrer automaticamente a actualização da contabilidade operacional do motociclista.
+
+Esta operação deverá incluir:
+
+1. Confirmação válida do PIN.
+2. Actualização do estado da viagem.
+3. Registo da viagem na contabilidade do motociclista.
+4. Atribuição automática de um R, quando a viagem cumprir os critérios de elegibilidade.
+5. Actualização imediata do painel do motociclista.
+
+**REGRA FUNDAMENTAL: UMA VIAGEM ELEGÍVEL CONFIRMADA POR PIN = 1 R.**
+
+A atribuição do R deverá ser automática, sem necessidade de o motociclista solicitar ou efectuar qualquer operação adicional.
+
+O sistema deverá garantir que uma mesma viagem nunca atribua mais de um R.
+
+A confirmação do PIN e a atribuição do R deverão ser processadas de forma transaccional no servidor, evitando divergências entre o registo da viagem e a contabilidade.
+
+## 7. IDENTIFICAÇÃO FINAL E VERIFICAÇÃO DE SEGURANÇA
+
+Antes do início efectivo da viagem, o sistema deverá disponibilizar uma etapa de confirmação dos intervenientes.
+
+### 7.1. Confirmação do passageiro
+
+O passageiro deverá poder confirmar que:
+
+- O motociclista corresponde à fotografia e identificação apresentadas.
+- A motocicleta corresponde ao veículo registado.
+- A matrícula corresponde à informação apresentada.
+
+### 7.2. Confirmação do motociclista
+
+O motociclista deverá poder confirmar que o passageiro corresponde à identificação apresentada na plataforma, utilizando apenas os dados necessários e autorizados.
+
+### 7.3. Segurança rodoviária
+
+A plataforma deverá incluir uma confirmação simples de segurança:
+
+"Confirmo que o passageiro dispõe de capacete adequado para realizar a viagem."
+
+O motociclista deverá confirmar a disponibilização do capacete antes de iniciar a viagem.
+
+A confirmação não substitui as obrigações legais e de segurança rodoviária aplicáveis.
+
+Se os intervenientes identificarem uma divergência relevante na identidade ou no veículo, deverão poder cancelar a operação antes do início, registando o motivo.
+
+## 8. PARTILHA DE INFORMAÇÕES DE SEGURANÇA
+
+Depois da confirmação do PIN, o sistema deverá apresentar uma etapa de autorização para partilha de informações de segurança.
+
+O passageiro e o motociclista deverão autorizar individualmente a partilha.
+
+A autorização deverá ser:
+
+- Expressa.
+- Independente para cada interveniente.
+- Específica para aquela viagem.
+- Registada com data e hora.
+- Revogável enquanto a partilha ainda não tiver sido efectuada.
+
+A ausência de autorização não deverá impedir o funcionamento dos restantes mecanismos de segurança.
+
+### 8.1. Envio de mensagens aos contactos de confiança
+
+Quando ambos autorizarem, a plataforma deverá enviar SMS simples aos respectivos contactos de confiança confirmados.
+
+Cada contacto deverá receber apenas as informações necessárias para acompanhar a viagem.
+
+A mensagem destinada ao contacto de confiança do passageiro poderá conter:
+
+- Nome do passageiro.
+- MF do passageiro.
+- Nome ou identificação profissional do motociclista.
+- MF do motociclista.
+- Identificação profissional e matrícula do veículo.
+- Número de identificação da viagem.
+- Local de partida.
+- Destino.
+- Data e hora prevista ou efectiva do início.
+
+A mensagem destinada ao contacto de confiança do motociclista deverá conter as informações necessárias para identificar a viagem e o passageiro, sem revelar dados privados desnecessários.
+
+Não divulgar os contactos de confiança entre os intervenientes.
+
+Não enviar automaticamente números de telefone pessoais aos contactos de confiança, salvo se existir autorização específica e justificada para essa partilha.
+
+### 8.2. Regras de autorização
+
+- A mensagem deverá ser enviada separadamente aos contactos de confiança do passageiro e do motociclista.
+- Cada pessoa deverá receber apenas a informação autorizada e necessária.
+- Se apenas um interveniente autorizar, enviar a mensagem exclusivamente ao contacto de confiança desse interveniente.
+- Se nenhum autorizar, não enviar mensagens aos contactos de confiança.
+- Registar as autorizações, os respectivos horários e os resultados dos envios.
+- Registar falhas temporárias de envio.
+- Permitir novas tentativas controladas.
+- Não permitir que um interveniente autorize a partilha em nome do outro.
+
+### 8.3. Exemplo ilustrativo de SMS
+
+"MOZFÁCIL SEGURANÇA: Foi registada uma viagem envolvendo o passageiro MF-125 e o motociclista MF-340.
+
+Partida: Matola.
+Destino: Baixa de Maputo.
+Veículo: Matrícula [matrícula].
+Viagem: VS-000125.
+Início: [data e hora].
+
+Esta mensagem foi enviada mediante autorização do titular."
+
+O conteúdo deverá ser personalizado conforme o destinatário e as autorizações concedidas.
+
+## 9. INÍCIO EFECTIVO DA VIAGEM
+
+A viagem só poderá passar para o estado:
+
+**VIAGEM INICIADA**
+
+depois de cumpridas as seguintes condições:
+
+1. MF do passageiro validado.
+2. MF do motociclista validado.
+3. Elegibilidade e créditos verificados, quando aplicável.
+4. PIN confirmado.
+5. Identificação dos intervenientes confirmada.
+6. Verificação operacional de segurança concluída.
+
+A autorização para partilha com os contactos de confiança deverá ser registada separadamente.
+
+O envio das mensagens de segurança deverá ser processado após as autorizações e o início da viagem.
+
+Uma falha temporária no serviço de SMS não deverá comprometer o registo da operação nem impedir a viagem quando os restantes requisitos obrigatórios estiverem satisfeitos.
+
+O sistema deverá guardar o estado de envio e permitir novas tentativas controladas.
+
+## 10. ACOMPANHAMENTO DA VIAGEM POR GPS
+
+Integrar um mecanismo de acompanhamento da viagem, utilizando a localização GPS do telefone do motociclista, quando este autorizar e quando o serviço estiver disponível.
+
+### FUNCIONALIDADES
+
+- Registar a localização inicial da viagem.
+- Actualizar a localização durante a viagem, conforme a disponibilidade.
+- Permitir a partilha da localização com o contacto de confiança autorizado.
+- Permitir ao passageiro consultar o estado da viagem.
+- Permitir identificar a última localização recebida.
+- Registar a hora da última actualização.
+- Interromper a recolha de localização quando a viagem terminar ou for cancelada.
+
+A localização deverá ser utilizada exclusivamente para as finalidades de segurança e acompanhamento autorizadas.
+
+Não apresentar a localização do motociclista fora de uma viagem activa.
+
+### FALHAS DE GPS OU INTERNET
+
+O sistema deverá prever:
+
+- Perda temporária de conexão.
+- GPS desactivado.
+- Falha de actualização da localização.
+- Interrupção do acesso à internet.
+- Restabelecimento da conexão.
+
+Quando não houver localização actualizada, apresentar claramente:
+
+"LOCALIZAÇÃO NÃO ACTUALIZADA."
+
+Não apresentar uma localização antiga como se fosse a posição actual do motociclista.
+
+A plataforma deverá manter o registo da última localização válida e do respectivo horário.
+
+## 11. BOTÃO DE EMERGÊNCIA — SOS
+
+Implementar um mecanismo de emergência acessível durante uma viagem activa.
+
+O botão deverá estar disponível na interface do motociclista e, quando tecnicamente possível, na interface do passageiro.
+
+### FUNCIONAMENTO
+
+Quando um interveniente accionar o botão SOS:
+
+1. O sistema deverá registar imediatamente a ocorrência.
+2. Associar o alerta ao identificador da viagem.
+3. Identificar o interveniente que accionou o alerta.
+4. Registar a data e hora.
+5. Recolher a última localização disponível, quando autorizada e tecnicamente possível.
+6. Notificar os canais de segurança definidos pelo MOZFÁCIL.
+7. Notificar o contacto de confiança, de acordo com o consentimento previamente concedido e as regras de emergência aplicáveis.
+8. Disponibilizar instruções de emergência e os contactos oficiais configurados pela plataforma.
+
+O sistema deverá distinguir:
+
+- SOS accionado pelo passageiro.
+- SOS accionado pelo motociclista.
+- Alerta de emergência.
+- Alerta falso ou accionamento acidental, com possibilidade de registo de justificação.
+
+Não afirmar que o SOS contacta automaticamente as autoridades ou serviços de emergência sem que essa integração esteja efectivamente implementada.
+
+O sistema deverá prever um mecanismo de cancelamento de alerta acidental, com registo da operação.
+
+## 12. CONCLUSÃO E ENCERRAMENTO DA VIAGEM
+
+A plataforma deverá implementar um processo simples de confirmação de chegada.
+
+Quando o motociclista chegar ao destino, deverá seleccionar:
+
+**[CONCLUIR VIAGEM]**
+
+O sistema deverá solicitar confirmação de conclusão ao passageiro, através da interface disponível ou de outro mecanismo seguro definido pela plataforma.
+
+Registar:
+
+- Data e hora do encerramento.
+- Última localização disponível, quando autorizada.
+- Identificador da viagem.
+- MF do passageiro.
+- MF do motociclista.
+- Estado final da viagem.
+
+Se o passageiro não conseguir confirmar por falta de internet ou indisponibilidade técnica, deverá existir um procedimento alternativo controlado.
+
+A plataforma deverá distinguir claramente:
+
+- Viagem concluída e confirmada.
+- Viagem concluída pelo motociclista, aguardando confirmação.
+- Viagem encerrada por procedimento alternativo.
+- Viagem cancelada.
+
+O encerramento não deverá apagar o histórico da operação.
+
+### 12.1. CLASSIFICAÇÃO BILATERAL POR ESTRELAS
+
+Depois da conclusão da viagem, a plataforma deverá disponibilizar um sistema de classificação mútua entre passageiro e motociclista.
+
+A classificação deverá ser realizada exclusivamente através de estrelas, numa escala de uma a cinco estrelas.
+
+Não utilizar classificações por pontos, letras, medalhas ou outros símbolos como substituição das estrelas.
+
+**PASSAGEIRO CLASSIFICA MOTOCICLISTA**
+
+O passageiro deverá avaliar a experiência através de estrelas, considerando:
+
+- Educação e respeito.
+- Pontualidade.
+- Condução segura.
+- Estado e higiene da motocicleta.
+- Disponibilização e condições do capacete.
+- Cumprimento do percurso acordado.
+
+**MOTOCICLISTA CLASSIFICA PASSAGEIRO**
+
+O motociclista deverá avaliar o passageiro através de estrelas, considerando:
+
+- Educação e respeito.
+- Pontualidade no local de partida.
+- Cumprimento das condições acordadas.
+- Comportamento durante a viagem.
+- Respeito pelas orientações de segurança.
+
+Os critérios poderão ser apresentados de forma simples, sem tornar o processo de avaliação demorado.
+
+### 12.2. INTERFACE DE CLASSIFICAÇÃO
+
+Depois de concluída a viagem, apresentar:
+
+**AVALIE A SUA EXPERIÊNCIA**
+
+Passageiro:
+
+"Como classifica o serviço prestado pelo motociclista?"
+
+☆ ☆ ☆ ☆ ☆
+
+Motociclista:
+
+"Como classifica a experiência com o passageiro?"
+
+☆ ☆ ☆ ☆ ☆
+
+Cada interveniente deverá seleccionar a quantidade de estrelas correspondente à sua avaliação.
+
+O comentário escrito deverá ser facultativo.
+
+### 12.3. REGRAS DE CLASSIFICAÇÃO
+
+- Apenas os dois intervenientes associados à viagem poderão avaliar-se.
+- A classificação só ficará disponível depois da conclusão da viagem.
+- Cada interveniente poderá efectuar uma avaliação por viagem.
+- Não permitir avaliações duplicadas.
+- Não permitir avaliações de viagens canceladas ou não concluídas.
+- As avaliações deverão ser independentes.
+- Não permitir que um interveniente altere a classificação do outro.
+- Não revelar imediatamente a classificação de um interveniente ao outro antes de ambos submeterem a sua avaliação ou terminar o prazo definido.
+- Registar a data e hora de cada avaliação.
+- Permitir comentários facultativos sujeitos a moderação.
+
+A ausência de avaliação não deverá bloquear o encerramento da viagem.
+
+O sistema poderá enviar lembretes aos intervenientes que ainda não classificaram, respeitando limites de notificações.
+
+### 12.4. REPUTAÇÃO DIGITAL
+
+O sistema deverá calcular automaticamente a média das estrelas recebidas por cada utilizador.
+
+No perfil público do motociclista poderá apresentar:
+
+- Média de estrelas.
+- Representação visual da classificação através de estrelas.
+- Número total de avaliações.
+- Indicador de viagens concluídas.
+
+A classificação do passageiro deverá permanecer privada ou ser utilizada apenas para fins internos de reputação e segurança, conforme as regras de privacidade definidas pelo MOZFÁCIL.
+
+As classificações deverão estar sempre associadas a viagens reais e concluídas.
+
+Não permitir que uma avaliação isolada provoque automaticamente a suspensão de uma conta.
+
+Implementar mecanismos de denúncia e revisão de avaliações abusivas.
+
+## 13. SISTEMA DE ROUNDS — REPRESENTAÇÃO VISUAL DO R
+
+Implementar no painel do motociclista um sistema de incentivo denominado:
+
+**ROUNDS MOZFÁCIL**
+
+O round deverá ser representado visualmente por um **R estilizado**, criado como símbolo gráfico próprio da plataforma.
+
+A representação deverá ser simples, moderna e facilmente reconhecida no painel do motociclista.
+
+O símbolo R deverá funcionar como identificador visual da quantidade de rounds conquistados.
+
+### 13.1. REPRESENTAÇÃO NO PAINEL
+
+Criar um indicador destacado no painel do motociclista:
+
+**ROUNDS CONQUISTADOS**
+
+< R estilizado > **40**
+
+O número apresentado deverá corresponder ao total de rounds válidos e acumulados pelo motociclista.
+
+A representação deverá utilizar sempre o mesmo símbolo R estilizado em:
+
+- Painel principal.
+- Histórico de rounds.
+- Indicadores de desempenho.
+- Área de estatísticas do motociclista.
+
+O símbolo deverá ter uma identidade visual consistente com as cores e o design do MOZFÁCIL.
+
+Não substituir o símbolo por uma estrela, medalha ou outro ícone.
+
+### 13.2. REGRA DE ATRIBUIÇÃO
+
+Cada viagem elegível, confirmada correctamente através do PIN, deverá atribuir automaticamente um R ao motociclista.
+
+**REGRA: 1 VIAGEM ELEGÍVEL CONFIRMADA POR PIN = 1 R.**
+
+A atribuição deverá ocorrer automaticamente no momento da confirmação válida do PIN.
+
+Não exigir que o motociclista clique num botão adicional para receber o R.
+
+### 13.3. ACTUALIZAÇÃO AUTOMÁTICA DO PAINEL
+
+No momento da validação do PIN, actualizar simultaneamente:
+
+- Total de solicitações registadas.
+- Total de viagens confirmadas.
+- Total de viagens iniciadas.
+- Total de rounds conquistados.
+- Histórico das operações.
+
+O motociclista deverá visualizar imediatamente o novo total de R no painel.
+
+A actualização deverá ocorrer sem necessidade de sair da página ou actualizar manualmente o navegador.
+
+Quando a tecnologia existente permitir, utilizar actualização dinâmica em tempo real.
+
+### 13.4. HISTÓRICO DOS ROUNDS
+
+Criar uma área denominada:
+
+**MEUS ROUNDS**
+
+Apresentar:
+
+- Total acumulado de R.
+- Data e hora de cada atribuição.
+- Identificador da viagem correspondente.
+- Estado da viagem.
+- Eventuais ajustes ou reversões devidamente identificados.
+
+Cada R deverá estar associado a uma viagem única.
+
+Não permitir atribuições duplicadas.
+
+### 13.5. REGRAS DE INTEGRIDADE
+
+- Um PIN validado não poderá gerar mais de um R para a mesma viagem.
+- Uma viagem cancelada antes do início efectivo deverá seguir a política de reversão definida para os R atribuídos.
+- Qualquer ajuste deverá manter o histórico original.
+- Não permitir manipulação manual dos totais.
+- Correcções administrativas deverão exigir autorização, identificação do responsável e justificação.
+- A classificação por estrelas não deverá retirar automaticamente o R conquistado por uma viagem validamente confirmada.
+
+Os rounds representam unidades de participação e desempenho operacional, não dinheiro nem crédito financeiro, salvo se o MOZFÁCIL vier a definir posteriormente uma política própria de benefícios.
+
+## 14. CONTABILIDADE OPERACIONAL DO MOTOCICLISTA
+
+Actualizar o painel do motociclista com uma área denominada:
+
+**MINHAS VIAGENS & DESEMPENHO**
+
+Apresentar os seguintes indicadores:
+
+- Total de solicitações registadas.
+- Total de viagens confirmadas por PIN.
+- Total de viagens iniciadas.
+- Total de viagens concluídas.
+- Total de viagens canceladas.
+- Total de R conquistados.
+- Média de estrelas recebidas.
+- Número de avaliações recebidas.
+- Percentagem de viagens concluídas.
+
+Exemplo ilustrativo:
+
+**PAINEL DO MOTOCICLISTA**
+
+Solicitações registadas: 45
+
+Viagens confirmadas: 40
+
+Viagens iniciadas: 40
+
+Viagens concluídas: 37
+
+Viagens canceladas: 5
+
+Rounds conquistados: **R 40**
+
+Classificação média: **4,8 estrelas**
+
+Número de avaliações: 35
+
+Todos os valores deverão ser obtidos directamente da base de dados.
+
+A plataforma deverá distinguir claramente viagens confirmadas por PIN, viagens iniciadas e viagens concluídas.
+
+O total de R deverá respeitar a regra de atribuição definida na secção anterior.
+
+## 15. ESTADOS DA VIAGEM
+
+Implementar os seguintes estados:
+
+1. Viagem criada.
+2. Aguardando PIN.
+3. PIN confirmado.
+4. Aguardando confirmação de segurança.
+5. Viagem iniciada.
+6. Viagem concluída.
+7. Viagem cancelada.
+8. Ocorrência registada.
+
+Registar automaticamente as datas e horas das alterações.
+
+Impedir transições inválidas entre estados.
+
+O estado da viagem deverá ser actualizado no servidor e reflectido nas interfaces dos intervenientes.
+
+## 16. INTERFACE DO MOTOCICLISTA
+
+Criar uma área de trabalho simples, intuitiva e adaptada a dispositivos móveis.
+
+### REGISTAR NOVA VIAGEM
+
+Código MF do passageiro: [________]
+
+Local de partida: [________]
+
+Destino: [________]
+
+Hora prevista da partida: [________]
+
+[ GERAR VIAGEM ]
+
+Depois da criação, apresentar:
+
+- Identificação MF do passageiro.
+- Identificação MF do motociclista.
+- Identificação do veículo associado.
+- Estado da viagem.
+- Campo para introduzir PIN.
+- Etapa de confirmação de segurança.
+- Etapa de autorização de partilha.
+- Botão para iniciar a viagem, quando todas as condições estiverem satisfeitas.
+
+### PAINEL PRINCIPAL
+
+O painel deverá apresentar de forma visualmente clara:
+
+- Total de viagens.
+- Viagens concluídas.
+- Viagens canceladas.
+- Classificação média por estrelas.
+- Total de rounds através do símbolo R estilizado.
+
+O indicador R deverá ter destaque visual suficiente para incentivar o motociclista a registar correctamente todas as viagens.
+
+### DURANTE A VIAGEM
+
+Apresentar:
+
+- Identificador da viagem.
+- Nome e MF do passageiro.
+- Estado da viagem.
+- Estado do GPS.
+- Botão SOS.
+- Botão de conclusão da viagem.
+
+Não criar formulários extensos.
+
+Não exigir o preenchimento de informações que o sistema consegue recuperar através do MF.
+
+## 17. INTERFACE DO PASSAGEIRO
+
+Criar uma interface simples que permita ao passageiro:
+
+- Consultar a identidade profissional do motociclista.
+- Ver a fotografia e identificação do veículo.
+- Consultar a matrícula.
+- Receber e utilizar o PIN.
+- Confirmar a identidade do motociclista.
+- Autorizar ou recusar a partilha com o contacto de confiança.
+- Consultar o estado da viagem.
+- Acompanhar a localização, quando disponível e autorizada.
+- Accionar o botão SOS.
+- Confirmar a conclusão da viagem.
+- Classificar o motociclista através de estrelas.
+- Consultar o histórico das suas viagens autorizadas.
+
+A interface deverá apresentar informações essenciais sem excesso de elementos visuais.
+
+## 18. PESQUISA PÚBLICA DE MOTOCICLISTAS
+
+Manter a possibilidade de pesquisar e visualizar os perfis públicos dos motociclistas.
+
+A apresentação deverá permitir ao passageiro consultar as informações profissionais autorizadas pelo titular.
+
+Manter os mecanismos existentes de apresentação dos profissionais, fotografias, identificação e informações necessárias à contratação do serviço.
+
+O código MF deverá permitir associar o perfil profissional à identidade central do motociclista.
+
+Não disponibilizar publicamente:
+
+- Contactos de confiança.
+- Residência.
+- Histórico de viagens.
+- Localização em tempo real fora de viagens autorizadas.
+- Dados privados de identificação.
+- Informações de autenticação.
+
+A classificação pública deverá apresentar a média de estrelas e o número de avaliações efectivamente recebidas.
+
+## 19. REVISÃO DOS CADASTROS DO MÓDULO
+
+Eliminar os cadastros gerais duplicados existentes no módulo.
+
+Utilizar o Cadastro Geral e a Identidade Digital MF como referência central.
+
+Preservar apenas os campos complementares necessários à actividade de Moto Táxi, nomeadamente:
+
+- Dados profissionais.
+- Informações do veículo.
+- Matrícula.
+- Documentação.
+- Identificação operacional.
+- Estado de validação profissional.
+- Outros requisitos específicos já existentes.
+
+Não eliminar os dados históricos dos motociclistas.
+
+Não criar um segundo sistema de identidade.
+
+Preservar a associação entre os registos profissionais existentes e os respectivos códigos MF, através de uma migração segura e validada.
+
+## 20. SEGURANÇA E PROTECÇÃO DE DADOS
+
+Implementar:
+
+- Validação dos dados no servidor.
+- Protecção contra SQL Injection.
+- Protecção contra XSS e CSRF.
+- Autenticação segura.
+- Gestão de sessões.
+- Protecção dos PIN das viagens.
+- Controlo de tentativas de validação.
+- Gestão de permissões.
+- Registo de operações sensíveis.
+- Separação entre dados públicos e privados.
+- Gestão de consentimentos.
+- Protecção dos contactos de confiança.
+- Controlo de acesso aos registos das viagens.
+- Protecção contra criação de viagens duplicadas.
+- Registo de falhas de envio de SMS.
+- Protecção da localização GPS.
+- Controlo de acesso aos alertas SOS.
+- Registo de alterações de estado.
+- Protecção contra acesso não autorizado ao histórico de viagens.
+- Protecção contra duplicação ou manipulação de R.
+- Protecção contra avaliações fraudulentas.
+
+### PRIVACIDADE E CONSENTIMENTO
+
+O sistema deverá explicar claramente:
+
+- Que dados serão partilhados.
+- Com quem serão partilhados.
+- Para que finalidade.
+- Durante quanto tempo serão utilizados.
+- Como o titular poderá gerir as suas autorizações.
+
+Os contactos de confiança deverão ser confirmados e não poderão ser alterados por terceiros.
+
+Os dados de localização deverão ser recolhidos apenas durante as operações autorizadas, de acordo com a finalidade de segurança.
+
+Implementar política de retenção e eliminação de dados conforme as obrigações legais aplicáveis e as necessidades legítimas de auditoria e segurança.
+
+## 21. REQUISITOS TÉCNICOS DE IMPLEMENTAÇÃO
+
+Antes de iniciar a programação:
+
+1. Analisar a arquitectura actual do MOZFÁCIL.
+2. Inspeccionar a base de dados.
+3. Identificar as tabelas do módulo Moto Táxi.
+4. Verificar o sistema de autenticação.
+5. Verificar a integração actual de SMS.
+6. Identificar os formulários e etapas existentes.
+7. Verificar a integração com a Identidade Digital MF.
+8. Implementar a pesquisa automática do passageiro.
+9. Implementar a geração e validação do PIN.
+10. Implementar a autorização de partilha de segurança.
+11. Integrar o envio de SMS aos contactos de confiança.
+12. Implementar os registos e estados das viagens.
+13. Integrar o acompanhamento GPS, quando tecnicamente disponível.
+14. Implementar o mecanismo SOS.
+15. Implementar a confirmação de conclusão.
+16. Implementar o registo de cancelamentos e ocorrências.
+17. Implementar a contabilidade automática das viagens.
+18. Implementar o sistema de atribuição e histórico de R.
+19. Implementar a representação visual do R estilizado no painel.
+20. Implementar a classificação bilateral por estrelas.
+21. Implementar o cálculo da média de estrelas.
+22. Garantir que não existem cadastros duplicados.
+23. Garantir a preservação dos dados históricos.
+24. Garantir que as permissões são verificadas no servidor.
+25. Testar o funcionamento em dispositivos móveis.
+
+### IMPORTANTE
+
+- Não reconstruir o MOZFÁCIL do zero.
+- Não eliminar funcionalidades existentes que não estejam relacionadas com esta actualização.
+- Não criar um segundo sistema de identidade.
+- Aproveitar a arquitectura, os dados, as funcionalidades e as integrações existentes.
+- Realizar as alterações através de migrações seguras.
+- Não substituir tecnologias existentes sem justificação técnica.
+- Não simular funcionalidades que ainda não estejam integradas.
+- Não apresentar GPS, SOS ou envio de SMS como funcionais sem testes reais.
+- Garantir que a indisponibilidade de um serviço externo não corrompe os registos das viagens.
+- Garantir que a atribuição do R ocorre uma única vez por viagem elegível.
+- Garantir que as classificações são efectuadas exclusivamente através de estrelas.
+
+## 22. TESTES OBRIGATÓRIOS
+
+### A. IDENTIFICAÇÃO
+
+- Passageiro com MF válido.
+- Passageiro sem MF.
+- Passageiro com MF inválido.
+- Motociclista autenticado.
+- Motociclista não autenticado.
+- Recuperação automática dos dados do passageiro.
+- Passageiro sem crédito suficiente.
+- Motociclista com documentação pendente.
+- Veículo não validado.
+- Tentativa de utilizar identidade de outro utilizador.
+
+### B. REGISTO DE VIAGENS
+
+- Criação de viagem.
+- Associação correcta dos dois MF.
+- Associação correcta do veículo.
+- Registo da partida e destino.
+- Registo da hora prevista.
+- Geração do identificador da viagem.
+- Prevenção de viagens duplicadas.
+
+### C. PIN
+
+- Envio correcto do PIN por SMS.
+- PIN incorrecto.
+- PIN expirado.
+- PIN reutilizado.
+- Excesso de tentativas.
+- Confirmação correcta.
+- Tentativa de iniciar viagem sem PIN.
+- Cancelamento e invalidação do PIN.
+
+### D. PARTILHA DE SEGURANÇA
+
+- Autorização pelo passageiro.
+- Autorização pelo motociclista.
+- Ambos autorizam.
+- Apenas o passageiro autoriza.
+- Apenas o motociclista autoriza.
+- Nenhum autoriza.
+- Envio correcto aos contactos de confiança.
+- Falha temporária de SMS.
+- Registo das autorizações.
+- Tentativa de acesso aos contactos de confiança por terceiros.
+
+### E. ACOMPANHAMENTO GPS
+
+- Registo da localização inicial.
+- Actualização da localização.
+- Partilha autorizada.
+- GPS desactivado.
+- Falha de internet.
+- Restabelecimento da conexão.
+- Apresentação da última localização válida.
+- Interrupção da recolha após conclusão.
+
+### F. SOS E OCORRÊNCIAS
+
+- SOS accionado pelo passageiro.
+- SOS accionado pelo motociclista.
+- Registo da data e hora.
+- Registo da localização disponível.
+- Notificação aos canais configurados.
+- Notificação ao contacto de confiança conforme autorização e regras aplicáveis.
+- Cancelamento de alerta acidental.
+- Consulta restrita das ocorrências.
+
+### G. GESTÃO DA VIAGEM
+
+- Viagem criada.
+- Viagem aguardando PIN.
+- PIN confirmado.
+- Aguardando confirmação de segurança.
+- Viagem iniciada.
+- Viagem concluída.
+- Viagem cancelada.
+- Ocorrência registada.
+- Confirmação de chegada pelo passageiro.
+- Encerramento por procedimento alternativo.
+- Consulta do histórico autorizado.
+
+### H. CONTABILIDE DE CORRIDAS
+
+- PIN validado e viagem contabilizada.
+- Actualização imediata do painel do motociclista.
+- Atribuição automática de um Corridas por viagem elegível.
+- Representação correcta por número actualizado e palavra corridas
+- Actualização do total acumulado de corridas
+- Registo da data e hora de atribuição.
+- Tentativa de contabilizar a mesma viagem duas vezes.
+- Viagem cancelada antes do início.
+- Ajuste administrativo autorizado.
+- Recuperação correcta do histórico de corridas.
+- Tentativa de manipulação dos totais.
+
+Recomendações 
+Manter o que já foi descrito.
+Mater o interface visual do moto taxista
+
+### I. CLASSIFICAÇÃO POR ESTRELAS
+
+- Passageiro classifica motociclista.
+- Motociclista classifica passageiro.
+- Ambos classificam.
+- Apenas um classifica.
+- Classificação de uma estrela.
+- Classificação de duas estrelas.
+- Classificação de três estrelas.
+- Classificação de quatro estrelas.
+- Classificação de cinco estrelas.
+- Tentativa de avaliação antes da conclusão.
+- Tentativa de avaliação duplicada.
+- Avaliação de viagem inexistente.
+- Comentário abusivo.
+- Cálculo correcto da média de estrelas.
+- Apresentação correcta da reputação profissional.
+- Tentativa de alterar uma avaliação já submetida.
+
+### J. PRIVACIDADE
+
+- Tentativa de visualizar contactos de confiança sem autorização.
+- Tentativa de consultar dados residenciais.
+- Tentativa de aceder ao perfil privado através do MF.
+- Verificação da separação dos dados pessoais e comerciais.
+- Verificação das permissões de localização.
+- Verificação dos consentimentos.
+- Verificação do acesso aos históricos das viagens.
+
+## 23. RESULTADO FINAL ESPERADO
+
+Implementar um módulo Moto Táxi & Txopela mais simples, moderno e seguro, totalmente integrado na Identidade Digital MF do MOZFÁCIL.
+
+O módulo deverá oferecer:
+
+- Identificação centralizada dos intervenientes.
+- Validação profissional dos motociclistas.
+- Identificação dos veículos.
+- Registo simplificado das viagens.
+- PIN individual de confirmação.
+- Contabilidade automática das viagens.
+- Atribuição automática de Rounds.
+- Representação do R estilizado no painel do motociclista.
+- Partilha autorizada de informações de segurança.
+- Acompanhamento GPS durante a viagem.
+- Botão SOS.
+- Confirmação de chegada.
+- Classificação bilateral por estrelas.
+- Reputação digital dos intervenientes.
+- Histórico de viagens e Rounds.
+- Protecção bilateral de passageiros e motociclistas.
+
+### FLUXO OPERACIONAL FINAL
+
+**PASSAGEIRO POSSUI MF → CONSULTA O PERFIL DO MOTOCICLISTA → CONTACTA POR TELEFONE OU WHATSAPP → FORNECE MF, PARTIDA E DESTINO → MOTOCICLISTA REGISTA A VIAGEM → SISTEMA VALIDA OS INTERVENIENTES → SISTEMA ENVIA PIN → PASSAGEIRO FORNECE PIN → MOTOCICLISTA INTRODUZ PIN → SISTEMA VALIDA → CONTABILIDADE DE VIAGENS É ACTUALIZADA → 1 R É ATRIBUÍDO AO MOTOCICLISTA → INTERVENIENTES VERIFICAM AS IDENTIDADES E AUTORIZAM A PARTILHA DE SEGURANÇA → VIAGEM INICIADA → ACOMPANHAMENTO GPS, QUANDO DISPONÍVEL → VIAGEM CONCLUÍDA → PASSAGEIRO E MOTOCICLISTA CLASSIFICAM-SE MUTUAMENTE POR ESTRELAS → SISTEMA ACTUALIZA A REPUTAÇÃO DOS INTERVENIENTES.**
+
+### PRINCÍPIO FINAL
+
+O MF identifica os intervenientes.
+
+O PIN confirma a autorização para iniciar a viagem.
+
+A validação do motociclista e do veículo reforça a confiança.
+
+A confirmação do PIN actualiza automaticamente a contabilidade e atribui um R elegível ao motociclista.
+
+O símbolo R representa visualmente os rounds conquistados no painel.
+
+O consentimento permite a partilha de informações com os contactos de confiança.
+
+O GPS permite acompanhar a viagem quando disponível.
+
+O SOS permite comunicar situações de emergência.
+
+A confirmação de chegada permite encerrar a operação e preservar o histórico.
+
+A classificação por estrelas permite construir uma reputação baseada em experiências reais.
+
+**SIMPLICIDADE NA SOLICITAÇÃO, IDENTIFICAÇÃO CENTRALIZADA, INCENTIVO À PARTICIPAÇÃO, REPUTAÇÃO POR ESTRELAS E SEGURANÇA EM CADA VIAGEM.**
+
+### NOTA FINAL DE IMPLEMENTAÇÃO
+
+O Cadastro Geral e a geração do MF não devem ser novamente programados neste módulo.
+
+O Moto Táxi & Txopela deverá consumir a Identidade Digital MF já existente, preservando apenas o cadastro profissional e os requisitos específicos dos motociclistas.
+
+A implementação deverá começar por uma auditoria da arquitectura e da base de dados actual, seguida de alterações incrementais e migrações seguras.
+
+Todas as funcionalidades deverão ser efectivamente implementadas, integradas e testadas antes de serem consideradas concluídas.
+
+A minha recomendação: manter o R como símbolo visual exclusivo dos rounds e as estrelas exclusivamente para avaliações. Assim, o motociclista percebe imediatamente duas coisas no painel: quantas viagens elegíveis já registou e qual é a reputação que está a construir junto dos passageiros.

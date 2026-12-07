@@ -234,6 +234,7 @@ interface HeartLinkModuleProps {
   currentUserName?: string;
   currentUserProvince?: string;
   ownReferralCode?: string;
+  currentUserMfCode?: string;
 }
 
 const INITIAL_PROFILES: HeartLinkProfile[] = [
@@ -475,6 +476,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   currentUserName,
   currentUserProvince,
   ownReferralCode,
+  currentUserMfCode = '',
 }) => {
   const [profiles, setProfiles] = useState<HeartLinkProfile[]>(INITIAL_PROFILES);
   const [searchQuery, setSearchQuery] = useState('');
@@ -3072,15 +3074,22 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               <div className="h-9" />
             )}
 
-            {/* Saldo de Créditos Discreto no Topo Direito */}
-            <button
-              type="button"
-              onClick={() => openSubscriptionModal(null)}
-              className="h-8 px-3 rounded-full bg-black/35 hover:bg-black/50 backdrop-blur-md border border-white/25 text-amber-300 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition tabular-nums"
-            >
-              <Coins className="w-3.5 h-3.5 shrink-0" />
-              <span>{creditsBalance.toFixed(1)} Cr</span>
-            </button>
+            {/* Saldo de Créditos & Identidade MF no Topo Direito */}
+            <div className="flex items-center gap-1.5">
+              {currentUserMfCode && (
+                <span className="h-8 px-2.5 rounded-full bg-black/35 backdrop-blur-md border border-white/25 text-white text-[11px] font-black inline-flex items-center">
+                  {currentUserMfCode}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => openSubscriptionModal(null)}
+                className="h-8 px-3 rounded-full bg-black/35 hover:bg-black/50 backdrop-blur-md border border-white/25 text-amber-300 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition tabular-nums"
+              >
+                <Coins className="w-3.5 h-3.5 shrink-0" />
+                <span>{creditsBalance.toFixed(1)} Cr</span>
+              </button>
+            </div>
           </div>
 
           {/* Logótipo Duplo Coração + HeartLink + Subtítulo */}

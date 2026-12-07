@@ -37,6 +37,7 @@ import {
   submitTxopelaRecommendationInDb,
   subscribeDriverPlatformReferralMetrics,
 } from '../services/txopelaService';
+import { resolveDriverVerificationBreakdown } from '../utils/motoSeguroMfLogic';
 
 /**
  * Selo de confirmação: apenas um visto laranja (#FF6B00),
@@ -533,13 +534,38 @@ export const TxopelaProfileModal: React.FC<TxopelaProfileModalProps> = ({
 
           </button>
 
-          {/* Nome e Sinal de Confirmado (Sem barra) */}
-          <div className="mt-2.5 px-1 flex items-center justify-center gap-2">
-            <h2 className="text-base sm:text-lg font-black text-[#0A2F5A] tracking-tight truncate">
-              {provider.fullName}
-            </h2>
-            {provider.verified && <BareOrangeCheckmark className="w-4 h-4 sm:w-5 sm:h-5" />}
-          </div>
+          {/* Nome, Código MF e Sinal de Confirmado (Sem barra) */}
+          {(() => {
+            const verification = resolveDriverVerificationBreakdown({
+              hasBasicProfile: true,
+              mfCode: provider.mfCode,
+              mfAccountStatus: provider.mfCode ? 'active' : 'pending',
+              biStatus: provider.biStatus,
+              licenseStatus: provider.licenseStatus,
+              vehicleStatus: provider.vehicleStatus,
+              legacyVerified: provider.verified,
+            });
+            return (
+              <div className="mt-2.5 px-1 space-y-1">
+                <div className="flex items-center justify-center gap-2 flex-wrap">
+                  <h2 className="text-base sm:text-lg font-black text-[#0A2F5A] tracking-tight truncate">
+                    {provider.fullName}
+                  </h2>
+                  {verification.overallTier === 'verified_full' && (
+                    <BareOrangeCheckmark className="w-4 h-4 sm:w-5 sm:h-5" />
+                  )}
+                  {provider.mfCode && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#0A2F5A] text-amber-300 font-mono font-black text-[10.5px]">
+                      {provider.mfCode}
+                    </span>
+                  )}
+                </div>
+                <p className="text-center text-[10.5px] font-bold text-slate-500">
+                  {verification.tierLabel}
+                </p>
+              </div>
+            );
+          })()}
 
           {/* Resumo Rápido de Métricas: Estrelas + R estilizado + Corridas */}
           <div className="mt-3 grid grid-cols-3 gap-2 py-2 px-2.5 rounded-2xl bg-slate-50 border border-slate-200/80 text-center">
@@ -549,7 +575,9 @@ export const TxopelaProfileModal: React.FC<TxopelaProfileModalProps> = ({
                 <span>{provider.rating.toFixed(1).replace('.', ',')}</span>
               </div>
               <span className="text-[10px] font-semibold text-slate-500">
-                classificação
+                {typeof provider.ratingCount === 'number' && provider.ratingCount > 0
+                  ? `${provider.ratingCount} avaliações`
+                  : 'classificação'}
               </span>
             </div>
 

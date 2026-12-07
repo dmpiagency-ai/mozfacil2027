@@ -89,6 +89,7 @@ interface ProfessionalRegistrationFormProps {
   currentUserName: string;
   currentUserEmail: string;
   currentUserEmailVerified: boolean;
+  currentUserMfCode?: string;
   isAdmin: boolean;
   categories: ProfessionalCategory[];
   existingProfile?: ProfessionalProfile | null;
@@ -176,6 +177,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
   currentUserName,
   currentUserEmail,
   currentUserEmailVerified,
+  currentUserMfCode = '',
   isAdmin,
   categories,
   existingProfile,
@@ -1348,6 +1350,11 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
           </div>
 
           <div className="shrink-0 flex items-center gap-1.5">
+            {currentUserMfCode && (
+              <span className="text-[10.5px] font-black px-2 py-0.5 rounded-full bg-white/15 border border-white/25 text-amber-300 whitespace-nowrap shrink-0">
+                {currentUserMfCode}
+              </span>
+            )}
             {existingProfile && (
               <span className="hidden sm:inline-block text-[10px] bg-white/15 px-2 py-0.5 rounded-full text-orange-300 font-bold">
                 {existingProfile.publicationStatus === 'published'

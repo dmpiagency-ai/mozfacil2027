@@ -32,7 +32,6 @@ import {
 } from '../services/phoneVerificationService';
 import {
   recordPhoneVerificationAuditEvent,
-  submitUtenteRegistrationCentral,
 } from '../services/registrationArchitectureService';
 import {
   MozUser,
@@ -55,7 +54,6 @@ import {
 import {
   activateCreditPackage,
   resolveReferralInvitationAndTrackClick,
-  saveUtenteRegistration,
 } from '../services/mozfacilService';
 import {
   buildReferralInvitationUrl,
@@ -74,6 +72,25 @@ import {
 } from '../utils/profileCompletion';
 import { TermsAndPrivacyConsent } from './TermsAndPrivacyConsent';
 import {
+  COUNTRY_DIAL_CODES,
+  ContactConfirmationStatus,
+  TRUSTED_CONTACT_RELATIONSHIPS,
+} from '../types/mfIdentity';
+import {
+  buildMfIdentityShareMessage,
+  MF_WELCOME_COMPLETION_MESSAGE,
+  normalizePhoneFlexible,
+} from '../utils/mfIdentityValidation';
+import {
+  checkPhoneAlreadyRegistered,
+  confirmTrustedContactOtpExplicit,
+  loadPrivateIdentityDetails,
+  PhoneRegistrationCheckResult,
+  requestTrustedContactOtpExplicit,
+  resolveOptionalMfReferralCode,
+  saveCadastroGeralWithMfIdentity,
+} from '../services/mfIdentityService';
+import {
   CheckCircle2,
   AlertCircle,
   ChevronDown,
@@ -88,6 +105,10 @@ import {
   UserCheck,
   Lock,
   MessageCircle,
+  BadgeCheck,
+  Shield,
+  MapPin,
+  Users,
 } from 'lucide-react';
 
 interface UtenteRegistrationScreenProps {
@@ -101,6 +122,7 @@ interface UtenteRegistrationScreenProps {
   ownReferralLink?: ReferralLink | null;
   pendingIntendedActionNotice?: string | null;
   onResolvedReferralLink?: (link: ReferralLink) => void;
+  onOpenMinhaIdentidade?: () => void;
   onBack: () => void;
   onSaved: (updatedUser: MozUser) => void;
   onRequestGoogleLogin: () => Promise<void>;
@@ -117,6 +139,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
   ownReferralLink = null,
   pendingIntendedActionNotice = null,
   onResolvedReferralLink,
+  onOpenMinhaIdentidade,
   onBack,
   onSaved,
   onRequestGoogleLogin,
@@ -144,6 +167,48 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
   const isInitialNeighCustom = Boolean(initialNeigh && !initialNeighs.includes(initialNeigh));
   const [neighborhood, setNeighborhood] = useState(isInitialNeighCustom ? 'Outro' : initialNeigh);
   const [customNeighborhood, setCustomNeighborhood] = useState(isInitialNeighCustom ? initialNeigh : '');
+  const [blockOrQuarter, setBlockOrQuarter] = useState(mozUser?.blockOrQuarter || '');
+  const [streetOrAvenue, setStreetOrAvenue] = useState(mozUser?.streetOrAvenue || '');
+
+  // Bloco B: Country dial code (+258 priority) & phone anti-duplication guard
+  const [primaryCountryCode, setPrimaryCountryCode] = useState(
+    mozUser?.primaryPhoneCountryCode || '+258'
+  );
+  const [phoneDupCheck, setPhoneDupCheck] = useState<PhoneRegistrationCheckResult | null>(null);
+  const [isCheckingPhoneDup, setIsCheckingPhoneDup] = useState(false);
+
+  // Bloco C: Pessoa de Confiança (Strictly Private, explicit-only OTP)
+  const [trustedName, setTrustedName] = useState('');
+  const [trustedCountryCode, setTrustedCountryCode] = useState('+258');
+  const [trustedPhone, setTrustedPhone] = useState('+258 ');
+  const [trustedRelationship, setTrustedRelationship] = useState<string>(
+    TRUSTED_CONTACT_RELATIONSHIPS[0]
+  );
+  const [trustedStatus, setTrustedStatus] = useState<ContactConfirmationStatus>('pending');
+  const [trustedConfirmedAtIso, setTrustedConfirmedAtIso] = useState('');
+  const [trustedOtpStep, setTrustedOtpStep] = useState<'idle' | 'sending' | 'code_sent' | 'verifying' | 'confirmed'>('idle');
+  const [trustedOtpCode, setTrustedOtpCode] = useState('');
+  const [trustedOtpMessage, setTrustedOtpMessage] = useState<string | null>(null);
+  const [trustedOtpError, setTrustedOtpError] = useState<string | null>(null);
+  const trustedConfirmationRef = useRef<ConfirmationResult | null>(null);
+  const trustedRecaptchaRef = useRef<RecaptchaVerifier | null>(null);
+  const trustedRecaptchaContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // Optional MF Referral code (Indicação MF)
+  const [optionalMfReferralInput, setOptionalMfReferralInput] = useState(
+    mozUser?.referredByMfCode || ''
+  );
+  const [optionalMfReferralStatus, setOptionalMfReferralStatus] = useState<{
+    checked: boolean;
+    valid: boolean;
+    message: string;
+  } | null>(null);
+  const [isCheckingMfRef, setIsCheckingMfRef] = useState(false);
+
+  // Completion highlight state for newly issued or synced MF Identity
+  const [mfCodeCopied, setMfCodeCopied] = useState(false);
+  const [justCompletedCadastro, setJustCompletedCadastro] = useState(false);
+
   // Phase 2: Explicit consent controls must NEVER be preselected or inferred from previous sessions
   const [termsAccepted, setTermsAccepted] = useState<boolean>(false);
   const [privacyPolicyAccepted, setPrivacyPolicyAccepted] = useState<boolean>(false);
@@ -272,6 +337,12 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
           }
         }
       }
+      if (mozUser.blockOrQuarter) setBlockOrQuarter(mozUser.blockOrQuarter);
+      if (mozUser.streetOrAvenue) setStreetOrAvenue(mozUser.streetOrAvenue);
+      if (mozUser.primaryPhoneCountryCode) setPrimaryCountryCode(mozUser.primaryPhoneCountryCode);
+      if (mozUser.referredByMfCode && !optionalMfReferralInput) {
+        setOptionalMfReferralInput(mozUser.referredByMfCode);
+      }
       // Phase 2: Do NOT preselect or infer consent from mozUser.termsAccepted on background load
       if (mozUser.phoneVerified) {
         setOtpStep('verified');
@@ -291,7 +362,47 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
     }
   }, [mozUser, firebaseUser]);
 
-  // Clean up RecaptchaVerifier on unmount
+  // Load owner's private Bloco C & D identity details if already registered
+  useEffect(() => {
+    const uid = auth.currentUser?.uid || firebaseUser?.uid;
+    if (!uid) return;
+    let active = true;
+    loadPrivateIdentityDetails(uid).then((details) => {
+      if (!active || !details) return;
+      if (details.trustedContact) {
+        if (details.trustedContact.name && !trustedName) {
+          setTrustedName(details.trustedContact.name);
+        }
+        if (details.trustedContact.phoneE164 && (!trustedPhone || trustedPhone.trim() === '+258')) {
+          setTrustedPhone(details.trustedContact.phoneE164);
+        }
+        if (details.trustedContact.phoneCountryCode) {
+          setTrustedCountryCode(details.trustedContact.phoneCountryCode);
+        }
+        if (details.trustedContact.relationship) {
+          setTrustedRelationship(details.trustedContact.relationship);
+        }
+        if (details.trustedContact.status === 'confirmed') {
+          setTrustedStatus('confirmed');
+          setTrustedOtpStep('confirmed');
+          setTrustedConfirmedAtIso(details.trustedContact.confirmedAtIso || '');
+        }
+      }
+      if (details.residentialAddress) {
+        if (details.residentialAddress.blockOrQuarter && !blockOrQuarter) {
+          setBlockOrQuarter(details.residentialAddress.blockOrQuarter);
+        }
+        if (details.residentialAddress.streetOrAvenue && !streetOrAvenue) {
+          setStreetOrAvenue(details.residentialAddress.streetOrAvenue);
+        }
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [firebaseUser?.uid]);
+
+  // Clean up RecaptchaVerifiers on unmount
   useEffect(() => {
     return () => {
       if (recaptchaVerifierRef.current) {
@@ -301,6 +412,14 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
           // Ignore cleanup errors
         }
         recaptchaVerifierRef.current = null;
+      }
+      if (trustedRecaptchaRef.current) {
+        try {
+          trustedRecaptchaRef.current.clear();
+        } catch {
+          // Ignore cleanup errors
+        }
+        trustedRecaptchaRef.current = null;
       }
     };
   }, []);
@@ -441,6 +560,26 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
     [mozUser, firebaseUser]
   );
 
+  const handleCheckPhoneDuplicate = async (
+    rawPhone = whatsapp,
+    countryCode = primaryCountryCode
+  ): Promise<PhoneRegistrationCheckResult | null> => {
+    const clean = rawPhone.trim();
+    if (!clean || clean === countryCode) {
+      setPhoneDupCheck(null);
+      return null;
+    }
+    setIsCheckingPhoneDup(true);
+    try {
+      const uid = auth.currentUser?.uid || firebaseUser?.uid || null;
+      const res = await checkPhoneAlreadyRegistered(clean, countryCode, uid);
+      setPhoneDupCheck(res);
+      return res;
+    } finally {
+      setIsCheckingPhoneDup(false);
+    }
+  };
+
   const handleVerifyOtpClick = async () => {
     setOtpError(null);
     setOtpMessage(null);
@@ -449,15 +588,25 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
       return;
     }
 
-    const phoneValidation = validateMozambiquePhone(whatsapp);
+    const phoneValidation = normalizePhoneFlexible(whatsapp, primaryCountryCode);
     if (!phoneValidation.valid) {
       setOtpError(
         phoneValidation.error ||
-          'Introduza um número válido de Moçambique (ex: +258 84 123 4567).'
+          'Introduza um número de telefone válido (ex: +258 84 123 4567).'
       );
       return;
     }
     const e164Phone = phoneValidation.e164;
+
+    // First-access anti-duplication guard (only when linking to an existing signed-in Google account or creating a duplicate)
+    const uid = auth.currentUser?.uid || firebaseUser?.uid || null;
+    const dupRes = await handleCheckPhoneDuplicate(e164Phone, primaryCountryCode);
+    if (uid && dupRes?.belongsToDifferentUser) {
+      setOtpError(
+        'Este número já está registado noutra conta MOZFÁCIL. Termine sessão e entre directamente com este número.'
+      );
+      return;
+    }
 
     if (auth.currentUser?.phoneNumber === e164Phone) {
       try {
@@ -685,6 +834,97 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
     }
   };
 
+  // EXPLICIT-ONLY Bloco C: Pessoa de Confiança SMS OTP (NEVER triggered automatically)
+  const handleExplicitTrustedContactOtpRequest = async () => {
+    setTrustedOtpError(null);
+    setTrustedOtpMessage(null);
+    const primaryCheck = normalizePhoneFlexible(whatsapp, primaryCountryCode);
+    setTrustedOtpStep('sending');
+    const res = await requestTrustedContactOtpExplicit({
+      explicitButtonClicked: true,
+      trustedPhoneRaw: trustedPhone,
+      trustedCountryCode,
+      primaryPhoneE164: primaryCheck.valid ? primaryCheck.e164 : '',
+      recaptchaContainer: trustedRecaptchaContainerRef.current,
+    });
+    if (!res.success || !res.confirmationResult) {
+      setTrustedOtpStep('idle');
+      setTrustedOtpError(res.message);
+      return;
+    }
+    trustedConfirmationRef.current = res.confirmationResult;
+    trustedRecaptchaRef.current = res.recaptchaVerifier;
+    setTrustedOtpCode('');
+    setTrustedOtpStep('code_sent');
+    setTrustedOtpMessage(res.message);
+  };
+
+  const handleConfirmTrustedContactOtp = async () => {
+    setTrustedOtpError(null);
+    const uid = auth.currentUser?.uid || firebaseUser?.uid;
+    const trustedCheck = normalizePhoneFlexible(trustedPhone, trustedCountryCode);
+    if (!trustedCheck.valid) {
+      setTrustedOtpError(trustedCheck.error || 'Número da Pessoa de Confiança inválido.');
+      return;
+    }
+    setTrustedOtpStep('verifying');
+    const res = await confirmTrustedContactOtpExplicit({
+      uid: uid || '',
+      code: trustedOtpCode,
+      expectedPhoneE164: trustedCheck.e164,
+      confirmationResult: trustedConfirmationRef.current,
+      trustedContactName: trustedName.trim(),
+      trustedContactRelationship: trustedRelationship,
+      trustedContactCountryCode: trustedCountryCode,
+    });
+    if (!res.success) {
+      setTrustedOtpStep('code_sent');
+      setTrustedOtpError(res.message);
+      return;
+    }
+    setTrustedStatus('confirmed');
+    setTrustedConfirmedAtIso(res.confirmedAtIso || new Date().toISOString());
+    setTrustedOtpStep('confirmed');
+    setTrustedOtpMessage(res.message);
+  };
+
+  const handleValidateOptionalMfReferral = async () => {
+    const clean = optionalMfReferralInput.trim().toUpperCase();
+    if (!clean) {
+      setOptionalMfReferralStatus(null);
+      return;
+    }
+    setIsCheckingMfRef(true);
+    try {
+      const uid = auth.currentUser?.uid || firebaseUser?.uid || null;
+      const res = await resolveOptionalMfReferralCode({
+        rawCode: clean,
+        currentUid: uid,
+        ownMfCode: mozUser?.mfCode || null,
+      });
+      if (!res.valid) {
+        setOptionalMfReferralStatus({
+          checked: true,
+          valid: false,
+          message: res.error || 'Código de indicação MF inválido.',
+        });
+      } else {
+        setOptionalMfReferralStatus({
+          checked: true,
+          valid: true,
+          message: res.referrerDisplayName
+            ? `Código validado · Indicado por ${res.referrerDisplayName}`
+            : `Código ${clean} validado com sucesso.`,
+        });
+        if (res.link && onResolvedReferralLink) {
+          onResolvedReferralLink(res.link);
+        }
+      }
+    } finally {
+      setIsCheckingMfRef(false);
+    }
+  };
+
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
@@ -693,17 +933,21 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
     const activeUid = auth.currentUser?.uid || firebaseUser?.uid;
     if (!activeUid) {
       setFormError(
-        'Autentique-se primeiro (com o seu número de telefone +258 ou conta Google) antes de submeter o cadastro.'
+        'Autentique-se primeiro (com o seu número de telefone ou conta Google) no Passo 1 antes de concluir o Cadastro Geral.'
       );
       return;
     }
 
     const trimmedName = displayName.trim();
-    const e164Phone = formatMozPhoneE164(whatsapp);
-    if (!e164Phone) {
-      setFormError('Indique um número de WhatsApp válido (ex: 84 123 4567).');
+    const primaryCheck = normalizePhoneFlexible(whatsapp, primaryCountryCode);
+    if (!primaryCheck.valid) {
+      setFormError(
+        primaryCheck.error ||
+          'Indique um número de contacto principal válido (+258 ou indicativo internacional).'
+      );
       return;
     }
+    const e164Phone = primaryCheck.e164;
 
     if (isReferralOrigin) {
       if (invalidReferralTokenError && !activeReferralLink && !userAttribution) {
@@ -725,7 +969,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
 
       if (uplineNorm.e164 === e164Phone) {
         setFormError(
-          'Auto-indicação não permitida: o número de telefone do indicador (Upline) não pode ser igual ao seu próprio número de WhatsApp.'
+          'Auto-indicação não permitida: o número de telefone do indicador (Upline) não pode ser igual ao seu próprio contacto principal.'
         );
         return;
       }
@@ -768,7 +1012,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
 
     const finalDistrict = district === 'Outro' ? customDistrict.trim() : district.trim();
     if (district === 'Outro' && !finalDistrict) {
-      setFormError('Por favor, indique o nome do distrito.');
+      setFormError('Por favor, indique o nome do distrito ou município.');
       return;
     }
 
@@ -778,25 +1022,43 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
       return;
     }
 
+    const isPrimaryConfirmed = Boolean(
+      otpStep === 'verified' ||
+        auth.currentUser?.phoneNumber ||
+        firebaseUser?.phoneNumber ||
+        mozUser?.phoneVerified
+    );
+
+    if (!isPrimaryConfirmed) {
+      setFormError(
+        'Confirme primeiro o seu contacto principal através do código de verificação para gerar o seu Código Único MF.'
+      );
+      return;
+    }
+
     setIsSaving(true);
     try {
-      const updated = await submitUtenteRegistrationCentral({
+      const result = await saveCadastroGeralWithMfIdentity({
         userId: activeUid,
-        displayName: trimmedName,
-        whatsapp: e164Phone,
-        province: province || '',
+        fullName: trimmedName,
+        primaryPhoneRaw: e164Phone,
+        primaryPhoneCountryCode: primaryCheck.countryCode,
+        primaryPhoneConfirmed: isPrimaryConfirmed,
+        trustedContactName: trustedName.trim(),
+        trustedContactPhoneRaw: trustedPhone,
+        trustedContactCountryCode: trustedCountryCode,
+        trustedContactRelationship: trustedRelationship,
+        trustedContactStatus: trustedStatus,
+        trustedContactConfirmedAtIso: trustedConfirmedAtIso,
+        province: province.trim(),
         district: finalDistrict,
         neighborhood: finalNeighborhood,
+        blockOrQuarter: blockOrQuarter.trim(),
+        streetOrAvenue: streetOrAvenue.trim(),
+        referralMfCodeRaw: optionalMfReferralInput.trim().toUpperCase(),
         termsAccepted,
         privacyPolicyAccepted,
-        termsVersion: CURRENT_TERMS_VERSION,
-        privacyPolicyVersion: CURRENT_PRIVACY_POLICY_VERSION,
         marketingConsentAccepted,
-        phoneVerifiedByAuth: Boolean(
-          otpStep === 'verified' ||
-            auth.currentUser?.phoneNumber ||
-            firebaseUser?.phoneNumber
-        ),
         isReferralOrigin,
         hasInvalidReferralToken: Boolean(
           invalidReferralTokenError && !activeReferralLink && !userAttribution
@@ -811,12 +1073,10 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
         initialLockedReferralLink: initialLockedReferralLink || activeReferralLink,
       });
 
-      onSaved(updated);
-      setFormSuccess(
-        isReferralOrigin
-          ? 'Cadastro, consentimento legal e atribuição de upline guardados com sucesso!'
-          : 'Cadastro e consentimento legal guardados com sucesso!'
-      );
+      onSaved(result.user);
+      setJustCompletedCadastro(true);
+      setFormSuccess(MF_WELCOME_COMPLETION_MESSAGE);
+      setActiveSlide(3);
     } catch (err: unknown) {
       if (
         err instanceof Error &&
@@ -837,27 +1097,30 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
           phone: e164Phone,
           whatsapp: e164Phone,
           province: province.trim(),
-          district: district.trim(),
-          neighborhood: neighborhood.trim(),
+          district: finalDistrict,
+          neighborhood: finalNeighborhood,
+          blockOrQuarter: blockOrQuarter.trim(),
+          streetOrAvenue: streetOrAvenue.trim(),
+          primaryPhoneCountryCode: primaryCheck.countryCode,
+          primaryPhoneStatus: isActuallyPhoneVerified ? 'confirmed' : 'pending',
+          accountStatus: isActuallyPhoneVerified ? 'active' : 'pending',
+          mfCode: mozUser?.mfCode || '',
           termsAccepted: true,
           privacyPolicyAccepted: true,
           termsVersion: CURRENT_TERMS_VERSION,
           privacyPolicyVersion: CURRENT_PRIVACY_POLICY_VERSION,
           marketingConsentAccepted: Boolean(marketingConsentAccepted),
-          creditsBalance: 0,
-          consultationsCount: 0,
-          role: 'visitor',
+          creditsBalance: mozUser?.creditsBalance ?? 0,
+          consultationsCount: mozUser?.consultationsCount ?? 0,
+          role: mozUser?.role || 'visitor',
           phoneVerified: isActuallyPhoneVerified,
           emailVerified: Boolean(auth.currentUser?.emailVerified),
           createdAt: { seconds: Math.floor(Date.now() / 1000), nanoseconds: 0 } as any,
           updatedAt: { seconds: Math.floor(Date.now() / 1000), nanoseconds: 0 } as any,
         };
         onSaved(fallbackUser);
-        setFormSuccess(
-          isReferralOrigin
-            ? 'Cadastro, consentimento legal e atribuição de upline guardados com sucesso!'
-            : 'Cadastro e consentimento legal guardados com sucesso!'
-        );
+        setJustCompletedCadastro(true);
+        setFormSuccess(MF_WELCOME_COMPLETION_MESSAGE);
         setActiveSlide(3);
       } else {
         setFormError(
@@ -981,8 +1244,9 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
 
         {/* Active Mobile Slide Viewport */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-3.5">
-          {/* Invisible reCAPTCHA Mount Point */}
+          {/* Invisible reCAPTCHA Mount Points (Primary + Isolated Trusted Contact) */}
           <div ref={recaptchaContainerRef} id="mozfacil-utente-recaptcha" aria-hidden="true" />
+          <div ref={trustedRecaptchaContainerRef} id="mozfacil-trusted-recaptcha" aria-hidden="true" />
 
           {/* Compact Intended Destination Banner (when redirected from a protected action) */}
           {pendingIntendedActionNotice && (
@@ -1061,6 +1325,25 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                         </div>
                       </div>
                       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                        <select
+                          aria-label="Indicativo do país"
+                          value={primaryCountryCode}
+                          onChange={(e) => {
+                            const code = e.target.value;
+                            setPrimaryCountryCode(code);
+                            if (!whatsapp.trim() || COUNTRY_DIAL_CODES.some((c) => c.dialCode === whatsapp.trim())) {
+                              setWhatsapp(`${code} `);
+                            }
+                            setPhoneDupCheck(null);
+                          }}
+                          className="min-h-[48px] h-12 px-2.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-bold text-[#0D316E] focus:outline-none focus:ring-2 focus:ring-[#E85B0D] shrink-0"
+                        >
+                          {COUNTRY_DIAL_CODES.map((c) => (
+                            <option key={c.iso2} value={c.dialCode}>
+                              {c.countryName} ({c.dialCode})
+                            </option>
+                          ))}
+                        </select>
                         <input
                           id="quick-phone-input"
                           type="tel"
@@ -1068,9 +1351,13 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                           value={whatsapp}
                           onChange={(e) => {
                             setWhatsapp(e.target.value);
+                            setPhoneDupCheck(null);
                             if (otpStep === 'verified' && e.target.value !== firebaseUser?.phoneNumber) {
                               setOtpStep('idle');
                             }
+                          }}
+                          onBlur={() => {
+                            void handleCheckPhoneDuplicate();
                           }}
                           placeholder="+258 84 123 4567"
                           className="w-full sm:flex-1 min-h-[48px] h-12 px-4 py-3 rounded-xl border border-slate-300 bg-white text-sm sm:text-base font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#E85B0D]"
@@ -1078,7 +1365,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                         <button
                           type="button"
                           onClick={handleVerifyOtpClick}
-                          disabled={otpStep === 'sending' || otpCooldown > 0}
+                          disabled={otpStep === 'sending' || otpCooldown > 0 || isCheckingPhoneDup}
                           className={`min-h-[48px] h-12 px-6 rounded-xl font-extrabold text-sm transition-all shrink-0 flex items-center justify-center gap-1.5 ${
                             otpStep === 'verified'
                               ? 'bg-emerald-600 text-white'
@@ -1099,6 +1386,31 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                           )}
                         </button>
                       </div>
+
+                      {phoneDupCheck?.exists && (
+                        <div
+                          className={`p-3 rounded-xl border text-xs flex flex-col gap-1.5 ${
+                            phoneDupCheck.belongsToDifferentUser
+                              ? 'bg-amber-50 border-amber-300 text-amber-950'
+                              : 'bg-blue-50 border-blue-200 text-[#0D316E]'
+                          }`}
+                        >
+                          <div className="font-extrabold flex items-center gap-1.5">
+                            <Shield className="w-4 h-4 text-[#E85B0D] shrink-0" />
+                            <span>
+                              {phoneDupCheck.belongsToDifferentUser
+                                ? 'Este número já está registado no MOZFÁCIL noutra conta.'
+                                : 'Número reconhecido na sua conta existente.'}
+                            </span>
+                          </div>
+                          <p className="text-[11px] leading-snug">
+                            Uma pessoa = Um Cadastro Geral = Um Código Único MF.{' '}
+                            {phoneDupCheck.belongsToDifferentUser
+                              ? 'Termine a sessão atual ou entre directamente por SMS neste número para aceder à sua Identidade Digital MF.'
+                              : 'Pode prosseguir normalmente mantendo o seu Código MF permanente.'}
+                          </p>
+                        </div>
+                      )}
                     </div>
                   </>
                 ) : (
@@ -1241,42 +1553,61 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
           )}
 
           {/* ================================================================= */}
-          {/* SLIDE 2: DADOS DO UTENTE E TERMOS                                 */}
+          {/* SLIDE 2: CADASTRO GERAL (4 BLOCOS + INDICAÇÃO + TERMOS)           */}
           {/* ================================================================= */}
           {activeSlide === 2 && (
             <form onSubmit={handleSubmitForm} className="space-y-4">
-              {/* 1. Nome completo */}
-              <div className="space-y-1.5">
+              {/* BLOCO A — IDENTIFICAÇÃO PESSOAL */}
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-[#E85B0D]">
+                    Bloco A · Identificação Pessoal
+                  </span>
+                  {mozUser?.mfCode && (
+                    <span className="px-2 py-0.5 rounded-lg bg-[#0D316E] text-white font-mono text-[11px] font-extrabold">
+                      {mozUser.mfCode}
+                    </span>
+                  )}
+                </div>
+                <div className="space-y-1.5">
                   <label
                     htmlFor="utente-fullname"
                     className="block text-xs sm:text-sm font-extrabold text-[#0D316E]"
                   >
-                    1. Nome completo
+                    1. Nome completo *
                   </label>
+                  <input
+                    ref={fullnameInputRef}
+                    id="utente-fullname"
+                    type="text"
+                    required
+                    autoComplete="name"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="Ex: João Manuel Matsinhe"
+                    className="w-full min-h-[48px] h-12 px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#E85B0D]"
+                  />
                 </div>
-                <input
-                  ref={fullnameInputRef}
-                  id="utente-fullname"
-                  type="text"
-                  autoComplete="name"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="Ex: João Manuel Matsinhe"
-                  className="w-full min-h-[48px] h-12 px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#E85B0D]"
-                />
               </div>
 
-              {/* 2. WhatsApp */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="utente-whatsapp"
-                    className="block text-xs sm:text-sm font-extrabold text-[#0D316E]"
-                  >
-                    2. WhatsApp
-                  </label>
-                  <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200">
+              {/* BLOCO B — CONTACTO PRINCIPAL */}
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-[#E85B0D]">
+                      Bloco B · Contacto Principal
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${
+                        otpStep === 'verified'
+                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                          : 'bg-amber-100 text-amber-900 border border-amber-200'
+                      }`}
+                    >
+                      {otpStep === 'verified' ? 'Confirmado' : 'Pendente de confirmação'}
+                    </span>
+                  </div>
+                  <div className="inline-flex rounded-xl bg-white p-0.5 border border-slate-200">
                     <button
                       type="button"
                       onClick={() => setOtpChannel('whatsapp')}
@@ -1303,7 +1634,35 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                     </button>
                   </div>
                 </div>
+
+                <label
+                  htmlFor="utente-whatsapp"
+                  className="block text-xs sm:text-sm font-extrabold text-[#0D316E]"
+                >
+                  2. WhatsApp / Contacto principal *
+                </label>
+
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <select
+                    aria-label="Código do país do contacto principal"
+                    value={primaryCountryCode}
+                    onChange={(e) => {
+                      const code = e.target.value;
+                      setPrimaryCountryCode(code);
+                      if (!whatsapp.trim() || COUNTRY_DIAL_CODES.some((c) => c.dialCode === whatsapp.trim())) {
+                        setWhatsapp(`${code} `);
+                      }
+                      setPhoneDupCheck(null);
+                    }}
+                    className="min-h-[48px] h-12 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-[#0D316E] focus:outline-none focus:ring-2 focus:ring-[#E85B0D] shrink-0"
+                  >
+                    {COUNTRY_DIAL_CODES.map((c) => (
+                      <option key={c.iso2} value={c.dialCode}>
+                        {c.countryName} ({c.dialCode})
+                      </option>
+                    ))}
+                  </select>
+
                   <input
                     id="utente-whatsapp"
                     type="tel"
@@ -1312,9 +1671,13 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                     value={whatsapp}
                     onChange={(e) => {
                       setWhatsapp(e.target.value);
+                      setPhoneDupCheck(null);
                       if (otpStep === 'verified' && e.target.value !== firebaseUser?.phoneNumber) {
                         setOtpStep('idle');
                       }
+                    }}
+                    onBlur={() => {
+                      void handleCheckPhoneDuplicate();
                     }}
                     placeholder="+258 84 123 4567"
                     className="w-full sm:flex-1 min-h-[48px] h-12 px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#E85B0D]"
@@ -1352,7 +1715,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                 )}
 
                 {(otpStep === 'code_sent' || otpStep === 'verifying') && (
-                  <div className="mt-2 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <div className="mt-2 p-3 rounded-xl bg-white border border-slate-200 space-y-2">
                     <label
                       htmlFor="utente-otp-code"
                       className="block text-xs font-bold text-[#0D316E] flex items-center gap-1.5"
@@ -1402,20 +1765,206 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                 )}
               </div>
 
-              {/* 3. Localização (opcional) */}
-              <div className="space-y-2">
-                <label className="block text-xs sm:text-sm font-extrabold text-[#0D316E]">
-                  3. Localização (opcional)
-                </label>
+              {/* BLOCO C — PESSOA DE CONFIANÇA (ESTRITAMENTE PRIVADO) */}
+              <div className="rounded-2xl border border-[#0D316E]/25 bg-blue-50/40 p-3.5 sm:p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-[#0D316E] flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-[#E85B0D]" />
+                    Bloco C · Pessoa de Confiança (Privado) *
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${
+                      trustedStatus === 'confirmed'
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                        : 'bg-amber-100 text-amber-900 border border-amber-200'
+                    }`}
+                  >
+                    {trustedStatus === 'confirmed' ? 'Confirmado' : 'Pendente de confirmação'}
+                  </span>
+                </div>
+
+                <div className="rounded-xl bg-white border border-blue-200 px-3 py-2 text-[11px] text-[#0D316E] font-medium flex items-start gap-2">
+                  <Lock className="w-3.5 h-3.5 text-[#E85B0D] shrink-0 mt-0.5" />
+                  <span>
+                    Contacto de confiança para situações de segurança, recuperação ou emergência. Informação estritamente privada e nunca visível publicamente.
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="trusted-contact-name"
+                      className="block text-[11px] font-bold text-[#0D316E]"
+                    >
+                      Nome completo da Pessoa de Confiança *
+                    </label>
+                    <input
+                      id="trusted-contact-name"
+                      type="text"
+                      required
+                      value={trustedName}
+                      onChange={(e) => setTrustedName(e.target.value)}
+                      placeholder="Ex: Maria Rosa Matsinhe"
+                      className="w-full min-h-[44px] h-11 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#E85B0D]"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="trusted-contact-rel"
+                      className="block text-[11px] font-bold text-[#0D316E]"
+                    >
+                      Grau de parentesco *
+                    </label>
+                    <div className="relative">
+                      <select
+                        id="trusted-contact-rel"
+                        required
+                        value={trustedRelationship}
+                        onChange={(e) => setTrustedRelationship(e.target.value)}
+                        className="w-full min-h-[44px] h-11 pl-3 pr-8 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-800 appearance-none focus:outline-none focus:ring-2 focus:ring-[#E85B0D]"
+                      >
+                        {TRUSTED_CONTACT_RELATIONSHIPS.map((rel) => (
+                          <option key={rel} value={rel}>
+                            {rel}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="trusted-contact-phone"
+                    className="block text-[11px] font-bold text-[#0D316E]"
+                  >
+                    Telefone da Pessoa de Confiança *
+                  </label>
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    <select
+                      aria-label="Código do país da Pessoa de Confiança"
+                      value={trustedCountryCode}
+                      onChange={(e) => {
+                        const code = e.target.value;
+                        setTrustedCountryCode(code);
+                        if (!trustedPhone.trim() || COUNTRY_DIAL_CODES.some((c) => c.dialCode === trustedPhone.trim())) {
+                          setTrustedPhone(`${code} `);
+                        }
+                      }}
+                      className="min-h-[44px] h-11 px-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-[#0D316E] focus:outline-none focus:ring-2 focus:ring-[#E85B0D] shrink-0"
+                    >
+                      {COUNTRY_DIAL_CODES.map((c) => (
+                        <option key={c.iso2} value={c.dialCode}>
+                          {c.countryName} ({c.dialCode})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      id="trusted-contact-phone"
+                      type="tel"
+                      required
+                      value={trustedPhone}
+                      onChange={(e) => {
+                        setTrustedPhone(e.target.value);
+                        if (trustedStatus === 'confirmed') {
+                          setTrustedStatus('pending');
+                          setTrustedOtpStep('idle');
+                        }
+                      }}
+                      placeholder="+258 82 000 0000"
+                      className="w-full sm:flex-1 min-h-[44px] h-11 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#E85B0D]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleExplicitTrustedContactOtpRequest}
+                      disabled={trustedOtpStep === 'sending' || trustedStatus === 'confirmed'}
+                      className={`min-h-[44px] h-11 px-3.5 rounded-xl font-extrabold text-[11px] sm:text-xs shrink-0 transition-colors ${
+                        trustedStatus === 'confirmed'
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-[#0D316E] hover:bg-[#092452] text-white disabled:opacity-60'
+                      }`}
+                    >
+                      {trustedOtpStep === 'sending'
+                        ? 'A enviar...'
+                        : trustedStatus === 'confirmed'
+                          ? 'Confirmado'
+                          : 'ENVIAR CÓDIGO DE CONFIRMAÇÃO'}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-600 leading-snug">
+                    O SMS de confirmação só é enviado quando clicar explicitamente no botão acima. Pode concluir o cadastro agora e confirmar a Pessoa de Confiança mais tarde em &quot;Minha Identidade MF&quot;.
+                  </p>
+                </div>
+
+                {(trustedOtpStep === 'code_sent' || trustedOtpStep === 'verifying') && (
+                  <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-2">
+                    <label
+                      htmlFor="trusted-otp-code"
+                      className="block text-xs font-bold text-[#0D316E]"
+                    >
+                      Código SMS recebido pela Pessoa de Confiança (6 dígitos)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="trusted-otp-code"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={trustedOtpCode}
+                        onChange={(e) => setTrustedOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="123456"
+                        className="flex-1 min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-mono tracking-widest"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleConfirmTrustedContactOtp}
+                        disabled={trustedOtpStep === 'verifying'}
+                        className="min-h-[42px] px-4 rounded-xl bg-[#E85B0D] text-white text-xs font-extrabold disabled:opacity-60"
+                      >
+                        {trustedOtpStep === 'verifying' ? 'A confirmar...' : 'Confirmar código'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {trustedOtpMessage && (
+                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                    <span>{trustedOtpMessage}</span>
+                  </div>
+                )}
+
+                {trustedOtpError && (
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900 flex items-center gap-1.5">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
+                    <span>{trustedOtpError}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* BLOCO D — LOCALIZAÇÃO RESIDENCIAL (ESTRITAMENTE PRIVADA) */}
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-[#E85B0D] flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5" />
+                    Bloco D · Localização Residencial (Privado) *
+                  </span>
+                  <span className="text-[10px] font-bold text-slate-500">
+                    Uso estritamente privado e seguro
+                  </span>
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div className="space-y-1">
                     <span className="block text-[11px] font-bold text-slate-600 px-0.5">
-                      Província
+                      Província *
                     </span>
                     <div className="relative">
                       <select
                         aria-label="Província"
+                        required
                         value={province}
                         onChange={(e) => handleProvinceChange(e.target.value)}
                         className="w-full min-h-[46px] h-11 pl-3 pr-8 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-800 appearance-none focus:outline-none focus:ring-2 focus:ring-[#E85B0D]"
@@ -1433,11 +1982,12 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
 
                   <div className="space-y-1.5">
                     <span className="block text-[11px] font-bold text-slate-600 px-0.5">
-                      Distrito
+                      Distrito / Município *
                     </span>
                     <div className="relative">
                       <select
                         aria-label="Distrito"
+                        required
                         value={district}
                         disabled={!province}
                         onChange={(e) => handleDistrictChange(e.target.value)}
@@ -1473,18 +2023,19 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
 
                   <div className="space-y-1.5">
                     <span className="block text-[11px] font-bold text-slate-600 px-0.5">
-                      Bairro
+                      Bairro *
                     </span>
                     {district === 'Outro' || (district && neighborhoods.length === 0) ? (
                       <input
                         type="text"
+                        required
                         aria-label="Outro Bairro"
                         value={customNeighborhood}
                         onChange={(e) => {
                           setNeighborhood('Outro');
                           setCustomNeighborhood(e.target.value);
                         }}
-                        placeholder="Escreva o nome do bairro (opcional)"
+                        placeholder="Escreva o nome do bairro"
                         className="w-full min-h-[46px] h-11 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#E85B0D]"
                       />
                     ) : (
@@ -1492,6 +2043,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                         <div className="relative">
                           <select
                             aria-label="Bairro"
+                            required
                             value={neighborhood}
                             disabled={!district}
                             onChange={(e) => handleNeighborhoodChange(e.target.value)}
@@ -1529,7 +2081,90 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                     )}
                   </div>
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="utente-quarteirao"
+                      className="block text-[11px] font-bold text-slate-600 px-0.5"
+                    >
+                      Quarteirão
+                    </label>
+                    <input
+                      id="utente-quarteirao"
+                      type="text"
+                      value={blockOrQuarter}
+                      onChange={(e) => setBlockOrQuarter(e.target.value)}
+                      placeholder="Ex: Q. 12, Casa 45"
+                      className="w-full min-h-[44px] h-11 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#E85B0D]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="utente-rua"
+                      className="block text-[11px] font-bold text-slate-600 px-0.5"
+                    >
+                      Rua / Avenida
+                    </label>
+                    <input
+                      id="utente-rua"
+                      type="text"
+                      value={streetOrAvenue}
+                      onChange={(e) => setStreetOrAvenue(e.target.value)}
+                      placeholder="Ex: Av. Eduardo Mondlane"
+                      className="w-full min-h-[44px] h-11 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#E85B0D]"
+                    />
+                  </div>
+                </div>
               </div>
+
+              {/* INDICAÇÃO MF (OPCIONAL) */}
+              {!isReferralOrigin && (
+                <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="optional-mf-referral"
+                      className="text-xs font-extrabold text-[#0D316E] flex items-center gap-1.5"
+                    >
+                      <Gift className="w-4 h-4 text-[#E85B0D]" />
+                      Código de indicação MF (Opcional)
+                    </label>
+                    <span className="text-[10px] font-bold text-slate-500">Opcional</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="optional-mf-referral"
+                      type="text"
+                      value={optionalMfReferralInput}
+                      onChange={(e) => {
+                        setOptionalMfReferralInput(e.target.value.toUpperCase());
+                        setOptionalMfReferralStatus(null);
+                      }}
+                      placeholder="Ex: MF-12"
+                      className="flex-1 min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#E85B0D]"
+                    />
+                    <button
+                      type="button"
+                      disabled={isCheckingMfRef || !optionalMfReferralInput.trim()}
+                      onClick={handleValidateOptionalMfReferral}
+                      className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0D316E] text-white text-xs font-extrabold disabled:opacity-50 shrink-0"
+                    >
+                      {isCheckingMfRef ? 'A verificar...' : 'Validar'}
+                    </button>
+                  </div>
+                  {optionalMfReferralStatus && (
+                    <div
+                      className={`p-2 rounded-lg text-[11px] font-bold ${
+                        optionalMfReferralStatus.valid
+                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                          : 'bg-red-50 text-red-700 border border-red-200'
+                      }`}
+                    >
+                      {optionalMfReferralStatus.message}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* 4. Mandatory Upline Phone Number (ONLY when registration originates from a referral link) */}
               {isReferralOrigin && (
@@ -1693,10 +2328,76 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
           )}
 
           {/* ================================================================= */}
-          {/* SLIDE 3: O TEU PERFIL, SALDO DE CONSULTAS E INDIQUE & GANHE       */}
+          {/* SLIDE 3: A SUA IDENTIDADE MOZFÁCIL, PERFIL & CRÉDITOS             */}
           {/* ================================================================= */}
           {activeSlide === 3 && (
             <div className="space-y-3.5">
+              {/* DESTAQUE DE CONCLUSÃO: A SUA IDENTIDADE MOZFÁCIL */}
+              {mozUser?.mfCode && (
+                <div className="rounded-2xl bg-gradient-to-br from-[#0A2F5A] via-[#0D316E] to-[#061D3D] text-white p-4 sm:p-5 border-2 border-[#FF6B00]/70 shadow-md space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-orange-300">
+                        <BadgeCheck className="w-3.5 h-3.5" />
+                        A SUA IDENTIDADE MOZFÁCIL
+                      </span>
+                      <div className="text-2xl sm:text-3xl font-black font-mono tracking-wider text-white">
+                        {mozUser.mfCode}
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] font-extrabold uppercase">
+                      {mozUser.accountStatus === 'inactive'
+                        ? 'Inativa'
+                        : mozUser.accountStatus === 'pending'
+                          ? 'Pendente'
+                          : 'Ativa'}
+                    </span>
+                  </div>
+
+                  <p className="text-xs sm:text-sm text-blue-100 leading-relaxed font-medium">
+                    {justCompletedCadastro
+                      ? MF_WELCOME_COMPLETION_MESSAGE
+                      : 'O seu Código Único MF identifica-o de forma permanente em todo o ecossistema MOZFÁCIL.'}
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await copyTextToClipboardWithFallback(mozUser.mfCode || '');
+                        if (res.copied) setMfCodeCopied(true);
+                      }}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white text-[#0D316E] hover:bg-blue-50 text-xs font-extrabold flex items-center gap-1.5 transition-colors"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>{mfCodeCopied ? 'CÓDIGO COPIADO!' : 'COPIAR CÓDIGO'}</span>
+                    </button>
+
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(
+                        buildMfIdentityShareMessage(mozUser.mfCode, mozUser.displayName)
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#FF6B00] hover:bg-[#E85B0D] text-white text-xs font-extrabold flex items-center gap-1.5 transition-colors"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>PARTILHAR</span>
+                    </a>
+
+                    {onOpenMinhaIdentidade && (
+                      <button
+                        type="button"
+                        onClick={onOpenMinhaIdentidade}
+                        className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-extrabold transition-colors"
+                      >
+                        Minha Identidade MF →
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Progressive Profile Completion Card ("O teu perfil") */}
               <div className="rounded-2xl border border-slate-200 bg-slate-50/90 p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">

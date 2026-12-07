@@ -50,9 +50,13 @@ export function calculateReservationPricing(
  * Reutiliza o Cadastro Geral e a Identidade Digital MZF existente sem duplicar utilizadores.
  */
 export function buildMzfPassengerDigitalId(
-  user: Pick<MozUser, 'id' | 'phone' | 'displayName'> | null | undefined,
+  user: Pick<MozUser, 'id' | 'phone' | 'displayName' | 'mfCode'> | null | undefined,
   fallbackUid = ''
 ): string {
+  const centralMf = (user?.mfCode || '').trim().toUpperCase();
+  if (/^MF-[1-9]\d*$/.test(centralMf)) {
+    return centralMf;
+  }
   const uid = (user?.id || fallbackUid || '').trim();
   if (!uid) return '';
   const compactUid = uid.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8) || 'USER';

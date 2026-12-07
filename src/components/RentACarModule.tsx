@@ -74,6 +74,7 @@ interface RentACarModuleProps {
   currentUserId?: string;
   currentUserName?: string;
   currentUserPhone?: string;
+  currentUserMfCode?: string;
   isRegisteredUser?: boolean;
   isAdmin?: boolean;
   onRequireAuth?: () => void;
@@ -86,6 +87,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({
   currentUserId = '',
   currentUserName = '',
   currentUserPhone = '',
+  currentUserMfCode = '',
   isRegisteredUser = false,
   isAdmin = false,
   onRequireAuth,
@@ -439,6 +441,11 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
+              {currentUserMfCode && (
+                <span className="h-9 px-2.5 rounded-xl bg-white/10 border border-white/20 text-[11px] font-black text-amber-300 inline-flex items-center">
+                  {currentUserMfCode}
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => setShowRenterModal(true)}

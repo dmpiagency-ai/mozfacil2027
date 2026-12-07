@@ -33,6 +33,7 @@ import {
   Settings,
   Eye,
   Video,
+  BadgeCheck,
 } from 'lucide-react';
 import {
   MozUser,
@@ -1076,6 +1077,7 @@ interface MozfacilSidebarDrawerProps {
   onLogin: () => void;
   onLogout: () => void;
   onNavigateUtenteRegistration: () => void;
+  onNavigateMinhaIdentidade?: () => void;
   onNavigateProfessionalRegistration: () => void;
   onNavigateMyProfiles: () => void;
   onNavigateAdmin: () => void;
@@ -1095,6 +1097,7 @@ export const MozfacilSidebarDrawer: React.FC<MozfacilSidebarDrawerProps> = ({
   onLogin,
   onLogout,
   onNavigateUtenteRegistration,
+  onNavigateMinhaIdentidade,
   onNavigateMyProfiles,
   onNavigateAdmin,
   onOpenModal,
@@ -1211,9 +1214,16 @@ export const MozfacilSidebarDrawer: React.FC<MozfacilSidebarDrawerProps> = ({
                     <span className="block text-[14px] font-extrabold truncate">
                       {mozUser?.displayName || userDisplayName || userEmail || 'Utente Autenticado'}
                     </span>
-                    <span className="block text-xs text-amber-300 font-bold mt-0.5">
-                      {mozUser ? formatUserCreditBalance(mozUser.creditsBalance) : 'Sessão ativa'}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                      {mozUser?.mfCode && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#F97316] text-white text-[10px] font-black tracking-wide">
+                          {mozUser.mfCode}
+                        </span>
+                      )}
+                      <span className="block text-xs text-amber-300 font-bold">
+                        {mozUser ? formatUserCreditBalance(mozUser.creditsBalance) : 'Sessão ativa'}
+                      </span>
+                    </div>
                   </div>
                 </div>
                 <ChevronRight className="w-5 h-5 text-white shrink-0" />
@@ -1267,6 +1277,33 @@ export const MozfacilSidebarDrawer: React.FC<MozfacilSidebarDrawerProps> = ({
               </div>
               <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
             </button>
+
+            {/* Menu Item 1B: Minha Identidade MF */}
+            {onNavigateMinhaIdentidade && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onNavigateMinhaIdentidade();
+                }}
+                className="w-full py-2.5 px-2 rounded-xl hover:bg-orange-50 flex items-center justify-between transition-colors text-left"
+              >
+                <div className="flex items-center gap-3.5">
+                  <BadgeCheck className="w-6 h-6 text-[#EA580C] shrink-0" />
+                  <div>
+                    <span className="block text-sm font-extrabold text-[#06204E]">
+                      Minha Identidade MF
+                    </span>
+                    <span className="block text-xs text-slate-500">
+                      {mozUser?.mfCode
+                        ? `Código Único: ${mozUser.mfCode}`
+                        : 'Ver Código MF e Dados Privados'}
+                    </span>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+            )}
 
             {/* Menu Item 2: Meus favoritos */}
             <button

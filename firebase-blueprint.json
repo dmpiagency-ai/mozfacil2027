@@ -88,6 +88,50 @@
           "type": "string",
           "format": "date-time",
           "description": "Server timestamp of last update."
+        },
+        "blockOrQuarter": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Residential block or Quarteirão (private)."
+        },
+        "streetOrAvenue": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Residential street or avenue (private)."
+        },
+        "mfCode": {
+          "type": "string",
+          "pattern": "^MF-[1-9][0-9]*$",
+          "description": "Permanent unique sequential MOZFÁCIL Digital Identity code (e.g., MF-1, MF-2)."
+        },
+        "mfSequenceNumber": {
+          "type": "number",
+          "description": "Immutable sequential number backing mfCode."
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["active", "pending", "inactive"],
+          "description": "Lifecycle status of the MOZFÁCIL Digital Identity account."
+        },
+        "primaryPhoneStatus": {
+          "type": "string",
+          "enum": ["pending", "confirmed"],
+          "description": "OTP confirmation status for the user's primary contact."
+        },
+        "primaryPhoneCountryCode": {
+          "type": "string",
+          "maxLength": 10,
+          "description": "Dial code for the user's primary contact (+258 priority)."
+        },
+        "referredByMfCode": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional MF referral code used during registration."
+        },
+        "mfIssuedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when permanent mfCode was issued."
         }
       },
       "required": [
@@ -2440,6 +2484,194 @@
         "details": { "type": "string", "minLength": 1, "maxLength": 1000 }
       },
       "required": ["id", "actorId", "category", "action", "targetId", "details"]
+    },
+    "MfIdentityMetaCounter": {
+      "title": "MfIdentityMetaCounter",
+      "description": "Atomic sequential counter for permanent MF-XXX digital identity issuance.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["counter"] },
+        "lastSequenceNumber": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "lastSequenceNumber", "updatedAt"]
+    },
+    "MfCodeRegistry": {
+      "title": "MfCodeRegistry",
+      "description": "Immutable sequential MF code ownership and public-safe verification registry (zero PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^MF-[1-9][0-9]*$" },
+        "mfCode": { "type": "string", "pattern": "^MF-[1-9][0-9]*$" },
+        "sequenceNumber": { "type": "number" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "accountStatus": { "type": "string", "enum": ["active", "pending", "inactive"] },
+        "referralCode": { "type": "string", "maxLength": 40 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "mfCode", "sequenceNumber", "userId", "accountStatus", "displayName", "createdAt", "updatedAt"]
+    },
+    "MfPhoneIndex": {
+      "title": "MfPhoneIndex",
+      "description": "SHA-256 phone deduplication index preventing duplicate accounts across MOZFÁCIL without storing raw numbers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 10, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mfCode": { "type": "string", "maxLength": 40 },
+        "accountStatus": { "type": "string", "enum": ["active", "pending", "inactive"] },
+        "hasMfCode": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "mfCode", "accountStatus", "hasMfCode", "createdAt", "updatedAt"]
+    },
+    "MfPrivateIdentityDetails": {
+      "title": "MfPrivateIdentityDetails",
+      "description": "Strictly owner-and-admin-only subcollection storing Pessoa de Confiança and exact residential address.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["details"] },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mfCode": { "type": "string", "maxLength": 40 },
+        "primaryPhoneE164": { "type": "string", "maxLength": 40 },
+        "primaryPhoneCountryCode": { "type": "string", "maxLength": 10 },
+        "primaryPhoneStatus": { "type": "string", "enum": ["pending", "confirmed"] },
+        "trustedContact": { "type": "object" },
+        "residentialAddress": { "type": "object" },
+        "updatedByUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "userId", "trustedContact", "residentialAddress"]
+    },
+    "MotoSeguroTrip": {
+      "title": "MotoSeguroTrip",
+      "description": "Operational trip record linking passenger and driver MF codes, 8-state machine, consents, GPS and round status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tripCode": { "type": "string", "pattern": "^VS-[0-9]{6}$" },
+        "driverId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverMfCode": { "type": "string", "pattern": "^MF-[1-9][0-9]*$" },
+        "passengerUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "passengerMfCode": { "type": "string", "pattern": "^MF-[1-9][0-9]*$" },
+        "origin": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "destination": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "scheduledDepartureTime": { "type": "string", "maxLength": 40 },
+        "state": {
+          "type": "string",
+          "enum": [
+            "Viagem criada",
+            "Aguardando PIN",
+            "PIN confirmado",
+            "Aguardando confirmação de segurança",
+            "Viagem iniciada",
+            "Viagem concluída",
+            "Viagem cancelada",
+            "Ocorrência registada"
+          ]
+        },
+        "roundAwarded": { "type": "boolean" }
+      },
+      "required": [
+        "id",
+        "tripCode",
+        "driverId",
+        "driverUserId",
+        "driverMfCode",
+        "passengerUserId",
+        "passengerMfCode",
+        "origin",
+        "destination",
+        "state",
+        "roundAwarded"
+      ]
+    },
+    "MotoSeguroTripPinSecret": {
+      "title": "MotoSeguroTripPinSecret",
+      "description": "Salted SHA-256 hash and attempt/expiration guard for 4-digit trip confirmation PIN.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "passengerUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "pinHash": { "type": "string", "minLength": 32, "maxLength": 128 },
+        "pinSalt": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "expiresAtMs": { "type": "number" },
+        "attempts": { "type": "number" },
+        "maxAttempts": { "type": "number" },
+        "used": { "type": "boolean" },
+        "invalidated": { "type": "boolean" }
+      },
+      "required": ["id", "tripId", "driverUserId", "passengerUserId", "pinHash", "pinSalt", "used", "invalidated"]
+    },
+    "MotoSeguroPassengerPin": {
+      "title": "MotoSeguroPassengerPin",
+      "description": "Passenger-only readable PIN notice for authenticated passengers when external SMS gateway is pending.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tripCode": { "type": "string", "maxLength": 20 },
+        "passengerUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "pinCode": { "type": "string", "pattern": "^[0-9]{4}$" },
+        "expiresAtMs": { "type": "number" }
+      },
+      "required": ["id", "tripId", "passengerUserId", "pinCode", "expiresAtMs"]
+    },
+    "MotoSeguroRoundEntry": {
+      "title": "MotoSeguroRoundEntry",
+      "description": "Append-only Rounds MozFácil accounting ledger (1 eligible PIN-confirmed trip = 1 R).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "delta": { "type": "number" },
+        "status": { "type": "string", "enum": ["awarded", "reversed", "admin_adjusted"] }
+      },
+      "required": ["id", "tripId", "driverUserId", "delta", "status"]
+    },
+    "MotoSeguroStarRating": {
+      "title": "MotoSeguroStarRating",
+      "description": "Bilateral 1-5 star evaluation linked to a completed trip.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "raterRole": { "type": "string", "enum": ["PASSAGEIRO", "MOTOCICLISTA"] },
+        "targetRole": { "type": "string", "enum": ["PASSAGEIRO", "MOTOCICLISTA"] },
+        "stars": { "type": "number", "minimum": 1, "maximum": 5 },
+        "moderationStatus": { "type": "string", "enum": ["clean", "reported_under_review", "removed_by_admin"] }
+      },
+      "required": ["id", "tripId", "raterRole", "targetRole", "stars", "moderationStatus"]
+    },
+    "MotoSeguroSosIncident": {
+      "title": "MotoSeguroSosIncident",
+      "description": "Bilateral SOS occurrence and accidental cancellation audit log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "triggeredByRole": { "type": "string", "enum": ["PASSAGEIRO", "MOTOCICLISTA"] },
+        "status": { "type": "string", "enum": ["active", "cancelled_accidental", "resolved"] }
+      },
+      "required": ["id", "tripId", "triggeredByRole", "status"]
+    },
+    "MotoSeguroSmsLog": {
+      "title": "MotoSeguroSmsLog",
+      "description": "SMS delivery and retry audit record for PIN and trusted contact notifications.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["sent", "failed", "unavailable"] }
+      },
+      "required": ["id", "tripId", "ownerUid", "status"]
     }
   },
   "firestore": {
@@ -2666,6 +2898,50 @@
     "/viagens_audit_logs/{logId}": {
       "schema": "ViagensAuditEntry",
       "description": "Immutable operational and financial audit trail for Viagens Moçambique."
+    },
+    "/mf_identity_meta/{docId}": {
+      "schema": "MfIdentityMetaCounter",
+      "description": "Sequential counter ensuring atomic MF-1, MF-2, ... issuance."
+    },
+    "/mf_codes/{mfCode}": {
+      "schema": "MfCodeRegistry",
+      "description": "Public-safe MF code lookup registry excluding all sensitive PII."
+    },
+    "/mf_phone_index/{phoneHashId}": {
+      "schema": "MfPhoneIndex",
+      "description": "Hashed primary phone deduplication index preventing duplicate accounts."
+    },
+    "/users/{userId}/private_identity/{docId}": {
+      "schema": "MfPrivateIdentityDetails",
+      "description": "Owner-and-admin-only storage for Pessoa de Confiança and residential address details."
+    },
+    "/moto_seguro_trips/{tripId}": {
+      "schema": "MotoSeguroTrip",
+      "description": "Active and historical Moto Táxi & Txopela trips linked to verified MF codes."
+    },
+    "/moto_seguro_trip_pins/{tripId}": {
+      "schema": "MotoSeguroTripPinSecret",
+      "description": "Salted SHA-256 PIN verification guard per trip."
+    },
+    "/moto_seguro_passenger_pins/{tripId}": {
+      "schema": "MotoSeguroPassengerPin",
+      "description": "Passenger-only single-use PIN display fallback record."
+    },
+    "/moto_seguro_rounds/{roundId}": {
+      "schema": "MotoSeguroRoundEntry",
+      "description": "Append-only Rounds MozFácil incentive ledger (1 PIN-confirmed trip = 1 R)."
+    },
+    "/moto_seguro_ratings/{ratingId}": {
+      "schema": "MotoSeguroStarRating",
+      "description": "Bilateral 1-5 star ratings unlocked only after trip completion."
+    },
+    "/moto_seguro_sos/{sosId}": {
+      "schema": "MotoSeguroSosIncident",
+      "description": "Bilateral SOS occurrences and accidental cancellation audit records."
+    },
+    "/moto_seguro_sms_logs/{logId}": {
+      "schema": "MotoSeguroSmsLog",
+      "description": "Delivery status and retry audit log for PIN and safety-sharing SMS notifications."
     }
   }
 }

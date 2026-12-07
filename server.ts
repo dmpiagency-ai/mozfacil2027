@@ -4,6 +4,7 @@ import { createServer as createViteServer } from 'vite';
 import meetingAssistantHandler from './api/meeting-assistant.js';
 import turnIceServersHandler from './api/turn-ice-servers.js';
 import turnCredentialsHandler from './api/turn-credentials.js';
+import motoSeguroSmsHandler from './api/moto-seguro-sms.js';
 
 async function startServer() {
   const app = express();
@@ -22,6 +23,10 @@ async function startServer() {
 
   app.all('/api/turn-credentials', async (req, res) => {
     await turnCredentialsHandler(req, res);
+  });
+
+  app.all('/api/moto-seguro-sms', async (req, res) => {
+    await motoSeguroSmsHandler(req, res);
   });
 
   if (process.env.NODE_ENV !== 'production') {

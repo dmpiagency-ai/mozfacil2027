@@ -93,7 +93,11 @@ export type AuditOperation =
   | 'video_viewed'
   | 'public_place_created'
   | 'public_place_updated'
-  | 'consent_recorded';
+  | 'consent_recorded'
+  | 'mf_identity_issued'
+  | 'mf_primary_phone_updated'
+  | 'mf_trusted_contact_updated'
+  | 'mf_trusted_contact_confirmed';
 
 export type PublicPlaceCategory =
   | 'escola_publica'
@@ -500,6 +504,15 @@ export interface MozUser {
   province: string;
   district: string;
   neighborhood: string;
+  blockOrQuarter?: string;
+  streetOrAvenue?: string;
+  mfCode?: string;
+  mfSequenceNumber?: number;
+  accountStatus?: 'active' | 'inactive' | 'pending';
+  primaryPhoneStatus?: 'pending' | 'confirmed';
+  primaryPhoneCountryCode?: string;
+  referredByMfCode?: string;
+  mfIssuedAt?: Timestamp;
   termsAccepted: boolean;
   privacyPolicyAccepted?: boolean;
   termsVersion?: string;

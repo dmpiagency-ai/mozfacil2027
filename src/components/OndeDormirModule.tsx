@@ -96,6 +96,7 @@ export interface AccommodationItem {
 
 interface OndeDormirModuleProps {
   onBackToExplore?: () => void;
+  currentUserMfCode?: string;
 }
 
 const DEFAULT_TOUR_VIDEO_URL =
@@ -560,7 +561,10 @@ const MOZAMBIQUE_PROVINCES = [
   'Niassa',
 ];
 
-export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExplore }) => {
+export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
+  onBackToExplore,
+  currentUserMfCode = '',
+}) => {
   const [accommodations, setAccommodations] =
     useState<AccommodationItem[]>(INITIAL_ACCOMMODATIONS);
   const [searchQuery, setSearchQuery] = useState('');
@@ -1147,10 +1151,17 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({ onBackToExpl
 
           {/* Conteúdo Esquerdo */}
           <div className="relative z-20 p-4 sm:p-6 pr-12 sm:pr-6 flex flex-col justify-center items-start text-left w-full sm:max-w-xl gap-1.5">
-            {/* Contador de Visitas */}
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/20 text-white text-[10px] sm:text-[11px] font-bold">
-              <span className="text-emerald-300">👁️</span>
-              <span>4.8k visitas</span>
+            {/* Contador de Visitas & Identidade MF */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/20 text-white text-[10px] sm:text-[11px] font-bold">
+                <span className="text-emerald-300">👁️</span>
+                <span>4.8k visitas</span>
+              </div>
+              {currentUserMfCode && (
+                <div className="inline-flex items-center gap-1 px-2.5 py-0.5 sm:py-1 rounded-full bg-[#FF6B00] text-white text-[10px] sm:text-[11px] font-black shadow-xs">
+                  <span>Identidade {currentUserMfCode}</span>
+                </div>
+              )}
             </div>
 
             {/* Título */}

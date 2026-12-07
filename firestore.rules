@@ -17,6 +17,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidSequentialMfCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 20 && code.matches('^MF-[1-9][0-9]*$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -82,7 +86,10 @@ service cloud.firestore {
         'privacyPolicyAccepted', 'termsVersion', 'privacyPolicyVersion',
         'marketingConsentAccepted', 'latestConsentRecordId', 'consentAcceptedAt',
         'creditsBalance', 'consultationsCount',
-        'role', 'phoneVerified', 'emailVerified', 'createdAt', 'updatedAt'
+        'role', 'phoneVerified', 'emailVerified', 'createdAt', 'updatedAt',
+        'blockOrQuarter', 'streetOrAvenue', 'mfCode', 'mfSequenceNumber',
+        'accountStatus', 'primaryPhoneStatus', 'primaryPhoneCountryCode',
+        'referredByMfCode', 'mfIssuedAt'
       ]) &&
       isValidId(data.id) &&
       (data.id == request.auth.uid || isAdmin()) &&
@@ -93,6 +100,15 @@ service cloud.firestore {
       data.province is string && data.province.size() <= 80 &&
       data.district is string && data.district.size() <= 80 &&
       data.neighborhood is string && data.neighborhood.size() <= 100 &&
+      (!('blockOrQuarter' in data) || (data.blockOrQuarter is string && data.blockOrQuarter.size() <= 80)) &&
+      (!('streetOrAvenue' in data) || (data.streetOrAvenue is string && data.streetOrAvenue.size() <= 200)) &&
+      (!('mfCode' in data) || data.mfCode == '' || isValidSequentialMfCode(data.mfCode)) &&
+      (!('mfSequenceNumber' in data) || (data.mfSequenceNumber is number && data.mfSequenceNumber >= 1 && data.mfSequenceNumber <= 100000000)) &&
+      (!('accountStatus' in data) || (data.accountStatus is string && data.accountStatus in ['active', 'pending', 'inactive'])) &&
+      (!('primaryPhoneStatus' in data) || (data.primaryPhoneStatus is string && data.primaryPhoneStatus in ['pending', 'confirmed'])) &&
+      (!('primaryPhoneCountryCode' in data) || (data.primaryPhoneCountryCode is string && data.primaryPhoneCountryCode.size() <= 10)) &&
+      (!('referredByMfCode' in data) || (data.referredByMfCode is string && data.referredByMfCode.size() <= 40)) &&
+      (!('mfIssuedAt' in data) || data.mfIssuedAt is timestamp) &&
       data.termsAccepted is bool &&
       (!('privacyPolicyAccepted' in data) || data.privacyPolicyAccepted is bool) &&
       (!('termsVersion' in data) || (data.termsVersion is string && data.termsVersion.size() <= 40)) &&
@@ -374,7 +390,9 @@ service cloud.firestore {
           'company_review_submitted',
           'profile_created', 'profile_updated', 'category_created',
           'company_created', 'company_updated', 'company_category_created',
-          'video_viewed', 'public_place_created', 'consent_recorded'
+          'video_viewed', 'public_place_created', 'consent_recorded',
+          'mf_identity_issued', 'mf_primary_phone_updated',
+          'mf_trusted_contact_updated', 'mf_trusted_contact_confirmed'
         ] ||
         (
           isAdmin() &&
@@ -586,6 +604,8 @@ service cloud.firestore {
             incoming().role in ['visitor', 'professional'] &&
             incoming().creditsBalance == 0 &&
             incoming().consultationsCount == 0 &&
+            !('mfCode' in incoming()) &&
+            !('mfSequenceNumber' in incoming()) &&
             incoming().phoneVerified == (request.auth.token.phone_number != null) &&
             incoming().emailVerified == (request.auth.token.email_verified == true) &&
             (
@@ -629,6 +649,50 @@ service cloud.firestore {
               'privacyPolicyAccepted', 'termsVersion', 'privacyPolicyVersion',
               'marketingConsentAccepted', 'latestConsentRecordId', 'consentAcceptedAt',
               'phoneVerified', 'emailVerified', 'updatedAt'
+            ])
+          ) ||
+          // Action 1B: Atomic MF Digital Identity assignment & Minha Identidade MF profile updates (immutable mfCode & mfSequenceNumber once assigned)
+          (
+            request.auth.uid == userId &&
+            incoming().role == existing().role &&
+            incoming().creditsBalance == existing().creditsBalance &&
+            incoming().consultationsCount == existing().consultationsCount &&
+            incoming().termsAccepted == existing().termsAccepted &&
+            (!('privacyPolicyAccepted' in existing()) || incoming().privacyPolicyAccepted == existing().privacyPolicyAccepted) &&
+            (!('latestConsentRecordId' in existing()) || incoming().latestConsentRecordId == existing().latestConsentRecordId) &&
+            (!('referredByMfCode' in existing()) || existing().referredByMfCode == '' || incoming().referredByMfCode == existing().referredByMfCode) &&
+            (
+              (!('mfCode' in existing()) || existing().mfCode == '')
+                ? (
+                    !('mfCode' in incoming()) ||
+                    incoming().mfCode == '' ||
+                    (
+                      isValidSequentialMfCode(incoming().mfCode) &&
+                      getAfter(/databases/$(database)/documents/mf_codes/$(incoming().mfCode)).data.userId == userId &&
+                      incoming().mfSequenceNumber == getAfter(/databases/$(database)/documents/mf_codes/$(incoming().mfCode)).data.sequenceNumber &&
+                      (existing().phoneVerified == true || request.auth.token.phone_number != null)
+                    )
+                  )
+                : (
+                    incoming().mfCode == existing().mfCode &&
+                    (!('mfSequenceNumber' in existing()) || incoming().mfSequenceNumber == existing().mfSequenceNumber)
+                  )
+            ) &&
+            (
+              incoming().phoneVerified == existing().phoneVerified ||
+              incoming().phoneVerified == (request.auth.token.phone_number != null)
+            ) &&
+            (
+              !('primaryPhoneStatus' in incoming()) ||
+              incoming().primaryPhoneStatus != 'confirmed' ||
+              existing().phoneVerified == true ||
+              request.auth.token.phone_number != null
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'phone', 'whatsapp', 'province', 'district', 'neighborhood',
+              'blockOrQuarter', 'streetOrAvenue', 'mfCode', 'mfSequenceNumber',
+              'accountStatus', 'primaryPhoneStatus', 'primaryPhoneCountryCode',
+              'referredByMfCode', 'mfIssuedAt', 'phoneVerified', 'updatedAt'
             ])
           ) ||
           // Action 2: Direct Consultation Debit (debits exactly 1 credit = 1 MT; requires termsAccepted == true)
@@ -676,6 +740,31 @@ service cloud.firestore {
         );
 
       allow delete: if isAdmin() && isValidId(userId);
+
+      // Strictly private identity subcollection (Pessoa de Confiança & detailed residential address)
+      match /private_identity/{docId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          docId == 'details' &&
+          (request.auth.uid == userId || isAdmin()) &&
+          incoming().id == 'details' &&
+          incoming().userId == userId &&
+          incoming().trustedContact is map &&
+          incoming().residentialAddress is map;
+
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          docId == 'details' &&
+          (request.auth.uid == userId || isAdmin()) &&
+          incoming().id == 'details' &&
+          incoming().userId == existing().userId &&
+          incoming().trustedContact is map &&
+          incoming().residentialAddress is map;
+
+        allow delete: if isAdmin() && isValidId(userId);
+      }
     }
 
     // --- /user_consultations/{consultationId} (Idempotent Consultation Receipt Ledger) ---
@@ -2795,6 +2884,7 @@ service cloud.firestore {
         incoming().province is string &&
         incoming().province.size() <= 80 &&
         (!('ownerId' in incoming()) || (isSignedIn() && incoming().ownerId == request.auth.uid)) &&
+        (!('mfCode' in incoming()) || incoming().mfCode == '' || isValidSequentialMfCode(incoming().mfCode)) &&
         incoming().securityVerified == true &&
         incoming().biFrontUploaded == true &&
         incoming().biBackUploaded == true &&
@@ -2812,6 +2902,7 @@ service cloud.firestore {
           isSignedIn() &&
           (!('ownerId' in existing()) || existing().ownerId == request.auth.uid) &&
           (!('ownerId' in incoming()) || incoming().ownerId == request.auth.uid) &&
+          (!('mfCode' in incoming()) || incoming().mfCode == '' || isValidSequentialMfCode(incoming().mfCode)) &&
           incoming().id == providerId &&
           incoming().fullName is string &&
           incoming().fullName.size() >= 4 &&
@@ -3523,6 +3614,388 @@ service cloud.firestore {
         incoming().details is string && incoming().details.size() >= 1 && incoming().details.size() <= 1000;
 
       allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // 14. CADASTRO GERAL & IDENTIDADE DIGITAL MF (ATOMIC SEQUENTIAL REGISTRY)
+    // =========================================================================
+
+    // Sequential atomic counter for permanent MF-1, MF-2, ... issuance
+    match /mf_identity_meta/{docId} {
+      allow get: if isSignedIn() && docId == 'counter';
+      allow list, delete: if false;
+
+      allow create: if isVerifiedUser() &&
+        docId == 'counter' &&
+        incoming().keys().hasAll(['id', 'lastSequenceNumber', 'updatedAt']) &&
+        incoming().keys().hasOnly(['id', 'lastSequenceNumber', 'updatedAt']) &&
+        incoming().id == 'counter' &&
+        incoming().lastSequenceNumber == 1 &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        docId == 'counter' &&
+        incoming().keys().hasAll(['id', 'lastSequenceNumber', 'updatedAt']) &&
+        incoming().keys().hasOnly(['id', 'lastSequenceNumber', 'updatedAt']) &&
+        incoming().id == 'counter' &&
+        incoming().lastSequenceNumber is int &&
+        incoming().lastSequenceNumber == existing().lastSequenceNumber + 1 &&
+        incoming().updatedAt == request.time;
+    }
+
+    // Immutable public-safe MF code lookup registry (zero PII: never phone, address, or trusted contact)
+    match /mf_codes/{mfCode} {
+      allow get: if isValidSequentialMfCode(mfCode);
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidSequentialMfCode(mfCode) &&
+        !exists(/databases/$(database)/documents/mf_codes/$(mfCode)) &&
+        incoming().keys().hasAll([
+          'id', 'mfCode', 'sequenceNumber', 'userId', 'accountStatus',
+          'displayName', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'id', 'mfCode', 'sequenceNumber', 'userId', 'accountStatus',
+          'referralCode', 'displayName', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().id == mfCode &&
+        incoming().mfCode == mfCode &&
+        incoming().userId == request.auth.uid &&
+        incoming().accountStatus == 'active' &&
+        incoming().sequenceNumber is int &&
+        incoming().sequenceNumber == getAfter(/databases/$(database)/documents/mf_identity_meta/counter).data.lastSequenceNumber &&
+        mfCode == ('MF-' + string(incoming().sequenceNumber)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidSequentialMfCode(mfCode) &&
+        (existing().userId == request.auth.uid || isAdmin()) &&
+        incoming().keys().hasOnly([
+          'id', 'mfCode', 'sequenceNumber', 'userId', 'accountStatus',
+          'referralCode', 'displayName', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().id == existing().id &&
+        incoming().mfCode == existing().mfCode &&
+        incoming().sequenceNumber == existing().sequenceNumber &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || incoming().accountStatus == existing().accountStatus);
+
+      allow delete: if false;
+    }
+
+    // SHA-256 primary phone deduplication index (stores zero raw phone numbers)
+    match /mf_phone_index/{phoneHashId} {
+      allow get: if isValidId(phoneHashId);
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(phoneHashId) &&
+        !exists(/databases/$(database)/documents/mf_phone_index/$(phoneHashId)) &&
+        incoming().keys().hasAll([
+          'id', 'userId', 'mfCode', 'accountStatus', 'hasMfCode', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'id', 'userId', 'mfCode', 'accountStatus', 'hasMfCode', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().id == phoneHashId &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(phoneHashId) &&
+        (existing().userId == request.auth.uid || isAdmin()) &&
+        incoming().keys().hasOnly([
+          'id', 'userId', 'mfCode', 'accountStatus', 'hasMfCode', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(phoneHashId) &&
+        (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // =========================================================================
+    // 14. MOZFÁCIL MOTO SEGURO MF (VIAGENS POR MF, PIN, ROUNDS R, SOS & ESTRELAS)
+    // =========================================================================
+    function isValidMotoSeguroTripState(st) {
+      return st in [
+        'Viagem criada',
+        'Aguardando PIN',
+        'PIN confirmado',
+        'Aguardando confirmação de segurança',
+        'Viagem iniciada',
+        'Viagem concluída',
+        'Viagem cancelada',
+        'Ocorrência registada'
+      ];
+    }
+
+    match /moto_seguro_trips/{tripId} {
+      allow get, list: if isSignedIn() && isValidId(tripId) && (
+        resource.data.driverUserId == request.auth.uid ||
+        resource.data.passengerUserId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(tripId) &&
+        !exists(/databases/$(database)/documents/moto_seguro_trips/$(tripId)) &&
+        incoming().id == tripId &&
+        incoming().driverUserId == request.auth.uid &&
+        incoming().passengerUserId is string &&
+        incoming().passengerUserId != '' &&
+        incoming().passengerUserId != request.auth.uid &&
+        isValidSequentialMfCode(incoming().driverMfCode) &&
+        isValidSequentialMfCode(incoming().passengerMfCode) &&
+        incoming().driverMfCode != incoming().passengerMfCode &&
+        exists(/databases/$(database)/documents/mf_codes/$(incoming().driverMfCode)) &&
+        get(/databases/$(database)/documents/mf_codes/$(incoming().driverMfCode)).data.userId == request.auth.uid &&
+        get(/databases/$(database)/documents/mf_codes/$(incoming().driverMfCode)).data.accountStatus == 'active' &&
+        exists(/databases/$(database)/documents/mf_codes/$(incoming().passengerMfCode)) &&
+        get(/databases/$(database)/documents/mf_codes/$(incoming().passengerMfCode)).data.userId == incoming().passengerUserId &&
+        get(/databases/$(database)/documents/mf_codes/$(incoming().passengerMfCode)).data.accountStatus == 'active' &&
+        incoming().state == 'Aguardando PIN' &&
+        incoming().roundAwarded == false &&
+        incoming().passengerSharingConsent.authorized == false &&
+        incoming().driverSharingConsent.authorized == false;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(tripId) &&
+        (
+          existing().driverUserId == request.auth.uid ||
+          existing().passengerUserId == request.auth.uid ||
+          isAdmin()
+        ) &&
+        incoming().id == existing().id &&
+        incoming().tripCode == existing().tripCode &&
+        incoming().driverId == existing().driverId &&
+        incoming().driverUserId == existing().driverUserId &&
+        incoming().driverMfCode == existing().driverMfCode &&
+        incoming().passengerUserId == existing().passengerUserId &&
+        incoming().passengerMfCode == existing().passengerMfCode &&
+        incoming().createdAtMs == existing().createdAtMs &&
+        incoming().createdAtIso == existing().createdAtIso &&
+        isValidMotoSeguroTripState(incoming().state) &&
+        // Passenger and Driver sharing authorizations are strictly independent
+        (
+          isAdmin() ||
+          request.auth.uid == existing().passengerUserId ||
+          incoming().passengerSharingConsent.authorized == existing().passengerSharingConsent.authorized
+        ) &&
+        (
+          isAdmin() ||
+          request.auth.uid == existing().driverUserId ||
+          incoming().driverSharingConsent.authorized == existing().driverSharingConsent.authorized
+        ) &&
+        // Round cannot be self-marked awarded unless atomic Round ledger doc exists in the same transaction
+        (
+          incoming().roundAwarded == existing().roundAwarded ||
+          (
+            existing().roundAwarded == false &&
+            incoming().roundAwarded == true &&
+            request.auth.uid == existing().driverUserId &&
+            existsAfter(/databases/$(database)/documents/moto_seguro_rounds/$( 'round_' + tripId ))
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Salted SHA-256 PIN verification guard (zero raw PIN stored here)
+    match /moto_seguro_trip_pins/{tripId} {
+      allow get: if isSignedIn() && isValidId(tripId) && (
+        existing().driverUserId == request.auth.uid ||
+        existing().passengerUserId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(tripId) &&
+        !exists(/databases/$(database)/documents/moto_seguro_trip_pins/$(tripId)) &&
+        incoming().id == tripId &&
+        incoming().tripId == tripId &&
+        incoming().driverUserId == request.auth.uid &&
+        incoming().passengerUserId != request.auth.uid &&
+        incoming().used == false &&
+        incoming().invalidated == false &&
+        incoming().attempts == 0 &&
+        incoming().maxAttempts == 3 &&
+        !('passengerPinDisplay' in incoming());
+
+      allow update: if isVerifiedUser() &&
+        isValidId(tripId) &&
+        (existing().driverUserId == request.auth.uid || existing().passengerUserId == request.auth.uid || isAdmin()) &&
+        incoming().id == existing().id &&
+        incoming().tripId == existing().tripId &&
+        incoming().driverUserId == existing().driverUserId &&
+        incoming().passengerUserId == existing().passengerUserId &&
+        incoming().attempts <= incoming().maxAttempts &&
+        !('passengerPinDisplay' in incoming());
+
+      allow delete: if false;
+    }
+
+    // Passenger-only fallback PIN display (STRICTLY unreadable by driver)
+    match /moto_seguro_passenger_pins/{tripId} {
+      allow get: if isSignedIn() && isValidId(tripId) && (
+        existing().passengerUserId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && resource.data.passengerUserId == request.auth.uid;
+
+      allow create, update: if isVerifiedUser() &&
+        isValidId(tripId) &&
+        incoming().id == tripId &&
+        incoming().tripId == tripId &&
+        incoming().passengerUserId is string &&
+        incoming().passengerUserId != request.auth.uid &&
+        existsAfter(/databases/$(database)/documents/moto_seguro_trips/$(tripId)) &&
+        getAfter(/databases/$(database)/documents/moto_seguro_trips/$(tripId)).data.driverUserId == request.auth.uid;
+
+      allow delete: if false;
+    }
+
+    // Append-only Rounds MozFácil ledger: 1 eligible PIN-confirmed trip = 1 R
+    match /moto_seguro_rounds/{roundId} {
+      allow get, list: if isSignedIn() && isValidId(roundId) && (
+        resource.data.driverUserId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(roundId) &&
+        !exists(/databases/$(database)/documents/moto_seguro_rounds/$(roundId)) &&
+        incoming().id == roundId &&
+        (
+          (
+            roundId == ('round_' + incoming().tripId) &&
+            incoming().driverUserId == request.auth.uid &&
+            incoming().delta == 1 &&
+            incoming().status == 'awarded' &&
+            existsAfter(/databases/$(database)/documents/moto_seguro_trips/$(incoming().tripId)) &&
+            getAfter(/databases/$(database)/documents/moto_seguro_trips/$(incoming().tripId)).data.driverUserId == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/moto_seguro_trips/$(incoming().tripId)).data.roundAwarded == true
+          ) ||
+          (
+            roundId == ('rev_' + incoming().tripId) &&
+            incoming().delta == -1 &&
+            incoming().status == 'reversed' &&
+            exists(/databases/$(database)/documents/moto_seguro_trips/$(incoming().tripId)) &&
+            (
+              get(/databases/$(database)/documents/moto_seguro_trips/$(incoming().tripId)).data.driverUserId == request.auth.uid ||
+              get(/databases/$(database)/documents/moto_seguro_trips/$(incoming().tripId)).data.passengerUserId == request.auth.uid ||
+              isAdmin()
+            ) &&
+            getAfter(/databases/$(database)/documents/moto_seguro_trips/$(incoming().tripId)).data.state == 'Viagem cancelada'
+          ) ||
+          (
+            isAdmin() &&
+            incoming().status == 'admin_adjusted' &&
+            incoming().authorizedByAdminUid == request.auth.uid &&
+            incoming().reason is string &&
+            incoming().reason.size() >= 5
+          )
+        );
+
+      allow update, delete: if false;
+    }
+
+    // Bilateral 1-5 star ratings unlocked ONLY after trip completion
+    match /moto_seguro_ratings/{ratingId} {
+      allow get, list: if isValidId(ratingId) && (
+        (resource.data.targetRole == 'MOTOCICLISTA' && resource.data.moderationStatus != 'removed_by_admin') ||
+        (isSignedIn() && (resource.data.raterUid == request.auth.uid || resource.data.targetUid == request.auth.uid)) ||
+        isAdmin()
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(ratingId) &&
+        !exists(/databases/$(database)/documents/moto_seguro_ratings/$(ratingId)) &&
+        incoming().id == ratingId &&
+        incoming().id == (incoming().tripId + '_' + incoming().raterRole) &&
+        incoming().raterUid == request.auth.uid &&
+        incoming().raterRole in ['PASSAGEIRO', 'MOTOCICLISTA'] &&
+        incoming().targetRole in ['PASSAGEIRO', 'MOTOCICLISTA'] &&
+        incoming().raterRole != incoming().targetRole &&
+        incoming().stars is int &&
+        incoming().stars >= 1 &&
+        incoming().stars <= 5 &&
+        incoming().moderationStatus == 'clean' &&
+        exists(/databases/$(database)/documents/moto_seguro_trips/$(incoming().tripId)) &&
+        get(/databases/$(database)/documents/moto_seguro_trips/$(incoming().tripId)).data.state == 'Viagem concluída' &&
+        (
+          (
+            incoming().raterRole == 'PASSAGEIRO' &&
+            get(/databases/$(database)/documents/moto_seguro_trips/$(incoming().tripId)).data.passengerUserId == request.auth.uid
+          ) ||
+          (
+            incoming().raterRole == 'MOTOCICLISTA' &&
+            get(/databases/$(database)/documents/moto_seguro_trips/$(incoming().tripId)).data.driverUserId == request.auth.uid
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(ratingId) &&
+        incoming().stars == existing().stars &&
+        incoming().raterUid == existing().raterUid &&
+        incoming().targetUid == existing().targetUid &&
+        incoming().tripId == existing().tripId &&
+        (
+          isAdmin() ||
+          (
+            (existing().targetUid == request.auth.uid || existing().raterUid == request.auth.uid) &&
+            incoming().moderationStatus == 'reported_under_review' &&
+            incoming().reportedByUid == request.auth.uid
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Bilateral SOS occurrences & accidental cancellation audit trail
+    match /moto_seguro_sos/{sosId} {
+      allow get, list: if isSignedIn() && isValidId(sosId) && (
+        resource.data.driverUserId == request.auth.uid ||
+        resource.data.passengerUserId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidId(sosId) &&
+        !exists(/databases/$(database)/documents/moto_seguro_sos/$(sosId)) &&
+        incoming().id == sosId &&
+        incoming().triggeredByUid == request.auth.uid &&
+        incoming().triggeredByRole in ['PASSAGEIRO', 'MOTOCICLISTA'] &&
+        (incoming().driverUserId == request.auth.uid || incoming().passengerUserId == request.auth.uid);
+
+      allow update: if isVerifiedUser() &&
+        isValidId(sosId) &&
+        (existing().driverUserId == request.auth.uid || existing().passengerUserId == request.auth.uid || isAdmin()) &&
+        incoming().id == existing().id &&
+        incoming().tripId == existing().tripId &&
+        incoming().triggeredByUid == existing().triggeredByUid;
+
+      allow delete: if false;
+    }
+
+    match /moto_seguro_sms_logs/{logId} {
+      allow get, list: if isSignedIn() && isValidId(logId) && (
+        resource.data.ownerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow create, update: if isVerifiedUser() &&
+        isValidId(logId) &&
+        (incoming().ownerUid == request.auth.uid || isAdmin());
+      allow delete: if false;
     }
   }
 }

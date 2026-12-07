@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -69,11 +69,34 @@ import {
   type TxopelaRecommendationEntry,
   type TxopelaViewerIdentity,
 } from '../utils/txopelaRecommendations';
+import { DriverWorkspacePanel } from './moto_seguro/DriverWorkspacePanel';
+import { PassengerTripWorkspace } from './moto_seguro/PassengerTripWorkspace';
+import {
+  calculateStarRatingAggregate,
+  resolveDriverVerificationBreakdown,
+  sanitizeDriverPublicProjection,
+} from '../utils/motoSeguroMfLogic';
+import type {
+  DriverDocumentStatus,
+  DriverPublicProjection,
+  MotoSeguroRoundEntry,
+  MotoSeguroSosIncident,
+  MotoSeguroStarRating,
+  MotoSeguroTrip,
+} from '../types/motoSeguroMf';
+import {
+  subscribeDriverRounds,
+  subscribeParticipantStarRatings,
+  subscribePublicDriverStarRatings,
+  subscribeTripSosIncidents,
+  subscribeTripsForParticipant,
+} from '../services/motoSeguroMfService';
 
 export interface TxopelaProvider {
   id: string;
   ownerId?: string;
   ownerPhoneE164?: string;
+  mfCode?: string;
   fullName: string;
   vehicleType: 'Moto Táxi' | 'Txopela (Tuk-Tuk)';
   plateNumber: string;
@@ -95,8 +118,13 @@ export interface TxopelaProvider {
   emergencyContactName?: string;
   emergencyContactPhone?: string;
   emergencyContactRelation?: string;
+  biStatus?: DriverDocumentStatus;
+  licenseStatus?: DriverDocumentStatus;
+  vehicleStatus?: DriverDocumentStatus;
   rating: number;
+  ratingCount?: number;
   recommendationsCount?: number;
+  roundsTotal?: number;
   tripsCount: number;
   baseFareMzn: number;
   verified: boolean;
@@ -106,11 +134,14 @@ interface TxopelaMotoTaxiModuleProps {
   currentUserId?: string;
   currentUserName?: string;
   currentUserPhone?: string;
+  currentUserMfCode?: string;
   isRegisteredUser?: boolean;
   ownReferralLink?: ReferralLink | null;
   initialProviderId?: string | null;
   onRequireAuth?: () => void;
   onBackToExplore?: () => void;
+  onNavigateUtenteRegistration?: () => void;
+  onOpenCreditTopUp?: () => void;
 }
 
 const MOTORCYCLE_BRANDS = [
@@ -262,11 +293,14 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
   currentUserId = '',
   currentUserName = '',
   currentUserPhone = '',
+  currentUserMfCode = '',
   isRegisteredUser = false,
   ownReferralLink = null,
   initialProviderId = null,
   onRequireAuth,
   onBackToExplore,
+  onNavigateUtenteRegistration,
+  onOpenCreditTopUp,
 }) => {
   const [providers, setProviders] = useState<TxopelaProvider[]>(
     INITIAL_TXOPELA_PROVIDERS
@@ -274,10 +308,20 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
   const [dbRecommendations, setDbRecommendations] = useState<
     TxopelaRecommendationEntry[]
   >([]);
+  const [participantTrips, setParticipantTrips] = useState<MotoSeguroTrip[]>([]);
+  const [driverRoundEntries, setDriverRoundEntries] = useState<MotoSeguroRoundEntry[]>([]);
+  const [publicDriverRatings, setPublicDriverRatings] = useState<MotoSeguroStarRating[]>([]);
+  const [participantRatings, setParticipantRatings] = useState<MotoSeguroStarRating[]>([]);
+  const [tripSosIncidents, setTripSosIncidents] = useState<MotoSeguroSosIncident[]>([]);
   const [selectedProfileProvider, setSelectedProfileProvider] =
     useState<TxopelaProvider | null>(null);
   const [activeTab, setActiveTab] = useState<
-    'directory' | 'protected_trip' | 'security_admin' | 'register'
+    | 'directory'
+    | 'driver_workspace'
+    | 'passenger_workspace'
+    | 'protected_trip'
+    | 'security_admin'
+    | 'register'
   >('directory');
   const [selectedProtectedProvider, setSelectedProtectedProvider] =
     useState<TxopelaProvider>(INITIAL_TXOPELA_PROVIDERS[0]);
@@ -304,20 +348,6 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
   const [profilePhotoUrl, setProfilePhotoUrl] = useState<string>('');
   const [profilePhotoVerified, setProfilePhotoVerified] = useState(false);
   const [profilePhotoStatus, setProfilePhotoStatus] = useState<string | null>(null);
-  // 2. Nome Completo *
-  const [fullName, setFullName] = useState('');
-  // 3. Contacto (+258) *
-  const [phoneInput, setPhoneInput] = useState('');
-  // 4. Código OTP *
-  const [otpDigits, setOtpDigits] = useState<[string, string, string, string]>([
-    '',
-    '',
-    '',
-    '',
-  ]);
-  const [expectedOtp, setExpectedOtp] = useState<string | null>(null);
-  const [otpRequested, setOtpRequested] = useState(false);
-  const [otpStatusMsg, setOtpStatusMsg] = useState<string | null>(null);
   // 5. Província *, 6. Distrito/Município *, 7. Bairro *
   const [province, setProvince] = useState('Maputo Cidade');
   const [district, setDistrict] = useState('');
@@ -366,13 +396,6 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
 
-  const otpInputRefs = [
-    useRef<HTMLInputElement | null>(null),
-    useRef<HTMLInputElement | null>(null),
-    useRef<HTMLInputElement | null>(null),
-    useRef<HTMLInputElement | null>(null),
-  ];
-
   const allProvinces = getProvinces();
   const availableDistricts = getDistrictsByProvince(province);
   const availableNeighborhoods = district
@@ -395,6 +418,7 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
               ownerPhoneE164: data.ownerPhoneE164
                 ? String(data.ownerPhoneE164)
                 : undefined,
+              mfCode: data.mfCode ? String(data.mfCode) : undefined,
               fullName: String(data.fullName),
               vehicleType:
                 data.vehicleType === 'Txopela (Tuk-Tuk)'
@@ -429,17 +453,35 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
               emergencyContactRelation: data.emergencyContactRelation
                 ? String(data.emergencyContactRelation)
                 : undefined,
+              biStatus: data.biStatus,
+              licenseStatus: data.licenseStatus,
+              vehicleStatus: data.vehicleStatus,
               photo: String(
                 data.photo || '/assets/aistudio/explore_mod6_txopela.jpg'
               ),
+              vehiclePhoto: data.vehiclePhoto ? String(data.vehiclePhoto) : undefined,
               rating: Number(data.rating) || 4.9,
+              ratingCount: typeof data.ratingCount === 'number' ? data.ratingCount : 0,
               recommendationsCount:
                 typeof data.recommendationsCount === 'number'
                   ? data.recommendationsCount
                   : undefined,
-              tripsCount: Number(data.tripsCount) || 12,
+              roundsTotal: typeof data.roundsTotal === 'number' ? data.roundsTotal : undefined,
+              tripsCount: Number(data.tripsCount) || 0,
               baseFareMzn: Number(data.baseFareMzn) || 100,
-              verified: true,
+              verified:
+                typeof data.verified === 'boolean'
+                  ? data.verified
+                  : resolveDriverVerificationBreakdown({
+                      hasBasicProfile: true,
+                      mfCode: data.mfCode ? String(data.mfCode) : undefined,
+                      biStatus: data.biStatus,
+                      licenseStatus: data.licenseStatus,
+                      vehicleStatus: data.vehicleStatus,
+                      biUploaded: Boolean((data as Record<string, unknown>).biFrontUploaded),
+                      licenseUploaded: Boolean((data as Record<string, unknown>).driverLicenseUploaded),
+                      vehicleUploaded: Boolean((data as Record<string, unknown>).vehiclePhotoUploaded),
+                    }).overallTier === 'verified_full',
             });
           }
         });
@@ -469,6 +511,83 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
     });
     return () => unsub();
   }, []);
+
+  // Moto Seguro MF real-time operational listeners
+  useEffect(() => {
+    const unsubPublicRatings = subscribePublicDriverStarRatings(setPublicDriverRatings);
+    return () => unsubPublicRatings();
+  }, []);
+
+  useEffect(() => {
+    if (!currentUserId) {
+      setParticipantTrips([]);
+      setDriverRoundEntries([]);
+      setParticipantRatings([]);
+      setTripSosIncidents([]);
+      return;
+    }
+    const uTrips = subscribeTripsForParticipant(currentUserId, setParticipantTrips);
+    const uRounds = subscribeDriverRounds(currentUserId, setDriverRoundEntries);
+    const uRatings = subscribeParticipantStarRatings(currentUserId, setParticipantRatings);
+    const uSos = subscribeTripSosIncidents(currentUserId, setTripSosIncidents);
+    return () => {
+      uTrips();
+      uRounds();
+      uRatings();
+      uSos();
+    };
+  }, [currentUserId]);
+
+  const mergedStarRatings = useMemo(() => {
+    const map = new Map<string, MotoSeguroStarRating>();
+    publicDriverRatings.forEach((r) => map.set(r.id, r));
+    participantRatings.forEach((r) => map.set(r.id, r));
+    return Array.from(map.values()).sort((a, b) => b.createdAtMs - a.createdAtMs);
+  }, [publicDriverRatings, participantRatings]);
+
+  const driverPublicProjections: DriverPublicProjection[] = useMemo(() => {
+    return providers.map((p) => {
+      const starAgg = calculateStarRatingAggregate(
+        mergedStarRatings,
+        p.ownerId || p.id,
+        'MOTOCICLISTA'
+      );
+      const breakdown = resolveDriverVerificationBreakdown({
+        hasBasicProfile: true,
+        mfCode: p.mfCode,
+        biStatus: p.biStatus,
+        licenseStatus: p.licenseStatus,
+        vehicleStatus: p.vehicleStatus,
+        legacyVerified: p.verified,
+      });
+      return sanitizeDriverPublicProjection({
+        id: p.id,
+        ownerId: p.ownerId,
+        mfCode: p.mfCode,
+        fullName: p.fullName,
+        photo: p.photo,
+        vehicleType: p.vehicleType,
+        brand: p.brand,
+        vehicleModel: p.vehicleModel,
+        vehiclePhoto: p.vehiclePhoto,
+        plateNumber: p.plateNumber,
+        province: p.province,
+        district: p.district,
+        neighborhood: p.neighborhood,
+        servicesDescription: p.servicesDescription,
+        openingTime: p.openingTime,
+        closingTime: p.closingTime,
+        workingDays: p.workingDays,
+        phone: p.phone,
+        whatsapp: p.whatsapp,
+        ratingAverage: starAgg.count > 0 ? starAgg.average : p.rating,
+        ratingCount: starAgg.count > 0 ? starAgg.count : p.ratingCount || 0,
+        completedTripsCount: p.tripsCount,
+        roundsTotal: p.roundsTotal ?? 0,
+        verification: breakdown,
+      });
+    });
+  }, [providers, mergedStarRatings]);
 
   // Auto-open driver profile sheet when navigated via ?recomendar_motorista=<id>
   useEffect(() => {
@@ -607,41 +726,6 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
     reader.readAsDataURL(file);
   };
 
-  // 4. Código OTP handler (CSPRNG + validação de número moçambicano real)
-  const handleRequestOtp = () => {
-    const phoneCheck = validateMozambiquePhone(phoneInput);
-    if (!phoneCheck.valid) {
-      setFormError(`3. ${phoneCheck.error}`);
-      return;
-    }
-    setFormError(null);
-    const code = generateOtpCode();
-    setExpectedOtp(code);
-    setOtpRequested(true);
-    setOtpDigits(['', '', '', '']);
-    setOtpStatusMsg(
-      `Código de segurança ${code} enviado para ${phoneCheck.formattedPhone}. Digite os 4 dígitos abaixo.`
-    );
-    otpInputRefs[0].current?.focus();
-  };
-
-  const handleOtpDigitChange = (index: 0 | 1 | 2 | 3, val: string) => {
-    const clean = val.replace(/\D+/g, '').slice(-1);
-    setOtpDigits((prev) => {
-      const next: [string, string, string, string] = [...prev] as [
-        string,
-        string,
-        string,
-        string,
-      ];
-      next[index] = clean;
-      return next;
-    });
-    if (clean && index < 3) {
-      otpInputRefs[index + 1].current?.focus();
-    }
-  };
-
   // 8. Obter GPS handler
   const handleObtainGps = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -689,8 +773,11 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
 
   const handleWhatsAppProvider = (p: TxopelaProvider) => {
     const cleanDigits = p.whatsapp.replace(/\D+/g, '') || '258846204410';
+    const mfSuffix = currentUserMfCode
+      ? ` O meu código MF para registar a viagem segura é ${currentUserMfCode}.`
+      : '';
     const text = encodeURIComponent(
-      `Olá ${p.fullName}! Vi o seu perfil de ${p.vehicleType} (${p.plateNumber}) no módulo Txopela & Moto Táxi do MozFácil e preciso de transporte/entrega em ${p.neighborhood}.`
+      `Olá ${p.fullName}! Vi o seu perfil de ${p.vehicleType} (${p.plateNumber}) no módulo Moto Seguro MF / Txopela do MozFácil e preciso de transporte em ${p.neighborhood}.${mfSuffix}`
     );
     window.location.assign(`https://wa.me/${cleanDigits}?text=${text}`);
   };
@@ -714,11 +801,21 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
     window.location.assign(url);
   };
 
-  // Submit Anti-Sequestro & Anti-Roubo Verified Driver Form
+  // Submit Complementary Moto Táxi Profile tied strictly to central Identidade Digital MF (Zero General Duplication)
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
     setFormSuccess(null);
+
+    if (!currentUserId || !isRegisteredUser || !currentUserMfCode) {
+      setFormError(
+        'Conclua primeiro o Cadastro Geral no MOZFÁCIL para obter o seu código único MF antes de activar o perfil de motociclista.'
+      );
+      return;
+    }
+
+    const effectiveFullName = currentUserName.trim();
+    const effectivePhoneRaw = currentUserPhone.trim();
 
     if (!profilePhotoUrl || !profilePhotoVerified) {
       setFormError(
@@ -726,20 +823,13 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
       );
       return;
     }
-    if (fullName.trim().length < 4 || !fullName.trim().includes(' ')) {
-      setFormError('2. Indique o seu Nome Completo (nome e apelido conforme o BI).');
+    if (effectiveFullName.length < 4 || !effectiveFullName.includes(' ')) {
+      setFormError('Nome completo da identidade MF inválido. Actualize o seu Cadastro Geral.');
       return;
     }
-    const phoneCheck = validateMozambiquePhone(phoneInput);
+    const phoneCheck = validateMozambiquePhone(effectivePhoneRaw);
     if (!phoneCheck.valid) {
-      setFormError(`3. ${phoneCheck.error}`);
-      return;
-    }
-    const enteredOtp = otpDigits.join('');
-    if (!expectedOtp || enteredOtp !== expectedOtp) {
-      setFormError(
-        '4. Clique em "Enviar OTP" e introduza os 4 dígitos de confirmação do seu contacto.'
-      );
+      setFormError(`Contacto principal MF inválido: ${phoneCheck.error}`);
       return;
     }
     if (!province) {
@@ -816,6 +906,7 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
       return;
     }
 
+    const normalizedMf = currentUserMfCode.trim().toUpperCase();
     const providerId = `txopela_${Date.now()}`;
     const verificationCode = generateSafetyCode('TXP-MZ');
     const isTukTuk =
@@ -829,9 +920,10 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
 
     const createdProvider: TxopelaProvider = {
       id: providerId,
-      ownerId: currentUserId || undefined,
+      ownerId: currentUserId,
       ownerPhoneE164: ownerPhoneNormalized || undefined,
-      fullName: fullName.trim(),
+      mfCode: normalizedMf,
+      fullName: effectiveFullName,
       vehicleType: isTukTuk ? 'Txopela (Tuk-Tuk)' : 'Moto Táxi',
       plateNumber: plateCheck.normalized,
       brand,
@@ -842,7 +934,7 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
       gpsLocation: gpsLocation.trim(),
       servicesDescription:
         servicesDescription.trim() ||
-        'Transporte de passageiros, entregas rápidas e moto-táxi verificado.',
+        'Transporte de passageiros, entregas rápidas e moto-táxi integrado no Moto Seguro MF.',
       openingTime,
       closingTime,
       workingDays,
@@ -854,11 +946,16 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
       photo: profilePhotoUrl,
       vehiclePhoto: vehiclePhotoUrl,
       verificationCode,
-      rating: 5.0,
+      biStatus: 'pending',
+      licenseStatus: 'pending',
+      vehicleStatus: 'pending',
+      rating: 0,
+      ratingCount: 0,
       recommendationsCount: 0,
-      tripsCount: 1,
+      roundsTotal: 0,
+      tripsCount: 0,
       baseFareMzn: isTukTuk ? 150 : 100,
-      verified: true,
+      verified: false,
     };
 
     setProviders((prev) => [createdProvider, ...prev]);
@@ -866,8 +963,9 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
     try {
       await setDoc(doc(db, 'txopela_providers', providerId), {
         id: createdProvider.id,
-        ...(currentUserId ? { ownerId: currentUserId } : {}),
+        ownerId: currentUserId,
         ...(ownerPhoneNormalized ? { ownerPhoneE164: ownerPhoneNormalized } : {}),
+        mfCode: normalizedMf,
         fullName: createdProvider.fullName,
         vehicleType: createdProvider.vehicleType,
         plateNumber: createdProvider.plateNumber,
@@ -887,11 +985,16 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
         emergencyContactRelation: createdProvider.emergencyContactRelation,
         photo: createdProvider.photo,
         verificationCode,
-        rating: createdProvider.rating,
+        biStatus: 'pending',
+        licenseStatus: 'pending',
+        vehicleStatus: 'pending',
+        rating: 0,
+        ratingCount: 0,
         recommendationsCount: 0,
-        tripsCount: createdProvider.tripsCount,
+        roundsTotal: 0,
+        tripsCount: 0,
         baseFareMzn: createdProvider.baseFareMzn,
-        verified: true,
+        verified: false,
         securityVerified: true,
         biFrontUploaded: true,
         biBackUploaded: true,
@@ -904,32 +1007,76 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
         createdAt: serverTimestamp(),
       });
     } catch {
-      // Keeps local state updated when offline or unauthenticated
+      // Keeps local state updated when offline
     }
 
     setFormSuccess(
-      `Prestador verificado (${verificationCode}) registado com segurança no Txopela & Moto Táxi!`
+      `Perfil complementar Moto Táxi associado ao ${normalizedMf} (${verificationCode}) submetido! Documentos profissionais e veículo aguardam revisão.`
     );
     setActiveTab('directory');
   };
 
   // ============================================================================
-  // VIEW 2: MINIMALIST 13-FIELD REGISTRATION SCREEN (Registo de Prestador)
-  // Matching /assets/aistudio/image_877df0b2.png
+  // VIEW 2: COMPLEMENTARY MOTO TÁXI DRIVER ONBOARDING TIED TO IDENTIDADE DIGITAL MF
   // ============================================================================
   if (activeTab === 'register') {
+    if (!currentUserId || !isRegisteredUser || !currentUserMfCode) {
+      return (
+        <div className="w-full max-w-xl mx-auto pb-8 px-1 sm:px-2 select-none space-y-3">
+          <div className="bg-white rounded-3xl border-2 border-[#0A2F5A] p-6 shadow-md text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-[#0A2F5A] text-white mx-auto flex items-center justify-center">
+              <ShieldCheck className="w-6 h-6 text-[#FF6B00]" />
+            </div>
+            <h2 className="text-base sm:text-lg font-black text-[#0A2F5A]">
+              Cadastro Geral MF Obrigatório (Sem Duplicação)
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-md mx-auto">
+              No MOZFÁCIL, cada cidadão tem apenas uma <strong>Identidade Digital MF</strong>. Antes de activar o seu perfil profissional de Motociclista / Txopela, conclua o Cadastro Geral central para gerar o seu código MF.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+              {!currentUserId && onRequireAuth && (
+                <button
+                  type="button"
+                  onClick={onRequireAuth}
+                  className="h-10 px-5 rounded-full bg-[#0A2F5A] text-white font-extrabold text-xs cursor-pointer"
+                >
+                  Entrar / Autenticar
+                </button>
+              )}
+              {onNavigateUtenteRegistration && (
+                <button
+                  type="button"
+                  onClick={onNavigateUtenteRegistration}
+                  className="h-10 px-5 rounded-full bg-[#FF6B00] hover:bg-[#E05E00] text-white font-extrabold text-xs cursor-pointer"
+                >
+                  Concluir Cadastro Geral (Gerar Código MF)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setActiveTab('directory')}
+                className="h-10 px-4 rounded-full border border-slate-300 text-slate-700 font-extrabold text-xs cursor-pointer"
+              >
+                Voltar ao Directório
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="w-full max-w-xl mx-auto pb-8 px-1 sm:px-2 select-none">
         {/* Top Banner Header matching /assets/aistudio/image_877df0b2.png */}
         <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-md mb-2.5">
           <img
             src="/assets/aistudio/txopela_register_banner.jpg"
-            alt="Txopela & Moto Táxi — Registo de Prestador"
+            alt="Txopela & Moto Táxi — Perfil Profissional MF"
             className="w-full h-20 sm:h-28 object-cover object-left"
           />
           <div className="px-3 py-1.5 bg-[#092452] text-white flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <span className="font-extrabold text-amber-300">
-              Txopela & Moto Táxi · Registo de Prestador Verificado
+              Moto Seguro MF · Perfil Complementar de Motociclista ({currentUserMfCode})
             </span>
             <button
               type="button"
@@ -942,11 +1089,26 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
           </div>
         </div>
 
-        {/* Minimalist Mobile-Optimized 13-Field Form Card */}
+        {/* Complementary Driver Onboarding Form (uses central MF identity) */}
         <form
           onSubmit={handleRegisterSubmit}
           className="bg-white rounded-2xl border border-slate-200/90 shadow-lg p-3 sm:p-4 space-y-3 text-slate-800"
         >
+          {/* Central MF Identity Bound Banner (Zero Duplication) */}
+          <div className="p-3 rounded-2xl bg-[#092452] text-white flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[10px] font-bold uppercase text-amber-300">
+                Identidade Central Associada (Zero Duplicação)
+              </p>
+              <p className="text-xs sm:text-sm font-black">
+                {currentUserName || 'Utilizador MOZFÁCIL'} · {currentUserPhone}
+              </p>
+            </div>
+            <span className="px-3 py-1 rounded-full bg-[#FF6B00] text-white font-black text-xs">
+              {currentUserMfCode}
+            </span>
+          </div>
+
           {/* 1. Foto de Perfil */}
           <div className="flex items-center justify-between gap-3 pb-2.5 border-b border-slate-100">
             <div className="flex items-center gap-3 min-w-0">
@@ -996,85 +1158,6 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
               />
             </label>
           </div>
-
-          {/* 2. Nome Completo * */}
-          <div>
-            <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
-              <User className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-              <span>
-                2. Nome Completo <span className="text-red-500">*</span>
-              </span>
-            </label>
-            <input
-              type="text"
-              required
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="Insira o seu nome completo"
-              className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:border-[#F97316]"
-            />
-          </div>
-
-          {/* 3. Contacto (+258) * & 4. Código OTP * */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-            <div className="sm:col-span-5">
-              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
-                <Phone className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                <span>
-                  3. Contacto (+258) <span className="text-red-500">*</span>
-                </span>
-              </label>
-              <div className="flex items-center gap-1.5">
-                <span className="h-10 px-2.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-[#092452] flex items-center shrink-0">
-                  +258
-                </span>
-                <input
-                  type="tel"
-                  required
-                  value={phoneInput}
-                  onChange={(e) => setPhoneInput(e.target.value)}
-                  placeholder="84 123 4567"
-                  className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:border-[#F97316]"
-                />
-              </div>
-            </div>
-
-            <div className="sm:col-span-7">
-              <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#092452] mb-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                <span>
-                  4. Código OTP <span className="text-red-500">*</span>
-                </span>
-              </label>
-              <div className="flex items-center gap-1.5">
-                {([0, 1, 2, 3] as const).map((idx) => (
-                  <input
-                    key={idx}
-                    ref={otpInputRefs[idx]}
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={1}
-                    value={otpDigits[idx]}
-                    onChange={(e) => handleOtpDigitChange(idx, e.target.value)}
-                    aria-label={`Dígito OTP ${idx + 1}`}
-                    className="w-9 h-10 rounded-xl border border-slate-300 text-center font-extrabold text-sm text-[#092452] focus:outline-none focus:border-[#F97316]"
-                  />
-                ))}
-                <button
-                  type="button"
-                  onClick={handleRequestOtp}
-                  className="flex-1 h-10 px-3 rounded-xl bg-gradient-to-b from-[#FB923C] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] text-white font-extrabold text-xs shadow-xs transition-all cursor-pointer shrink-0"
-                >
-                  {otpRequested ? 'Reenviar OTP' : 'Enviar OTP'}
-                </button>
-              </div>
-            </div>
-          </div>
-          {otpStatusMsg && (
-            <p className="text-[11px] font-bold text-emerald-700 -mt-1">
-              ✓ {otpStatusMsg}
-            </p>
-          )}
 
           {/* 5. Província *, 6. Distrito/Município *, 7. Bairro * */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -1605,6 +1688,11 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            {currentUserMfCode && (
+              <span className="h-8 px-2.5 rounded-full bg-white/15 border border-white/25 text-amber-300 font-black text-[11px] inline-flex items-center">
+                {currentUserMfCode}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => setActiveTab('directory')}
@@ -1620,15 +1708,41 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
 
             <button
               type="button"
-              onClick={() => setActiveTab('protected_trip')}
+              onClick={() => setActiveTab('driver_workspace')}
               className={`h-8 px-3 rounded-full font-extrabold text-[11px] flex items-center gap-1 border cursor-pointer ${
-                activeTab === 'protected_trip'
+                activeTab === 'driver_workspace'
+                  ? 'bg-[#FF6B00] text-white border-orange-300 shadow-xs'
+                  : 'bg-orange-500/20 text-orange-100 border-orange-400/40 hover:bg-orange-500/30'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Painel do Motociclista</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('passenger_workspace')}
+              className={`h-8 px-3 rounded-full font-extrabold text-[11px] flex items-center gap-1 border cursor-pointer ${
+                activeTab === 'passenger_workspace'
                   ? 'bg-emerald-500 text-white border-emerald-300 shadow-xs'
                   : 'bg-emerald-500/20 text-emerald-100 border-emerald-400/40 hover:bg-emerald-500/30'
               }`}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Viagem Protegida (PIN &amp; Rede Familiar)</span>
+              <span>Minhas Viagens (Passageiro)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('protected_trip')}
+              className={`h-8 px-3 rounded-full font-extrabold text-[11px] flex items-center gap-1 border cursor-pointer ${
+                activeTab === 'protected_trip'
+                  ? 'bg-sky-500 text-white border-sky-300 shadow-xs'
+                  : 'bg-white/10 text-blue-100 border-white/20 hover:bg-white/20'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Guia Rápido</span>
             </button>
 
             <button
@@ -1649,7 +1763,7 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
               className="h-8 px-3 rounded-full bg-gradient-to-b from-[#FB923C] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] text-white font-extrabold text-[11px] flex items-center gap-1 shadow-md border border-orange-300/40 shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
-              <span>Registar Prestador</span>
+              <span>Activar Perfil Motorista</span>
             </button>
           </div>
         </div>
@@ -1740,7 +1854,34 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
         </div>
       )}
 
-      {activeTab === 'protected_trip' || activeTab === 'security_admin' ? (
+      {activeTab === 'driver_workspace' ? (
+        <DriverWorkspacePanel
+          currentUserId={currentUserId}
+          currentUserName={currentUserName}
+          currentUserMfCode={currentUserMfCode}
+          isRegisteredUser={isRegisteredUser}
+          driverProfiles={driverPublicProjections}
+          allTrips={participantTrips}
+          roundEntries={driverRoundEntries}
+          allRatings={mergedStarRatings}
+          sosIncidents={tripSosIncidents}
+          onNavigateUtenteRegistration={onNavigateUtenteRegistration}
+          onOpenCreditTopUp={onOpenCreditTopUp}
+          onRequireAuth={onRequireAuth}
+        />
+      ) : activeTab === 'passenger_workspace' ? (
+        <PassengerTripWorkspace
+          currentUserId={currentUserId}
+          currentUserName={currentUserName}
+          currentUserMfCode={currentUserMfCode}
+          isRegisteredUser={isRegisteredUser}
+          allTrips={participantTrips}
+          allRatings={mergedStarRatings}
+          sosIncidents={tripSosIncidents}
+          onNavigateUtenteRegistration={onNavigateUtenteRegistration}
+          onRequireAuth={onRequireAuth}
+        />
+      ) : activeTab === 'protected_trip' || activeTab === 'security_admin' ? (
         <TxopelaProtectedTripConsole
           providers={providers}
           selectedProvider={selectedProtectedProvider}
@@ -1760,6 +1901,22 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
             });
             const displayVehicleModel =
               provider.vehicleModel || provider.brand;
+            const verification = resolveDriverVerificationBreakdown({
+              hasBasicProfile: true,
+              mfCode: provider.mfCode,
+              biStatus: provider.biStatus,
+              licenseStatus: provider.licenseStatus,
+              vehicleStatus: provider.vehicleStatus,
+              legacyVerified: provider.verified,
+            });
+            const starAgg = calculateStarRatingAggregate(
+              mergedStarRatings,
+              provider.ownerId || provider.id,
+              'MOTOCICLISTA'
+            );
+            const displayRating = starAgg.count > 0 ? starAgg.average : provider.rating;
+            const displayRatingCount =
+              starAgg.count > 0 ? starAgg.count : provider.ratingCount || 0;
 
             return (
               <div
@@ -1789,13 +1946,24 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
 
                 </button>
 
-                {/* Nome e Sinal de Confirmado (Sem barra) */}
+                {/* Nome, Código MF e Nível Real de Verificação (4 níveis) */}
                 <div className="px-1 flex items-center justify-between gap-2">
-                  <span className="font-black text-sm sm:text-base text-[#0A2F5A] tracking-tight truncate">
-                    {provider.fullName}
-                  </span>
-                  {provider.verified && (
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-black text-sm sm:text-base text-[#0A2F5A] tracking-tight truncate">
+                      {provider.fullName}
+                    </span>
+                    {provider.mfCode && (
+                      <span className="px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-[#0A2F5A] font-black text-[10px] shrink-0">
+                        {provider.mfCode}
+                      </span>
+                    )}
+                  </div>
+                  {verification.overallTier === 'verified_full' ? (
                     <BareOrangeCheckmark className="w-4 h-4" />
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-extrabold text-[9.5px] shrink-0">
+                      {!verification.mfIdentityValidated ? 'MF pendente' : 'Docs pendentes'}
+                    </span>
                   )}
                 </div>
 
@@ -1813,9 +1981,16 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
                   </div>
 
                   <div className="grid grid-cols-3 gap-1.5 py-1.5 px-2 rounded-2xl bg-slate-50 border border-slate-200/80 text-center">
-                    <div className="flex items-center justify-center gap-1 font-black text-xs sm:text-sm text-[#0A2F5A]">
-                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500 shrink-0" />
-                      <span>{provider.rating.toFixed(1).replace('.', ',')}</span>
+                    <div className="flex flex-col items-center justify-center font-black text-xs sm:text-sm text-[#0A2F5A]">
+                      <span className="inline-flex items-center gap-1">
+                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500 shrink-0" />
+                        <span>{displayRating.toFixed(1).replace('.', ',')}</span>
+                      </span>
+                      {displayRatingCount > 0 && (
+                        <span className="text-[9px] font-bold text-slate-500 leading-none">
+                          ({displayRatingCount})
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex flex-col items-center justify-center border-x border-slate-200 px-1">

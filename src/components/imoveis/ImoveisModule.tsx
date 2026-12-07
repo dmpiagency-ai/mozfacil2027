@@ -104,6 +104,7 @@ interface ImoveisModuleProps {
   currentUserId?: string;
   currentUserName?: string;
   currentUserPhone?: string;
+  currentUserMfCode?: string;
   isRegisteredUser?: boolean;
   onRequireAuth?: () => void;
   onBackToExplore?: () => void;
@@ -122,6 +123,7 @@ export const ImoveisModule: React.FC<ImoveisModuleProps> = ({
   currentUserId = '',
   currentUserName = '',
   currentUserPhone = '',
+  currentUserMfCode = '',
   isRegisteredUser = false,
   onRequireAuth,
   onBackToExplore,
@@ -670,6 +672,11 @@ export const ImoveisModule: React.FC<ImoveisModuleProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
+          {currentUserMfCode && (
+            <span className="px-2.5 py-1.5 rounded-xl bg-[#0A2F5A] text-white text-[11px] font-black tracking-wide">
+              {currentUserMfCode}
+            </span>
+          )}
           <button
             type="button"
             onClick={() => {

@@ -30,6 +30,8 @@ import {
 import {
   CONSENT_SECURITY_TESTS,
   DIRTY_DOZEN_TESTS,
+  MF_IDENTITY_SECURITY_TESTS,
+  MOTO_SEGURO_MF_SECURITY_TESTS,
   PHASE3_TO_5_SECURITY_TESTS,
   REFERRAL_AND_PAYMENT_SECURITY_TESTS,
   VIAGENS_SECURITY_TESTS,
@@ -161,6 +163,62 @@ import {
   havePayoutAccountsChanged,
   parseTicketQrPayload,
 } from '../src/utils/viagensLogic.ts';
+import {
+  buildMfIdentityShareMessage,
+  buildPhoneIndexDocId,
+  buildPrivateDetailsMaskedSummary,
+  canReadPrivateIdentityDetails,
+  canTriggerTrustedContactOtp,
+  formatSequentialMfCode,
+  isLegacyUserEligibleForMfBackfill,
+  isValidSequentialMfCode,
+  maskPhoneForPrivacy,
+  MF_WELCOME_COMPLETION_MESSAGE,
+  normalizePhoneFlexible,
+  parseSequentialMfNumber,
+  sanitizePublicMfLookupResult,
+  sha256HexSync,
+  validateCadastroGeralBlocks,
+  validateMfImmutabilityTransition,
+} from '../src/utils/mfIdentityValidation.ts';
+import type {
+  MotoSeguroRoundEntry,
+  MotoSeguroStarRating,
+} from '../src/types/motoSeguroMf.ts';
+import {
+  buildDriverOperationalSummaryForPassenger,
+  buildPassengerOperationalSummaryForDriver,
+  buildSafetyTrustedContactSmsMessage,
+  buildSosOccurrence,
+  buildTripPinSmsMessage,
+  calculateStarRatingAggregate,
+  cancelAccidentalSosAlert,
+  cancelMotoSeguroTripState,
+  canTransitionMotoSeguroState,
+  completeMotoSeguroTripState,
+  computeDriverAccountingSummary,
+  createMotoSeguroTripDraft,
+  evaluateMotoSeguroGpsState,
+  evaluatePinConfirmationAndAwardRound,
+  hashTripPin,
+  MOTO_SEGURO_DEFAULT_PIN_TTL_MS,
+  MOTO_SEGURO_EMERGENCY_INSTRUCTIONS,
+  MOTO_SEGURO_GPS_STALE_MESSAGE,
+  MOTO_SEGURO_GPS_STALE_THRESHOLD_MS,
+  MOTO_SEGURO_HELMET_CONFIRMATION_LABEL,
+  MOTO_SEGURO_LOOKUP_ERROR_MESSAGE,
+  MOTO_SEGURO_PRIVACY_DISCLOSURE,
+  MOTO_SEGURO_RATING_REVEAL_WINDOW_MS,
+  recordActiveTripGpsReading,
+  regenerateTripPinSecret,
+  resolveDriverVerificationBreakdown,
+  sanitizeDriverPublicProjection,
+  shouldRevealCounterpartRating,
+  startMotoSeguroTrip,
+  updateParticipantSharingConsent,
+  validateAndCreateStarRating,
+  validateTripParticipantsAndEligibility,
+} from '../src/utils/motoSeguroMfLogic.ts';
 
 async function runAuditAndLogicTests() {
   console.log('=== 1. TESTE DE NORMALIZAÇÃO E ANTI-DUPLICAÇÃO DE CATEGORIAS DINÂMICAS ===');
@@ -229,6 +287,16 @@ async function runAuditAndLogicTests() {
     'src/components/ProfessionalProfileDetail.tsx',
     'src/components/DynamicCategorySelector.tsx',
     'src/components/AdminDashboard.tsx',
+    'src/services/mfIdentityService.ts',
+    'src/components/MinhaIdentidadeMfPanel.tsx',
+    'src/utils/mfIdentityValidation.ts',
+    'src/types/motoSeguroMf.ts',
+    'src/utils/motoSeguroMfLogic.ts',
+    'src/services/motoSeguroMfService.ts',
+    'src/components/moto_seguro/DriverWorkspacePanel.tsx',
+    'src/components/moto_seguro/PassengerTripWorkspace.tsx',
+    'src/components/TxopelaMotoTaxiModule.tsx',
+    'src/components/TxopelaProfileModal.tsx',
   ];
 
   const bannedMockPatterns = [
@@ -717,7 +785,7 @@ async function runAuditAndLogicTests() {
       utenteScreenContent.includes('Entrar com Google') &&
       utenteScreenContent.includes('1. Nome completo') &&
       utenteScreenContent.includes('2. WhatsApp') &&
-      utenteScreenContent.includes('3. Localização (opcional)') &&
+      utenteScreenContent.includes('Bloco D · Localização Residencial (Privado) *') &&
       utenteScreenContent.includes('Confirme o número através do código de verificação.') &&
       utenteScreenContent.includes('Verificar número') &&
       utenteScreenContent.includes('Aceito os Termos e Condições') &&
@@ -5858,6 +5926,792 @@ async function runAuditAndLogicTests() {
   );
 
   console.log('✓ SECÇÃO 25 (VIAGENS MOÇAMBIQUE) VALIDADA COM SUCESSO!');
+
+  console.log('\n=== 26. VALIDAÇÃO DO CADASTRO GERAL E IDENTIDADE DIGITAL MF ===');
+  // A. Formato sequencial permanente MF-1, MF-2, ... sem dados pessoais embutidos
+  assert.strictEqual(formatSequentialMfCode(1), 'MF-1');
+  assert.strictEqual(formatSequentialMfCode(2), 'MF-2');
+  assert.strictEqual(formatSequentialMfCode(125), 'MF-125');
+  assert.strictEqual(parseSequentialMfNumber('mf-42'), 42);
+  assert(isValidSequentialMfCode('MF-1') && isValidSequentialMfCode('MF-99999'));
+  assert(!isValidSequentialMfCode('MF-0'));
+  assert(!isValidSequentialMfCode('MF-ABC'));
+  assert(!isValidSequentialMfCode('MF-841234567'.replace('841234567', '000')));
+
+  // B. Normalização flexível (+258 prioritário + internacional E.164) & índice hash sem PII
+  const mozPhone = normalizePhoneFlexible('84 512 3456', '+258');
+  assert(mozPhone.valid && mozPhone.e164 === '+258845123456' && mozPhone.isMozambique);
+  const zaPhone = normalizePhoneFlexible('82 123 4567', '+27');
+  assert(zaPhone.valid && zaPhone.e164 === '+27821234567' && !zaPhone.isMozambique);
+  const ptPhone = normalizePhoneFlexible('+351 912 345 678', '+258');
+  assert(ptPhone.valid && ptPhone.e164 === '+351912345678');
+
+  const phoneIdxA = buildPhoneIndexDocId(mozPhone.e164);
+  const phoneIdxB = buildPhoneIndexDocId('+258845123456');
+  assert.strictEqual(phoneIdxA, phoneIdxB, 'Mesmo número normalizado deve gerar o mesmo índice anti-duplicação');
+  assert(!phoneIdxA.includes('845123456'), 'Índice de telefone não pode expor dígitos pessoais');
+  assert.strictEqual(sha256HexSync('test').length, 64);
+
+  // C. Validação dos 4 Blocos + anti-mesmo-telefone + Indicação MF opcional (sem auto-indicação)
+  const validCadastro = validateCadastroGeralBlocks({
+    fullName: 'João Manuel Matsinhe',
+    primaryPhoneRaw: '84 512 3456',
+    primaryPhoneCountryCode: '+258',
+    primaryPhoneConfirmed: true,
+    trustedContactName: 'Maria Matsinhe',
+    trustedContactPhoneRaw: '82 765 4321',
+    trustedContactCountryCode: '+258',
+    trustedContactRelationship: 'Esposa / Esposo',
+    province: 'Maputo Cidade',
+    district: 'Maputo',
+    neighborhood: 'Polana Cimento',
+    blockOrQuarter: 'Quarteirão 14',
+    streetOrAvenue: 'Av. Julius Nyerere',
+    referralMfCodeRaw: 'MF-12',
+    ownMfCode: 'MF-25',
+    termsAccepted: true,
+    privacyPolicyAccepted: true,
+  });
+  assert(validCadastro.valid && validCadastro.canIssueMfCode);
+
+  const deferredMfCadastro = validateCadastroGeralBlocks({
+    fullName: 'Ana Paula Sitoe',
+    primaryPhoneRaw: '84 998 1122',
+    primaryPhoneCountryCode: '+258',
+    primaryPhoneConfirmed: false,
+    trustedContactName: 'Carlos Sitoe',
+    trustedContactPhoneRaw: '86 111 2233',
+    trustedContactCountryCode: '+258',
+    trustedContactRelationship: 'Irmão / Irmã',
+    province: 'Sofala',
+    district: 'Beira',
+    neighborhood: 'Macuti',
+    termsAccepted: true,
+    privacyPolicyAccepted: true,
+  });
+  assert(deferredMfCadastro.valid && !deferredMfCadastro.canIssueMfCode);
+
+  const samePhoneBlocked = validateCadastroGeralBlocks({
+    fullName: 'João Manuel Matsinhe',
+    primaryPhoneRaw: '84 512 3456',
+    primaryPhoneCountryCode: '+258',
+    primaryPhoneConfirmed: true,
+    trustedContactName: 'João Matsinhe',
+    trustedContactPhoneRaw: '+258845123456',
+    trustedContactCountryCode: '+258',
+    trustedContactRelationship: 'Outro',
+    province: 'Maputo Cidade',
+    district: 'Maputo',
+    neighborhood: 'Polana Cimento',
+    termsAccepted: true,
+    privacyPolicyAccepted: true,
+  });
+  assert(!samePhoneBlocked.valid, 'Contacto de confiança igual ao principal deve ser bloqueado');
+
+  const selfRefBlocked = validateCadastroGeralBlocks({
+    fullName: 'João Manuel Matsinhe',
+    primaryPhoneRaw: '84 512 3456',
+    primaryPhoneCountryCode: '+258',
+    primaryPhoneConfirmed: true,
+    trustedContactName: 'Maria Matsinhe',
+    trustedContactPhoneRaw: '82 765 4321',
+    trustedContactCountryCode: '+258',
+    trustedContactRelationship: 'Esposa / Esposo',
+    province: 'Maputo Cidade',
+    district: 'Maputo',
+    neighborhood: 'Polana Cimento',
+    referralMfCodeRaw: 'MF-25',
+    ownMfCode: 'MF-25',
+    termsAccepted: true,
+    privacyPolicyAccepted: true,
+  });
+  assert(!selfRefBlocked.valid, 'Auto-indicação com o próprio Código MF deve ser bloqueada');
+
+  // D. Regra explícita: OTP da Pessoa de Confiança NUNCA automático
+  const autoOtpBlocked = canTriggerTrustedContactOtp({
+    explicitButtonClicked: false,
+    trustedPhoneRaw: '82 765 4321',
+    trustedCountryCode: '+258',
+    primaryPhoneE164: '+258845123456',
+  });
+  assert(!autoOtpBlocked.allowed, 'OTP da Pessoa de Confiança nunca pode disparar sem clique explícito');
+
+  const explicitOtpAllowed = canTriggerTrustedContactOtp({
+    explicitButtonClicked: true,
+    trustedPhoneRaw: '82 765 4321',
+    trustedCountryCode: '+258',
+    primaryPhoneE164: '+258845123456',
+  });
+  assert(explicitOtpAllowed.allowed && explicitOtpAllowed.phoneE164 === '+258827654321');
+
+  // E. Imutabilidade permanente do Código MF & migração legada segura
+  const immutabilityFail = validateMfImmutabilityTransition({
+    existingUser: {
+      id: 'u1',
+      mfCode: 'MF-7',
+      mfSequenceNumber: 7,
+      accountStatus: 'active',
+    },
+    nextMfCode: 'MF-99',
+  });
+  assert(!immutabilityFail.valid, 'Código MF emitido não pode ser substituído ou alterado');
+
+  const immutabilityOk = validateMfImmutabilityTransition({
+    existingUser: {
+      id: 'u1',
+      mfCode: 'MF-7',
+      mfSequenceNumber: 7,
+      accountStatus: 'active',
+    },
+    nextMfCode: 'MF-7',
+    nextSequenceNumber: 7,
+    nextAccountStatus: 'inactive',
+  });
+  assert(immutabilityOk.valid, 'Desativação ou atualização de contacto mantém exatamente o mesmo MF-7');
+
+  assert(
+    isLegacyUserEligibleForMfBackfill({ id: 'leg1', phoneVerified: true, mfCode: '' }) &&
+      !isLegacyUserEligibleForMfBackfill({ id: 'leg2', phoneVerified: true, mfCode: 'MF-5' }),
+    'Migração de contas legadas elegíveis deve emitir apenas para quem ainda não possui Código MF'
+  );
+
+  // F. Isolamento de Privacidade: /mf_codes público vs private_identity privado
+  const publicProj = sanitizePublicMfLookupResult({
+    mfCode: 'mf-10',
+    displayName: 'Carlos Tembe',
+    accountStatus: 'active',
+    userId: 'u_10',
+  }) as unknown as Record<string, unknown>;
+  assert.strictEqual(publicProj.mfCode, 'MF-10');
+  assert(!('phone' in publicProj) && !('trustedContact' in publicProj) && !('neighborhood' in publicProj));
+
+  assert(
+    canReadPrivateIdentityDetails({ requesterUid: 'u1', targetUserId: 'u1', isAdmin: false }) &&
+      !canReadPrivateIdentityDetails({ requesterUid: 'u2', targetUserId: 'u1', isAdmin: false }) &&
+      canReadPrivateIdentityDetails({ requesterUid: 'admin_1', targetUserId: 'u1', isAdmin: true }),
+    'Apenas o titular ou administrador pode ler Pessoa de Confiança e localização residencial detalhada'
+  );
+
+  assert.strictEqual(maskPhoneForPrivacy('+258845123456'), '+258 84 *** 3456');
+  const maskedSummary = buildPrivateDetailsMaskedSummary({
+    trustedContact: {
+      name: 'Maria',
+      phoneE164: '+258827654321',
+      phoneCountryCode: '+258',
+      relationship: 'Mãe',
+      status: 'pending',
+      confirmedAtIso: '',
+      lastOtpSentAtIso: '',
+    },
+  });
+  assert.strictEqual(maskedSummary.trustedStatusLabel, 'Pendente de confirmação');
+  assert(buildMfIdentityShareMessage('MF-12', 'João').includes('MF-12'));
+  assert(MF_WELCOME_COMPLETION_MESSAGE.includes('Bem-vindo ao MOZFÁCIL'));
+
+  // G. Regras Firestore, Fluxo UI e Navegação Central
+  const minhaIdentidadeContent = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/MinhaIdentidadeMfPanel.tsx'),
+    'utf-8'
+  );
+  const mfServiceContent = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/services/mfIdentityService.ts'),
+    'utf-8'
+  );
+  assert.strictEqual(MF_IDENTITY_SECURITY_TESTS.length, 6, 'Suite MF Identity deve conter 6 testes adversariais');
+  assert(
+    rulesContent.includes('match /mf_identity_meta/{docId}') &&
+      rulesContent.includes('match /mf_codes/{mfCode}') &&
+      rulesContent.includes('match /mf_phone_index/{phoneHashId}') &&
+      rulesContent.includes('match /private_identity/{docId}') &&
+      rulesContent.includes('isValidSequentialMfCode'),
+    'firestore.rules deve proteger contador sequencial, índice de telefone, registro MF sem PII e dados privados'
+  );
+  assert(
+    utenteScreenContent.includes('ENVIAR CÓDIGO DE CONFIRMAÇÃO') &&
+      utenteScreenContent.includes('A SUA IDENTIDADE MOZFÁCIL') &&
+      utenteScreenContent.includes('Bloco C · Pessoa de Confiança'),
+    'Cadastro Geral deve implementar os 4 blocos, OTP explícito para Pessoa de Confiança e destaque final MF'
+  );
+  assert(
+    minhaIdentidadeContent.includes('Minha Identidade MOZFÁCIL') &&
+      minhaIdentidadeContent.includes('ENVIAR CÓDIGO DE CONFIRMAÇÃO') &&
+      minhaIdentidadeContent.includes('loadMfAssociatedActivities'),
+    'Área Minha Identidade MOZFÁCIL deve contemplar identificação, contacto principal, pessoa de confiança, localização e atividades associadas'
+  );
+  assert(
+    mfServiceContent.includes('mf-trusted-contact-otp-verifier') &&
+      mfServiceContent.includes('runTransaction') &&
+      homeSidebarContent.includes('Minha Identidade MF') &&
+      appContent.includes('minha_identidade_mf'),
+    'Serviço MF, Sidebar e App devem integrar identidade central sem substituir a sessão primária durante OTP da pessoa de confiança'
+  );
+
+  console.log('✓ SECÇÃO 26 (CADASTRO GERAL E IDENTIDADE DIGITAL MF) VALIDADA COM SUCESSO!');
+
+  // =========================================================================
+  // 27. MOTO SEGURO MF — IDENTIDADE MF, PIN + 1 R, CONSENTIMENTOS, GPS, SOS E ESTRELAS
+  // =========================================================================
+  console.log(
+    '\n=== 27. MOTO SEGURO MF: PIN + 1 ROUND, PRIVACIDADE SIMÉTRICA, CONSENTIMENTO INDEPENDENTE, GPS E ESTRELAS ==='
+  );
+
+  // A. Verificação granular em 4 níveis + bloqueio de elegibilidade
+  const pendingBreakdown = resolveDriverVerificationBreakdown({
+    hasBasicProfile: true,
+    mfCode: 'MF-2',
+    biStatus: 'pending',
+    licenseStatus: 'approved',
+    vehicleStatus: 'approved',
+  });
+  assert.strictEqual(pendingBreakdown.overallTier, 'pending_validation');
+  assert.strictEqual(pendingBreakdown.professionalDocsVerified, false);
+
+  const fullBreakdown = resolveDriverVerificationBreakdown({
+    hasBasicProfile: true,
+    mfCode: 'MF-2',
+    biStatus: 'approved',
+    licenseStatus: 'approved',
+    vehicleStatus: 'approved',
+  });
+  assert.strictEqual(fullBreakdown.overallTier, 'verified_full');
+
+  const selfTripCheck = validateTripParticipantsAndEligibility({
+    driverUserId: 'drv_1',
+    driverMfCode: 'MF-2',
+    driverVerification: fullBreakdown,
+    passengerUserId: 'drv_1',
+    passengerMfCode: 'MF-2',
+    passengerAccountStatus: 'active',
+    passengerCreditsBalance: 10,
+    requiredCreditsPerTrip: 1,
+  });
+  assert(!selfTripCheck.eligible && selfTripCheck.reasonCode === 'SELF_TRIP_FORBIDDEN');
+
+  const noCreditsCheck = validateTripParticipantsAndEligibility({
+    driverUserId: 'drv_1',
+    driverMfCode: 'MF-2',
+    driverVerification: fullBreakdown,
+    passengerUserId: 'pax_1',
+    passengerMfCode: 'MF-7',
+    passengerAccountStatus: 'active',
+    passengerCreditsBalance: 0,
+    requiredCreditsPerTrip: 1,
+  });
+  assert(
+    !noCreditsCheck.eligible &&
+      noCreditsCheck.reasonCode === 'INSUFFICIENT_CREDITS' &&
+      noCreditsCheck.requiresCreditTopUp === true
+  );
+
+  const badMfCheck = validateTripParticipantsAndEligibility({
+    driverUserId: 'drv_1',
+    driverMfCode: 'MF-2',
+    driverVerification: fullBreakdown,
+    passengerUserId: '',
+    passengerMfCode: 'INVALIDO',
+    passengerAccountStatus: 'inactive',
+    passengerCreditsBalance: 5,
+    requiredCreditsPerTrip: 1,
+  });
+  assert(!badMfCheck.eligible && badMfCheck.userMessage === MOTO_SEGURO_LOOKUP_ERROR_MESSAGE);
+
+  const validEligibility = validateTripParticipantsAndEligibility({
+    driverUserId: 'drv_1',
+    driverMfCode: 'MF-2',
+    driverVerification: fullBreakdown,
+    passengerUserId: 'pax_1',
+    passengerMfCode: 'MF-7',
+    passengerAccountStatus: 'active',
+    passengerCreditsBalance: 5,
+    requiredCreditsPerTrip: 1,
+  });
+  assert(validEligibility.eligible && validEligibility.reasonCode === 'OK');
+
+  // B. Isolamento simétrico de PII entre Motociclista e Passageiro
+  const driverPublicProj = sanitizeDriverPublicProjection({
+    id: 'prov_2',
+    ownerId: 'drv_1',
+    mfCode: 'MF-2',
+    fullName: 'Mateus Bila',
+    photo: '/assets/aistudio/explore_mod6_txopela.jpg',
+    vehicleType: 'Moto Táxi',
+    brand: 'Bajaj Boxer',
+    vehicleModel: 'Bajaj Boxer 150',
+    vehiclePhoto: '/assets/aistudio/explore_mod6_txopela.jpg',
+    plateNumber: 'AKZ-412-MC',
+    province: 'Maputo Cidade',
+    district: 'Maputo',
+    neighborhood: 'Alto Maé',
+    servicesDescription: 'Moto Táxi urbano seguro',
+    openingTime: '06:00',
+    closingTime: '20:00',
+    workingDays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'],
+    phone: '+258 84 620 4410',
+    whatsapp: '258846204410',
+    verification: fullBreakdown,
+  });
+  const passengerSummaryForDriver = buildPassengerOperationalSummaryForDriver({
+    userId: 'pax_1',
+    mfCode: 'MF-7',
+    displayName: 'Ana Mondlane',
+    accountStatus: 'active',
+  }) as unknown as Record<string, unknown>;
+  assert(
+    !('phone' in passengerSummaryForDriver) &&
+      !('trustedContact' in passengerSummaryForDriver) &&
+      !('neighborhood' in passengerSummaryForDriver) &&
+      !('biNumber' in passengerSummaryForDriver),
+    'Resumo operacional do passageiro para o motociclista não pode expor dados privados'
+  );
+  const driverSummaryForPassenger = buildDriverOperationalSummaryForPassenger(
+    driverPublicProj
+  ) as unknown as Record<string, unknown>;
+  assert(
+    !('biNumber' in driverSummaryForPassenger) &&
+      !('emergencyContactPhone' in driverSummaryForPassenger) &&
+      !('pinHash' in driverSummaryForPassenger),
+    'Resumo operacional do motociclista para o passageiro não pode expor BI nem contacto de emergência privado'
+  );
+
+  // C. Criação em 2 passos, PIN salted SHA-256, bloqueio duplicado, 3 tentativas, TTL e reenvio
+  const t0 = 1_770_000_000_000;
+  const draft = createMotoSeguroTripDraft({
+    tripId: 'vst_test_1',
+    tripCode: 'VS-100001',
+    driver: driverPublicProj,
+    passenger: {
+      userId: 'pax_1',
+      mfCode: 'MF-7',
+      displayName: 'Ana Mondlane',
+      accountStatus: 'active',
+    },
+    origin: 'Baixa de Maputo',
+    destination: 'Polana Cimento',
+    scheduledDepartureTime: '14:30',
+    creditsRequired: 1,
+    nowMs: t0,
+  });
+  assert.strictEqual(draft.trip.state, 'Aguardando PIN');
+  assert.strictEqual(draft.plaintextPinForPassengerSmsOnly.length, 4);
+  assert.strictEqual(
+    hashTripPin(draft.trip.id, draft.plaintextPinForPassengerSmsOnly, draft.pinSecret.pinSalt),
+    draft.pinSecret.pinHash
+  );
+  assert(
+    buildTripPinSmsMessage(draft.plaintextPinForPassengerSmsOnly).includes(
+      'O seu PIN de segurança para confirmar a viagem é'
+    )
+  );
+  assert(!('pinHash' in (draft.trip as unknown as Record<string, unknown>)));
+
+  // Bloqueio de viagem activa duplicada
+  const dupTripCheck = validateTripParticipantsAndEligibility({
+    driverUserId: 'drv_1',
+    driverMfCode: 'MF-2',
+    driverVerification: fullBreakdown,
+    passengerUserId: 'pax_1',
+    passengerMfCode: 'MF-7',
+    passengerAccountStatus: 'active',
+    passengerCreditsBalance: 5,
+    requiredCreditsPerTrip: 1,
+    existingActiveTrips: [draft.trip],
+  });
+  assert(!dupTripCheck.eligible && dupTripCheck.reasonCode === 'DUPLICATE_ACTIVE_TRIP');
+
+  // Tentativas erradas até limite 3 + expiração + reenvio
+  const wrongPin = draft.plaintextPinForPassengerSmsOnly === '1234' ? '9876' : '1234';
+  const fail1 = evaluatePinConfirmationAndAwardRound({
+    trip: draft.trip,
+    pinSecret: draft.pinSecret,
+    actorDriverUserId: 'drv_1',
+    enteredPin: wrongPin,
+    nowMs: t0 + 1000,
+  });
+  assert(!fail1.ok && fail1.errorCode === 'PIN_INCORRECT' && fail1.pinSecret.attempts === 1);
+
+  const expiredRes = evaluatePinConfirmationAndAwardRound({
+    trip: draft.trip,
+    pinSecret: draft.pinSecret,
+    actorDriverUserId: 'drv_1',
+    enteredPin: draft.plaintextPinForPassengerSmsOnly,
+    nowMs: t0 + MOTO_SEGURO_DEFAULT_PIN_TTL_MS + 1000,
+  });
+  assert(!expiredRes.ok && expiredRes.errorCode === 'PIN_EXPIRED');
+
+  const resent = regenerateTripPinSecret({
+    trip: draft.trip,
+    pinSecret: fail1.pinSecret,
+    nowMs: t0 + 2000,
+  });
+  assert(resent.ok && resent.pinSecret.attempts === 0 && resent.plaintextPinForPassengerSmsOnly);
+
+  // D. Validação transaccional PIN + atribuição única de 1 Round (R) + sem duplicação
+  const pinConfirm = evaluatePinConfirmationAndAwardRound({
+    trip: resent.trip,
+    pinSecret: resent.pinSecret,
+    actorDriverUserId: 'drv_1',
+    enteredPin: resent.plaintextPinForPassengerSmsOnly!,
+    nowMs: t0 + 3000,
+  });
+  assert(
+    pinConfirm.ok &&
+      pinConfirm.trip.state === 'Aguardando confirmação de segurança' &&
+      pinConfirm.trip.roundAwarded === true &&
+      pinConfirm.roundEntry?.delta === 1 &&
+      pinConfirm.pinSecret.used === true,
+    'Confirmação válida de PIN deve conceder exactamente 1 Round (R) e marcar PIN como usado'
+  );
+
+  // Tentativa de reutilizar PIN já usado falha
+  const reuseTry = evaluatePinConfirmationAndAwardRound({
+    trip: resent.trip,
+    pinSecret: pinConfirm.pinSecret,
+    actorDriverUserId: 'drv_1',
+    enteredPin: resent.plaintextPinForPassengerSmsOnly!,
+    nowMs: t0 + 4000,
+  });
+  assert(!reuseTry.ok && reuseTry.errorCode === 'PIN_ALREADY_USED');
+
+  // Reversão controlada se cancelada ANTES do início efectivo (preserva registo original + cria delta -1)
+  const cancelBeforeStart = cancelMotoSeguroTripState({
+    trip: pinConfirm.trip,
+    pinSecret: pinConfirm.pinSecret,
+    actorUid: 'pax_1',
+    actorRole: 'PASSAGEIRO',
+    reason: 'Passageiro desistiu antes da partida',
+    nowMs: t0 + 5000,
+  });
+  assert(
+    cancelBeforeStart.ok &&
+      cancelBeforeStart.trip.state === 'Viagem cancelada' &&
+      cancelBeforeStart.trip.roundReversed === true &&
+      cancelBeforeStart.roundReversalEntry?.delta === -1 &&
+      cancelBeforeStart.pinSecret?.invalidated === true
+  );
+
+  // E. Pré-início obrigatório (identidade visual + capacete exacto) + consentimentos independentes e revogáveis
+  const badHelmetStart = startMotoSeguroTrip({
+    trip: pinConfirm.trip,
+    actorDriverUserId: 'drv_1',
+    driverVisualConfirmed: true,
+    helmetConfirmed: false,
+    nowMs: t0 + 6000,
+  });
+  assert(
+    !badHelmetStart.ok && badHelmetStart.message.includes(MOTO_SEGURO_HELMET_CONFIRMATION_LABEL)
+  );
+
+  // Consentimentos independentes: passageiro não altera motociclista e vice-versa
+  const crossRoleConsent = updateParticipantSharingConsent({
+    trip: pinConfirm.trip,
+    actorUid: 'drv_1',
+    actorRole: 'PASSAGEIRO',
+    authorized: true,
+    nowMs: t0 + 6100,
+  });
+  assert(!crossRoleConsent.ok, 'Motociclista não pode autorizar partilha em nome do passageiro');
+
+  const paxAuthorize = updateParticipantSharingConsent({
+    trip: pinConfirm.trip,
+    actorUid: 'pax_1',
+    actorRole: 'PASSAGEIRO',
+    authorized: true,
+    nowMs: t0 + 6200,
+  });
+  assert(
+    paxAuthorize.ok &&
+      paxAuthorize.trip.passengerSharingConsent.authorized === true &&
+      paxAuthorize.trip.driverSharingConsent.authorized === false,
+    'Autorização do passageiro deve permanecer independente da do motociclista'
+  );
+
+  const paxRevokeBeforeDispatch = updateParticipantSharingConsent({
+    trip: paxAuthorize.trip,
+    actorUid: 'pax_1',
+    actorRole: 'PASSAGEIRO',
+    authorized: false,
+    nowMs: t0 + 6300,
+  });
+  assert(
+    paxRevokeBeforeDispatch.ok &&
+      paxRevokeBeforeDispatch.trip.passengerSharingConsent.dispatchStatus === 'revoked'
+  );
+
+  const trustedSmsText = buildSafetyTrustedContactSmsMessage({
+    passengerMfCode: 'MF-7',
+    driverMfCode: 'MF-2',
+    origin: 'Baixa de Maputo',
+    destination: 'Polana Cimento',
+    plateNumber: 'AKZ-412-MC',
+    tripCode: 'VS-100001',
+    startTimeLabel: '14:30',
+  });
+  assert(
+    trustedSmsText.includes('MOZFÁCIL SEGURANÇA') &&
+      trustedSmsText.includes('Esta mensagem foi enviada mediante autorização do titular.')
+  );
+  assert(
+    MOTO_SEGURO_PRIVACY_DISCLOSURE.sharedData.length > 20 &&
+      MOTO_SEGURO_PRIVACY_DISCLOSURE.retention.includes('cessam imediatamente')
+  );
+
+  // G. GPS activo apenas durante viagem + staleness ("LOCALIZAÇÃO NÃO ACTUALIZADA.")
+  const gpsBeforeStart = recordActiveTripGpsReading({
+    trip: pinConfirm.trip,
+    lat: -25.9662,
+    lng: 32.5738,
+    nowMs: t0 + 6400,
+  });
+  assert(!gpsBeforeStart.ok, 'GPS não pode ser registado antes de a viagem iniciar');
+
+  const startedTrip = startMotoSeguroTrip({
+    trip: paxAuthorize.trip,
+    actorDriverUserId: 'drv_1',
+    driverVisualConfirmed: true,
+    helmetConfirmed: true,
+    passengerVisualConfirmed: true,
+    initialCoords: {
+      lat: -25.9662,
+      lng: 32.5738,
+      recordedAtMs: t0 + 7000,
+      recordedAtIso: new Date(t0 + 7000).toISOString(),
+    },
+    gpsEnabled: true,
+    nowMs: t0 + 7000,
+  });
+  assert(startedTrip.ok && startedTrip.trip.state === 'Viagem iniciada');
+
+  const gpsFresh = evaluateMotoSeguroGpsState(startedTrip.trip, t0 + 15000);
+  assert(gpsFresh.isLiveAndFresh && gpsFresh.visibleToAuthorized);
+
+  const gpsStale = evaluateMotoSeguroGpsState(
+    startedTrip.trip,
+    t0 + 7000 + MOTO_SEGURO_GPS_STALE_THRESHOLD_MS + 5000
+  );
+  assert(!gpsStale.isLiveAndFresh && gpsStale.statusLabel === MOTO_SEGURO_GPS_STALE_MESSAGE);
+
+  // H. SOS bilateral + cancelamento acidental com motivo obrigatório + 8 estados + 4 subtipos de conclusão
+  const sosTrigger = buildSosOccurrence({
+    trip: startedTrip.trip,
+    actorUid: 'pax_1',
+    actorRole: 'PASSAGEIRO',
+    reason: 'Desvio inesperado de rota',
+    trustedContactNotified: true,
+    nowMs: t0 + 20000,
+  });
+  assert(
+    sosTrigger.ok &&
+      sosTrigger.trip.state === 'Ocorrência registada' &&
+      sosTrigger.trip.sosActive === true &&
+      MOTO_SEGURO_EMERGENCY_INSTRUCTIONS.some((line) => line.includes('112'))
+  );
+
+  const badSosCancel = cancelAccidentalSosAlert({
+    trip: sosTrigger.trip,
+    incident: sosTrigger.incident!,
+    actorUid: 'pax_1',
+    actorRole: 'PASSAGEIRO',
+    cancelReason: 'ok',
+    nowMs: t0 + 21000,
+  });
+  assert(!badSosCancel.ok, 'Cancelamento de SOS acidental exige justificação explícita');
+
+  const okSosCancel = cancelAccidentalSosAlert({
+    trip: sosTrigger.trip,
+    incident: sosTrigger.incident!,
+    actorUid: 'pax_1',
+    actorRole: 'PASSAGEIRO',
+    cancelReason: 'Toque acidental no botão durante o trajecto',
+    nowMs: t0 + 22000,
+  });
+  assert(
+    okSosCancel.ok &&
+      okSosCancel.incident.status === 'cancelled_accidental' &&
+      okSosCancel.trip.state === 'Viagem iniciada' &&
+      okSosCancel.trip.sosActive === false
+  );
+
+  const driverEnded = completeMotoSeguroTripState({
+    trip: okSosCancel.trip,
+    mode: 'driver_requests_completion',
+    actorUid: 'drv_1',
+    actorRole: 'MOTOCICLISTA',
+    nowMs: t0 + 40000,
+  });
+  assert(
+    driverEnded.ok &&
+      driverEnded.trip.state === 'Viagem concluída' &&
+      driverEnded.trip.completionSubtype ===
+        'Viagem concluída pelo motociclista, aguardando confirmação' &&
+      driverEnded.trip.gpsEnabled === false
+  );
+
+  const paxConfirmedEnd = completeMotoSeguroTripState({
+    trip: driverEnded.trip,
+    mode: 'passenger_confirms',
+    actorUid: 'pax_1',
+    actorRole: 'PASSAGEIRO',
+    nowMs: t0 + 45000,
+  });
+  assert(
+    paxConfirmedEnd.ok &&
+      paxConfirmedEnd.trip.completionSubtype === 'Viagem concluída e confirmada'
+  );
+  assert(
+    canTransitionMotoSeguroState('Viagem criada', 'Aguardando PIN') &&
+      !canTransitionMotoSeguroState('Viagem cancelada', 'Viagem iniciada')
+  );
+
+  // I. Contabilização exacta (Rounds != Estrelas) & Avaliação Mútua Selada
+  const preRating = validateAndCreateStarRating({
+    trip: startedTrip.trip,
+    raterUid: 'pax_1',
+    raterRole: 'PASSAGEIRO',
+    stars: 5,
+    existingRatingsForTrip: [],
+  });
+  assert(!preRating.ok, 'Não permitir avaliação antes da conclusão da viagem');
+
+  const paxRatingRes = validateAndCreateStarRating({
+    trip: paxConfirmedEnd.trip,
+    raterUid: 'pax_1',
+    raterRole: 'PASSAGEIRO',
+    stars: 5,
+    comment: 'Excelente condução com capacete',
+    existingRatingsForTrip: [],
+    nowMs: t0 + 46000,
+  });
+  assert(paxRatingRes.ok && paxRatingRes.rating?.stars === 5);
+
+  const dupRatingRes = validateAndCreateStarRating({
+    trip: paxConfirmedEnd.trip,
+    raterUid: 'pax_1',
+    raterRole: 'PASSAGEIRO',
+    stars: 2,
+    existingRatingsForTrip: [paxRatingRes.rating!],
+    nowMs: t0 + 47000,
+  });
+  assert(!dupRatingRes.ok, 'Bloquear duplicação/alteração de avaliação por estrelas');
+
+  // Revelação selada: motociclista ainda não avaliou => oculta antes das 24h
+  const sealedBeforeDriverRates = shouldRevealCounterpartRating({
+    trip: paxConfirmedEnd.trip,
+    ratingsForTrip: [paxRatingRes.rating!],
+    viewerRole: 'MOTOCICLISTA',
+    nowMs: t0 + 48000,
+  });
+  assert(!sealedBeforeDriverRates.revealed);
+
+  // Após 24h revela automaticamente
+  const revealedAfterWindow = shouldRevealCounterpartRating({
+    trip: paxConfirmedEnd.trip,
+    ratingsForTrip: [paxRatingRes.rating!],
+    viewerRole: 'MOTOCICLISTA',
+    nowMs: t0 + 45000 + MOTO_SEGURO_RATING_REVEAL_WINDOW_MS + 1000,
+  });
+  assert(revealedAfterWindow.revealed && revealedAfterWindow.counterpartRating?.stars === 5);
+
+  const drvRatingRes = validateAndCreateStarRating({
+    trip: paxConfirmedEnd.trip,
+    raterUid: 'drv_1',
+    raterRole: 'MOTOCICLISTA',
+    stars: 4,
+    comment: 'Passageiro pontual',
+    existingRatingsForTrip: [paxRatingRes.rating!],
+    nowMs: t0 + 49000,
+  });
+  assert(drvRatingRes.ok && drvRatingRes.rating?.targetRole === 'PASSAGEIRO');
+
+  const allRoundsLedger: MotoSeguroRoundEntry[] = [
+    pinConfirm.roundEntry!,
+    cancelBeforeStart.roundReversalEntry!,
+    {
+      ...pinConfirm.roundEntry!,
+      id: 'round_vst_2',
+      tripId: 'vst_test_2',
+      tripCode: 'VS-100002',
+      delta: 1,
+      status: 'awarded',
+    },
+  ];
+  const allRatingsList: MotoSeguroStarRating[] = [
+    paxRatingRes.rating!,
+    drvRatingRes.rating!,
+  ];
+  const drvSummary = computeDriverAccountingSummary({
+    driverProviderId: driverPublicProj.id,
+    driverUserId: 'drv_1',
+    trips: [paxConfirmedEnd.trip, cancelBeforeStart.trip],
+    roundEntries: allRoundsLedger,
+    ratings: allRatingsList,
+  });
+  assert.strictEqual(drvSummary.totalSolicitacoes, 2);
+  assert.strictEqual(drvSummary.totalConfirmadasPin, 2);
+  assert.strictEqual(drvSummary.totalIniciadas, 1);
+  assert.strictEqual(drvSummary.totalConcluidas, 1);
+  assert.strictEqual(drvSummary.totalCanceladas, 1);
+  assert.strictEqual(drvSummary.roundsConquistados, 1);
+  assert.strictEqual(drvSummary.mediaEstrelas, 5);
+  assert.strictEqual(drvSummary.numeroAvaliacoes, 1);
+
+  const singleLowAgg = calculateStarRatingAggregate(
+    [
+      {
+        ...paxRatingRes.rating!,
+        id: 'low_1',
+        stars: 1,
+      },
+    ],
+    'drv_1',
+    'MOTOCICLISTA'
+  );
+  assert(!singleLowAgg.shouldAutoSuspend, 'Avaliação negativa isolada não pode suspender conta');
+
+  // J. Auditoria de Ficheiros Reais (Regras Firestore, Endpoint SMS Real, UI e Sem Duplicação MF)
+  const serverContent = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf-8');
+  const driverWorkspaceSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/moto_seguro/DriverWorkspacePanel.tsx'),
+    'utf-8'
+  );
+  const passengerWorkspaceSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/moto_seguro/PassengerTripWorkspace.tsx'),
+    'utf-8'
+  );
+  assert.strictEqual(
+    MOTO_SEGURO_MF_SECURITY_TESTS.length,
+    5,
+    'Suite Moto Seguro MF deve conter 5 testes de segurança adversarial'
+  );
+  assert(
+    rulesContent.includes('match /moto_seguro_trips/{tripId}') &&
+      rulesContent.includes('match /moto_seguro_passenger_pins/{tripId}') &&
+      rulesContent.includes('match /moto_seguro_rounds/{roundId}') &&
+      rulesContent.includes('match /moto_seguro_ratings/{ratingId}') &&
+      rulesContent.includes('existing().passengerUserId == request.auth.uid') &&
+      rulesContent.includes("existsAfter(/databases/$(database)/documents/moto_seguro_rounds/$("),
+    'firestore.rules deve isolar PIN do passageiro, proteger R por existsAfter e restringir dados às partes'
+  );
+  assert(
+    serverContent.includes('/api/moto-seguro-sms') &&
+      fs.existsSync(path.resolve(process.cwd(), 'api/moto-seguro-sms.js')),
+    'Backend deve expor endpoint real /api/moto-seguro-sms sem simular envio falso'
+  );
+  assert(
+    driverWorkspaceSrc.includes('MINHAS VIAGENS & DESEMPENHO') &&
+      driverWorkspaceSrc.includes('MEUS ROUNDS') &&
+      driverWorkspaceSrc.includes('REGISTAR NOVA VIAGEM') &&
+      driverWorkspaceSrc.includes('LOCALIZAÇÃO NÃO ACTUALIZADA') ||
+      driverWorkspaceSrc.includes('MOTO_SEGURO_GPS_STALE_MESSAGE'),
+    'Painel do Motociclista deve incluir painéis ao vivo de desempenho, Rounds e verificação GPS'
+  );
+  assert(
+    passengerWorkspaceSrc.includes('AVALIE A SUA EXPERIÊNCIA') &&
+      passengerWorkspaceSrc.includes('MOTO_SEGURO_PRIVACY_DISCLOSURE') &&
+      txopelaModuleSrc.includes('Cadastro Geral MF Obrigatório (Sem Duplicação)'),
+    'UI do passageiro e onboarding devem implementar estrelas, divulgação de privacidade e anti-duplicação MF'
+  );
+
+  console.log('✓ SECÇÃO 27 (MOTO SEGURO MF) VALIDADA COM SUCESSO!');
   console.log(
     '\n✓ FASE 5 CONCLUÍDA: TODOS OS CENÁRIOS OBRIGATÓRIOS E TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO!'
   );

@@ -175,6 +175,7 @@ interface CompanyServiceInput {
 interface CompanyRegistrationFormProps {
   categories: CompanyCategory[];
   currentUserId: string;
+  currentUserMfCode?: string;
   isAdmin?: boolean;
   initialCompany?: CompanyProfile | null;
   initialServices?: CompanyService[];
@@ -198,6 +199,7 @@ const DEFAULT_DAYS = [
 export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = ({
   categories,
   currentUserId,
+  currentUserMfCode = '',
   isAdmin = false,
   initialCompany,
   initialServices = [],
@@ -1438,9 +1440,16 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
             </span>
           </div>
 
-          <span className="text-xs font-extrabold text-slate-500 tabular-nums">
-            Etapa {activeStep} de {TOTAL_STEPS}
-          </span>
+          <div className="flex items-center gap-2">
+            {currentUserMfCode && (
+              <span className="px-2 py-0.5 rounded-full bg-[#0D316E] text-white text-[10.5px] font-black">
+                {currentUserMfCode}
+              </span>
+            )}
+            <span className="text-xs font-extrabold text-slate-500 tabular-nums">
+              Etapa {activeStep} de {TOTAL_STEPS}
+            </span>
+          </div>
         </div>
 
         {activeStep === 1 ? (

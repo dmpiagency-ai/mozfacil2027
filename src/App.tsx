@@ -140,6 +140,7 @@ import { CompanyProfileDetail } from './components/CompanyProfileDetail';
 import { CompanyRegistrationForm } from './components/CompanyRegistrationForm';
 import { AdminDashboard } from './components/AdminDashboard';
 import { UtenteRegistrationScreen } from './components/UtenteRegistrationScreen';
+import { MinhaIdentidadeMfPanel } from './components/MinhaIdentidadeMfPanel';
 import {
   ExploreModulesScreen,
   ModuleDestinationUnavailable,
@@ -179,6 +180,7 @@ type AppView =
   | 'directory'
   | 'module_info'
   | 'utente_registration'
+  | 'minha_identidade_mf'
   | 'my_profiles'
   | 'register_edit'
   | 'detail'
@@ -325,6 +327,9 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
   }
   if (pathname === '/cadastro-utente') {
     return { view: 'utente_registration', moduleId: null, profileId: null, editingProfileId: null };
+  }
+  if (pathname === '/minha-identidade' || pathname === '/minha-identidade-mf') {
+    return { view: 'minha_identidade_mf', moduleId: null, profileId: null, editingProfileId: null };
   }
   if (pathname === '/meus-perfis') {
     return { view: 'my_profiles', moduleId: null, profileId: null, editingProfileId: null };
@@ -499,6 +504,8 @@ function resolvePathForNavigation(snap: NavigationStateSnapshot): string {
     }
     case 'utente_registration':
       return '/cadastro-utente';
+    case 'minha_identidade_mf':
+      return '/minha-identidade';
     case 'my_profiles':
       return '/meus-perfis';
     case 'register_edit':
@@ -2631,8 +2638,19 @@ export default function App() {
                 </div>
               </button>
 
-              {/* Right: Orange Eye Counter + Divider + UserPlus Register Icon + Divider + Orange Menu Button */}
-              <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              {/* Right: MF Code Badge + Orange Eye Counter + Divider + UserPlus Register Icon + Divider + Orange Menu Button */}
+              <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+                {mozUser?.mfCode && (
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('minha_identidade_mf')}
+                    className="px-2 py-1 rounded-lg bg-[#07214E] hover:bg-[#0D316E] text-white text-[10.5px] sm:text-xs font-black tracking-wide border border-[#EA580C]/70 transition-colors cursor-pointer shrink-0"
+                    title="Abrir Minha Identidade MOZFÁCIL"
+                  >
+                    {mozUser.mfCode}
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setActiveSidebarModal('user_info')}
@@ -2900,6 +2918,7 @@ export default function App() {
                 currentUserName={mozUser?.displayName || firebaseUser?.displayName || undefined}
                 currentUserProvince={mozUser?.province || undefined}
                 ownReferralCode={ownReferralLink?.code || undefined}
+                currentUserMfCode={mozUser?.mfCode || ''}
                 onBackToExplore={() => navigateTo('explore', { moduleId: 's2s_relationships' })}
               />
             </div>
@@ -2909,6 +2928,7 @@ export default function App() {
           {activeView === 'onde_dormir' && (
             <div className="pt-1">
               <OndeDormirModule
+                currentUserMfCode={mozUser?.mfCode || ''}
                 onBackToExplore={() =>
                   navigateTo('explore', { moduleId: 'real_estate_accommodation' })
                 }
@@ -2925,6 +2945,7 @@ export default function App() {
                   mozUser?.displayName || firebaseUser?.displayName || ''
                 }
                 currentUserPhone={mozUser?.whatsapp || mozUser?.phone || ''}
+                currentUserMfCode={mozUser?.mfCode || ''}
                 isRegisteredUser={Boolean(mozUser && mozUser.termsAccepted)}
                 isAdmin={isAdmin}
                 onRequireAuth={() => setActiveSidebarModal('register_choice')}
@@ -2939,6 +2960,7 @@ export default function App() {
           {activeView === 'moz_moda' && (
             <div className="pt-0.5">
               <MozModaModule
+                currentUserMfCode={mozUser?.mfCode || ''}
                 onBackToExplore={() =>
                   navigateTo('explore', { moduleId: 'shopping_opportunities' })
                 }
@@ -2955,10 +2977,13 @@ export default function App() {
                   mozUser?.displayName || firebaseUser?.displayName || ''
                 }
                 currentUserPhone={mozUser?.whatsapp || mozUser?.phone || ''}
+                currentUserMfCode={mozUser?.mfCode || ''}
                 isRegisteredUser={Boolean(mozUser && mozUser.termsAccepted)}
                 ownReferralLink={ownReferralLink}
                 initialProviderId={txopelaInitialProviderId}
                 onRequireAuth={() => setActiveSidebarModal('register_choice')}
+                onNavigateUtenteRegistration={() => navigateTo('utente_registration')}
+                onOpenCreditTopUp={() => setActiveSidebarModal('user_info')}
                 onBackToExplore={() =>
                   navigateTo('explore', { moduleId: 'tourism_travel' })
                 }
@@ -2975,6 +3000,7 @@ export default function App() {
                   mozUser?.displayName || firebaseUser?.displayName || ''
                 }
                 currentUserPhone={mozUser?.phone || ''}
+                currentUserMfCode={mozUser?.mfCode || ''}
                 isRegisteredUser={Boolean(mozUser && mozUser.termsAccepted)}
                 onRequireAuth={() => setActiveSidebarModal('register_choice')}
                 onBackToExplore={() =>
@@ -3719,6 +3745,7 @@ export default function App() {
                 setInvalidReferralTokenError(null);
                 setRawInvalidReferralToken(null);
               }}
+              onOpenMinhaIdentidade={() => navigateTo('minha_identidade_mf')}
               onBack={() => {
                 const targetBackView = pendingIntendedAction?.returnView || 'directory';
                 setPendingIntendedAction(null);
@@ -3752,6 +3779,17 @@ export default function App() {
                 }
               }}
               onRequestGoogleLogin={handleLogin}
+            />
+          )}
+
+          {/* VIEW 1.6: ÁREA MINHA IDENTIDADE MOZFÁCIL */}
+          {activeView === 'minha_identidade_mf' && (
+            <MinhaIdentidadeMfPanel
+              firebaseUser={firebaseUser}
+              mozUser={mozUser}
+              onBack={() => navigateTo('home', { moduleId: null })}
+              onNavigateCadastroGeral={() => navigateTo('utente_registration')}
+              onUserUpdated={(updatedUser) => setMozUser(updatedUser)}
             />
           )}
 
@@ -4079,6 +4117,7 @@ export default function App() {
               }
               currentUserEmail={firebaseUser.email || ''}
               currentUserEmailVerified={Boolean(firebaseUser.emailVerified)}
+              currentUserMfCode={mozUser?.mfCode || ''}
               isAdmin={isAdmin}
               categories={categories}
               existingProfile={editingProfile}
@@ -4171,6 +4210,7 @@ export default function App() {
             <CompanyRegistrationForm
               categories={companyCategories}
               currentUserId={firebaseUser.uid}
+              currentUserMfCode={mozUser?.mfCode || ''}
               initialCompany={editingCompany}
               initialServices={selectedCompanyServices}
               initialSchedules={selectedCompanySchedules}
@@ -4244,6 +4284,7 @@ export default function App() {
           onLogin={handleLogin}
           onLogout={handleLogout}
           onNavigateUtenteRegistration={() => navigateTo('utente_registration')}
+          onNavigateMinhaIdentidade={() => navigateTo('minha_identidade_mf')}
           onNavigateProfessionalRegistration={() => handleStartCreateProfessional(null)}
           onNavigateMyProfiles={() => navigateTo('my_profiles')}
           onNavigateAdmin={() => navigateTo('admin')}

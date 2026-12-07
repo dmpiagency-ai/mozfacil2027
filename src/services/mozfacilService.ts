@@ -271,6 +271,7 @@ export interface SaveUtentePayload {
   privacyPolicyVersion?: string;
   marketingConsentAccepted?: boolean;
   phoneVerifiedByAuth: boolean;
+  allowInternationalPhone?: boolean;
   /** Phase 2 & Phase 4 Referral & Mandatory Upline fields */
   isReferralOrigin?: boolean;
   hasInvalidReferralToken?: boolean;
@@ -294,11 +295,15 @@ export async function saveUtenteRegistration(payload: SaveUtentePayload): Promis
   const uid = sanitizeId(payload.userId);
   const userPath = `users/${uid}`;
 
-  const phoneValidation = validateMozambiquePhone(payload.whatsapp);
-  if (!phoneValidation.valid) {
+  const mozValidation = validateMozambiquePhone(payload.whatsapp);
+  const intlClean = (payload.whatsapp ?? '').trim().replace(/[\s()-]/g, '');
+  const isValidIntl =
+    Boolean(payload.allowInternationalPhone) && /^\+[1-9]\d{6,14}$/.test(intlClean);
+
+  if (!mozValidation.valid && !isValidIntl) {
     throw new Error(
-      phoneValidation.error ||
-        'Por favor, introduza um número de WhatsApp válido (+258 XX XXX XXXX).'
+      mozValidation.error ||
+        'Por favor, introduza um número de telefone válido (+258 ou indicativo internacional).'
     );
   }
 
@@ -322,7 +327,7 @@ export async function saveUtenteRegistration(payload: SaveUtentePayload): Promis
     );
   }
 
-  const formattedWhatsapp = phoneValidation.formattedDisplay;
+  const formattedWhatsapp = mozValidation.valid ? mozValidation.formattedDisplay : intlClean;
 
   const hasTokenVerifiedPhone = Boolean(auth.currentUser?.phoneNumber);
   const hasTokenVerifiedEmail = Boolean(auth.currentUser?.emailVerified);

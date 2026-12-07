@@ -141,6 +141,7 @@ export interface MozModaItem {
 interface MozModaModuleProps {
   onBackToExplore?: () => void;
   extensionSlots?: ServiceExpansionSlots;
+  currentUserMfCode?: string;
 }
 
 interface CategoryDefinition {
@@ -512,6 +513,7 @@ function normalizeStoreCategory(raw?: string): StoreCategoryId {
 export const MozModaModule: React.FC<MozModaModuleProps> = ({
   onBackToExplore,
   extensionSlots,
+  currentUserMfCode = '',
 }) => {
   // Navigation hierarchy state:
   // Categorias -> Lista de lojas -> Perfil da loja (com Catálogo) -> Full Screen -> Mini Detalhe -> Comprar
@@ -2625,6 +2627,11 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {currentUserMfCode && (
+            <span className="h-9 px-2.5 rounded-xl bg-white/15 border border-white/20 text-amber-300 text-xs font-black inline-flex items-center">
+              {currentUserMfCode}
+            </span>
+          )}
           {screen !== 'categories' && (
             <button
               type="button"
