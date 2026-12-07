@@ -224,7 +224,7 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
     headerTitle: 'VIAGENS MOÇAMBIQUE',
     bodyCopy: 'Reserve o seu lugar em transportes interprovinciais, com segurança,',
     bodyHighlight: 'rapidez e comodidade.',
-    mediaImageUrl: '/assets/aistudio/image_e12632a7.png',
+    mediaImageUrl: '/assets/aistudio/explore_mod9_viagens.jpg',
     videoUrl:
       'https://assets.mixkit.co/videos/preview/mixkit-bus-driving-on-a-highway-42591-large.mp4',
     primaryCtaLabel: 'Acessar módulo',

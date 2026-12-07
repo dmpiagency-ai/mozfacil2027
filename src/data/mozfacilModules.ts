@@ -205,7 +205,7 @@ const VIAGENS_MOCAMBIQUE_DEFINITION: MozfacilModuleDefinition = {
     'com segurança, rapidez e comodidade.',
   ],
   routePath: '/viagens-mocambique',
-  imagePath: '/assets/aistudio/image_e12632a7.png',
+  imagePath: '/assets/aistudio/explore_mod9_viagens.jpg',
   isAvailable: true,
 };
 
