@@ -32,6 +32,7 @@ import {
   DIRTY_DOZEN_TESTS,
   PHASE3_TO_5_SECURITY_TESTS,
   REFERRAL_AND_PAYMENT_SECURITY_TESTS,
+  VIAGENS_SECURITY_TESTS,
 } from '../firestore.rules.test.ts';
 import {
   CURRENT_PRIVACY_POLICY_VERSION,
@@ -138,6 +139,28 @@ import {
   formatPriceMzn,
   hasBookingDateConflict,
 } from '../src/utils/rentACarValidation.ts';
+import type {
+  ViagensCarrier,
+  ViagensDigitalTicket,
+  ViagensReservation,
+  ViagensTrip,
+} from '../src/types/viagens.ts';
+import {
+  buildMzfPassengerDigitalId,
+  buildOfficialSupportWhatsAppUrl,
+  buildTicketQrPayload,
+  calculateReservationPricing,
+  canCarrierPublishTrip,
+  computeTripAvailableSeats,
+  evaluateBoardingValidation,
+  evaluateTwoStepPaymentTransition,
+  filterAvailableTrips,
+  generateTicketQrSvg,
+  generateUniqueMfTicketCode,
+  hasSeatConflict,
+  havePayoutAccountsChanged,
+  parseTicketQrPayload,
+} from '../src/utils/viagensLogic.ts';
 
 async function runAuditAndLogicTests() {
   console.log('=== 1. TESTE DE NORMALIZAÇÃO E ANTI-DUPLICAÇÃO DE CATEGORIAS DINÂMICAS ===');
@@ -5483,6 +5506,358 @@ async function runAuditAndLogicTests() {
   );
 
   console.log('✓ SECÇÃO 24 (RENT A CAR REMODELAÇÃO COMPLETA) VALIDADA COM SUCESSO!');
+
+  // =========================================================================
+  // 25. MÓDULO VIAGENS MOÇAMBIQUE (RESERVA, TAXA 50 CRÉDITOS/LUGAR, 2 ETAPAS, QR E EMBARQUE)
+  // =========================================================================
+  console.log('\n=== 25. VIAGENS MOÇAMBIQUE: MODELO FINANCEIRO, 2 ETAPAS, QR, EMBARQUE E SEGURANÇA ===');
+
+  // A. Taxa de Reserva MOZFÁCIL estritamente 50 créditos por lugar (independente do preço do bilhete)
+  const p1 = calculateReservationPricing(1, 1500);
+  const p2 = calculateReservationPricing(2, 2200);
+  const p3 = calculateReservationPricing(3, 950);
+  const p4 = calculateReservationPricing(4, 3000);
+  assert.strictEqual(p1.mozfacilFeeCredits, 50);
+  assert.strictEqual(p2.mozfacilFeeCredits, 100);
+  assert.strictEqual(p3.mozfacilFeeCredits, 150);
+  assert.strictEqual(p4.mozfacilFeeCredits, 200);
+  assert.strictEqual(p2.ticketTotalMzn, 4400);
+
+  // Reutilização da identidade MZF
+  assert.strictEqual(
+    buildMzfPassengerDigitalId({ id: 'uid_abc12345_xyz', phone: '+258841234567', displayName: 'Ana' }),
+    'MZF-UIDABC12'
+  );
+
+  // B. Bloqueio de publicação sem aprovação, sem contas verificadas ou mensalidade vencida
+  const futureIso = new Date(Date.now() + 86400_000 * 15).toISOString();
+  const pastIso = new Date(Date.now() - 86400_000 * 2).toISOString();
+  const carrierValid: ViagensCarrier = {
+    id: 'car_valid',
+    ownerId: 'owner_1',
+    companyName: 'Expresso Nacional',
+    nuit: '400112233',
+    licenseNumber: 'TP-992',
+    address: 'Av. 25 de Setembro',
+    province: 'Maputo Cidade',
+    district: 'KaMpfumo',
+    phone: '+258841112222',
+    whatsapp: '+258841112222',
+    email: 'expresso@moz.mz',
+    logoUrl: '',
+    responsibleName: 'Carlos M.',
+    responsibleRole: 'Diretor',
+    approvalStatus: 'approved',
+    rejectionReason: '',
+    payoutAccounts: {
+      bankAccount: { bankName: 'BCI', accountHolder: 'Expresso', accountNumber: '12345', nib: '000800001234567890123' },
+      mpesa: { number: '+258841112222', holderName: 'Expresso' },
+      emola: { number: '+258861112222', holderName: 'Expresso' },
+      otherWallets: '',
+    },
+    payoutVerified: true,
+    payoutVerificationStatus: 'verified',
+    payoutRejectionReason: '',
+    subscription: {
+      status: 'active',
+      monthlyFeeMzn: 1500,
+      startAtIso: pastIso,
+      endAtIso: futureIso,
+      lastPaymentId: 'sub_1',
+      paymentHistory: [],
+    },
+    createdAtIso: pastIso,
+    updatedAtIso: pastIso,
+  };
+  assert.strictEqual(canCarrierPublishTrip(carrierValid).allowed, true);
+  assert.strictEqual(
+    canCarrierPublishTrip({ ...carrierValid, payoutVerified: false, payoutVerificationStatus: 'pending' }).allowed,
+    false,
+    'Não deve publicar viagens sem verificação administrativa das contas'
+  );
+  assert.strictEqual(
+    canCarrierPublishTrip({
+      ...carrierValid,
+      subscription: { ...carrierValid.subscription, status: 'expired', endAtIso: pastIso },
+    }).allowed,
+    false,
+    'Mensalidade vencida deve bloquear publicação de novas viagens'
+  );
+  assert.strictEqual(
+    havePayoutAccountsChanged(carrierValid.payoutAccounts, {
+      ...carrierValid.payoutAccounts,
+      mpesa: { number: '+258849999999', holderName: 'Outro' },
+    }),
+    true,
+    'Alteração de conta M-Pesa deve exigir re-verificação'
+  );
+
+  // C. Conflitos de lugar e filtro de pesquisa
+  const sampleTrip: ViagensTrip = {
+    id: 'trip_map_bei_1',
+    carrierId: 'car_valid',
+    carrierOwnerId: 'owner_1',
+    carrierName: 'Expresso Nacional',
+    carrierLogoUrl: '',
+    vehicleId: 'veh_1',
+    vehicleLabel: 'Marcopolo G7 (AAA-123-MC)',
+    originProvince: 'Maputo Cidade',
+    originTerminal: 'Junta',
+    destinationProvince: 'Sofala',
+    destinationTerminal: 'Terminal da Beira',
+    departureDate: '2026-12-28',
+    departureTime: '05:30',
+    estimatedArrivalTime: '20:30',
+    pricePerSeatMzn: 2500,
+    totalSeats: 40,
+    seatLayout: 'coach_2_2',
+    amenities: ['Ar Condicionado', 'Bagageira'],
+    occupiedSeats: [1, 2],
+    seatLocks: [{ seatNumber: 3, reservationId: 'res_lock_x', userId: 'u_lock_1', expiresAtMs: Date.now() + 600_000 }],
+    status: 'active',
+    notes: 'Check-in 30 min antes.',
+    createdAtIso: pastIso,
+    updatedAtIso: pastIso,
+  };
+  assert.strictEqual(computeTripAvailableSeats(sampleTrip), 37);
+  assert.strictEqual(hasSeatConflict(sampleTrip, [3, 4]), true, 'Lugar com bloqueio ativo deve estar indisponível');
+  assert.strictEqual(hasSeatConflict(sampleTrip, [4, 5]), false, 'Lugares livres devem estar disponíveis');
+  assert.strictEqual(
+    filterAvailableTrips(
+      [sampleTrip],
+      { originProvince: 'Maputo Cidade', destinationProvince: 'Sofala', departureDate: '2026-12-28', passengerCount: 2 },
+      { car_valid: carrierValid }
+    ).length,
+    1
+  );
+
+  // D. Ordem sequencial obrigatória dos 2 pagamentos e rejeição de captura de ecrã
+  const baseRes: ViagensReservation = {
+    id: 'res_vm_1',
+    tripId: sampleTrip.id,
+    carrierId: carrierValid.id,
+    carrierOwnerId: carrierValid.ownerId,
+    carrierName: carrierValid.companyName,
+    passengerUserId: 'pass_1',
+    passengerMzfId: 'MZF-PASS1',
+    passengerName: 'João M.',
+    passengerPhone: '+258841234567',
+    originProvince: sampleTrip.originProvince,
+    originTerminal: sampleTrip.originTerminal,
+    destinationProvince: sampleTrip.destinationProvince,
+    destinationTerminal: sampleTrip.destinationTerminal,
+    departureDate: sampleTrip.departureDate,
+    departureTime: sampleTrip.departureTime,
+    estimatedArrivalTime: sampleTrip.estimatedArrivalTime,
+    seatNumbers: [4, 5],
+    seatCount: 2,
+    creditsPerSeat: 50,
+    mozfacilFeeCredits: 100,
+    pricePerSeatMzn: 2500,
+    ticketTotalMzn: 5000,
+    stage: 'seat_locked',
+    stage1Status: 'unpaid',
+    stage1PaymentMethod: '',
+    stage1OperationRef: '',
+    stage1ConfirmedBy: '',
+    stage1ConfirmedAtIso: '',
+    stage2Status: 'unpaid',
+    stage2PaymentMethod: '',
+    stage2TargetAccountType: '',
+    stage2OperationRef: '',
+    stage2ConfirmedBy: '',
+    stage2ConfirmedAtIso: '',
+    ticketId: '',
+    mfCode: '',
+    lockExpiresAtMs: Date.now() + 900_000,
+    cancellationReason: '',
+    refundReference: '',
+    createdAtIso: pastIso,
+    updatedAtIso: pastIso,
+  };
+
+  const blockedStage2 = evaluateTwoStepPaymentTransition({
+    reservation: baseRes,
+    action: 'submit_stage2',
+    operationRef: 'MP998877',
+  });
+  assert.strictEqual(blockedStage2.allowed, false, 'Etapa 3 não pode iniciar antes de confirmar Etapa 2');
+
+  const rejectedScreenshot = evaluateTwoStepPaymentTransition({
+    reservation: baseRes,
+    action: 'submit_stage1',
+    operationRef: 'MP123456',
+    hasOnlyScreenshotEvidence: true,
+  });
+  assert.strictEqual(rejectedScreenshot.allowed, false, 'Imagem/captura nunca confirma pagamento automaticamente');
+
+  const stage1ConfirmedRes: ViagensReservation = {
+    ...baseRes,
+    stage: 'stage1_mozfacil_confirmed',
+    stage1Status: 'confirmed',
+    stage1PaymentMethod: 'credits_balance',
+  };
+  assert.strictEqual(
+    evaluateTwoStepPaymentTransition({
+      reservation: stage1ConfirmedRes,
+      action: 'submit_stage2',
+      operationRef: 'MP998877',
+    }).allowed,
+    true
+  );
+
+  // E. Código MF, QR Code real SVG (sem PII) e validação de embarque (VERDE / VERMELHO / LARANJA)
+  const mfCode = generateUniqueMfTicketCode('2026-12-28', '8F4K2A');
+  assert.strictEqual(mfCode, 'MF-VM-2026-8F4K2A');
+  const { qrPayload, verificationHash } = buildTicketQrPayload({
+    ticketId: 'tkt_1',
+    mfCode,
+    tripId: sampleTrip.id,
+    carrierId: carrierValid.id,
+    seatNumbers: [4, 5],
+    departureDate: sampleTrip.departureDate,
+  });
+  assert(!qrPayload.includes('+258') && !qrPayload.includes('110100123456A'), 'QR Code não deve expor telefone ou BI');
+  const parsedQr = parseTicketQrPayload(qrPayload);
+  assert(parsedQr && parsedQr.validFormat && parsedQr.verificationHash === verificationHash);
+  const tamperedQr = parseTicketQrPayload(qrPayload.replace(verificationHash, '00000000FFFFFFFF'));
+  assert(tamperedQr && !tamperedQr.validFormat, 'QR adulterado deve falhar na assinatura');
+  const svgQr = await generateTicketQrSvg(qrPayload);
+  assert(svgQr.includes('<svg') && svgQr.includes('</svg>'), 'Deve gerar SVG real de QR Code');
+
+  const validTicket: ViagensDigitalTicket = {
+    id: 'tkt_1',
+    mfCode,
+    qrPayload,
+    verificationHash,
+    reservationId: baseRes.id,
+    tripId: sampleTrip.id,
+    carrierId: carrierValid.id,
+    carrierOwnerId: carrierValid.ownerId,
+    carrierName: carrierValid.companyName,
+    passengerUserId: baseRes.passengerUserId,
+    passengerMzfId: baseRes.passengerMzfId,
+    passengerName: baseRes.passengerName,
+    originProvince: sampleTrip.originProvince,
+    originTerminal: sampleTrip.originTerminal,
+    destinationProvince: sampleTrip.destinationProvince,
+    destinationTerminal: sampleTrip.destinationTerminal,
+    departureDate: sampleTrip.departureDate,
+    departureTime: sampleTrip.departureTime,
+    estimatedArrivalTime: sampleTrip.estimatedArrivalTime,
+    seatNumbers: [4, 5],
+    seatCount: 2,
+    pricePerSeatMzn: 2500,
+    mozfacilFeeCredits: 100,
+    ticketTotalMzn: 5000,
+    stage1Status: 'confirmed',
+    stage2Status: 'confirmed',
+    status: 'valid',
+    issuedAtIso: futureIso,
+    validatedAtIso: '',
+    validatedByActorId: '',
+    validatedByActorName: '',
+    updatedAtIso: futureIso,
+  };
+
+  assert.strictEqual(
+    evaluateBoardingValidation({
+      ticket: validTicket,
+      targetTripId: sampleTrip.id,
+      carrierId: carrierValid.id,
+      scannedQrPayload: parsedQr,
+    }).color,
+    'green'
+  );
+  assert.strictEqual(
+    evaluateBoardingValidation({
+      ticket: { ...validTicket, status: 'used' },
+      targetTripId: sampleTrip.id,
+      carrierId: carrierValid.id,
+    }).color,
+    'red'
+  );
+  assert.strictEqual(
+    evaluateBoardingValidation({
+      ticket: validTicket,
+      targetTripId: 'trip_outra',
+      carrierId: carrierValid.id,
+    }).color,
+    'red'
+  );
+  assert.strictEqual(
+    evaluateBoardingValidation({
+      ticket: null,
+      reservation: { ...baseRes, stage: 'stage2_carrier_pending', stage1Status: 'confirmed', stage2Status: 'pending_verification' },
+      targetTripId: sampleTrip.id,
+      carrierId: carrierValid.id,
+    }).color,
+    'orange'
+  );
+
+  // F. Botão flutuante WhatsApp MF sem número fixo hardcoded no código
+  assert.strictEqual(
+    buildOfficialSupportWhatsAppUrl({ officialWhatsappNumber: '' }),
+    null,
+    'Sem número oficial configurado pelo administrador não deve gerar URL fictício'
+  );
+  const supportUrlWithMf = buildOfficialSupportWhatsAppUrl({
+    officialWhatsappNumber: '+258 84 555 7788',
+    includeActiveMfCode: true,
+    activeMfCode: mfCode,
+  });
+  assert(
+    Boolean(supportUrlWithMf) &&
+      supportUrlWithMf!.startsWith('https://wa.me/258845557788') &&
+      supportUrlWithMf!.includes(mfCode),
+    'WhatsApp MF deve usar exclusivamente o número oficial configurado e anexar Código MF apenas com opt-in'
+  );
+
+  // G. Carrossel Explore Slide 9 + Regras Firestore + Auditoria de Ficheiros Viagens
+  assert(
+    EXPLORE_CAROUSEL_MODULE_IDS.includes('viagens_mocambique') &&
+      getExploreCarouselModules().some((m) => m.id === 'viagens_mocambique' && m.number === 9) &&
+      getModuleById('viagens_mocambique')?.routePath === '/viagens-mocambique' &&
+      getModuleByRoutePath('/viagens')?.id === 'viagens_mocambique',
+    'Slide 9 (Viagens Moçambique) deve estar integrado no Explore e rotas sem alterar os 12 módulos base'
+  );
+
+  const viagensFiles = [
+    'src/types/viagens.ts',
+    'src/utils/viagensLogic.ts',
+    'src/services/viagensService.ts',
+    'src/components/viagens/ViagensSeatMap.tsx',
+    'src/components/viagens/ViagensDigitalPassCard.tsx',
+    'src/components/viagens/ViagensFloatingWhatsApp.tsx',
+    'src/components/viagens/ViagensReservationFlowModal.tsx',
+    'src/components/viagens/ViagensMyTickets.tsx',
+    'src/components/viagens/ViagensCarrierPanel.tsx',
+    'src/components/viagens/ViagensAdminPanel.tsx',
+    'src/components/viagens/ViagensMocambiqueModule.tsx',
+  ];
+  for (const relPath of viagensFiles) {
+    const fileSrc = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf-8');
+    for (const check of bannedMockPatterns) {
+      assert(!check.pattern.test(fileSrc), `Padrão proibido em ${relPath}: ${check.reason}`);
+    }
+    assert(!fileSrc.includes('images.unsplash.com'), `URL externa Unsplash proibida em ${relPath}`);
+  }
+
+  assert.strictEqual(VIAGENS_SECURITY_TESTS.length, 5, 'Suite de segurança Viagens deve conter 5 testes adversariais');
+  assert(
+    rulesContent.includes('match /viagens_config/{configId}') &&
+      rulesContent.includes('match /viagens_carriers/{carrierId}') &&
+      rulesContent.includes('match /viagens_vehicles/{vehicleId}') &&
+      rulesContent.includes('match /viagens_trips/{tripId}') &&
+      rulesContent.includes('match /viagens_reservations/{reservationId}') &&
+      rulesContent.includes('match /viagens_transactions/{txId}') &&
+      rulesContent.includes('match /viagens_tickets/{ticketId}') &&
+      rulesContent.includes('match /viagens_boarding_logs/{logId}') &&
+      rulesContent.includes('match /viagens_audit_logs/{logId}'),
+    'firestore.rules deve proteger todas as 9 coleções do módulo Viagens Moçambique'
+  );
+
+  console.log('✓ SECÇÃO 25 (VIAGENS MOÇAMBIQUE) VALIDADA COM SUCESSO!');
   console.log(
     '\n✓ FASE 5 CONCLUÍDA: TODOS OS CENÁRIOS OBRIGATÓRIOS E TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO!'
   );

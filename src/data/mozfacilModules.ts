@@ -11,7 +11,8 @@ export type MozfacilModuleId =
   | 'tourism_travel'
   | 's2s_relationships'
   | 'turma_dos_vencedores'
-  | 'imoveis_residencias';
+  | 'imoveis_residencias'
+  | 'viagens_mocambique';
 
 export interface MozfacilModuleDefinition {
   id: MozfacilModuleId;
@@ -192,17 +193,37 @@ const IMOVEIS_RESIDENCIAS_DEFINITION: MozfacilModuleDefinition = {
   isAvailable: true,
 };
 
+const VIAGENS_MOCAMBIQUE_DEFINITION: MozfacilModuleDefinition = {
+  id: 'viagens_mocambique',
+  number: 9,
+  title: 'Viagens Moçambique',
+  titleLines: ['Viagens', 'Moçambique'],
+  description:
+    'Reserve o seu lugar em transportes interprovinciais, com segurança, rapidez e comodidade.',
+  descriptionLines: [
+    'Reserve o seu lugar em transportes interprovinciais,',
+    'com segurança, rapidez e comodidade.',
+  ],
+  routePath: '/viagens-mocambique',
+  imagePath: '/assets/aistudio/image_e12632a7.png',
+  isAvailable: true,
+};
+
 export function getModuleById(
   id: MozfacilModuleId | string | null | undefined
 ): MozfacilModuleDefinition | undefined {
   if (!id) return undefined;
   if (id === 'imoveis_residencias') return IMOVEIS_RESIDENCIAS_DEFINITION;
+  if (id === 'viagens_mocambique') return VIAGENS_MOCAMBIQUE_DEFINITION;
   return MOZFACIL_MODULES.find((m) => m.id === id);
 }
 
 export function getModuleByRoutePath(pathname: string): MozfacilModuleDefinition | undefined {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/residencias-terrenos') return IMOVEIS_RESIDENCIAS_DEFINITION;
+  if (clean === '/viagens-mocambique' || clean === '/viagens') {
+    return VIAGENS_MOCAMBIQUE_DEFINITION;
+  }
   return MOZFACIL_MODULES.find((m) => m.routePath === clean);
 }
 
@@ -225,6 +246,7 @@ export const ACTIVE_PRODUCTION_MODULE_IDS: readonly MozfacilModuleId[] = [
   'tourism_travel',
   'transport_vehicles',
   'imoveis_residencias',
+  'viagens_mocambique',
 ] as const;
 
 export function isProductionModuleActive(
@@ -235,7 +257,7 @@ export function isProductionModuleActive(
 }
 
 /**
- * Ordem oficial do carrossel Explore (Os 8 Módulos Ativos),
+ * Ordem oficial do carrossel Explore (Os 9 Módulos Ativos),
  * iniciando sempre no Módulo 1 (Profissionais e Serviços).
  */
 export const EXPLORE_CAROUSEL_MODULE_IDS: readonly MozfacilModuleId[] = [
@@ -247,6 +269,7 @@ export const EXPLORE_CAROUSEL_MODULE_IDS: readonly MozfacilModuleId[] = [
   'tourism_travel',             // Módulo 6 — Txopela & Moto Táxi
   'transport_vehicles',         // Módulo 7 — Rent-a-Car
   'imoveis_residencias',        // Módulo 8 — Residências e Terrenos (Imóveis)
+  'viagens_mocambique',         // Módulo 9 — Viagens Moçambique
 ] as const;
 
 export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
@@ -254,6 +277,13 @@ export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
     if (id === 'imoveis_residencias') {
       return {
         ...IMOVEIS_RESIDENCIAS_DEFINITION,
+        number: idx + 1,
+        isAvailable: true,
+      };
+    }
+    if (id === 'viagens_mocambique') {
+      return {
+        ...VIAGENS_MOCAMBIQUE_DEFINITION,
         number: idx + 1,
         isAvailable: true,
       };

@@ -161,6 +161,7 @@ import { RentACarModule } from './components/RentACarModule';
 import { MozModaModule } from './components/MozModaModule';
 import { TxopelaMotoTaxiModule } from './components/TxopelaMotoTaxiModule';
 import { ImoveisModule } from './components/imoveis/ImoveisModule';
+import { ViagensMocambiqueModule } from './components/viagens/ViagensMocambiqueModule';
 import { FloatingRoomButton } from './components/FloatingRoomButton';
 import { ReusableInteractiveRoom } from './components/ReusableInteractiveRoom';
 import {
@@ -193,7 +194,8 @@ type AppView =
   | 'rent_a_car'
   | 'moz_moda'
   | 'txopela_moto_taxi'
-  | 'imoveis';
+  | 'imoveis'
+  | 'viagens';
 
 interface NavigationStateSnapshot {
   view: AppView;
@@ -260,7 +262,9 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
               ? 'txopela_moto_taxi'
               : mod === 'imoveis' || mod === 'imoveis_residencias'
                 ? 'imoveis'
-                : 'explore';
+                : mod === 'viagens' || mod === 'viagens_mocambique'
+                  ? 'viagens'
+                  : 'explore';
     return {
       view,
       moduleId: (mod || 'professionals_services') as MozfacilModuleId,
@@ -413,6 +417,14 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
       editingProfileId: null,
     };
   }
+  if (pathname === '/viagens-mocambique' || pathname === '/viagens') {
+    return {
+      view: 'viagens',
+      moduleId: 'viagens_mocambique',
+      profileId: null,
+      editingProfileId: null,
+    };
+  }
   const matchedModule = getModuleByRoutePath(pathname);
   if (matchedModule) {
     if (matchedModule.id === 'companies_institutions') {
@@ -435,6 +447,9 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
     }
     if (matchedModule.id === 'imoveis_residencias') {
       return { view: 'imoveis', moduleId: 'imoveis_residencias', profileId: null, editingProfileId: null };
+    }
+    if (matchedModule.id === 'viagens_mocambique') {
+      return { view: 'viagens', moduleId: 'viagens_mocambique', profileId: null, editingProfileId: null };
     }
     if (matchedModule.isAvailable) {
       return { view: 'directory', moduleId: matchedModule.id, profileId: null, editingProfileId: null };
@@ -466,6 +481,8 @@ function resolvePathForNavigation(snap: NavigationStateSnapshot): string {
       return '/turismo';
     case 'imoveis':
       return '/residencias-terrenos';
+    case 'viagens':
+      return '/viagens-mocambique';
     case 'companies_directory':
       return '/empresas';
     case 'company_registration':
@@ -914,6 +931,9 @@ export default function App() {
       } else if (mod === 'imoveis' || mod === 'imoveis_residencias') {
         setActiveView('imoveis');
         setSelectedModuleId('imoveis_residencias');
+      } else if (mod === 'viagens' || mod === 'viagens_mocambique') {
+        setActiveView('viagens');
+        setSelectedModuleId('viagens_mocambique');
       } else if (
         mod === 'companies_directory' ||
         mod === 'company_detail' ||
@@ -1140,6 +1160,8 @@ export default function App() {
         navigateTo('rent_a_car', { moduleId: 'transport_vehicles' });
       } else if (module.id === 'imoveis_residencias') {
         navigateTo('imoveis', { moduleId: 'imoveis_residencias' });
+      } else if (module.id === 'viagens_mocambique') {
+        navigateTo('viagens', { moduleId: 'viagens_mocambique' });
       }
       // Os restantes módulos permanecem inativos por enquanto em produção
     },
@@ -2962,6 +2984,26 @@ export default function App() {
             </div>
           )}
 
+          {/* VIEW 0.497: VIAGENS MOÇAMBIQUE — BILHETES INTERPROVINCIAIS (SLIDE 9) */}
+          {activeView === 'viagens' && (
+            <div className="pt-0.5">
+              <ViagensMocambiqueModule
+                currentUserId={firebaseUser?.uid || ''}
+                currentUserName={
+                  mozUser?.displayName || firebaseUser?.displayName || ''
+                }
+                currentUserEmail={mozUser?.email || firebaseUser?.email || ''}
+                currentUserPhone={mozUser?.whatsapp || mozUser?.phone || ''}
+                mozUser={mozUser}
+                isAdmin={isAdmin}
+                onRequireAuth={() => setActiveSidebarModal('register_choice')}
+                onBackToExplore={() =>
+                  navigateTo('explore', { moduleId: 'viagens_mocambique' })
+                }
+              />
+            </div>
+          )}
+
           {/* VIEW 0.5: INFORMATIVE DESTINATION FOR MODULES 3-12 */}
           {activeView === 'module_info' && (
             <div className="pt-2">
@@ -4422,6 +4464,7 @@ export default function App() {
                 activeView === 'onde_dormir' ||
                 activeView === 'rent_a_car' ||
                 activeView === 'imoveis' ||
+                activeView === 'viagens' ||
                 (activeView === 'explore' &&
                   selectedModuleId !== 'companies_institutions' &&
                   selectedModuleId !== 'professionals_services')
@@ -4435,6 +4478,7 @@ export default function App() {
                 activeView === 'onde_dormir' ||
                 activeView === 'rent_a_car' ||
                 activeView === 'imoveis' ||
+                activeView === 'viagens' ||
                 (activeView === 'explore' &&
                   selectedModuleId !== 'companies_institutions' &&
                   selectedModuleId !== 'professionals_services')) && (

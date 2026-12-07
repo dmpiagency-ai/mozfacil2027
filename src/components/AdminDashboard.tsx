@@ -24,8 +24,29 @@ import {
   Flag,
   X,
   Car,
+  Bus,
 } from 'lucide-react';
 import { RentACarAdminPanel } from './rentacar/RentACarAdminPanel';
+import { ViagensAdminPanel } from './viagens/ViagensAdminPanel';
+import {
+  VIAGENS_DEFAULT_ADMIN_CONFIG,
+  ViagensAdminConfig,
+  ViagensAuditEntry,
+  ViagensCarrier,
+  ViagensDigitalTicket,
+  ViagensFinancialTransaction,
+  ViagensReservation,
+  ViagensTrip,
+} from '../types/viagens';
+import {
+  subscribeAllCarriersAdmin,
+  subscribeAllReservationsAdmin,
+  subscribeAllTicketsAdmin,
+  subscribeAllTransactionsAdmin,
+  subscribeAllTripsAdmin,
+  subscribeViagensAdminConfig,
+  subscribeViagensAuditLogsAdmin,
+} from '../services/viagensService';
 import {
   getExploreCarouselModules,
   MozfacilModuleId,
@@ -182,12 +203,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     | 'public_places'
     | 'imoveis'
     | 'rent_a_car'
+    | 'viagens'
     | 'reviews'
     | 'categories'
     | 'custom_fields'
     | 'module_links'
     | 'audit_logs'
   >('profiles');
+
+  const [viagensConfig, setViagensConfig] = useState<ViagensAdminConfig>(
+    VIAGENS_DEFAULT_ADMIN_CONFIG
+  );
+  const [viagensCarriers, setViagensCarriers] = useState<ViagensCarrier[]>([]);
+  const [viagensTrips, setViagensTrips] = useState<ViagensTrip[]>([]);
+  const [viagensReservations, setViagensReservations] = useState<ViagensReservation[]>([]);
+  const [viagensTickets, setViagensTickets] = useState<ViagensDigitalTicket[]>([]);
+  const [viagensTransactions, setViagensTransactions] = useState<ViagensFinancialTransaction[]>(
+    []
+  );
+  const [viagensAuditLogs, setViagensAuditLogs] = useState<ViagensAuditEntry[]>([]);
 
   const externalCarouselModules = useMemo(
     () =>
@@ -285,6 +319,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       unsubPlans();
     };
   }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'viagens') return;
+    const u1 = subscribeViagensAdminConfig(setViagensConfig);
+    const u2 = subscribeAllCarriersAdmin(setViagensCarriers);
+    const u3 = subscribeAllTripsAdmin(setViagensTrips);
+    const u4 = subscribeAllReservationsAdmin(setViagensReservations);
+    const u5 = subscribeAllTicketsAdmin(setViagensTickets);
+    const u6 = subscribeAllTransactionsAdmin(setViagensTransactions);
+    const u7 = subscribeViagensAuditLogsAdmin(setViagensAuditLogs);
+    return () => {
+      u1();
+      u2();
+      u3();
+      u4();
+      u5();
+      u6();
+      u7();
+    };
+  }, [activeTab]);
 
   const handleAdminModerateReviewItem = async (params: {
     targetEntityType: ReviewTargetEntityType;
@@ -908,6 +962,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             >
               <Car className="w-3.5 h-3.5" />
               <span>Rent a Car</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('viagens')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'viagens'
+                  ? 'bg-[#F97316] text-white'
+                  : 'text-blue-100 hover:text-white'
+              }`}
+            >
+              <Bus className="w-3.5 h-3.5" />
+              <span>Viagens</span>
             </button>
             <button
               type="button"
@@ -3066,6 +3132,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {activeTab === 'rent_a_car' && <RentACarAdminPanel />}
+        {activeTab === 'viagens' && (
+          <ViagensAdminPanel
+            adminName={adminName}
+            config={viagensConfig}
+            carriers={viagensCarriers}
+            trips={viagensTrips}
+            reservations={viagensReservations}
+            tickets={viagensTickets}
+            transactions={viagensTransactions}
+            auditLogs={viagensAuditLogs}
+          />
+        )}
       </div>
     </div>
   );

@@ -659,6 +659,19 @@ service cloud.firestore {
               'creditsBalance', 'consultationsCount', 'updatedAt'
             ])
           ) ||
+          // Action 4: Viagens Moçambique Reservation Fee Debit (exactly 50 credits per seat, 1..20 seats)
+          (
+            request.auth.uid == userId &&
+            incoming().role == existing().role &&
+            incoming().creditsBalance < existing().creditsBalance &&
+            incoming().creditsBalance >= 0 &&
+            ((existing().creditsBalance - incoming().creditsBalance) % 50 == 0) &&
+            (existing().creditsBalance - incoming().creditsBalance) <= 1000 &&
+            incoming().consultationsCount == existing().consultationsCount &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'creditsBalance', 'updatedAt'
+            ])
+          ) ||
           isAdmin()
         );
 
@@ -3112,6 +3125,404 @@ service cloud.firestore {
         incoming().reporterId == request.auth.uid &&
         incoming().status == 'open';
       allow update, delete: if isAdmin() && isValidId(reportId);
+    }
+
+    // =========================================================================
+    // 13. MOZFÁCIL VIAGENS MOÇAMBIQUE — TRANSPORTADORAS, VIAGENS, RESERVAS E BILHETES
+    // =========================================================================
+    function isValidViagensCarrierData(data) {
+      return isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 140 &&
+        data.nuit is string && data.nuit.size() >= 5 && data.nuit.size() <= 30 &&
+        data.licenseNumber is string && data.licenseNumber.size() >= 2 && data.licenseNumber.size() <= 60 &&
+        data.province is string && data.province.size() >= 2 && data.province.size() <= 80 &&
+        data.approvalStatus is string && data.approvalStatus in ['pending', 'approved', 'rejected', 'suspended'] &&
+        data.payoutVerified is bool &&
+        data.payoutVerificationStatus is string && data.payoutVerificationStatus in ['pending', 'verified', 'rejected'];
+    }
+
+    match /viagens_config/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if resource.data.id is string;
+      allow create, update, delete: if isAdmin() && isValidId(configId) &&
+        incoming().id == configId &&
+        incoming().officialWhatsappNumber is string &&
+        incoming().officialWhatsappNumber.size() <= 40 &&
+        incoming().creditsPerSeat is number &&
+        incoming().creditsPerSeat >= 1 &&
+        incoming().defaultMonthlyFeeMzn is number &&
+        incoming().defaultMonthlyFeeMzn >= 0;
+    }
+
+    match /viagens_carriers/{carrierId} {
+      allow get: if isValidId(carrierId) && (
+        resource == null ||
+        existing().approvalStatus == 'approved' ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
+      );
+      allow list: if resource.data.approvalStatus == 'approved' ||
+        (isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin()));
+
+      allow create: if isSignedIn() &&
+        isValidId(carrierId) &&
+        isValidViagensCarrierData(incoming()) &&
+        incoming().id == carrierId &&
+        (
+          (
+            incoming().ownerId == request.auth.uid &&
+            incoming().approvalStatus == 'pending' &&
+            incoming().payoutVerified == false &&
+            incoming().payoutVerificationStatus == 'pending' &&
+            incoming().subscription.status in ['pending', 'expired']
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(carrierId) &&
+        isValidViagensCarrierData(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().approvalStatus == existing().approvalStatus &&
+            incoming().subscription == existing().subscription &&
+            (
+              incoming().payoutAccounts == existing().payoutAccounts ||
+              (
+                incoming().payoutVerified == false &&
+                incoming().payoutVerificationStatus == 'pending'
+              )
+            )
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(carrierId);
+    }
+
+    match /viagens_vehicles/{vehicleId} {
+      allow get: if isValidId(vehicleId) && (
+        resource == null ||
+        existing().active == true ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
+      );
+      allow list: if resource.data.active == true ||
+        (isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin()));
+
+      allow create: if isSignedIn() &&
+        isValidId(vehicleId) &&
+        incoming().id == vehicleId &&
+        isValidId(incoming().carrierId) &&
+        (incoming().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 120 &&
+        incoming().plateNumber is string && incoming().plateNumber.size() >= 4 && incoming().plateNumber.size() <= 30 &&
+        incoming().totalSeats is number && incoming().totalSeats >= 4 && incoming().totalSeats <= 80 &&
+        incoming().seatLayout is string && incoming().seatLayout in ['coach_2_2', 'coaster_2_1', 'minibus_3_row'];
+
+      allow update: if isSignedIn() &&
+        isValidId(vehicleId) &&
+        incoming().id == existing().id &&
+        incoming().carrierId == existing().carrierId &&
+        incoming().ownerId == existing().ownerId &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().totalSeats is number && incoming().totalSeats >= 4 && incoming().totalSeats <= 80;
+
+      allow delete: if isSignedIn() && isValidId(vehicleId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+    }
+
+    match /viagens_trips/{tripId} {
+      allow get: if isValidId(tripId) && (
+        resource == null ||
+        existing().status == 'active' ||
+        (isSignedIn() && (existing().carrierOwnerId == request.auth.uid || isAdmin()))
+      );
+      allow list: if resource.data.status == 'active' ||
+        (isSignedIn() && (resource.data.carrierOwnerId == request.auth.uid || isAdmin()));
+
+      allow create: if isSignedIn() &&
+        isValidId(tripId) &&
+        incoming().id == tripId &&
+        isValidId(incoming().carrierId) &&
+        incoming().originProvince is string && incoming().originProvince.size() >= 2 && incoming().originProvince.size() <= 80 &&
+        incoming().destinationProvince is string && incoming().destinationProvince.size() >= 2 && incoming().destinationProvince.size() <= 80 &&
+        incoming().departureDate is string && incoming().departureDate.size() >= 8 && incoming().departureDate.size() <= 20 &&
+        incoming().departureTime is string && incoming().departureTime.size() >= 4 && incoming().departureTime.size() <= 10 &&
+        incoming().pricePerSeatMzn is number && incoming().pricePerSeatMzn >= 1 &&
+        incoming().totalSeats is number && incoming().totalSeats >= 4 && incoming().totalSeats <= 80 &&
+        incoming().status == 'active' &&
+        (
+          isAdmin() ||
+          (
+            incoming().carrierOwnerId == request.auth.uid &&
+            get(/databases/$(database)/documents/viagens_carriers/$(incoming().carrierId)).data.ownerId == request.auth.uid &&
+            get(/databases/$(database)/documents/viagens_carriers/$(incoming().carrierId)).data.approvalStatus == 'approved' &&
+            get(/databases/$(database)/documents/viagens_carriers/$(incoming().carrierId)).data.payoutVerified == true &&
+            get(/databases/$(database)/documents/viagens_carriers/$(incoming().carrierId)).data.subscription.status == 'active'
+          )
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(tripId) &&
+        incoming().id == existing().id &&
+        incoming().carrierId == existing().carrierId &&
+        incoming().carrierOwnerId == existing().carrierOwnerId &&
+        (
+          isAdmin() ||
+          existing().carrierOwnerId == request.auth.uid ||
+          (
+            existing().status == 'active' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['seatLocks', 'updatedAtIso'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(tripId);
+    }
+
+    match /viagens_reservations/{reservationId} {
+      allow get: if isSignedIn() && isValidId(reservationId) && (
+        resource == null ||
+        existing().passengerUserId == request.auth.uid ||
+        existing().carrierOwnerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.passengerUserId == request.auth.uid ||
+        resource.data.carrierOwnerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(reservationId) &&
+        incoming().id == reservationId &&
+        isValidId(incoming().tripId) &&
+        isValidId(incoming().carrierId) &&
+        incoming().passengerUserId == request.auth.uid &&
+        incoming().seatCount is number && incoming().seatCount >= 1 && incoming().seatCount <= 20 &&
+        incoming().mozfacilFeeCredits == incoming().seatCount * 50 &&
+        incoming().stage == 'seat_locked' &&
+        incoming().stage1Status == 'unpaid' &&
+        incoming().stage2Status == 'unpaid' &&
+        incoming().ticketId == '' &&
+        incoming().mfCode == '';
+
+      allow update: if isSignedIn() &&
+        isValidId(reservationId) &&
+        incoming().id == existing().id &&
+        incoming().tripId == existing().tripId &&
+        incoming().carrierId == existing().carrierId &&
+        incoming().carrierOwnerId == existing().carrierOwnerId &&
+        incoming().passengerUserId == existing().passengerUserId &&
+        incoming().mozfacilFeeCredits == existing().mozfacilFeeCredits &&
+        (
+          isAdmin() ||
+          // Passenger: submit Stage 1 ref, pay Stage 1 via atomic credits debit, submit Stage 2 ONLY after Stage 1 confirmed, or cancel unpaid/unissued
+          (
+            existing().passengerUserId == request.auth.uid &&
+            incoming().stage2Status != 'confirmed' &&
+            incoming().ticketId == existing().ticketId &&
+            incoming().mfCode == existing().mfCode &&
+            (
+              (
+                existing().stage1Status in ['unpaid', 'rejected'] &&
+                incoming().stage == 'stage1_mozfacil_pending' &&
+                incoming().stage1Status == 'pending_verification' &&
+                incoming().stage2Status == 'unpaid' &&
+                incoming().stage1OperationRef is string && incoming().stage1OperationRef.size() >= 5 && incoming().stage1OperationRef.size() <= 120
+              ) ||
+              (
+                existing().stage1Status in ['unpaid', 'pending_verification', 'rejected'] &&
+                incoming().stage == 'stage1_mozfacil_confirmed' &&
+                incoming().stage1Status == 'confirmed' &&
+                incoming().stage1PaymentMethod == 'credits_balance' &&
+                incoming().stage2Status == 'unpaid' &&
+                getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.creditsBalance ==
+                  get(/databases/$(database)/documents/users/$(request.auth.uid)).data.creditsBalance - existing().mozfacilFeeCredits
+              ) ||
+              (
+                existing().stage1Status == 'confirmed' &&
+                existing().stage2Status in ['unpaid', 'rejected'] &&
+                incoming().stage1Status == 'confirmed' &&
+                incoming().stage == 'stage2_carrier_pending' &&
+                incoming().stage2Status == 'pending_verification' &&
+                incoming().stage2OperationRef is string && incoming().stage2OperationRef.size() >= 5 && incoming().stage2OperationRef.size() <= 120
+              ) ||
+              (
+                existing().stage != 'confirmed_ticket_issued' &&
+                incoming().stage in ['cancelled', 'expired']
+              )
+            )
+          ) ||
+          // Carrier Owner: confirm or reject Stage 2 ONLY after Stage 1 is confirmed
+          (
+            existing().carrierOwnerId == request.auth.uid &&
+            existing().stage1Status == 'confirmed' &&
+            incoming().stage1Status == 'confirmed' &&
+            (
+              (
+                incoming().stage == 'confirmed_ticket_issued' &&
+                incoming().stage2Status == 'confirmed' &&
+                incoming().ticketId is string && incoming().ticketId.size() >= 5 && incoming().ticketId.size() <= 128 &&
+                incoming().mfCode is string && incoming().mfCode.size() >= 6 && incoming().mfCode.size() <= 40
+              ) ||
+              (
+                incoming().stage == 'stage1_mozfacil_confirmed' &&
+                incoming().stage2Status == 'rejected'
+              )
+            )
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(reservationId);
+    }
+
+    match /viagens_transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (
+        resource == null ||
+        existing().payerUserId == request.auth.uid ||
+        existing().carrierOwnerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.payerUserId == request.auth.uid ||
+        resource.data.carrierOwnerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(txId) &&
+        incoming().id == txId &&
+        isValidId(incoming().carrierId) &&
+        isValidId(incoming().carrierOwnerId) &&
+        isValidId(incoming().payerUserId) &&
+        incoming().recipientType in ['mozfacil', 'carrier'] &&
+        incoming().kind in ['mozfacil_credit_fee', 'carrier_ticket_payment', 'carrier_monthly_subscription', 'mozfacil_fee_refund'] &&
+        incoming().amountMzn is number && incoming().amountMzn >= 0 &&
+        incoming().creditsAmount is number && incoming().creditsAmount >= 0 &&
+        incoming().status in ['pending', 'confirmed', 'rejected', 'refunded'] &&
+        (
+          isAdmin() ||
+          incoming().payerUserId == request.auth.uid ||
+          incoming().carrierOwnerId == request.auth.uid
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(txId) &&
+        incoming().id == existing().id &&
+        incoming().carrierId == existing().carrierId &&
+        incoming().carrierOwnerId == existing().carrierOwnerId &&
+        incoming().payerUserId == existing().payerUserId &&
+        incoming().recipientType == existing().recipientType &&
+        (
+          isAdmin() ||
+          (
+            existing().carrierOwnerId == request.auth.uid &&
+            existing().recipientType == 'carrier'
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /viagens_tickets/{ticketId} {
+      allow get: if isSignedIn() && isValidId(ticketId) && (
+        resource == null ||
+        existing().passengerUserId == request.auth.uid ||
+        existing().carrierOwnerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.passengerUserId == request.auth.uid ||
+        resource.data.carrierOwnerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(ticketId) &&
+        !exists(/databases/$(database)/documents/viagens_tickets/$(ticketId)) &&
+        incoming().id == ticketId &&
+        isValidId(incoming().reservationId) &&
+        isValidId(incoming().tripId) &&
+        isValidId(incoming().carrierId) &&
+        isValidId(incoming().carrierOwnerId) &&
+        isValidId(incoming().passengerUserId) &&
+        incoming().mfCode is string && incoming().mfCode.size() >= 6 && incoming().mfCode.size() <= 40 &&
+        incoming().qrPayload is string && incoming().qrPayload.size() >= 6 && incoming().qrPayload.size() <= 500 &&
+        incoming().stage1Status == 'confirmed' &&
+        incoming().stage2Status == 'confirmed' &&
+        incoming().status == 'valid' &&
+        (incoming().carrierOwnerId == request.auth.uid || isAdmin());
+
+      allow update: if isSignedIn() &&
+        isValidId(ticketId) &&
+        incoming().id == existing().id &&
+        incoming().reservationId == existing().reservationId &&
+        incoming().tripId == existing().tripId &&
+        incoming().carrierId == existing().carrierId &&
+        incoming().carrierOwnerId == existing().carrierOwnerId &&
+        incoming().passengerUserId == existing().passengerUserId &&
+        incoming().mfCode == existing().mfCode &&
+        (
+          isAdmin() ||
+          (
+            existing().carrierOwnerId == request.auth.uid &&
+            existing().status == 'valid' &&
+            incoming().status == 'used' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'validatedAtIso', 'validatedByActorId', 'validatedByActorName', 'updatedAtIso'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /viagens_boarding_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (
+        resource == null ||
+        existing().carrierOwnerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.carrierOwnerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(logId) &&
+        incoming().id == logId &&
+        isValidId(incoming().carrierId) &&
+        isValidId(incoming().carrierOwnerId) &&
+        incoming().resultColor in ['green', 'red', 'orange'] &&
+        (incoming().carrierOwnerId == request.auth.uid || isAdmin());
+
+      allow update, delete: if false;
+    }
+
+    match /viagens_audit_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (
+        resource == null ||
+        existing().actorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.actorId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(logId) &&
+        incoming().id == logId &&
+        incoming().actorId == request.auth.uid &&
+        incoming().category in ['carrier', 'financial', 'reservation', 'boarding', 'config'] &&
+        incoming().action is string && incoming().action.size() >= 2 && incoming().action.size() <= 100 &&
+        incoming().details is string && incoming().details.size() >= 1 && incoming().details.size() <= 1000;
+
+      allow update, delete: if false;
     }
   }
 }

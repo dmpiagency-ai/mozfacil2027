@@ -2288,6 +2288,158 @@
         "status": { "type": "string", "enum": ["open", "reviewed", "dismissed"] }
       },
       "required": ["id", "vehicleId", "reporterId", "reason", "status"]
+    },
+    "ViagensAdminConfig": {
+      "title": "ViagensAdminConfig",
+      "description": "Official MozFácil admin configuration for Viagens Moçambique (official WhatsApp support number, 50 credits/seat fee, MozFácil official accounts, monthly fee defaults).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "officialWhatsappNumber": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "officialWhatsappLabel": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "creditsPerSeat": { "type": "number" },
+        "mozfacilOfficialMpesa": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "mozfacilOfficialEmola": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "mozfacilOfficialBankInfo": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "defaultMonthlyFeeMzn": { "type": "number" },
+        "reservationHoldMinutes": { "type": "number" }
+      },
+      "required": ["id", "creditsPerSeat", "defaultMonthlyFeeMzn", "reservationHoldMinutes"]
+    },
+    "ViagensCarrier": {
+      "title": "ViagensCarrier",
+      "description": "Interprovincial transport company profile with admin approval, payout account verification, and monthly subscription state.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "companyName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "nuit": { "type": "string", "minLength": 5, "maxLength": 30 },
+        "licenseNumber": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "province": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected", "suspended"] },
+        "payoutVerified": { "type": "boolean" },
+        "payoutVerificationStatus": { "type": "string", "enum": ["pending", "verified", "rejected"] }
+      },
+      "required": ["id", "ownerId", "companyName", "nuit", "licenseNumber", "approvalStatus", "payoutVerified", "payoutVerificationStatus"]
+    },
+    "ViagensVehicle": {
+      "title": "ViagensVehicle",
+      "description": "Carrier interprovincial bus or coaster vehicle with seat capacity and seat layout map.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "carrierId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "plateNumber": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "totalSeats": { "type": "number" },
+        "seatLayout": { "type": "string", "enum": ["coach_2_2", "coaster_2_1", "minibus_3_row"] }
+      },
+      "required": ["id", "carrierId", "ownerId", "name", "plateNumber", "totalSeats", "seatLayout"]
+    },
+    "ViagensTrip": {
+      "title": "ViagensTrip",
+      "description": "Published interprovincial trip with origin, destination, date/time, price per seat, and live seat occupation/locks.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "carrierId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "carrierOwnerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "originProvince": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "destinationProvince": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "departureDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "departureTime": { "type": "string", "minLength": 4, "maxLength": 10 },
+        "pricePerSeatMzn": { "type": "number" },
+        "totalSeats": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "departed", "completed", "cancelled"] }
+      },
+      "required": ["id", "carrierId", "carrierOwnerId", "originProvince", "destinationProvince", "departureDate", "departureTime", "pricePerSeatMzn", "totalSeats", "status"]
+    },
+    "ViagensReservation": {
+      "title": "ViagensReservation",
+      "description": "Two-step passenger reservation enforcing Stage 1 (50 credits/seat MozFácil fee) before Stage 2 (direct carrier ticket payment).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "carrierId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "carrierOwnerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "passengerUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "seatCount": { "type": "number" },
+        "mozfacilFeeCredits": { "type": "number" },
+        "ticketTotalMzn": { "type": "number" },
+        "stage": { "type": "string", "enum": ["seat_locked", "stage1_mozfacil_pending", "stage1_mozfacil_confirmed", "stage2_carrier_pending", "confirmed_ticket_issued", "cancelled", "expired", "refunded_stage1"] },
+        "stage1Status": { "type": "string", "enum": ["unpaid", "pending_verification", "confirmed", "rejected", "refunded"] },
+        "stage2Status": { "type": "string", "enum": ["unpaid", "pending_verification", "confirmed", "rejected", "refunded"] }
+      },
+      "required": ["id", "tripId", "carrierId", "carrierOwnerId", "passengerUserId", "seatCount", "mozfacilFeeCredits", "ticketTotalMzn", "stage", "stage1Status", "stage2Status"]
+    },
+    "ViagensFinancialTransaction": {
+      "title": "ViagensFinancialTransaction",
+      "description": "Separated financial ledger record distinguishing MozFácil reservation fees from direct carrier ticket payments and carrier subscriptions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reservationId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "carrierId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "carrierOwnerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "payerUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recipientType": { "type": "string", "enum": ["mozfacil", "carrier"] },
+        "kind": { "type": "string", "enum": ["mozfacil_credit_fee", "carrier_ticket_payment", "carrier_monthly_subscription", "mozfacil_fee_refund"] },
+        "amountMzn": { "type": "number" },
+        "creditsAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "rejected", "refunded"] }
+      },
+      "required": ["id", "carrierId", "carrierOwnerId", "payerUserId", "recipientType", "kind", "amountMzn", "creditsAmount", "status"]
+    },
+    "ViagensDigitalTicket": {
+      "title": "ViagensDigitalTicket",
+      "description": "Issued digital boarding pass with unique MF code and signed QR payload validated once at boarding.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reservationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "carrierId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "carrierOwnerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "passengerUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mfCode": { "type": "string", "minLength": 6, "maxLength": 40 },
+        "qrPayload": { "type": "string", "minLength": 6, "maxLength": 500 },
+        "stage1Status": { "type": "string", "enum": ["confirmed"] },
+        "stage2Status": { "type": "string", "enum": ["confirmed"] },
+        "status": { "type": "string", "enum": ["valid", "used", "cancelled"] }
+      },
+      "required": ["id", "reservationId", "tripId", "carrierId", "carrierOwnerId", "passengerUserId", "mfCode", "qrPayload", "stage1Status", "stage2Status", "status"]
+    },
+    "ViagensBoardingValidationLog": {
+      "title": "ViagensBoardingValidationLog",
+      "description": "Immutable boarding scanner attempt record (green/red/orange) for security audit.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ticketId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "mfCode": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "tripId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "carrierId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "carrierOwnerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "resultColor": { "type": "string", "enum": ["green", "red", "orange"] }
+      },
+      "required": ["id", "carrierId", "carrierOwnerId", "resultColor"]
+    },
+    "ViagensAuditEntry": {
+      "title": "ViagensAuditEntry",
+      "description": "Immutable module-level audit log for carrier, financial, ticket, and support config events.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "category": { "type": "string", "enum": ["carrier", "financial", "reservation", "boarding", "config"] },
+        "action": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "details": { "type": "string", "minLength": 1, "maxLength": 1000 }
+      },
+      "required": ["id", "actorId", "category", "action", "targetId", "details"]
     }
   },
   "firestore": {
@@ -2478,6 +2630,42 @@
     "/rentacar_reports/{reportId}": {
       "schema": "RentACarReport",
       "description": "Abuse and safety reports submitted against Rent a Car listings."
+    },
+    "/viagens_config/{configId}": {
+      "schema": "ViagensAdminConfig",
+      "description": "Admin-managed Viagens Moçambique configuration including official WhatsApp support contact."
+    },
+    "/viagens_carriers/{carrierId}": {
+      "schema": "ViagensCarrier",
+      "description": "Interprovincial carrier profiles, verified payout accounts, and monthly subscription state."
+    },
+    "/viagens_vehicles/{vehicleId}": {
+      "schema": "ViagensVehicle",
+      "description": "Fleet vehicles and seat layouts belonging to registered carriers."
+    },
+    "/viagens_trips/{tripId}": {
+      "schema": "ViagensTrip",
+      "description": "Interprovincial scheduled trips and real-time seat locks/availability."
+    },
+    "/viagens_reservations/{reservationId}": {
+      "schema": "ViagensReservation",
+      "description": "Two-step passenger seat reservations separating MozFácil fee from carrier ticket payment."
+    },
+    "/viagens_transactions/{txId}": {
+      "schema": "ViagensFinancialTransaction",
+      "description": "Separated financial ledger entries for MozFácil booking fees, carrier ticket payments, and subscriptions."
+    },
+    "/viagens_tickets/{ticketId}": {
+      "schema": "ViagensDigitalTicket",
+      "description": "Issued digital boarding passes with unique MF codes and QR validation payloads."
+    },
+    "/viagens_boarding_logs/{logId}": {
+      "schema": "ViagensBoardingValidationLog",
+      "description": "Immutable boarding scanner verification logs."
+    },
+    "/viagens_audit_logs/{logId}": {
+      "schema": "ViagensAuditEntry",
+      "description": "Immutable operational and financial audit trail for Viagens Moçambique."
     }
   }
 }

@@ -220,6 +220,17 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
     secondaryCtaLabel: 'Ver testemunhos reais',
     testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
+  viagens_mocambique: {
+    headerTitle: 'VIAGENS MOÇAMBIQUE',
+    bodyCopy: 'Reserve o seu lugar em transportes interprovinciais, com segurança,',
+    bodyHighlight: 'rapidez e comodidade.',
+    mediaImageUrl: '/assets/aistudio/image_e12632a7.png',
+    videoUrl:
+      'https://assets.mixkit.co/videos/preview/mixkit-bus-driving-on-a-highway-42591-large.mp4',
+    primaryCtaLabel: 'Acessar módulo',
+    secondaryCtaLabel: 'Ver testemunhos reais',
+    testimonials: DEFAULT_MODULE_TESTIMONIALS,
+  },
 };
 
 function formatSecondsMMSS(totalSeconds: number): string {
