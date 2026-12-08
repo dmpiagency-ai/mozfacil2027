@@ -35,6 +35,7 @@ import {
   buildGoogleMapsViewUrl,
   calculateEstablishmentDistanceKm,
   formatEstablishmentDistanceLabel,
+  formatEstablishmentLocationLine,
   formatNightPriceMt,
   formatPriceBadgeMt,
   getAmenityLabel,
@@ -426,8 +427,7 @@ export const OndeDormirEstablishmentDetail: React.FC<
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 font-semibold">
                 <span className="inline-flex items-center gap-1">
                   <MapPin className="w-3.5 h-3.5 text-[#FF6B00]" />
-                  {establishment.neighborhood ? `${establishment.neighborhood}, ` : ''}
-                  {establishment.district || establishment.city}, {establishment.province}
+                  {formatEstablishmentLocationLine(establishment)}
                 </span>
                 <span className="text-sky-700 font-bold">
                   {formatEstablishmentDistanceLabel(distKm)}

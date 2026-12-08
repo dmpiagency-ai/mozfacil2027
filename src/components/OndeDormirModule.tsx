@@ -42,10 +42,12 @@ import {
   computePopularityScore,
   filterAndSortEstablishments,
   formatEstablishmentDistanceLabel,
+  formatEstablishmentLocationLine,
   formatPriceBadgeMt,
   getEnabledCategories,
   getEstablishmentMainPhotoUrl,
   getHierarchicalGeoOptions,
+  getInquiryStatusLabel,
   isVerifiedVsSponsoredDistinct,
 } from '../utils/ondeDormirLogic';
 import {
@@ -171,11 +173,26 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
   );
 
   const featuredList = useMemo(
-    () => establishments.filter((e) => e.isFeatured).slice(0, 6),
+    () =>
+      establishments
+        .filter((e) => e.isFeatured)
+        .slice()
+        .sort((a, b) => {
+          const wa = a.planTier === 'premium' ? 2 : 1;
+          const wb = b.planTier === 'premium' ? 2 : 1;
+          if (wb !== wa) return wb - wa;
+          return b.createdAtMs - a.createdAtMs;
+        })
+        .slice(0, 6),
     [establishments]
   );
   const verifiedList = useMemo(
-    () => establishments.filter((e) => e.verifiedBadge).slice(0, 6),
+    () =>
+      establishments
+        .filter((e) => e.verifiedBadge)
+        .slice()
+        .sort((a, b) => b.createdAtMs - a.createdAtMs)
+        .slice(0, 6),
     [establishments]
   );
   const recentList = useMemo(
@@ -251,7 +268,11 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
     setFilters((prev) => ({
       ...prev,
       nearMeOnly: nextNearMe,
-      sortBy: nextNearMe ? 'mais_proximos' : prev.sortBy,
+      sortBy: nextNearMe
+        ? 'mais_proximos'
+        : prev.sortBy === 'mais_proximos'
+          ? 'recentes'
+          : prev.sortBy,
     }));
     if (nextNearMe) {
       handleRequestGps();
@@ -420,8 +441,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
             <p className="text-xs text-slate-600 font-semibold flex items-center gap-1 truncate">
               <MapPin className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
               <span className="truncate">
-                {est.neighborhood ? `${est.neighborhood}, ` : ''}
-                {est.district || est.city}, {est.province}
+                {formatEstablishmentLocationLine(est)}
               </span>
             </p>
 
@@ -634,17 +654,20 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
               }}
               onChange={(next) => {
                 setMfCodeSearch(next.mfCode);
-                setFilters((prev) => ({
-                  ...prev,
-                  nearMeOnly: next.nearMeOnly,
-                  province: next.province,
-                  district: next.district,
-                  neighborhood: next.neighborhood,
-                  streetOrAvenue: next.streetOrAvenue,
-                }));
-                if (next.province || next.district || next.neighborhood || next.streetOrAvenue) {
-                  setActiveTab('explorar');
-                }
+                setFilters((prev) => {
+                  const provChanged = prev.province !== next.province;
+                  const distChanged = prev.district !== next.district;
+                  return {
+                    ...prev,
+                    nearMeOnly: next.nearMeOnly,
+                    province: next.province,
+                    district: next.district,
+                    city: provChanged || distChanged ? '' : prev.city,
+                    municipality: provChanged || distChanged ? '' : prev.municipality,
+                    neighborhood: next.neighborhood,
+                    streetOrAvenue: next.streetOrAvenue,
+                  };
+                });
               }}
               onOpenByMfCode={handleOpenEstByMfCode}
               onToggleNearMe={handleToggleOndeDormirNearMe}
@@ -667,16 +690,30 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
                   onChange={(e) =>
                     setFilters((prev) => ({ ...prev, searchQuery: e.target.value }))
                   }
-                  placeholder="Nome do hotel, pensão, Maputo, Tofo, Ponta do Ouro, Wi-Fi..."
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      setActiveTab('explorar');
+                    }
+                  }}
+                  placeholder="Nome do hotel, pensão, Maputo, Praia do Tofo, Ponta do Ouro, Wi-Fi..."
                   className="w-full h-12 pl-10 pr-4 rounded-2xl border border-slate-300 bg-slate-50 focus:bg-white text-sm font-medium outline-none focus:border-[#0A2F5A]"
                 />
               </div>
               <button
                 type="button"
                 onClick={() => setActiveTab('explorar')}
-                className="h-12 px-6 rounded-2xl bg-[#FF6B00] hover:bg-[#e55f00] text-white text-sm font-black cursor-pointer shrink-0 transition"
+                className="h-12 px-6 rounded-2xl bg-[#FF6B00] hover:bg-[#e55f00] text-white text-sm font-black cursor-pointer shrink-0 transition tabular-nums"
               >
-                Pesquisar Alojamentos
+                Pesquisar Alojamentos ({filteredEstablishments.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('mapa')}
+                className="h-12 px-4 rounded-2xl bg-[#0A2F5A] hover:bg-[#0d3b70] text-white text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition"
+              >
+                <MapIcon className="w-4 h-4" />
+                <span>Ver Mapa</span>
               </button>
             </div>
 
@@ -780,14 +817,23 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
 
               <section className="space-y-3">
                 <h3 className="text-base font-black text-[#0A2F5A]">
-                  Mais Recentes e Populares
+                  Mais Recentes
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {(recentList.length > 0 ? recentList : popularList).map((e) =>
-                    renderEstablishmentCard(e)
-                  )}
+                  {recentList.map((e) => renderEstablishmentCard(e))}
                 </div>
               </section>
+
+              {popularList.length > 0 && (
+                <section className="space-y-3">
+                  <h3 className="text-base font-black text-[#0A2F5A]">
+                    Mais Populares
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {popularList.map((e) => renderEstablishmentCard(e))}
+                  </div>
+                </section>
+              )}
             </div>
           )}
 
@@ -815,14 +861,20 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
             }}
             onChange={(next) => {
               setMfCodeSearch(next.mfCode);
-              setFilters((prev) => ({
-                ...prev,
-                nearMeOnly: next.nearMeOnly,
-                province: next.province,
-                district: next.district,
-                neighborhood: next.neighborhood,
-                streetOrAvenue: next.streetOrAvenue,
-              }));
+              setFilters((prev) => {
+                const provChanged = prev.province !== next.province;
+                const distChanged = prev.district !== next.district;
+                return {
+                  ...prev,
+                  nearMeOnly: next.nearMeOnly,
+                  province: next.province,
+                  district: next.district,
+                  city: provChanged || distChanged ? '' : prev.city,
+                  municipality: provChanged || distChanged ? '' : prev.municipality,
+                  neighborhood: next.neighborhood,
+                  streetOrAvenue: next.streetOrAvenue,
+                };
+              });
             }}
             onOpenByMfCode={handleOpenEstByMfCode}
             onToggleNearMe={handleToggleOndeDormirNearMe}
@@ -888,58 +940,10 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
             {/* Expandable Filter Panel */}
             {filtersDrawerOpen && (
               <div className="pt-3 border-t border-slate-100 space-y-4 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                  <label className="block">
-                    <span className="font-bold text-slate-600 block mb-1">Província</span>
-                    <select
-                      value={filters.province}
-                      onChange={(e) =>
-                        setFilters((prev) => ({
-                          ...prev,
-                          province: e.target.value,
-                          district: '',
-                          city: '',
-                          municipality: '',
-                          neighborhood: '',
-                        }))
-                      }
-                      className="w-full h-10 px-2.5 rounded-xl border border-slate-300 bg-white font-semibold"
-                    >
-                      <option value="">Todas as províncias</option>
-                      {geoOptions.provinces.map((p) => (
-                        <option key={p} value={p}>
-                          {p}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="block">
-                    <span className="font-bold text-slate-600 block mb-1">Distrito</span>
-                    <select
-                      value={filters.district}
-                      onChange={(e) =>
-                        setFilters((prev) => ({
-                          ...prev,
-                          district: e.target.value,
-                          neighborhood: '',
-                        }))
-                      }
-                      disabled={!filters.province}
-                      className="w-full h-10 px-2.5 rounded-xl border border-slate-300 bg-white font-semibold disabled:opacity-50"
-                    >
-                      <option value="">Todos os distritos</option>
-                      {geoOptions.districts.map((d) => (
-                        <option key={d} value={d}>
-                          {d}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <label className="block">
                     <span className="font-bold text-slate-600 block mb-1">
-                      Cidade / Município
+                      Cidade / Localidade
                     </span>
                     <input
                       type="text"
@@ -948,7 +952,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
                       onChange={(e) =>
                         setFilters((prev) => ({ ...prev, city: e.target.value }))
                       }
-                      placeholder="Ex: Maputo, Beira..."
+                      placeholder="Ex: Maputo, Matola, Praia do Tofo..."
                       className="w-full h-10 px-2.5 rounded-xl border border-slate-300"
                     />
                     <datalist id="odCityFilterList">
@@ -959,20 +963,20 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
                   </label>
 
                   <label className="block">
-                    <span className="font-bold text-slate-600 block mb-1">Bairro</span>
+                    <span className="font-bold text-slate-600 block mb-1">Município</span>
                     <input
                       type="text"
-                      list="odNeighborhoodFilterList"
-                      value={filters.neighborhood}
+                      list="odMunicipalityFilterList"
+                      value={filters.municipality}
                       onChange={(e) =>
-                        setFilters((prev) => ({ ...prev, neighborhood: e.target.value }))
+                        setFilters((prev) => ({ ...prev, municipality: e.target.value }))
                       }
-                      placeholder="Ex: Polana, Tofo..."
+                      placeholder="Ex: Maputo, Matola, Beira..."
                       className="w-full h-10 px-2.5 rounded-xl border border-slate-300"
                     />
-                    <datalist id="odNeighborhoodFilterList">
-                      {geoOptions.neighborhoods.map((n) => (
-                        <option key={n} value={n} />
+                    <datalist id="odMunicipalityFilterList">
+                      {geoOptions.municipalities.map((m) => (
+                        <option key={m} value={m} />
                       ))}
                     </datalist>
                   </label>
@@ -1163,6 +1167,17 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
           onRequestGps={handleRequestGps}
           onSelectEstablishment={(est) => setSelectedEstId(est.id)}
           onBack={() => setActiveTab('explorar')}
+          selectedProvince={filters.province}
+          onProvinceFilterChange={(prov) =>
+            setFilters((prev) => ({
+              ...prev,
+              province: prov,
+              district: '',
+              city: '',
+              municipality: '',
+              neighborhood: '',
+            }))
+          }
         />
       )}
 
@@ -1334,7 +1349,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
                             )}
                           </div>
                           <span className="px-2.5 py-0.5 rounded bg-slate-100 font-bold">
-                            {inq.status}
+                            {getInquiryStatusLabel(inq.status)}
                           </span>
                         </div>
                         <p className="text-slate-600">

@@ -7,6 +7,7 @@ import {
   buildDeterministicCategoryId,
 } from '../src/utils/categoryNormalization.ts';
 import {
+  MOZAMBIQUE_PROVINCE_MAP_META,
   getProvinces,
   getDistrictsByProvince,
   getLocalitiesByDistrict,
@@ -55,11 +56,14 @@ import {
   enforcePhotoLimitForPlan,
   evaluateOwnerPhoneOtpAction,
   filterAndSortEstablishments,
+  formatEstablishmentLocationLine,
   formatNightPriceMt,
   formatPriceBadgeMt,
   getEnabledCategories,
   getEstablishmentGalleryPhotos,
   getHierarchicalGeoOptions,
+  getPlanTierLabel,
+  getPublicationStatusLabel,
   isVerifiedVsSponsoredDistinct,
   reorderGalleryPhotos,
   setMainGalleryPhoto,
@@ -296,10 +300,58 @@ async function runAuditAndLogicTests() {
 
   console.log('\n=== 2. TESTE DE DADOS GEOGRÁFICOS DEPENDENTES (MOÇAMBIQUE) ===');
   const provinces = getProvinces();
-  assert(provinces.length === 11, `Esperadas 11 províncias, encontradas ${provinces.length}`);
-  assert(provinces.includes('Maputo Província'), 'Deve incluir Maputo Província');
-  assert(provinces.includes('Sofala'), 'Deve incluir Sofala');
-  assert(provinces.includes('Nampula'), 'Deve incluir Nampula');
+  const expectedProvinceOrder = [
+    'Maputo Cidade',
+    'Maputo Província',
+    'Gaza',
+    'Inhambane',
+    'Sofala',
+    'Manica',
+    'Tete',
+    'Zambézia',
+    'Nampula',
+    'Cabo Delgado',
+    'Niassa',
+  ];
+  assert.deepStrictEqual(
+    provinces,
+    expectedProvinceOrder,
+    'As 11 províncias devem seguir a ordem oficial Sul -> Centro -> Norte com Maputo Cidade primeiro'
+  );
+  assert.strictEqual(
+    MOZAMBIQUE_PROVINCE_MAP_META.length,
+    11,
+    'Metadados do mapa devem cobrir exactamente as 11 províncias reais de Moçambique'
+  );
+  assert(
+    MOZAMBIQUE_PROVINCE_MAP_META.every(
+      (meta) =>
+        expectedProvinceOrder.includes(meta.name) &&
+        meta.polygonGeo.length >= 4 &&
+        meta.center.lat < 0 &&
+        meta.center.lng > 29
+    ) && new Set(MOZAMBIQUE_PROVINCE_MAP_META.map((m) => m.name)).size === 11,
+    'Cada uma das 11 províncias no mapa deve ter capital, região, centro e polígono geográfico válido'
+  );
+
+  const maputoCidadeDistricts = getDistrictsByProvince('Maputo Cidade');
+  assert(maputoCidadeDistricts.includes('KaMpfumo'), 'Maputo Cidade deve incluir KaMpfumo');
+  assert(maputoCidadeDistricts.includes('KaNyaka'), 'Maputo Cidade deve incluir KaNyaka (Ilha da Inhaca)');
+
+  const maputoProvDistricts = getDistrictsByProvince('Maputo Província');
+  assert(maputoProvDistricts[0] === 'Matola', 'Capital provincial Matola deve aparecer primeiro em Maputo Província');
+  assert(maputoProvDistricts.includes('Matutuíne'), 'Maputo Província deve incluir Matutuíne');
+  assert(
+    getNeighborhoodsByDistrict('Maputo Província', 'Matutuíne').includes('Ponta do Ouro'),
+    'Matutuíne deve incluir Ponta do Ouro'
+  );
+  assert(
+    getDistrictsByProvince('Nampula').includes('Ilha de Moçambique') &&
+      getDistrictsByProvince('Cabo Delgado').includes('Ibo') &&
+      getDistrictsByProvince('Niassa').includes('Lago') &&
+      getDistrictsByProvince('Inhambane').includes('Jangamo'),
+    'Distritos turísticos reais de Moçambique devem constar nas respectivas províncias'
+  );
 
   const matolaDistricts = getDistrictsByProvince('Maputo Província');
   assert(matolaDistricts.includes('Matola'), 'Maputo Província deve conter o distrito da Matola');
@@ -7170,6 +7222,46 @@ async function runAuditAndLogicTests() {
       rulesContent.includes('match /onde_dormir_audit_logs/{logId}') &&
       rulesContent.includes("!('alvaraDataUrl' in data)"),
     'firestore.rules deve isolar Alvará privado e proteger todas as coleções de Onde Dormir'
+  );
+
+  // Validação de filtros locais, normalização de nomes e mapa real de 11 províncias em Onde Dormir
+  const legacyMaputoEst: OndeDormirEstablishment = {
+    ...sampleEstA,
+    id: 'est_legacy_maputo',
+    province: 'Maputo Cidade',
+    district: 'Maputo',
+    city: 'Maputo',
+    municipality: 'KaMpfumo',
+    neighborhood: 'Polana Cimento A',
+  };
+  const filteredPolana = filterAndSortEstablishments([legacyMaputoEst, sampleEstB], {
+    ...INITIAL_ONDE_DORMIR_FILTERS,
+    province: 'Maputo Cidade',
+    district: 'KaMpfumo',
+    neighborhood: 'Polana Cimento',
+  });
+  assert.strictEqual(
+    filteredPolana.length,
+    1,
+    'Filtro local por distrito municipal KaMpfumo e bairro Polana Cimento deve encontrar Polana Cimento A'
+  );
+  assert.strictEqual(
+    formatEstablishmentLocationLine(legacyMaputoEst),
+    'Polana Cimento A, KaMpfumo, Maputo Cidade',
+    'Linha de localização deve evitar nomes duplicados e mostrar nomes reais limpos'
+  );
+  assert.strictEqual(getPublicationStatusLabel('published'), 'Publicado');
+  assert.strictEqual(getPlanTierLabel('destaque'), 'Plano Destaque');
+
+  const mapExplorerSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/onde_dormir/OndeDormirMapExplorer.tsx'),
+    'utf-8'
+  );
+  assert(
+    mapExplorerSrc.includes('MOZAMBIQUE_PROVINCE_MAP_META') &&
+      mapExplorerSrc.includes('Mapa Provincial de Moçambique — Onde Dormir') &&
+      mapExplorerSrc.includes('OCEANO ÍNDICO'),
+    'OndeDormirMapExplorer deve renderizar o mapa geográfico real das 11 províncias de Moçambique'
   );
 
   console.log('✓ SECÇÃO 28 (MÓDULO ONDE DORMIR) VALIDADA COM SUCESSO!');

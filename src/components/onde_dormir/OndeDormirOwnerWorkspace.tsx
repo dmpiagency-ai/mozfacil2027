@@ -39,11 +39,16 @@ import {
 import {
   computeEstablishmentMinPriceMt,
   enforcePhotoLimitForPlan,
+  formatEstablishmentLocationLine,
   formatNightPriceMt,
   getDocValidationLabel,
   getEnabledCategories,
   getHierarchicalGeoOptions,
+  getInquiryStatusLabel,
   getPlanMaxPhotos,
+  getPlanRequestStatusLabel,
+  getPlanTierLabel,
+  getPublicationStatusLabel,
   reorderGalleryPhotos,
   setMainGalleryPhoto,
   validateAlvaraFileUpload,
@@ -113,7 +118,7 @@ export const OndeDormirOwnerWorkspace: React.FC<OndeDormirOwnerWorkspaceProps> =
   const [shortDescription, setShortDescription] = useState('');
   const [fullDescription, setFullDescription] = useState('');
   const [province, setProvince] = useState('Maputo Cidade');
-  const [district, setDistrict] = useState('Maputo');
+  const [district, setDistrict] = useState('KaMpfumo');
   const [city, setCity] = useState('Maputo');
   const [municipality, setMunicipality] = useState('Maputo');
   const [neighborhood, setNeighborhood] = useState('');
@@ -874,9 +879,13 @@ export const OndeDormirOwnerWorkspace: React.FC<OndeDormirOwnerWorkspaceProps> =
                     config.customLocations,
                     nextProv
                   );
-                  setDistrict(nextOpts.districts[0] || '');
-                  setCity(nextOpts.districts[0] || '');
-                  setMunicipality(nextOpts.districts[0] || '');
+                  const firstDist = nextOpts.districts[0] || '';
+                  setDistrict(firstDist);
+                  const defaultCity =
+                    nextProv === 'Maputo Cidade' ? 'Maputo' : firstDist;
+                  setCity(defaultCity);
+                  setMunicipality(defaultCity);
+                  setNeighborhood('');
                 }}
                 className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white font-bold"
               >
@@ -889,13 +898,19 @@ export const OndeDormirOwnerWorkspace: React.FC<OndeDormirOwnerWorkspaceProps> =
             </label>
 
             <label className="block">
-              <span className="font-bold text-slate-700 block mb-1">Distrito *</span>
+              <span className="font-bold text-slate-700 block mb-1">
+                Distrito / Distrito Urbano *
+              </span>
               <select
                 value={district}
                 onChange={(e) => {
-                  setDistrict(e.target.value);
-                  setCity(e.target.value);
-                  setMunicipality(e.target.value);
+                  const nextDist = e.target.value;
+                  setDistrict(nextDist);
+                  const defaultCity =
+                    province === 'Maputo Cidade' ? 'Maputo' : nextDist;
+                  setCity(defaultCity);
+                  setMunicipality(defaultCity);
+                  setNeighborhood('');
                 }}
                 className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white font-bold"
               >
@@ -909,7 +924,7 @@ export const OndeDormirOwnerWorkspace: React.FC<OndeDormirOwnerWorkspaceProps> =
 
             <label className="block">
               <span className="font-bold text-slate-700 block mb-1">
-                Cidade / Município
+                Cidade / Localidade / Município
               </span>
               <input
                 type="text"
@@ -929,7 +944,7 @@ export const OndeDormirOwnerWorkspace: React.FC<OndeDormirOwnerWorkspaceProps> =
                 list="odNeighborhoodHints"
                 value={neighborhood}
                 onChange={(e) => setNeighborhood(e.target.value)}
-                placeholder="Ex: Polana Cimento"
+                placeholder="Ex: Polana Cimento A"
                 className="w-full h-10 px-3 rounded-xl border border-slate-300"
               />
               <datalist id="odNeighborhoodHints">
@@ -1412,12 +1427,13 @@ export const OndeDormirOwnerWorkspace: React.FC<OndeDormirOwnerWorkspaceProps> =
                         )}
                       </div>
                       <p className="text-xs text-slate-600">
-                        {est.province} · {est.district} · Plano:{' '}
-                        <strong className="text-[#FF6B00]">{est.planTier}</strong>
+                        {formatEstablishmentLocationLine(est)} ·{' '}
+                        <strong className="text-[#FF6B00]">{getPlanTierLabel(est.planTier)}</strong>
                       </p>
                       <div className="flex flex-wrap gap-3 text-[11px] text-slate-600 mt-1">
                         <span>
-                          Estado: <strong>{est.publicationStatus}</strong>
+                          Estado:{' '}
+                          <strong>{getPublicationStatusLabel(est.publicationStatus)}</strong>
                         </span>
                         <span>
                           Alvará: <strong>{getDocValidationLabel(est.docValidationStatus)}</strong>
@@ -1507,7 +1523,7 @@ export const OndeDormirOwnerWorkspace: React.FC<OndeDormirOwnerWorkspaceProps> =
                     )}
                   </div>
                   <span className="px-2.5 py-0.5 rounded bg-slate-100 font-bold">
-                    {inq.status}
+                    {getInquiryStatusLabel(inq.status)}
                   </span>
                 </div>
                 <p className="text-slate-700">
@@ -1733,7 +1749,7 @@ export const OndeDormirOwnerWorkspace: React.FC<OndeDormirOwnerWorkspaceProps> =
                       : `Plano ${r.requestedPlanTier}`}{' '}
                     ({r.amountMt} MT)
                   </span>
-                  <span className="font-bold">{r.status}</span>
+                  <span className="font-bold">{getPlanRequestStatusLabel(r.status)}</span>
                 </div>
               ))}
             </div>

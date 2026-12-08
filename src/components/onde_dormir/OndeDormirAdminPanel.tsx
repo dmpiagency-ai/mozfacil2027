@@ -47,7 +47,15 @@ import {
   subscribeAdminOndeDormirReports,
   subscribeOndeDormirCatalogConfig,
 } from '../../services/ondeDormirService';
-import { getDocValidationLabel } from '../../utils/ondeDormirLogic';
+import {
+  formatEstablishmentLocationLine,
+  getDocValidationLabel,
+  getInquiryStatusLabel,
+  getPlanRequestStatusLabel,
+  getPublicationStatusLabel,
+  getReportStatusLabel,
+} from '../../utils/ondeDormirLogic';
+import { getDistrictsByProvince, getProvinces } from '../../data/mozambiqueLocations';
 
 interface OndeDormirAdminPanelProps {
   adminUid: string;
@@ -128,6 +136,8 @@ export const OndeDormirAdminPanel: React.FC<OndeDormirAdminPanelProps> = ({
       return (
         est.name.toLowerCase().includes(q) ||
         est.province.toLowerCase().includes(q) ||
+        est.district.toLowerCase().includes(q) ||
+        est.neighborhood.toLowerCase().includes(q) ||
         est.city.toLowerCase().includes(q) ||
         est.ownerMfCode.toLowerCase().includes(q) ||
         est.referenceCode.toLowerCase().includes(q)
@@ -472,15 +482,14 @@ export const OndeDormirAdminPanel: React.FC<OndeDormirAdminPanelProps> = ({
                           )}
                         </div>
                         <p className="text-xs text-slate-600 mt-0.5">
-                          {est.province} · {est.district}
-                          {est.neighborhood ? ` · ${est.neighborhood}` : ''} · Tel:{' '}
+                          {formatEstablishmentLocationLine(est)} · Tel:{' '}
                           {est.phone || '—'}
                         </p>
                         <div className="flex flex-wrap items-center gap-3 text-[11px] mt-1 text-slate-600">
                           <span>
                             Publicação:{' '}
                             <strong className="text-slate-900">
-                              {est.publicationStatus}
+                              {getPublicationStatusLabel(est.publicationStatus)}
                             </strong>
                           </span>
                           <span>
@@ -860,7 +869,7 @@ export const OndeDormirAdminPanel: React.FC<OndeDormirAdminPanelProps> = ({
                       <p className="text-slate-600 mt-0.5">
                         Proprietário: {req.ownerName} · Método: {req.paymentMethod} · Ref:{' '}
                         <strong>{req.paymentReference}</strong> · Estado:{' '}
-                        <strong>{req.status}</strong>
+                        <strong>{getPlanRequestStatusLabel(req.status)}</strong>
                       </p>
                       {req.paymentProofNote && (
                         <p className="text-slate-500 mt-0.5">{req.paymentProofNote}</p>
@@ -1027,20 +1036,36 @@ export const OndeDormirAdminPanel: React.FC<OndeDormirAdminPanelProps> = ({
               novos municípios, cidades ou bairros conforme necessário.
             </p>
             <div className="grid grid-cols-2 gap-2 text-xs">
-              <input
-                type="text"
+              <select
                 value={newLocProvince}
-                onChange={(e) => setNewLocProvince(e.target.value)}
-                placeholder="Província"
-                className="h-9 px-2.5 rounded-xl border border-slate-300"
-              />
-              <input
-                type="text"
-                value={newLocDistrict}
-                onChange={(e) => setNewLocDistrict(e.target.value)}
-                placeholder="Distrito *"
-                className="h-9 px-2.5 rounded-xl border border-slate-300"
-              />
+                onChange={(e) => {
+                  setNewLocProvince(e.target.value);
+                  setNewLocDistrict('');
+                }}
+                aria-label="Província"
+                className="h-9 px-2.5 rounded-xl border border-slate-300 bg-white font-semibold"
+              >
+                {getProvinces().map((prov) => (
+                  <option key={prov} value={prov}>
+                    {prov}
+                  </option>
+                ))}
+              </select>
+              <div>
+                <input
+                  type="text"
+                  list="odAdminDistrictList"
+                  value={newLocDistrict}
+                  onChange={(e) => setNewLocDistrict(e.target.value)}
+                  placeholder="Distrito *"
+                  className="w-full h-9 px-2.5 rounded-xl border border-slate-300"
+                />
+                <datalist id="odAdminDistrictList">
+                  {getDistrictsByProvince(newLocProvince).map((d) => (
+                    <option key={d} value={d} />
+                  ))}
+                </datalist>
+              </div>
               <input
                 type="text"
                 value={newLocCity}
@@ -1129,7 +1154,7 @@ export const OndeDormirAdminPanel: React.FC<OndeDormirAdminPanelProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <strong className="text-[#0A2F5A]">{rep.establishmentName}</strong>
                       <span className="px-2 py-0.5 rounded bg-slate-100 font-bold">
-                        {rep.status}
+                        {getReportStatusLabel(rep.status)}
                       </span>
                     </div>
                     <p className="text-slate-700">
@@ -1197,7 +1222,7 @@ export const OndeDormirAdminPanel: React.FC<OndeDormirAdminPanelProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <strong className="text-[#0A2F5A]">{inq.establishmentName}</strong>
                       <span className="px-2 py-0.5 rounded bg-slate-100 font-bold">
-                        {inq.status}
+                        {getInquiryStatusLabel(inq.status)}
                       </span>
                     </div>
                     <p className="text-slate-700">

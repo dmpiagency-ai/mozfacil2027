@@ -234,15 +234,23 @@ export function getHierarchicalGeoOptions(
   const citySet = new Set<string>();
   const municipalitySet = new Set<string>();
   if (selectedProvince && selectedDistrict) {
-    citySet.add(selectedDistrict);
-    municipalitySet.add(selectedDistrict);
+    if (normalizeOndeDormirText(selectedProvince) === 'maputo cidade') {
+      citySet.add('Maputo');
+      municipalitySet.add('Maputo');
+    }
     getLocalitiesByDistrict(selectedProvince, selectedDistrict).forEach((loc) =>
       citySet.add(loc)
     );
+    citySet.add(selectedDistrict);
+    municipalitySet.add(selectedDistrict);
   }
   enabledCustom.forEach((l) => {
-    const matchProv = !selectedProvince || l.province === selectedProvince;
-    const matchDist = !selectedDistrict || l.district === selectedDistrict;
+    const matchProv =
+      !selectedProvince ||
+      normalizeOndeDormirText(l.province) === normalizeOndeDormirText(selectedProvince);
+    const matchDist =
+      !selectedDistrict ||
+      normalizeOndeDormirText(l.district) === normalizeOndeDormirText(selectedDistrict);
     if (matchProv && matchDist) {
       if (l.city) citySet.add(l.city);
       if (l.municipality) municipalitySet.add(l.municipality);
@@ -255,9 +263,16 @@ export function getHierarchicalGeoOptions(
       : []
   );
   enabledCustom.forEach((l) => {
-    const matchProv = !selectedProvince || l.province === selectedProvince;
-    const matchDist = !selectedDistrict || l.district === selectedDistrict;
-    const matchCity = !selectedCity || !l.city || l.city === selectedCity;
+    const matchProv =
+      !selectedProvince ||
+      normalizeOndeDormirText(l.province) === normalizeOndeDormirText(selectedProvince);
+    const matchDist =
+      !selectedDistrict ||
+      normalizeOndeDormirText(l.district) === normalizeOndeDormirText(selectedDistrict);
+    const matchCity =
+      !selectedCity ||
+      !l.city ||
+      normalizeOndeDormirText(l.city) === normalizeOndeDormirText(selectedCity);
     if (matchProv && matchDist && matchCity && l.neighborhood) {
       neighborhoodSet.add(l.neighborhood);
     }
@@ -268,7 +283,9 @@ export function getHierarchicalGeoOptions(
     districts: Array.from(districtSet),
     cities: Array.from(citySet),
     municipalities: Array.from(municipalitySet),
-    neighborhoods: Array.from(neighborhoodSet),
+    neighborhoods: Array.from(neighborhoodSet).sort((a, b) =>
+      a.localeCompare(b, 'pt', { sensitivity: 'base' })
+    ),
   };
 }
 
@@ -310,14 +327,35 @@ export function filterAndSortEstablishments(
     .filter((est) => {
       if (!includeNonPublished && est.publicationStatus !== 'published') return false;
 
-      if (filters.province && est.province !== filters.province) return false;
-      if (filters.district && est.district !== filters.district) return false;
+      const normFilterProv = normalizeOndeDormirText(filters.province);
       if (
-        filters.city &&
-        normalizeOndeDormirText(est.city) !== normalizeOndeDormirText(filters.city)
+        normFilterProv &&
+        normalizeOndeDormirText(est.province) !== normFilterProv
       ) {
         return false;
       }
+
+      const normFilterDist = normalizeOndeDormirText(filters.district);
+      if (normFilterDist) {
+        const normEstDist = normalizeOndeDormirText(est.district);
+        const normEstMun = normalizeOndeDormirText(est.municipality);
+        const normEstCity = normalizeOndeDormirText(est.city);
+        const districtMatches =
+          normEstDist === normFilterDist ||
+          (!normEstDist && (normEstMun === normFilterDist || normEstCity === normFilterDist)) ||
+          (normEstDist === 'maputo' && normEstMun === normFilterDist);
+        if (!districtMatches) return false;
+      }
+
+      if (filters.city) {
+        const normFilterCity = normalizeOndeDormirText(filters.city);
+        const normEstCity = normalizeOndeDormirText(est.city);
+        const normEstDist = normalizeOndeDormirText(est.district);
+        if (normEstCity !== normFilterCity && normEstDist !== normFilterCity) {
+          return false;
+        }
+      }
+
       if (
         filters.municipality &&
         normalizeOndeDormirText(est.municipality) !==
@@ -325,13 +363,18 @@ export function filterAndSortEstablishments(
       ) {
         return false;
       }
-      if (
-        filters.neighborhood &&
-        normalizeOndeDormirText(est.neighborhood) !==
-          normalizeOndeDormirText(filters.neighborhood)
-      ) {
-        return false;
+
+      if (filters.neighborhood) {
+        const normFilterNeigh = normalizeOndeDormirText(filters.neighborhood);
+        const normEstNeigh = normalizeOndeDormirText(est.neighborhood);
+        if (
+          !normEstNeigh ||
+          (normEstNeigh !== normFilterNeigh && !normEstNeigh.includes(normFilterNeigh))
+        ) {
+          return false;
+        }
       }
+
       if (filters.streetOrAvenue && filters.streetOrAvenue.trim()) {
         const streetNeedle = normalizeOndeDormirText(filters.streetOrAvenue);
         const streetHaystack = normalizeOndeDormirText(
@@ -632,6 +675,109 @@ export function getDocValidationLabel(status: OndeDormirDocValidationStatus): st
     default:
       return 'Pendente';
   }
+}
+
+export function getPublicationStatusLabel(status: string): string {
+  switch (status) {
+    case 'published':
+      return 'Publicado';
+    case 'pending_review':
+      return 'Pendente de revisão';
+    case 'suspended':
+      return 'Suspenso';
+    case 'closed':
+      return 'Encerrado';
+    case 'rejected':
+      return 'Rejeitado';
+    default:
+      return status;
+  }
+}
+
+export function getPlanTierLabel(tier: OndeDormirPlanTier): string {
+  switch (tier) {
+    case 'premium':
+      return 'Plano Premium';
+    case 'destaque':
+      return 'Plano Destaque';
+    case 'gratuito':
+    default:
+      return 'Cadastro Gratuito';
+  }
+}
+
+export function getInquiryStatusLabel(status: string): string {
+  switch (status) {
+    case 'pendente':
+      return 'Pendente';
+    case 'respondido':
+      return 'Respondido';
+    case 'arquivado':
+      return 'Arquivado';
+    case 'cancelado':
+      return 'Cancelado';
+    default:
+      return status;
+  }
+}
+
+export function getPlanRequestStatusLabel(status: string): string {
+  switch (status) {
+    case 'pending_payment_review':
+      return 'Aguarda validação';
+    case 'approved':
+      return 'Aprovado';
+    case 'rejected':
+      return 'Rejeitado';
+    default:
+      return status;
+  }
+}
+
+export function getReportStatusLabel(status: string): string {
+  switch (status) {
+    case 'aberto':
+      return 'Aberto';
+    case 'em_analise':
+      return 'Em análise';
+    case 'resolvido':
+      return 'Resolvido';
+    case 'descartado':
+      return 'Descartado';
+    default:
+      return status;
+  }
+}
+
+export function formatEstablishmentLocationLine(est: {
+  neighborhood?: string;
+  district?: string;
+  municipality?: string;
+  city?: string;
+  province?: string;
+}): string {
+  const parts: string[] = [];
+  const seen = new Set<string>();
+  const pushUnique = (val?: string) => {
+    const trimmed = String(val || '').trim();
+    if (!trimmed) return;
+    const norm = normalizeOndeDormirText(trimmed);
+    if (!norm || seen.has(norm)) return;
+    seen.add(norm);
+    parts.push(trimmed);
+  };
+  const isMaputoCidade =
+    normalizeOndeDormirText(est.province || '') === 'maputo cidade';
+  const districtLabel =
+    isMaputoCidade &&
+    (!est.district || normalizeOndeDormirText(est.district) === 'maputo')
+      ? est.municipality || (est.city && normalizeOndeDormirText(est.city) !== 'maputo' ? est.city : '')
+      : est.district || est.municipality || est.city;
+
+  pushUnique(est.neighborhood);
+  pushUnique(districtLabel);
+  pushUnique(est.province);
+  return parts.join(', ');
 }
 
 export function canPublishEstablishment(est: {
