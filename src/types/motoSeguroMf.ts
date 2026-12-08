@@ -68,6 +68,8 @@ export interface PassengerSafeOperationalSummary {
   mfCode: string;
   displayName: string;
   photoUrl?: string;
+  maskedPhone?: string;
+  safetySharingAutoEnabled?: boolean;
   accountStatus: 'active' | 'pending' | 'inactive' | 'unknown';
 }
 
@@ -147,7 +149,10 @@ export interface MotoSeguroTrip {
   passengerPhotoUrl?: string;
   origin: string;
   destination: string;
+  scheduledDepartureDate?: string;
   scheduledDepartureTime: string;
+  passengerAutoShareEnabled?: boolean;
+  driverAutoShareEnabled?: boolean;
   creditsRequired: number;
   creditsVerifiedAtCreation: boolean;
   state: MotoSeguroTripState;

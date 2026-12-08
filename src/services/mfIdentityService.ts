@@ -48,6 +48,7 @@ import {
   canTriggerTrustedContactOtp,
   formatSequentialMfCode,
   isValidSequentialMfCode,
+  maskPhoneForPrivacy,
   normalizePhoneFlexible,
   sanitizePublicMfLookupResult,
   validateCadastroGeralBlocks,
@@ -179,6 +180,8 @@ export async function lookupPublicMfCode(
     return sanitizePublicMfLookupResult({
       mfCode: record.mfCode || cleanCode,
       displayName: record.displayName,
+      maskedPhone: record.maskedPhone,
+      safetySharingAutoEnabled: Boolean(record.safetySharingAutoEnabled),
       accountStatus: record.accountStatus || 'active',
       userId: record.userId,
     });
@@ -310,6 +313,7 @@ export interface SaveCadastroGeralPayload {
   termsAccepted: boolean;
   privacyPolicyAccepted: boolean;
   marketingConsentAccepted?: boolean;
+  safetySharingAutoEnabled?: boolean;
   // Optional referral attribution parameters preserved for existing referral engine
   isReferralOrigin?: boolean;
   hasInvalidReferralToken?: boolean;
@@ -350,6 +354,7 @@ export async function allocateOrSyncUserMfIdentity(params: {
   blockOrQuarter?: string;
   streetOrAvenue?: string;
   referredByMfCode?: string;
+  safetySharingAutoEnabled?: boolean;
 }): Promise<{
   mfCode: string;
   mfSequenceNumber: number | null;
@@ -408,6 +413,18 @@ export async function allocateOrSyncUserMfIdentity(params: {
       if (!immutability.valid) {
         throw new Error(immutability.error);
       }
+      const existingMfRef = doc(db, 'mf_codes', issuedCode);
+      const existingMfSnap = await tx.get(existingMfRef);
+      if (existingMfSnap.exists()) {
+        tx.update(existingMfRef, {
+          displayName: clampStr(params.displayName, VALIDATION_LIMITS.DISPLAY_NAME_MAX, 'Utente MozFácil'),
+          maskedPhone: maskPhoneForPrivacy(params.primaryPhoneE164),
+          ...(typeof params.safetySharingAutoEnabled === 'boolean'
+            ? { safetySharingAutoEnabled: params.safetySharingAutoEnabled }
+            : {}),
+          updatedAt: serverTimestamp(),
+        });
+      }
     } else if (params.primaryPhoneConfirmed) {
       // Allocate next atomic sequential number
       const currentLastSeq = counterSnap.exists()
@@ -444,6 +461,8 @@ export async function allocateOrSyncUserMfIdentity(params: {
         accountStatus: 'active',
         referralCode: candidateCode,
         displayName: clampStr(params.displayName, VALIDATION_LIMITS.DISPLAY_NAME_MAX, 'Utente MozFácil'),
+        maskedPhone: maskPhoneForPrivacy(params.primaryPhoneE164),
+        safetySharingAutoEnabled: Boolean(params.safetySharingAutoEnabled),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -495,6 +514,9 @@ export async function allocateOrSyncUserMfIdentity(params: {
       accountStatus,
       primaryPhoneStatus,
       primaryPhoneCountryCode: clampStr(params.primaryPhoneCountryCode, 10, '+258'),
+      ...(typeof params.safetySharingAutoEnabled === 'boolean'
+        ? { safetySharingAutoEnabled: params.safetySharingAutoEnabled }
+        : {}),
       updatedAt: serverTimestamp(),
     };
 
@@ -715,6 +737,7 @@ export async function saveCadastroGeralWithMfIdentity(
     blockOrQuarter: payload.blockOrQuarter?.trim() || '',
     streetOrAvenue: payload.streetOrAvenue?.trim() || '',
     referredByMfCode: cleanRefCode,
+    safetySharingAutoEnabled: Boolean(payload.safetySharingAutoEnabled),
   });
 
   // Sync utente_profiles cleanly (matching firestore.rules requirements)
@@ -1009,6 +1032,7 @@ export async function updateMinhaIdentidadeProfile(params: {
   trustedContactPhoneRaw: string;
   trustedContactCountryCode: string;
   trustedContactRelationship: string;
+  safetySharingAutoEnabled?: boolean;
 }): Promise<{ user: MozUser; privateDetails: MfPrivateIdentityDetails }> {
   const uid = sanitizeDocId(params.uid);
   const trustedCheck = normalizePhoneFlexible(
@@ -1050,6 +1074,9 @@ export async function updateMinhaIdentidadeProfile(params: {
       neighborhood: clampStr(params.neighborhood, 100, ''),
       blockOrQuarter: clampStr(params.blockOrQuarter, 80, ''),
       streetOrAvenue: clampStr(params.streetOrAvenue, 200, ''),
+      ...(typeof params.safetySharingAutoEnabled === 'boolean'
+        ? { safetySharingAutoEnabled: params.safetySharingAutoEnabled }
+        : {}),
       updatedAt: serverTimestamp(),
     });
 
@@ -1095,6 +1122,10 @@ export async function updateMinhaIdentidadeProfile(params: {
       if (mfSnap.exists()) {
         tx.update(mfRef, {
           displayName: clampStr(params.fullName, 120, existingUser.displayName),
+          ...(primaryPhone ? { maskedPhone: maskPhoneForPrivacy(primaryPhone) } : {}),
+          ...(typeof params.safetySharingAutoEnabled === 'boolean'
+            ? { safetySharingAutoEnabled: params.safetySharingAutoEnabled }
+            : {}),
           updatedAt: serverTimestamp(),
         });
       }
@@ -1214,6 +1245,17 @@ export async function changePrimaryPhonePreservingMf(params: {
         updatedAt: serverTimestamp(),
       });
     }
+
+    if (existingUser.mfCode && isValidSequentialMfCode(existingUser.mfCode)) {
+      const mfRef = doc(db, 'mf_codes', existingUser.mfCode);
+      const mfSnap = await tx.get(mfRef);
+      if (mfSnap.exists()) {
+        tx.update(mfRef, {
+          maskedPhone: maskPhoneForPrivacy(check.e164),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
   });
 
   const [freshUserSnap, freshPrivateSnap] = await Promise.all([
@@ -1240,6 +1282,42 @@ export async function changePrimaryPhonePreservingMf(params: {
       ? (freshPrivateSnap.data() as MfPrivateIdentityDetails)
       : null,
   };
+}
+
+/**
+ * Toggles automatic safety sharing preference in the user's profile and public MF projection.
+ */
+export async function toggleSafetySharingAutoPreferenceInDb(
+  uid: string,
+  enabled: boolean
+): Promise<MozUser | null> {
+  const cleanUid = sanitizeDocId(uid);
+  const userRef = doc(db, 'users', cleanUid);
+
+  await runTransaction(db, async (tx) => {
+    const uSnap = await tx.get(userRef);
+    if (!uSnap.exists()) {
+      throw new Error('Conta não encontrada.');
+    }
+    const existingUser = uSnap.data() as MozUser;
+    tx.update(userRef, {
+      safetySharingAutoEnabled: Boolean(enabled),
+      updatedAt: serverTimestamp(),
+    });
+    if (existingUser.mfCode && isValidSequentialMfCode(existingUser.mfCode)) {
+      const mfRef = doc(db, 'mf_codes', existingUser.mfCode);
+      const mfSnap = await tx.get(mfRef);
+      if (mfSnap.exists()) {
+        tx.update(mfRef, {
+          safetySharingAutoEnabled: Boolean(enabled),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+  });
+
+  const fresh = await getDoc(userRef);
+  return fresh.exists() ? (fresh.data() as MozUser) : null;
 }
 
 /**

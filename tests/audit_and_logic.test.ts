@@ -32,10 +32,40 @@ import {
   DIRTY_DOZEN_TESTS,
   MF_IDENTITY_SECURITY_TESTS,
   MOTO_SEGURO_MF_SECURITY_TESTS,
+  ONDE_DORMIR_SECURITY_TESTS,
   PHASE3_TO_5_SECURITY_TESTS,
   REFERRAL_AND_PAYMENT_SECURITY_TESTS,
   VIAGENS_SECURITY_TESTS,
 } from '../firestore.rules.test.ts';
+import {
+  DEFAULT_ONDE_DORMIR_CATEGORIES,
+  DEFAULT_ONDE_DORMIR_CATALOG_CONFIG,
+  INITIAL_ONDE_DORMIR_FILTERS,
+  ONDE_DORMIR_TAGLINE,
+  type OndeDormirEstablishment,
+  type OndeDormirPhotoItem,
+} from '../src/types/ondeDormir.ts';
+import {
+  buildEstablishmentCallHref,
+  buildEstablishmentWhatsAppUrl,
+  buildGoogleMapsViewUrl,
+  canPublishEstablishment,
+  computeEstablishmentMinPriceMt,
+  computePopularityScore,
+  enforcePhotoLimitForPlan,
+  evaluateOwnerPhoneOtpAction,
+  filterAndSortEstablishments,
+  formatNightPriceMt,
+  formatPriceBadgeMt,
+  getEnabledCategories,
+  getEstablishmentGalleryPhotos,
+  getHierarchicalGeoOptions,
+  isVerifiedVsSponsoredDistinct,
+  reorderGalleryPhotos,
+  setMainGalleryPhoto,
+  validateAlvaraFileUpload,
+  type OwnerPhoneOtpGuardState,
+} from '../src/utils/ondeDormirLogic.ts';
 import {
   CURRENT_PRIVACY_POLICY_VERSION,
   CURRENT_TERMS_VERSION,
@@ -212,6 +242,7 @@ import {
   recordActiveTripGpsReading,
   regenerateTripPinSecret,
   resolveDriverVerificationBreakdown,
+  resolveSelectiveAutoSafetySharePlan,
   sanitizeDriverPublicProjection,
   shouldRevealCounterpartRating,
   startMotoSeguroTrip,
@@ -219,6 +250,15 @@ import {
   validateAndCreateStarRating,
   validateTripParticipantsAndEligibility,
 } from '../src/utils/motoSeguroMfLogic.ts';
+import {
+  buildDeterministicCustomBairroId,
+  computeNearbyDistanceKm,
+  findDirectMatchByMfCode,
+  getCascadingSearchGeoOptions,
+  matchesHierarchicalLocation,
+  mergeHierarchicalBairros,
+  normalizeMfQueryCode,
+} from '../src/utils/standardizedSearchLogic.ts';
 
 async function runAuditAndLogicTests() {
   console.log('=== 1. TESTE DE NORMALIZAÇÃO E ANTI-DUPLICAÇÃO DE CATEGORIAS DINÂMICAS ===');
@@ -6712,6 +6752,623 @@ async function runAuditAndLogicTests() {
   );
 
   console.log('✓ SECÇÃO 27 (MOTO SEGURO MF) VALIDADA COM SUCESSO!');
+
+  console.log('\n=== 28. TESTE COMPLETO DO MÓDULO ONDE DORMIR ===');
+  assert.strictEqual(
+    ONDE_DORMIR_SECURITY_TESTS.length,
+    6,
+    'ONDE_DORMIR_SECURITY_TESTS deve conter 6 testes adversariais (IDs 52-57)'
+  );
+  assert.strictEqual(
+    DEFAULT_ONDE_DORMIR_CATEGORIES.length,
+    10,
+    'Módulo Onde Dormir deve incluir as 10 categorias iniciais de alojamento'
+  );
+  const nonLodgingKeywords = ['restaurante independente', 'rent-a-car', 'loja de roupa'];
+  for (const cat of DEFAULT_ONDE_DORMIR_CATEGORIES) {
+    const lower = `${cat.id} ${cat.label} ${cat.description}`.toLowerCase();
+    for (const bad of nonLodgingKeywords) {
+      assert(!lower.includes(bad), `Categoria não-alojamento proibida encontrada: ${cat.label}`);
+    }
+  }
+  const dynamicCategories = getEnabledCategories({
+    ...DEFAULT_ONDE_DORMIR_CATALOG_CONFIG,
+    categories: [
+      ...DEFAULT_ONDE_DORMIR_CATEGORIES.map((c) =>
+        c.id === 'hostel' ? { ...c, enabled: false } : c
+      ),
+      {
+        id: 'eco_camp',
+        label: 'Eco-Camps',
+        description: 'Acampamentos turísticos sustentáveis.',
+        enabled: true,
+        sortOrder: 11,
+      },
+    ],
+  });
+  assert(
+    !dynamicCategories.some((c) => c.id === 'hostel') &&
+      dynamicCategories.some((c) => c.id === 'eco_camp'),
+    'Categorias dinâmicas administráveis devem activar/desactivar em tempo real'
+  );
+
+  // Localização hierárquica e personalizada
+  const customGeo = getHierarchicalGeoOptions(
+    [
+      {
+        id: 'loc_1',
+        province: 'Inhambane',
+        district: 'Vilankulo',
+        city: 'Vilankulo',
+        municipality: 'Município de Vilankulo',
+        neighborhood: 'Bairro Novo Turístico',
+        enabled: true,
+      },
+      {
+        id: 'loc_disabled',
+        province: 'Inhambane',
+        district: 'Vilankulo',
+        city: 'Vilankulo',
+        municipality: 'Município de Vilankulo',
+        neighborhood: 'Bairro Oculto',
+        enabled: false,
+      },
+    ],
+    'Inhambane',
+    'Vilankulo',
+    'Vilankulo'
+  );
+  assert(
+    customGeo.neighborhoods.includes('Bairro Novo Turístico') &&
+      !customGeo.neighborhoods.includes('Bairro Oculto'),
+    'Localizações personalizadas activas devem integrar cascata territorial sem exibir desactivadas'
+  );
+
+  // Preços transparentes em MT e CONSULTAR PREÇO
+  assert.strictEqual(formatNightPriceMt(null), 'CONSULTAR PREÇO');
+  assert.strictEqual(formatNightPriceMt(0), 'CONSULTAR PREÇO');
+  assert.strictEqual(formatPriceBadgeMt(null), 'CONSULTAR PREÇO');
+  assert(formatNightPriceMt(3500).includes('MT / noite'));
+  assert(formatPriceBadgeMt(3500).includes('Desde') && formatPriceBadgeMt(3500).includes('MT / noite'));
+
+  const minRoomStats = computeEstablishmentMinPriceMt([
+    {
+      id: 'r1',
+      name: 'Standard',
+      categoryType: 'Standard',
+      description: 'Quarto climatizado',
+      maxGuests: 2,
+      pricePerNightMt: 3500,
+      promoPriceMt: 2800,
+      breakfastIncluded: true,
+      includedServices: ['wifi'],
+      photos: [],
+      available: true,
+    },
+    {
+      id: 'r2',
+      name: 'Indisponível',
+      categoryType: 'Económico',
+      description: 'Em manutenção',
+      maxGuests: 1,
+      pricePerNightMt: 900,
+      breakfastIncluded: false,
+      includedServices: [],
+      photos: [],
+      available: false,
+    },
+  ]);
+  assert.strictEqual(minRoomStats.minPriceMt, 2800);
+  assert.strictEqual(minRoomStats.hasPromo, true);
+
+  // Galeria, limites de plano e moderação de fotos
+  const basePhotos: OndeDormirPhotoItem[] = [
+    { id: 'p1', url: 'https://example.com/1.jpg', category: 'fachada', isMain: false, order: 0 },
+    { id: 'p2', url: 'https://example.com/2.jpg', category: 'quartos', isMain: true, order: 1 },
+    {
+      id: 'p3',
+      url: 'https://example.com/3.jpg',
+      category: 'recepcao',
+      isMain: false,
+      order: 2,
+      moderatedHidden: true,
+    },
+  ];
+  const visibleGallery = getEstablishmentGalleryPhotos({
+    photos: basePhotos,
+    mainPhotoUrl: 'https://example.com/2.jpg',
+  });
+  assert.strictEqual(visibleGallery.length, 2, 'Fotos ocultas por moderação não devem surgir publicamente');
+  assert.strictEqual(visibleGallery[0].id, 'p2', 'Foto principal deve aparecer primeiro');
+  const setMainResult = setMainGalleryPhoto(basePhotos, 'p1');
+  assert(setMainResult.find((p) => p.id === 'p1')?.isMain === true);
+  const reorderedPhotos = reorderGalleryPhotos(basePhotos, 0, 2);
+  assert.strictEqual(reorderedPhotos[2].id, 'p1');
+  assert.strictEqual(enforcePhotoLimitForPlan(basePhotos, 'gratuito').valid, true);
+  const sixPhotos = Array.from({ length: 6 }, (_, i) => ({
+    id: `f_${i}`,
+    url: `https://example.com/${i}.jpg`,
+    category: 'quartos' as const,
+    isMain: i === 0,
+    order: i,
+  }));
+  assert.strictEqual(
+    enforcePhotoLimitForPlan(sixPhotos, 'gratuito').valid,
+    false,
+    'Plano gratuito deve respeitar o limite configurado de 5 fotos'
+  );
+  assert.strictEqual(enforcePhotoLimitForPlan(sixPhotos, 'destaque').valid, true);
+
+  // Filtragem, ordenação, distância e distinção Verificado vs Patrocinado
+  const sampleEstA: OndeDormirEstablishment = {
+    id: 'est_a',
+    referenceCode: 'OD-MZ-001',
+    ownerId: 'owner_a',
+    ownerMfCode: 'MF-10',
+    ownerName: 'Maria',
+    name: 'Hotel Polana Azul',
+    categoryId: 'hotel',
+    categoryLabel: 'Hotéis',
+    shortDescription: 'Hotel central em Maputo.',
+    fullDescription: 'Descrição completa do hotel.',
+    province: 'Maputo Cidade',
+    district: 'KaMpfumo',
+    city: 'Maputo',
+    municipality: 'Maputo',
+    neighborhood: 'Polana Cimento',
+    fullAddress: 'Av. Julius Nyerere 100',
+    referencePoint: 'Em frente ao parque',
+    gps: { lat: -25.9692, lng: 32.5732 },
+    phone: '+258841234567',
+    whatsapp: '+258841234567',
+    email: 'hotel@polana.co.mz',
+    websiteOrSocial: '',
+    amenities: ['wifi', 'ar_condicionado'],
+    customAmenities: [],
+    rooms: [
+      {
+        id: 'ra1',
+        name: 'Suite Vista Mar',
+        categoryType: 'Suite',
+        description: 'Suite espaçosa',
+        maxGuests: 2,
+        pricePerNightMt: 5500,
+        breakfastIncluded: true,
+        includedServices: ['wifi'],
+        photos: [],
+        available: true,
+      },
+    ],
+    minPriceMt: 5500,
+    hasPromo: false,
+    photos: visibleGallery,
+    mainPhotoUrl: 'https://example.com/2.jpg',
+    phoneOtpVerified: true,
+    docValidationStatus: 'approved',
+    presencialVerificationStatus: 'verified',
+    verifiedBadge: true,
+    planTier: 'gratuito',
+    planPaymentStatus: 'none',
+    isFeatured: false,
+    publicationStatus: 'published',
+    viewsCount: 20,
+    inquiriesCount: 3,
+    favoritesCount: 5,
+    reviewsCount: 2,
+    averageRating: 4.8,
+    createdAtMs: 1000,
+    updatedAtMs: 1000,
+  };
+
+  const sampleEstB: OndeDormirEstablishment = {
+    ...sampleEstA,
+    id: 'est_b',
+    name: 'Lodge Tofo Brisa',
+    categoryId: 'lodge',
+    categoryLabel: 'Lodges',
+    province: 'Inhambane',
+    district: 'Inhambane',
+    city: 'Tofo',
+    municipality: 'Inhambane',
+    neighborhood: 'Praia do Tofo',
+    gps: { lat: -23.8548, lng: 35.5453 },
+    minPriceMt: 2400,
+    hasPromo: true,
+    verifiedBadge: false,
+    presencialVerificationStatus: 'none',
+    planTier: 'destaque',
+    planPaymentStatus: 'active',
+    isFeatured: true,
+    viewsCount: 120,
+    inquiriesCount: 15,
+    favoritesCount: 18,
+    createdAtMs: 2000,
+    updatedAtMs: 2000,
+  };
+
+  const sampleEstHidden: OndeDormirEstablishment = {
+    ...sampleEstA,
+    id: 'est_hidden',
+    name: 'Pensão Oculta',
+    publicationStatus: 'pending_review',
+  };
+
+  const maputoPos = { lat: -25.965, lng: 32.58 };
+  const sortedByDistance = filterAndSortEstablishments(
+    [sampleEstB, sampleEstA, sampleEstHidden],
+    { ...INITIAL_ONDE_DORMIR_FILTERS, sortBy: 'mais_proximos' },
+    maputoPos
+  );
+  assert.strictEqual(sortedByDistance.length, 2, 'Estabelecimentos não publicados não aparecem ao público');
+  assert.strictEqual(sortedByDistance[0].id, 'est_a');
+  assert(
+    sortedByDistance[0].distanceKm !== null &&
+      sortedByDistance[1].distanceKm !== null &&
+      sortedByDistance[0].distanceKm < sortedByDistance[1].distanceKm
+  );
+
+  const sortedByPriceAsc = filterAndSortEstablishments(
+    [sampleEstA, sampleEstB],
+    { ...INITIAL_ONDE_DORMIR_FILTERS, sortBy: 'menor_preco' }
+  );
+  assert.strictEqual(sortedByPriceAsc[0].id, 'est_b');
+
+  assert(computePopularityScore(sampleEstB) > computePopularityScore(sampleEstA));
+  const badgeDistinctionA = isVerifiedVsSponsoredDistinct(sampleEstA);
+  const badgeDistinctionB = isVerifiedVsSponsoredDistinct(sampleEstB);
+  assert(badgeDistinctionA.isVerified && !badgeDistinctionA.isSponsored);
+  assert(!badgeDistinctionB.isVerified && badgeDistinctionB.isSponsored);
+
+  // Contactos & VER NO MAPA
+  assert.strictEqual(buildEstablishmentCallHref('841234567'), 'tel:+258841234567');
+  const waHref = buildEstablishmentWhatsAppUrl({
+    whatsapp: '+258841234567',
+    establishmentName: 'Hotel Polana Azul',
+    roomName: 'Suite Vista Mar',
+  });
+  assert(
+    waHref !== null &&
+      waHref.startsWith('https://wa.me/258841234567?text=') &&
+      decodeURIComponent(waHref).includes('Hotel Polana Azul') &&
+      decodeURIComponent(waHref).includes('Suite Vista Mar')
+  );
+  const gmapsUrl = buildGoogleMapsViewUrl(sampleEstA);
+  assert(gmapsUrl.includes('-25.9692,32.5732'));
+
+  // Validação de Alvará (MIME e tamanho) e OTP real de proprietário
+  assert(
+    validateAlvaraFileUpload({
+      name: 'alvara.pdf',
+      type: 'application/pdf',
+      size: 1024 * 500,
+    }).valid
+  );
+  assert(
+    !validateAlvaraFileUpload({
+      name: 'malware.exe',
+      type: 'application/x-msdownload',
+      size: 1024,
+    }).valid
+  );
+  assert(
+    !validateAlvaraFileUpload({
+      name: 'enorme.png',
+      type: 'image/png',
+      size: 6 * 1024 * 1024,
+    }).valid
+  );
+
+  let otpState: OwnerPhoneOtpGuardState = {
+    phoneE164: '+258841234567',
+    status: 'idle',
+    attempts: 0,
+    maxAttempts: 5,
+    requestedAtMs: 0,
+    expiresAtMs: 0,
+    resendAvailableAtMs: 0,
+  };
+  const otpReq = evaluateOwnerPhoneOtpAction({
+    state: otpState,
+    action: 'request',
+    nowMs: 100000,
+  });
+  assert(otpReq.allowed && otpReq.nextState.status === 'pending');
+  otpState = otpReq.nextState;
+
+  const earlyResend = evaluateOwnerPhoneOtpAction({
+    state: otpState,
+    action: 'resend',
+    nowMs: 110000,
+  });
+  assert(!earlyResend.allowed, 'Reenvio de OTP antes de 60s deve ser bloqueado');
+
+  const otpVerifyOk = evaluateOwnerPhoneOtpAction({
+    state: otpState,
+    action: 'confirm',
+    nowMs: 120000,
+    providerVerified: true,
+  });
+  assert(otpVerifyOk.allowed && otpVerifyOk.nextState.status === 'verified');
+
+  assert(
+    canPublishEstablishment({
+      phoneOtpVerified: true,
+      docValidationStatus: 'approved',
+      publicationStatus: 'published',
+    }) &&
+      !canPublishEstablishment({
+        phoneOtpVerified: false,
+        docValidationStatus: 'approved',
+        publicationStatus: 'published',
+      })
+  );
+
+  // Auditoria de ficheiros reais, regras Firestore e identidade visual
+  const ondeDormirFiles = [
+    'src/types/ondeDormir.ts',
+    'src/utils/ondeDormirLogic.ts',
+    'src/services/ondeDormirService.ts',
+    'src/components/OndeDormirModule.tsx',
+    'src/components/onde_dormir/OndeDormirAdminPanel.tsx',
+    'src/components/onde_dormir/OndeDormirEstablishmentDetail.tsx',
+    'src/components/onde_dormir/OndeDormirFullScreenViewer.tsx',
+    'src/components/onde_dormir/OndeDormirMapExplorer.tsx',
+    'src/components/onde_dormir/OndeDormirOwnerWorkspace.tsx',
+  ];
+  for (const relPath of ondeDormirFiles) {
+    const content = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf-8');
+    for (const check of bannedMockPatterns) {
+      assert(!check.pattern.test(content), `Padrão proibido em ${relPath}: ${check.reason}`);
+    }
+    assert(!/window\.alert|window\.open/.test(content), `Proibido window.alert/open em ${relPath}`);
+  }
+
+  const ondeDormirModuleSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/OndeDormirModule.tsx'),
+    'utf-8'
+  );
+  const ondeDormirDetailSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/onde_dormir/OndeDormirEstablishmentDetail.tsx'),
+    'utf-8'
+  );
+  const adminDashboardSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/AdminDashboard.tsx'),
+    'utf-8'
+  );
+  const exploreSlidesSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/data/mozfacilModules.ts'),
+    'utf-8'
+  );
+
+  assert(
+    ondeDormirModuleSrc.includes('#0A2F5A') &&
+      ondeDormirModuleSrc.includes('#FF6B00') &&
+      ondeDormirModuleSrc.includes('Meus Pedidos') &&
+      ondeDormirModuleSrc.includes('Adicionar Pedido') &&
+      ondeDormirModuleSrc.includes('Área do Proprietário') &&
+      !/Comerciante/i.test(ondeDormirModuleSrc),
+    'OndeDormirModule deve respeitar cores oficiais, Visitante (Meus Pedidos / Adicionar Pedido) e zero área Comerciante'
+  );
+  assert(
+    ondeDormirDetailSrc.includes('CONTACTAR ESTABELECIMENTO') &&
+      ondeDormirDetailSrc.includes('VER NO MAPA'),
+    'Ficha de estabelecimento deve conter CONTACTAR ESTABELECIMENTO e VER NO MAPA'
+  );
+  assert(
+    adminDashboardSrc.includes('OndeDormirAdminPanel') && adminDashboardSrc.includes('onde_dormir'),
+    'AdminDashboard deve integrar o painel administrativo de Onde Dormir'
+  );
+  assert(
+    exploreSlidesSrc.includes(ONDE_DORMIR_TAGLINE),
+    'Carrossel Explorar deve conter o slogan oficial de Onde Dormir'
+  );
+  assert(
+    rulesContent.includes('match /onde_dormir_establishments/{estId}') &&
+      rulesContent.includes('match /onde_dormir_owner_docs/{estId}') &&
+      rulesContent.includes('match /onde_dormir_inquiries/{inquiryId}') &&
+      rulesContent.includes('match /onde_dormir_config/{configId}') &&
+      rulesContent.includes('match /onde_dormir_audit_logs/{logId}') &&
+      rulesContent.includes("!('alvaraDataUrl' in data)"),
+    'firestore.rules deve isolar Alvará privado e proteger todas as coleções de Onde Dormir'
+  );
+
+  console.log('✓ SECÇÃO 28 (MÓDULO ONDE DORMIR) VALIDADA COM SUCESSO!');
+
+  console.log('=== 29. TESTE COMPLETO PESQUISA PADRONIZADA (FASES 1, 2 E 3) ===');
+  // Fase 1: Normalização MF, abertura directa e cálculo GPS "Perto de mim"
+  assert.strictEqual(normalizeMfQueryCode('  mf12 '), 'MF-12');
+  assert.strictEqual(normalizeMfQueryCode('MF-45'), 'MF-45');
+  const directMfTarget = findDirectMatchByMfCode({
+    items: [
+      { id: 'item_1', ownerId: 'u_1', mfCode: 'MF-10' },
+      { id: 'item_2', ownerId: 'u_2', mfCode: 'MF-25' },
+    ],
+    rawMfCode: 'mf25',
+  });
+  assert(directMfTarget && directMfTarget.id === 'item_2', 'Pesquisa MF deve abrir directamente o perfil correspondente');
+  const distNearby = computeNearbyDistanceKm(
+    { lat: -25.9668, lng: 32.5762 },
+    -25.9685,
+    32.5812
+  );
+  assert(typeof distNearby === 'number' && distNearby > 0 && distNearby < 2, 'Distância GPS deve calcular proximidade real');
+
+  // Fase 2: Encadeamento geográfico + mesclagem de bairros persistidos no Firestore + filtro Rua/Avenida
+  const customBairrosSample = [
+    {
+      id: buildDeterministicCustomBairroId('Maputo Cidade', 'KaMpfumo', 'Polana Caniço Novo'),
+      province: 'Maputo Cidade',
+      district: 'KaMpfumo',
+      name: 'Polana Caniço Novo',
+      normalizedName: 'polana canico novo',
+      createdAtIso: '2026-12-07T00:00:00.000Z',
+    },
+  ];
+  const mergedBairros = mergeHierarchicalBairros({
+    province: 'Maputo Cidade',
+    district: 'KaMpfumo',
+    customBairros: customBairrosSample,
+  });
+  assert(
+    mergedBairros.includes('Polana Caniço Novo'),
+    'Bairro personalizado guardado no Firestore deve aparecer imediatamente nas opções'
+  );
+  const cascadeGeo = getCascadingSearchGeoOptions({
+    province: 'Maputo Cidade',
+    district: 'KaMpfumo',
+    customBairros: customBairrosSample,
+  });
+  assert(
+    cascadeGeo.provinces.includes('Maputo Cidade') &&
+      cascadeGeo.districts.includes('KaMpfumo') &&
+      cascadeGeo.bairros.includes('Polana Caniço Novo'),
+    'Encadeamento Província -> Distrito -> Bairro deve retornar opções válidas'
+  );
+  assert(
+    matchesHierarchicalLocation({
+      itemProvince: 'Maputo Cidade',
+      itemDistrict: 'KaMpfumo',
+      itemNeighborhood: 'Polana Cimento',
+      itemStreetTexts: ['Av. Julius Nyerere 450'],
+      province: 'Maputo Cidade',
+      district: 'KaMpfumo',
+      neighborhood: 'Polana Cimento',
+      streetOrAvenue: 'Julius Nyerere',
+    }) &&
+      !matchesHierarchicalLocation({
+        itemProvince: 'Maputo Cidade',
+        itemDistrict: 'KaMpfumo',
+        itemNeighborhood: 'Polana Cimento',
+        itemStreetTexts: ['Av. Julius Nyerere 450'],
+        province: 'Maputo Cidade',
+        district: 'KaMpfumo',
+        neighborhood: 'Polana Cimento',
+        streetOrAvenue: 'Eduardo Mondlane',
+      }),
+    'Filtro por Rua/Avenida deve filtrar com precisão dentro do Bairro seleccionado'
+  );
+
+  // Ordem visual da barra padronizada e ausência de localStorage/sessionStorage
+  const searchBarSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/StandardModuleSearchBar.tsx'),
+    'utf-8'
+  );
+  const posMf = searchBarSrc.indexOf('>1. MF<');
+  const posNear = searchBarSrc.indexOf('>2. Perto de mim<');
+  const posProv = searchBarSrc.indexOf('>3. Província<');
+  const posDist = searchBarSrc.indexOf('>4. Distrito / Município<');
+  const posBairro = searchBarSrc.indexOf('5. Bairro', Math.max(0, posDist));
+  const posStreet = searchBarSrc.indexOf('>6. Rua / Avenida<');
+  assert(
+    posMf > -1 &&
+      posMf < posNear &&
+      posNear < posProv &&
+      posProv < posDist &&
+      posDist < posBairro &&
+      posBairro < posStreet,
+    'Barra de pesquisa deve seguir exactamente a ordem: MF -> Perto de mim -> Província -> Distrito -> Bairro -> Rua/Avenida'
+  );
+
+  const phaseFiles = [
+    'src/utils/standardizedSearchLogic.ts',
+    'src/components/StandardModuleSearchBar.tsx',
+    'src/services/customBairroService.ts',
+    'src/components/moto_seguro/DriverWorkspacePanel.tsx',
+    'src/components/moto_seguro/PassengerTripWorkspace.tsx',
+  ];
+  for (const relPath of phaseFiles) {
+    const content = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf-8');
+    for (const check of bannedMockPatterns) {
+      assert(!check.pattern.test(content), `Padrão proibido em ${relPath}: ${check.reason}`);
+    }
+    assert(
+      !/localStorage|sessionStorage/.test(content),
+      `Proibido localStorage/sessionStorage em ${relPath}`
+    );
+  }
+
+  // Fase 3: Mototáxi (contacto mascarado, data/hora partida e partilha automática selectiva)
+  const passSummary = buildPassengerOperationalSummaryForDriver({
+    userId: 'u_pass_29',
+    mfCode: 'MF-29',
+    displayName: 'Maria Passageira',
+    maskedPhone: '+258 84 *** 1234',
+    safetySharingAutoEnabled: true,
+    accountStatus: 'active',
+  });
+  assert.strictEqual(passSummary.maskedPhone, '+258 84 *** 1234');
+  assert.strictEqual(passSummary.safetySharingAutoEnabled, true);
+
+  const drvProj = sanitizeDriverPublicProjection({
+    id: 'drv_29',
+    ownerId: 'u_drv_29',
+    mfCode: 'MF-30',
+    fullName: 'Carlos Mototaxista',
+    photo: '/assets/aistudio/explore_mod6_txopela.jpg',
+    vehicleType: 'Moto Táxi',
+    brand: 'Bajaj Boxer',
+    plateNumber: 'AAC-290-MC',
+    province: 'Maputo Cidade',
+    district: 'KaMpfumo',
+    neighborhood: 'Baixa',
+    servicesDescription: 'Transporte seguro',
+    openingTime: '06:00',
+    closingTime: '22:00',
+    workingDays: ['Seg', 'Ter'],
+    phone: '+258 84 555 2900',
+    whatsapp: '258845552900',
+  });
+  const tripDraft29 = createMotoSeguroTripDraft({
+    driver: drvProj,
+    passenger: passSummary,
+    origin: 'Baixa',
+    destination: 'Polana',
+    scheduledDepartureDate: '2026-12-08',
+    scheduledDepartureTime: '09:30',
+    passengerAutoShareEnabled: true,
+    driverAutoShareEnabled: false,
+  });
+  assert.strictEqual(tripDraft29.trip.scheduledDepartureDate, '2026-12-08');
+  assert.strictEqual(tripDraft29.trip.scheduledDepartureTime, '09:30');
+  assert.strictEqual(tripDraft29.trip.passengerAutoShareEnabled, true);
+  assert.strictEqual(tripDraft29.trip.driverAutoShareEnabled, false);
+
+  const planOnlyPassenger = resolveSelectiveAutoSafetySharePlan({
+    passengerAutoShareEnabled: true,
+    driverAutoShareEnabled: false,
+  });
+  assert.strictEqual(planOnlyPassenger.notifyPassengerTrustedContact, true);
+  assert.strictEqual(planOnlyPassenger.notifyDriverTrustedContact, false);
+  assert.strictEqual(planOnlyPassenger.recipientsCount, 1);
+
+  const planOnlyDriver = resolveSelectiveAutoSafetySharePlan({
+    passengerAutoShareEnabled: false,
+    driverAutoShareEnabled: true,
+  });
+  assert.strictEqual(planOnlyDriver.notifyPassengerTrustedContact, false);
+  assert.strictEqual(planOnlyDriver.notifyDriverTrustedContact, true);
+  assert.strictEqual(planOnlyDriver.recipientsCount, 1);
+
+  const planBoth = resolveSelectiveAutoSafetySharePlan({
+    passengerAutoShareEnabled: true,
+    driverAutoShareEnabled: true,
+  });
+  assert.strictEqual(planBoth.recipientsCount, 2);
+
+  const planNeither = resolveSelectiveAutoSafetySharePlan({
+    passengerAutoShareEnabled: false,
+    driverAutoShareEnabled: false,
+  });
+  assert.strictEqual(planNeither.recipientsCount, 0);
+
+  assert(
+    rulesContent.includes('match /custom_bairros/{bairroId}') &&
+      rulesContent.includes("'safetySharingAutoEnabled'") &&
+      rulesContent.includes("'maskedPhone'"),
+    'firestore.rules deve conter custom_bairros, safetySharingAutoEnabled e maskedPhone'
+  );
+
+  console.log('✓ SECÇÃO 29 (PESQUISA PADRONIZADA + FLUXO MOTOTÁXI) VALIDADA COM SUCESSO!');
   console.log(
     '\n✓ FASE 5 CONCLUÍDA: TODOS OS CENÁRIOS OBRIGATÓRIOS E TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO!'
   );

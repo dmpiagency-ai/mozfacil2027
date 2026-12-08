@@ -94,6 +94,8 @@ export async function lookupPassengerByMfCodeForDriver(rawMfCode: string): Promi
       userId: pub.userId,
       mfCode: pub.mfCode,
       displayName: pub.displayName,
+      maskedPhone: pub.maskedPhone,
+      safetySharingAutoEnabled: pub.safetySharingAutoEnabled,
       accountStatus: pub.accountStatus,
     }),
   };
@@ -198,7 +200,9 @@ export async function createMotoSeguroTripInDb(params: {
   passenger: PassengerSafeOperationalSummary;
   origin: string;
   destination: string;
+  scheduledDepartureDate?: string;
   scheduledDepartureTime: string;
+  driverAutoShareEnabled?: boolean;
   existingActiveTrips: MotoSeguroTrip[];
   requiredCreditsPerTrip?: number;
   passengerCreditsBalance?: number;
@@ -241,7 +245,10 @@ export async function createMotoSeguroTripInDb(params: {
     passenger: params.passenger,
     origin: params.origin,
     destination: params.destination,
+    scheduledDepartureDate: params.scheduledDepartureDate,
     scheduledDepartureTime: params.scheduledDepartureTime || 'Imediata',
+    passengerAutoShareEnabled: params.passenger.safetySharingAutoEnabled,
+    driverAutoShareEnabled: Boolean(params.driverAutoShareEnabled),
     creditsRequired: params.requiredCreditsPerTrip ?? 0,
   });
 
@@ -270,7 +277,7 @@ export async function createMotoSeguroTripInDb(params: {
     message: draft.smsMessage,
   });
 
-  const finalTrip: MotoSeguroTrip = {
+  let finalTrip: MotoSeguroTrip = {
     ...draft.trip,
     pinSmsStatus: smsOutcome.status,
     ...(smsOutcome.errorMessage ? { pinSmsLastError: smsOutcome.errorMessage } : {}),
@@ -283,6 +290,26 @@ export async function createMotoSeguroTripInDb(params: {
     });
   } catch {
     // Non-blocking status update
+  }
+
+  // Selective auto-share ONLY for driver's own trusted contact if driver enabled it in profile
+  if (params.driverAutoShareEnabled === true) {
+    try {
+      const shareRes = await toggleSharingConsentAndNotifyOwnTrustedContact({
+        tripId: draft.trip.id,
+        actorUid: currentUid,
+        actorRole: 'MOTOCICLISTA',
+        authorized: true,
+      });
+      if (shareRes.trip) {
+        finalTrip = {
+          ...finalTrip,
+          driverSharingConsent: shareRes.trip.driverSharingConsent,
+        };
+      }
+    } catch {
+      // Non-blocking auto-share dispatch
+    }
   }
 
   return {

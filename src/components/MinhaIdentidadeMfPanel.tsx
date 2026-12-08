@@ -53,6 +53,7 @@ import {
   loadMfAssociatedActivities,
   loadPrivateIdentityDetails,
   requestTrustedContactOtpExplicit,
+  toggleSafetySharingAutoPreferenceInDb,
   updateMinhaIdentidadeProfile,
 } from '../services/mfIdentityService';
 
@@ -124,6 +125,10 @@ export const MinhaIdentidadeMfPanel: React.FC<MinhaIdentidadeMfPanelProps> = ({
   const [editTrustedCountry, setEditTrustedCountry] = useState('+258');
   const [editTrustedPhone, setEditTrustedPhone] = useState('+258 ');
   const [editTrustedRel, setEditTrustedRel] = useState<string>(TRUSTED_CONTACT_RELATIONSHIPS[0]);
+  const [editSafetyAutoShare, setEditSafetyAutoShare] = useState<boolean>(
+    Boolean(mozUser?.safetySharingAutoEnabled)
+  );
+  const [isTogglingAutoShare, setIsTogglingAutoShare] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileFeedback, setProfileFeedback] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -180,6 +185,7 @@ export const MinhaIdentidadeMfPanel: React.FC<MinhaIdentidadeMfPanelProps> = ({
     setEditTrustedCountry(privObj?.trustedContact?.phoneCountryCode || '+258');
     setEditTrustedPhone(privObj?.trustedContact?.phoneE164 || '+258 ');
     setEditTrustedRel(privObj?.trustedContact?.relationship || TRUSTED_CONTACT_RELATIONSHIPS[0]);
+    setEditSafetyAutoShare(Boolean(userObj?.safetySharingAutoEnabled));
   };
 
   useEffect(() => {
@@ -277,6 +283,7 @@ export const MinhaIdentidadeMfPanel: React.FC<MinhaIdentidadeMfPanelProps> = ({
         trustedContactPhoneRaw: editTrustedPhone,
         trustedContactCountryCode: editTrustedCountry,
         trustedContactRelationship: editTrustedRel,
+        safetySharingAutoEnabled: editSafetyAutoShare,
       });
       onUserUpdated(res.user);
       setPrivateDetails(res.privateDetails);
@@ -836,6 +843,59 @@ export const MinhaIdentidadeMfPanel: React.FC<MinhaIdentidadeMfPanelProps> = ({
                   Ainda não definiu uma Pessoa de Confiança. Clique em &quot;Editar dados&quot; para adicionar.
                 </p>
               )}
+
+              <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-black text-[#0A2F5A]">
+                    Partilha automática de segurança (Mototáxi)
+                  </p>
+                  <p className="text-[10.5px] text-slate-600 leading-tight">
+                    {mozUser?.safetySharingAutoEnabled
+                      ? 'Activa: os dados de viagem são partilhados apenas com este contacto.'
+                      : 'Desactivada: nenhum envio automático sem activação no perfil.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isTogglingAutoShare || !activeUid}
+                  onClick={async () => {
+                    if (!activeUid) return;
+                    setIsTogglingAutoShare(true);
+                    setProfileError(null);
+                    setProfileFeedback(null);
+                    try {
+                      const nextVal = !Boolean(mozUser?.safetySharingAutoEnabled);
+                      const updated = await toggleSafetySharingAutoPreferenceInDb(activeUid, nextVal);
+                      if (updated) {
+                        onUserUpdated(updated);
+                        setEditSafetyAutoShare(Boolean(updated.safetySharingAutoEnabled));
+                      }
+                      setProfileFeedback(
+                        nextVal
+                          ? 'Partilha automática de segurança activada no seu perfil MF.'
+                          : 'Partilha automática de segurança desactivada.'
+                      );
+                    } catch (err) {
+                      setProfileError(
+                        toUserFriendlyError(err, 'Erro ao actualizar partilha automática.')
+                      );
+                    } finally {
+                      setIsTogglingAutoShare(false);
+                    }
+                  }}
+                  className={`min-h-[34px] px-3 rounded-lg text-[11px] font-extrabold shrink-0 transition-colors cursor-pointer disabled:opacity-60 ${
+                    mozUser?.safetySharingAutoEnabled
+                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      : 'bg-white border border-slate-300 text-[#0A2F5A] hover:bg-slate-100'
+                  }`}
+                >
+                  {isTogglingAutoShare
+                    ? '...'
+                    : mozUser?.safetySharingAutoEnabled
+                      ? 'Activa ✓'
+                      : 'Activar'}
+                </button>
+              </div>
             </div>
 
             {/* Localização Residencial Card */}
@@ -1053,6 +1113,18 @@ export const MinhaIdentidadeMfPanel: React.FC<MinhaIdentidadeMfPanelProps> = ({
                 />
               </div>
             </div>
+
+            <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editSafetyAutoShare}
+                onChange={(e) => setEditSafetyAutoShare(e.target.checked)}
+                className="mt-0.5 w-4 h-4 accent-[#FF6B00] shrink-0"
+              />
+              <span className="text-[11px] font-semibold text-slate-700 leading-snug">
+                Activar <strong>partilha automática para segurança</strong> em viagens de mototáxi (envia os dados da viagem apenas para a minha Pessoa de Confiança).
+              </span>
+            </label>
 
             <div className="flex justify-end gap-2">
               <button

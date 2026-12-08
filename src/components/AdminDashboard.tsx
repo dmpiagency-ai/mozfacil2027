@@ -25,9 +25,11 @@ import {
   X,
   Car,
   Bus,
+  BedDouble,
 } from 'lucide-react';
 import { RentACarAdminPanel } from './rentacar/RentACarAdminPanel';
 import { ViagensAdminPanel } from './viagens/ViagensAdminPanel';
+import { OndeDormirAdminPanel } from './onde_dormir/OndeDormirAdminPanel';
 import {
   VIAGENS_DEFAULT_ADMIN_CONFIG,
   ViagensAdminConfig,
@@ -202,6 +204,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     | 'companies'
     | 'public_places'
     | 'imoveis'
+    | 'onde_dormir'
     | 'rent_a_car'
     | 'viagens'
     | 'reviews'
@@ -950,6 +953,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             >
               <Home className="w-3.5 h-3.5" />
               <span>Imóveis ({adminProperties.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('onde_dormir')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'onde_dormir'
+                  ? 'bg-[#F97316] text-white'
+                  : 'text-blue-100 hover:text-white'
+              }`}
+            >
+              <BedDouble className="w-3.5 h-3.5" />
+              <span>Onde Dormir</span>
             </button>
             <button
               type="button"
@@ -3131,6 +3146,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
 
+        {activeTab === 'onde_dormir' && (
+          <OndeDormirAdminPanel adminUid={adminId} adminName={adminName} />
+        )}
         {activeTab === 'rent_a_car' && <RentACarAdminPanel />}
         {activeTab === 'viagens' && (
           <ViagensAdminPanel

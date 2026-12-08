@@ -122,7 +122,8 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
   },
   real_estate_accommodation: {
     headerTitle: 'ONDE DORMIR',
-    bodyCopy: 'Pensões, guest houses, residenciais, hotéis e alojamento verificado,',
+    bodyCopy: 'Hotéis, pensões, guest houses, lodges, resorts e clientes,',
+    bodyHighlight: 'todos na palma da mão.',
     mediaImageUrl:
       'https://res.cloudinary.com/dwlfwnbt0/image/upload/v1791543459/Remove_text_and_background_elements_20261009125720_y1txom.jpg',
     videoUrl:

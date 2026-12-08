@@ -113,6 +113,8 @@ export interface MfCodeRegistryRecord {
   accountStatus: MfAccountStatus;
   referralCode: string;
   displayName: string;
+  maskedPhone?: string;
+  safetySharingAutoEnabled?: boolean;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -156,4 +158,6 @@ export interface PublicMfLookupProjection {
   displayName: string;
   accountStatus: MfAccountStatus | 'unknown';
   userId?: string;
+  maskedPhone?: string;
+  safetySharingAutoEnabled?: boolean;
 }

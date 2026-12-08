@@ -193,6 +193,9 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
   const trustedConfirmationRef = useRef<ConfirmationResult | null>(null);
   const trustedRecaptchaRef = useRef<RecaptchaVerifier | null>(null);
   const trustedRecaptchaContainerRef = useRef<HTMLDivElement | null>(null);
+  const [safetySharingAutoEnabled, setSafetySharingAutoEnabled] = useState<boolean>(
+    Boolean(mozUser?.safetySharingAutoEnabled)
+  );
 
   // Optional MF Referral code (Indicação MF)
   const [optionalMfReferralInput, setOptionalMfReferralInput] = useState(
@@ -1059,6 +1062,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
         termsAccepted,
         privacyPolicyAccepted,
         marketingConsentAccepted,
+        safetySharingAutoEnabled,
         isReferralOrigin,
         hasInvalidReferralToken: Boolean(
           invalidReferralTokenError && !activeReferralLink && !userAttribution
@@ -1110,6 +1114,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
           termsVersion: CURRENT_TERMS_VERSION,
           privacyPolicyVersion: CURRENT_PRIVACY_POLICY_VERSION,
           marketingConsentAccepted: Boolean(marketingConsentAccepted),
+          safetySharingAutoEnabled: Boolean(safetySharingAutoEnabled),
           creditsBalance: mozUser?.creditsBalance ?? 0,
           consultationsCount: mozUser?.consultationsCount ?? 0,
           role: mozUser?.role || 'visitor',
@@ -1942,6 +1947,18 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                     <span>{trustedOtpError}</span>
                   </div>
                 )}
+
+                <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-white border border-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={safetySharingAutoEnabled}
+                    onChange={(e) => setSafetySharingAutoEnabled(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-[#E85B0D] shrink-0"
+                  />
+                  <span className="text-[11px] font-semibold text-slate-700 leading-snug">
+                    Activar <strong>partilha automática para segurança</strong> em viagens de mototáxi: quando gerada uma viagem com o meu Código MF, partilhar automaticamente os dados da viagem apenas com a minha Pessoa de Confiança.
+                  </span>
+                </label>
               </div>
 
               {/* BLOCO D — LOCALIZAÇÃO RESIDENCIAL (ESTRITAMENTE PRIVADA) */}

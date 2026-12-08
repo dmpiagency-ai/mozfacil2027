@@ -307,6 +307,8 @@ export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
         number: idx + 1,
         title: 'Onde Dormir',
         titleLines: ['Onde Dormir'],
+        description: 'Hotéis, pensões, guest houses e clientes, todos na palma da mão.',
+        descriptionLines: ['Hotéis, pensões, guest houses e', 'clientes, todos na palma da mão.'],
         isAvailable: true,
       };
     }

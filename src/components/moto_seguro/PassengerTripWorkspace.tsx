@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -37,6 +37,7 @@ interface PassengerTripWorkspaceProps {
   currentUserId: string;
   currentUserName: string;
   currentUserMfCode: string;
+  currentUserSafetySharingAutoEnabled?: boolean;
   isRegisteredUser: boolean;
   allTrips: MotoSeguroTrip[];
   allRatings: MotoSeguroStarRating[];
@@ -49,6 +50,7 @@ export const PassengerTripWorkspace: React.FC<PassengerTripWorkspaceProps> = ({
   currentUserId,
   currentUserName,
   currentUserMfCode,
+  currentUserSafetySharingAutoEnabled = false,
   isRegisteredUser,
   allTrips,
   allRatings,
@@ -89,6 +91,8 @@ export const PassengerTripWorkspace: React.FC<PassengerTripWorkspaceProps> = ({
     null
   );
 
+  const autoShareAttemptedRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     if (!activeTrip || !currentUserId || activeTrip.state !== 'Aguardando PIN') {
       setPassengerPinCode(null);
@@ -96,6 +100,35 @@ export const PassengerTripWorkspace: React.FC<PassengerTripWorkspaceProps> = ({
     }
     return subscribePassengerPinForTrip(activeTrip.id, currentUserId, setPassengerPinCode);
   }, [activeTrip, currentUserId]);
+
+  useEffect(() => {
+    if (!activeTrip || !currentUserId) return;
+    if (
+      activeTrip.state === 'Viagem concluída' ||
+      activeTrip.state === 'Viagem cancelada'
+    ) {
+      return;
+    }
+    const passengerEnabledAutoShare = Boolean(
+      currentUserSafetySharingAutoEnabled || activeTrip.passengerAutoShareEnabled
+    );
+    if (!passengerEnabledAutoShare) return;
+    if (
+      activeTrip.passengerSharingConsent.authorized ||
+      activeTrip.passengerSharingConsent.dispatchStatus !== 'not_authorized'
+    ) {
+      return;
+    }
+    if (autoShareAttemptedRef.current.has(activeTrip.id)) return;
+    autoShareAttemptedRef.current.add(activeTrip.id);
+
+    void toggleSharingConsentAndNotifyOwnTrustedContact({
+      tripId: activeTrip.id,
+      actorUid: currentUserId,
+      actorRole: 'PASSAGEIRO',
+      authorized: true,
+    });
+  }, [activeTrip, currentUserId, currentUserSafetySharingAutoEnabled]);
 
   if (!currentUserId || !isRegisteredUser || !currentUserMfCode) {
     return (
@@ -250,6 +283,12 @@ export const PassengerTripWorkspace: React.FC<PassengerTripWorkspaceProps> = ({
                     </p>
                     <p className="text-xs text-slate-600 mt-0.5">
                       {activeTrip.origin} → {activeTrip.destination}
+                      {activeTrip.scheduledDepartureDate
+                        ? ` · ${activeTrip.scheduledDepartureDate}`
+                        : ''}
+                      {activeTrip.scheduledDepartureTime
+                        ? ` · ${activeTrip.scheduledDepartureTime}`
+                        : ''}
                     </p>
                   </div>
                   {activeTrip.driverVehiclePhotoUrl && (
@@ -333,6 +372,12 @@ export const PassengerTripWorkspace: React.FC<PassengerTripWorkspaceProps> = ({
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-black text-[#0A2F5A]">
                           Partilha com o meu Contacto de Confiança
+                          {(currentUserSafetySharingAutoEnabled ||
+                            activeTrip.passengerAutoShareEnabled) && (
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px]">
+                              Automática
+                            </span>
+                          )}
                         </span>
                         <span className="text-[11px] font-bold text-slate-600">
                           {activeTrip.passengerSharingConsent.authorized

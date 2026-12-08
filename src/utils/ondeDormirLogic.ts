@@ -1,0 +1,670 @@
+import {
+  DEFAULT_ONDE_DORMIR_CATEGORIES,
+  DEFAULT_ONDE_DORMIR_CATALOG_CONFIG,
+  INITIAL_ONDE_DORMIR_FILTERS,
+  STANDARD_ONDE_DORMIR_AMENITIES,
+  type OndeDormirCatalogConfig,
+  type OndeDormirCategoryConfig,
+  type OndeDormirCustomLocationEntry,
+  type OndeDormirDocValidationStatus,
+  type OndeDormirEstablishment,
+  type OndeDormirFilterState,
+  type OndeDormirGeoPoint,
+  type OndeDormirPhotoItem,
+  type OndeDormirPlanTier,
+  type OndeDormirRoomItem,
+} from '../types/ondeDormir';
+import {
+  getDistrictsByProvince,
+  getLocalitiesByDistrict,
+  getNeighborhoodsByDistrict,
+  getProvinces,
+} from '../data/mozambiqueLocations';
+import { formatDistanceKm, haversineKm } from './geoDistance';
+import { validateMozambiquePhone } from './moduleSecurityVerification';
+
+export const ALLOWED_ALVARA_MIME_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+]);
+
+export const MAX_ALVARA_FILE_BYTES = 5 * 1024 * 1024;
+export const MAX_OWNER_OTP_ATTEMPTS = 5;
+export const OWNER_OTP_TTL_MS = 5 * 60 * 1000;
+export const OWNER_OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+
+export function normalizeOndeDormirText(value: string): string {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+export function formatNightPriceMt(priceMt: number | null | undefined): string {
+  if (typeof priceMt !== 'number' || !Number.isFinite(priceMt) || priceMt <= 0) {
+    return 'CONSULTAR PREÇO';
+  }
+  return `${Math.round(priceMt).toLocaleString('pt-PT')} MT / noite`;
+}
+
+export function formatPriceBadgeMt(priceMt: number | null | undefined): string {
+  if (typeof priceMt !== 'number' || !Number.isFinite(priceMt) || priceMt <= 0) {
+    return 'CONSULTAR PREÇO';
+  }
+  return `Desde ${Math.round(priceMt).toLocaleString('pt-PT')} MT / noite`;
+}
+
+export function getEffectiveRoomPriceMt(room: OndeDormirRoomItem): number | null {
+  const candidates = [
+    room.promoPriceMt,
+    room.pricePerNightMt,
+    room.priceSingleGuestMt,
+    room.priceTwoGuestsMt,
+  ].filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0);
+  if (candidates.length === 0) return null;
+  return Math.min(...candidates);
+}
+
+export function computeEstablishmentMinPriceMt(rooms: OndeDormirRoomItem[]): {
+  minPriceMt: number | null;
+  hasPromo: boolean;
+} {
+  let min: number | null = null;
+  let hasPromo = false;
+  for (const r of rooms) {
+    if (!r.available) continue;
+    if (
+      typeof r.promoPriceMt === 'number' &&
+      Number.isFinite(r.promoPriceMt) &&
+      r.promoPriceMt > 0
+    ) {
+      hasPromo = true;
+    }
+    const effective = getEffectiveRoomPriceMt(r);
+    if (effective !== null && (min === null || effective < min)) {
+      min = effective;
+    }
+  }
+  return { minPriceMt: min, hasPromo };
+}
+
+export function getEstablishmentGalleryPhotos(
+  est: Pick<OndeDormirEstablishment, 'photos' | 'mainPhotoUrl'>
+): OndeDormirPhotoItem[] {
+  const visible = (est.photos || [])
+    .filter((p) => Boolean(p && p.url && !p.moderatedHidden))
+    .slice()
+    .sort((a, b) => {
+      if (a.isMain && !b.isMain) return -1;
+      if (!a.isMain && b.isMain) return 1;
+      return (a.order ?? 0) - (b.order ?? 0);
+    });
+  if (visible.length > 0) return visible;
+  if (est.mainPhotoUrl) {
+    return [
+      {
+        id: 'main_fallback',
+        url: est.mainPhotoUrl,
+        category: 'fachada',
+        isMain: true,
+        order: 0,
+      },
+    ];
+  }
+  return [];
+}
+
+export function getEstablishmentMainPhotoUrl(
+  est: Pick<OndeDormirEstablishment, 'photos' | 'mainPhotoUrl'>
+): string {
+  const sorted = getEstablishmentGalleryPhotos(est);
+  return sorted[0]?.url || est.mainPhotoUrl || '';
+}
+
+export function setMainGalleryPhoto(
+  photos: OndeDormirPhotoItem[],
+  photoId: string
+): OndeDormirPhotoItem[] {
+  return photos.map((p, idx) => ({
+    ...p,
+    isMain: p.id === photoId,
+    order: p.order ?? idx,
+  }));
+}
+
+export function reorderGalleryPhotos(
+  photos: OndeDormirPhotoItem[],
+  fromIndex: number,
+  toIndex: number
+): OndeDormirPhotoItem[] {
+  if (
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= photos.length ||
+    toIndex >= photos.length ||
+    fromIndex === toIndex
+  ) {
+    return photos;
+  }
+  const copy = photos.slice();
+  const [moved] = copy.splice(fromIndex, 1);
+  copy.splice(toIndex, 0, moved);
+  return copy.map((p, idx) => ({
+    ...p,
+    order: idx,
+  }));
+}
+
+export function getPlanMaxPhotos(
+  planTier: OndeDormirPlanTier,
+  config: OndeDormirCatalogConfig = DEFAULT_ONDE_DORMIR_CATALOG_CONFIG
+): number {
+  const plan = config.plans?.[planTier];
+  if (!plan) return 5;
+  return Math.max(1, plan.maxPhotos || 5);
+}
+
+export function enforcePhotoLimitForPlan(
+  photos: OndeDormirPhotoItem[],
+  planTier: OndeDormirPlanTier,
+  config: OndeDormirCatalogConfig = DEFAULT_ONDE_DORMIR_CATALOG_CONFIG
+): { valid: boolean; maxAllowed: number; count: number; message?: string } {
+  const maxAllowed = getPlanMaxPhotos(planTier, config);
+  const count = photos.length;
+  if (count > maxAllowed) {
+    return {
+      valid: false,
+      maxAllowed,
+      count,
+      message: `O plano ${config.plans[planTier]?.name || planTier} permite no máximo ${maxAllowed} fotografias (atualmente ${count}).`,
+    };
+  }
+  return { valid: true, maxAllowed, count };
+}
+
+export function getEnabledCategories(
+  config?: OndeDormirCatalogConfig | null
+): OndeDormirCategoryConfig[] {
+  const source =
+    config && Array.isArray(config.categories) && config.categories.length > 0
+      ? config.categories
+      : DEFAULT_ONDE_DORMIR_CATEGORIES;
+  return source
+    .filter((c) => c.enabled)
+    .slice()
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+export function getAmenityLabel(id: string): string {
+  const found = STANDARD_ONDE_DORMIR_AMENITIES.find((a) => a.id === id);
+  return found ? found.label : id;
+}
+
+export function getHierarchicalGeoOptions(
+  customLocations: OndeDormirCustomLocationEntry[] = [],
+  selectedProvince = '',
+  selectedDistrict = '',
+  selectedCity = ''
+): {
+  provinces: string[];
+  districts: string[];
+  cities: string[];
+  municipalities: string[];
+  neighborhoods: string[];
+} {
+  const enabledCustom = customLocations.filter((l) => l.enabled);
+
+  const provinceSet = new Set<string>(getProvinces());
+  enabledCustom.forEach((l) => {
+    if (l.province) provinceSet.add(l.province);
+  });
+
+  const districtSet = new Set<string>(
+    selectedProvince ? getDistrictsByProvince(selectedProvince) : []
+  );
+  enabledCustom.forEach((l) => {
+    if ((!selectedProvince || l.province === selectedProvince) && l.district) {
+      districtSet.add(l.district);
+    }
+  });
+
+  const citySet = new Set<string>();
+  const municipalitySet = new Set<string>();
+  if (selectedProvince && selectedDistrict) {
+    citySet.add(selectedDistrict);
+    municipalitySet.add(selectedDistrict);
+    getLocalitiesByDistrict(selectedProvince, selectedDistrict).forEach((loc) =>
+      citySet.add(loc)
+    );
+  }
+  enabledCustom.forEach((l) => {
+    const matchProv = !selectedProvince || l.province === selectedProvince;
+    const matchDist = !selectedDistrict || l.district === selectedDistrict;
+    if (matchProv && matchDist) {
+      if (l.city) citySet.add(l.city);
+      if (l.municipality) municipalitySet.add(l.municipality);
+    }
+  });
+
+  const neighborhoodSet = new Set<string>(
+    selectedProvince && selectedDistrict
+      ? getNeighborhoodsByDistrict(selectedProvince, selectedDistrict)
+      : []
+  );
+  enabledCustom.forEach((l) => {
+    const matchProv = !selectedProvince || l.province === selectedProvince;
+    const matchDist = !selectedDistrict || l.district === selectedDistrict;
+    const matchCity = !selectedCity || !l.city || l.city === selectedCity;
+    if (matchProv && matchDist && matchCity && l.neighborhood) {
+      neighborhoodSet.add(l.neighborhood);
+    }
+  });
+
+  return {
+    provinces: Array.from(provinceSet),
+    districts: Array.from(districtSet),
+    cities: Array.from(citySet),
+    municipalities: Array.from(municipalitySet),
+    neighborhoods: Array.from(neighborhoodSet),
+  };
+}
+
+export function calculateEstablishmentDistanceKm(
+  userGps: OndeDormirGeoPoint | null,
+  estGps: OndeDormirGeoPoint | null
+): number | null {
+  if (!userGps || !estGps) return null;
+  if (
+    !Number.isFinite(userGps.lat) ||
+    !Number.isFinite(userGps.lng) ||
+    !Number.isFinite(estGps.lat) ||
+    !Number.isFinite(estGps.lng)
+  ) {
+    return null;
+  }
+  return Number(haversineKm(userGps.lat, userGps.lng, estGps.lat, estGps.lng).toFixed(1));
+}
+
+export function formatEstablishmentDistanceLabel(km: number | null): string {
+  if (km === null || !Number.isFinite(km)) return 'Distância por confirmar';
+  return `a ${formatDistanceKm(km)}`;
+}
+
+export function computePopularityScore(est: OndeDormirEstablishment): number {
+  // Strictly grounded in real interactions — zero synthetic ratings
+  return (est.favoritesCount || 0) * 5 + (est.inquiriesCount || 0) * 4 + (est.viewsCount || 0);
+}
+
+export function filterAndSortEstablishments(
+  list: OndeDormirEstablishment[],
+  filters: OndeDormirFilterState = INITIAL_ONDE_DORMIR_FILTERS,
+  userGps: OndeDormirGeoPoint | null = null,
+  includeNonPublished = false
+): Array<OndeDormirEstablishment & { distanceKm: number | null }> {
+  const q = normalizeOndeDormirText(filters.searchQuery);
+
+  const enriched = list
+    .filter((est) => {
+      if (!includeNonPublished && est.publicationStatus !== 'published') return false;
+
+      if (filters.province && est.province !== filters.province) return false;
+      if (filters.district && est.district !== filters.district) return false;
+      if (
+        filters.city &&
+        normalizeOndeDormirText(est.city) !== normalizeOndeDormirText(filters.city)
+      ) {
+        return false;
+      }
+      if (
+        filters.municipality &&
+        normalizeOndeDormirText(est.municipality) !==
+          normalizeOndeDormirText(filters.municipality)
+      ) {
+        return false;
+      }
+      if (
+        filters.neighborhood &&
+        normalizeOndeDormirText(est.neighborhood) !==
+          normalizeOndeDormirText(filters.neighborhood)
+      ) {
+        return false;
+      }
+      if (filters.streetOrAvenue && filters.streetOrAvenue.trim()) {
+        const streetNeedle = normalizeOndeDormirText(filters.streetOrAvenue);
+        const streetHaystack = normalizeOndeDormirText(
+          [est.fullAddress, est.referencePoint, est.neighborhood].filter(Boolean).join(' ')
+        );
+        if (!streetHaystack.includes(streetNeedle)) {
+          return false;
+        }
+      }
+
+      if (
+        filters.categoryIds.length > 0 &&
+        !filters.categoryIds.includes(est.categoryId)
+      ) {
+        return false;
+      }
+
+      if (filters.onlyPromo && !est.hasPromo) return false;
+      if (filters.onlyVerified && !est.verifiedBadge) return false;
+
+      if (filters.minPriceMt !== null && filters.minPriceMt > 0) {
+        if (est.minPriceMt === null || est.minPriceMt < filters.minPriceMt) return false;
+      }
+      if (filters.maxPriceMt !== null && filters.maxPriceMt > 0) {
+        if (est.minPriceMt === null || est.minPriceMt > filters.maxPriceMt) return false;
+      }
+
+      if (filters.amenities.length > 0) {
+        const allAmenities = new Set([
+          ...(est.amenities || []).map(normalizeOndeDormirText),
+          ...(est.customAmenities || []).map(normalizeOndeDormirText),
+        ]);
+        const hasAll = filters.amenities.every((a) =>
+          allAmenities.has(normalizeOndeDormirText(a))
+        );
+        if (!hasAll) return false;
+      }
+
+      if (q) {
+        const haystack = normalizeOndeDormirText(
+          [
+            est.name,
+            est.categoryLabel,
+            est.shortDescription,
+            est.province,
+            est.district,
+            est.city,
+            est.municipality,
+            est.neighborhood,
+            est.referencePoint,
+            ...(est.amenities || []).map(getAmenityLabel),
+            ...(est.customAmenities || []),
+            ...(est.rooms || []).map((r) => `${r.name} ${r.categoryType}`),
+          ].join(' ')
+        );
+        if (!haystack.includes(q)) return false;
+      }
+
+      return true;
+    })
+    .map((est) => ({
+      ...est,
+      distanceKm: calculateEstablishmentDistanceKm(userGps, est.gps),
+    }))
+    .filter((est) => {
+      if (filters.nearMeOnly && userGps) {
+        if (est.distanceKm === null) return false;
+        if (filters.maxDistanceKm !== null && est.distanceKm > filters.maxDistanceKm) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+  enriched.sort((a, b) => {
+    switch (filters.sortBy) {
+      case 'menor_preco': {
+        const pa = a.minPriceMt ?? Number.MAX_SAFE_INTEGER;
+        const pb = b.minPriceMt ?? Number.MAX_SAFE_INTEGER;
+        if (pa !== pb) return pa - pb;
+        return b.createdAtMs - a.createdAtMs;
+      }
+      case 'maior_preco': {
+        const pa = a.minPriceMt ?? -1;
+        const pb = b.minPriceMt ?? -1;
+        if (pa !== pb) return pb - pa;
+        return b.createdAtMs - a.createdAtMs;
+      }
+      case 'mais_proximos': {
+        const da = a.distanceKm ?? Number.MAX_SAFE_INTEGER;
+        const db = b.distanceKm ?? Number.MAX_SAFE_INTEGER;
+        if (da !== db) return da - db;
+        return b.createdAtMs - a.createdAtMs;
+      }
+      case 'mais_populares': {
+        const diff = computePopularityScore(b) - computePopularityScore(a);
+        if (diff !== 0) return diff;
+        return b.createdAtMs - a.createdAtMs;
+      }
+      case 'verificados_primeiro': {
+        if (a.verifiedBadge !== b.verifiedBadge) return a.verifiedBadge ? -1 : 1;
+        if (a.isFeatured !== b.isFeatured) return a.isFeatured ? -1 : 1;
+        return b.createdAtMs - a.createdAtMs;
+      }
+      case 'recentes':
+      default: {
+        // Featured plans can appear prominently within recent ordering
+        const weightDiff =
+          (b.planTier === 'premium' ? 2 : b.planTier === 'destaque' ? 1 : 0) -
+          (a.planTier === 'premium' ? 2 : a.planTier === 'destaque' ? 1 : 0);
+        if (weightDiff !== 0) return weightDiff;
+        return b.createdAtMs - a.createdAtMs;
+      }
+    }
+  });
+
+  return enriched;
+}
+
+export function sanitizeDialablePhone(rawPhone: string): string {
+  const digits = String(rawPhone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('258') && digits.length >= 12) return `+${digits}`;
+  if (digits.length === 9 && /^8[2-7]/.test(digits)) return `+258${digits}`;
+  return digits.length >= 8 ? `+${digits}` : '';
+}
+
+export function buildEstablishmentCallHref(phone: string): string | null {
+  const dialable = sanitizeDialablePhone(phone);
+  return dialable ? `tel:${dialable}` : null;
+}
+
+export function buildEstablishmentWhatsAppUrl(params: {
+  whatsapp: string;
+  establishmentName: string;
+  roomName?: string;
+}): string | null {
+  const dialable = sanitizeDialablePhone(params.whatsapp).replace(/\D/g, '');
+  if (!dialable) return null;
+  const roomFragment = params.roomName
+    ? ` (quarto: ${params.roomName})`
+    : '';
+  const message = `Olá, encontrei o estabelecimento ${params.establishmentName} no módulo Onde Dormir do MOZFÁCIL e gostaria de saber mais informações sobre disponibilidade e condições de hospedagem${roomFragment}.`;
+  return `https://wa.me/${dialable}?text=${encodeURIComponent(message)}`;
+}
+
+export function buildGoogleMapsViewUrl(est: {
+  gps: OndeDormirGeoPoint | null;
+  name: string;
+  city: string;
+  province: string;
+}): string {
+  if (est.gps && Number.isFinite(est.gps.lat) && Number.isFinite(est.gps.lng)) {
+    return `https://www.google.com/maps/search/?api=1&query=${est.gps.lat},${est.gps.lng}`;
+  }
+  const q = encodeURIComponent(`${est.name}, ${est.city}, ${est.province}, Moçambique`);
+  return `https://www.google.com/maps/search/?api=1&query=${q}`;
+}
+
+export function validateAlvaraFileUpload(file: {
+  name: string;
+  type: string;
+  size: number;
+}): { valid: boolean; error?: string } {
+  const mime = (file.type || '').toLowerCase();
+  const ext = (file.name || '').split('.').pop()?.toLowerCase() || '';
+  const extAllowed = ['pdf', 'jpg', 'jpeg', 'png'].includes(ext);
+  if (!ALLOWED_ALVARA_MIME_TYPES.has(mime) && !extAllowed) {
+    return {
+      valid: false,
+      error:
+        'Formato inválido. Envie o Alvará ou Licença em PDF, JPG, JPEG ou PNG.',
+    };
+  }
+  if (!file.size || file.size > MAX_ALVARA_FILE_BYTES) {
+    return {
+      valid: false,
+      error: 'O ficheiro excede o limite de 5 MB. Reduza o tamanho antes de enviar.',
+    };
+  }
+  return { valid: true };
+}
+
+export interface OwnerPhoneOtpGuardState {
+  phoneE164: string;
+  status: 'idle' | 'pending' | 'verified' | 'expired' | 'blocked';
+  attempts: number;
+  maxAttempts: number;
+  requestedAtMs: number;
+  expiresAtMs: number;
+  resendAvailableAtMs: number;
+}
+
+export function evaluateOwnerPhoneOtpAction(params: {
+  state: OwnerPhoneOtpGuardState;
+  action: 'request' | 'resend' | 'confirm';
+  nowMs?: number;
+  providerVerified?: boolean;
+}): {
+  allowed: boolean;
+  nextState: OwnerPhoneOtpGuardState;
+  reason?: string;
+} {
+  const nowMs = params.nowMs ?? Date.now();
+  const cur = params.state;
+
+  if (params.action === 'request' || params.action === 'resend') {
+    const check = validateMozambiquePhone(cur.phoneE164 || '');
+    if (!check.valid) {
+      return {
+        allowed: false,
+        nextState: cur,
+        reason: check.error || 'Número de telefone moçambicano inválido.',
+      };
+    }
+    if (
+      params.action === 'resend' &&
+      cur.status === 'pending' &&
+      nowMs < cur.resendAvailableAtMs
+    ) {
+      const waitSec = Math.ceil((cur.resendAvailableAtMs - nowMs) / 1000);
+      return {
+        allowed: false,
+        nextState: cur,
+        reason: `Aguarde ${waitSec}s para reenviar o código SMS.`,
+      };
+    }
+    return {
+      allowed: true,
+      nextState: {
+        phoneE164: `+${check.normalizedWhatsapp}`,
+        status: 'pending',
+        attempts: 0,
+        maxAttempts: MAX_OWNER_OTP_ATTEMPTS,
+        requestedAtMs: nowMs,
+        expiresAtMs: nowMs + OWNER_OTP_TTL_MS,
+        resendAvailableAtMs: nowMs + OWNER_OTP_RESEND_COOLDOWN_MS,
+      },
+    };
+  }
+
+  // confirm
+  if (cur.status !== 'pending') {
+    return {
+      allowed: false,
+      nextState: cur,
+      reason: 'Solicite um código SMS válido antes de confirmar.',
+    };
+  }
+  if (nowMs > cur.expiresAtMs) {
+    return {
+      allowed: false,
+      nextState: { ...cur, status: 'expired' },
+      reason: 'O código SMS expirou. Solicite um novo código.',
+    };
+  }
+  if (cur.attempts >= cur.maxAttempts) {
+    return {
+      allowed: false,
+      nextState: { ...cur, status: 'blocked' },
+      reason: 'Limite de tentativas atingido. Solicite um novo código SMS.',
+    };
+  }
+  const nextAttempts = cur.attempts + 1;
+  if (params.providerVerified) {
+    return {
+      allowed: true,
+      nextState: {
+        ...cur,
+        status: 'verified',
+        attempts: nextAttempts,
+      },
+    };
+  }
+  const exhausted = nextAttempts >= cur.maxAttempts;
+  return {
+    allowed: false,
+    nextState: {
+      ...cur,
+      attempts: nextAttempts,
+      status: exhausted ? 'blocked' : 'pending',
+    },
+    reason: exhausted
+      ? 'Limite máximo de tentativas excedido. Solicite um novo código.'
+      : 'Código SMS incorreto.',
+  };
+}
+
+export function getDocValidationLabel(status: OndeDormirDocValidationStatus): string {
+  switch (status) {
+    case 'approved':
+      return 'Aprovado';
+    case 'under_review':
+      return 'Em análise';
+    case 'rejected':
+      return 'Rejeitado';
+    case 'pending':
+    default:
+      return 'Pendente';
+  }
+}
+
+export function canPublishEstablishment(est: {
+  phoneOtpVerified: boolean;
+  docValidationStatus: OndeDormirDocValidationStatus;
+  publicationStatus: string;
+}): boolean {
+  return (
+    est.phoneOtpVerified &&
+    est.docValidationStatus === 'approved' &&
+    est.publicationStatus === 'published'
+  );
+}
+
+export function isVerifiedVsSponsoredDistinct(est: {
+  verifiedBadge: boolean;
+  isFeatured: boolean;
+  planTier: OndeDormirPlanTier;
+}): {
+  isVerified: boolean;
+  isSponsored: boolean;
+  verifiedLabel: string | null;
+  sponsoredLabel: string | null;
+} {
+  return {
+    isVerified: est.verifiedBadge,
+    isSponsored: est.isFeatured && est.planTier !== 'gratuito',
+    verifiedLabel: est.verifiedBadge ? 'Estabelecimento Verificado' : null,
+    sponsoredLabel:
+      est.planTier === 'premium'
+        ? 'Premium · Patrocinado'
+        : est.planTier === 'destaque'
+          ? 'Em Destaque · Patrocinado'
+          : null,
+  };
+}

@@ -525,6 +525,7 @@ export interface MozUser {
   role: UserRole;
   phoneVerified: boolean;
   emailVerified: boolean;
+  safetySharingAutoEnabled?: boolean;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -830,12 +831,15 @@ export interface AuditLog {
 
 export interface SearchFilters {
   query: string;
+  mfCode?: string;
+  nearMeOnly?: boolean;
   profileType: ProfileType | 'all';
   categoryId: string;
   specialtyId: string;
   province: string;
   district: string;
   neighborhood: string;
+  streetOrAvenue?: string;
   coverageAreaType: CoverageAreaType | 'all';
   deliveryMode: DeliveryMode | 'all';
   availabilityStatus: AvailabilityStatus | 'all';

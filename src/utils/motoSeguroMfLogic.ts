@@ -266,6 +266,8 @@ export function buildPassengerOperationalSummaryForDriver(raw: {
   mfCode?: string;
   displayName?: string;
   photoUrl?: string;
+  maskedPhone?: string;
+  safetySharingAutoEnabled?: boolean;
   accountStatus?: string;
 }): PassengerSafeOperationalSummary {
   const status =
@@ -275,11 +277,17 @@ export function buildPassengerOperationalSummaryForDriver(raw: {
       ? raw.accountStatus
       : 'unknown';
 
+  const cleanMasked = (raw.maskedPhone || '').trim();
+
   return {
     userId: (raw.userId || '').trim(),
     mfCode: (raw.mfCode || '').trim().toUpperCase(),
     displayName: (raw.displayName || '').trim(),
     ...(raw.photoUrl ? { photoUrl: raw.photoUrl } : {}),
+    ...(cleanMasked ? { maskedPhone: cleanMasked } : {}),
+    ...(typeof raw.safetySharingAutoEnabled === 'boolean'
+      ? { safetySharingAutoEnabled: raw.safetySharingAutoEnabled }
+      : {}),
     accountStatus: status,
   };
 }
@@ -473,6 +481,35 @@ export function createInitialSharingConsent(): ParticipantSharingConsentRecord {
   };
 }
 
+export interface SelectiveAutoSafetySharePlan {
+  notifyPassengerTrustedContact: boolean;
+  notifyDriverTrustedContact: boolean;
+  recipientRoles: MotoSeguroParticipantRole[];
+  recipientsCount: number;
+}
+
+/**
+ * Evaluates selective automatic safety sharing ("Partilha automática para segurança"):
+ * Notifies ONLY the trusted contact(s) of participant(s) who enabled auto-sharing in their profile.
+ * If neither enabled it, sends zero notifications.
+ */
+export function resolveSelectiveAutoSafetySharePlan(params: {
+  passengerAutoShareEnabled?: boolean;
+  driverAutoShareEnabled?: boolean;
+}): SelectiveAutoSafetySharePlan {
+  const notifyPassengerTrustedContact = Boolean(params.passengerAutoShareEnabled);
+  const notifyDriverTrustedContact = Boolean(params.driverAutoShareEnabled);
+  const recipientRoles: MotoSeguroParticipantRole[] = [];
+  if (notifyPassengerTrustedContact) recipientRoles.push('PASSAGEIRO');
+  if (notifyDriverTrustedContact) recipientRoles.push('MOTOCICLISTA');
+  return {
+    notifyPassengerTrustedContact,
+    notifyDriverTrustedContact,
+    recipientRoles,
+    recipientsCount: recipientRoles.length,
+  };
+}
+
 export function createMotoSeguroTripDraft(params: {
   tripId?: string;
   tripCode?: string;
@@ -480,7 +517,10 @@ export function createMotoSeguroTripDraft(params: {
   passenger: PassengerSafeOperationalSummary;
   origin: string;
   destination: string;
+  scheduledDepartureDate?: string;
   scheduledDepartureTime: string;
+  passengerAutoShareEnabled?: boolean;
+  driverAutoShareEnabled?: boolean;
   creditsRequired?: number;
   nowMs?: number;
 }): {
@@ -496,6 +536,11 @@ export function createMotoSeguroTripDraft(params: {
   const pin = generateFourDigitTripPin();
   const salt = generatePinSalt(tripId);
   const pinHash = hashTripPin(tripId, pin, salt);
+  const cleanDate = (params.scheduledDepartureDate ?? '').trim();
+  const passengerAuto =
+    typeof params.passengerAutoShareEnabled === 'boolean'
+      ? params.passengerAutoShareEnabled
+      : params.passenger.safetySharingAutoEnabled;
 
   const trip: MotoSeguroTrip = {
     id: tripId,
@@ -516,7 +561,12 @@ export function createMotoSeguroTripDraft(params: {
     ...(params.passenger.photoUrl ? { passengerPhotoUrl: params.passenger.photoUrl } : {}),
     origin: params.origin.trim(),
     destination: params.destination.trim(),
+    ...(cleanDate ? { scheduledDepartureDate: cleanDate } : {}),
     scheduledDepartureTime: params.scheduledDepartureTime.trim(),
+    ...(typeof passengerAuto === 'boolean' ? { passengerAutoShareEnabled: passengerAuto } : {}),
+    ...(typeof params.driverAutoShareEnabled === 'boolean'
+      ? { driverAutoShareEnabled: params.driverAutoShareEnabled }
+      : {}),
     creditsRequired: Math.max(0, Number(params.creditsRequired ?? 0)),
     creditsVerifiedAtCreation: true,
     state: 'Aguardando PIN',

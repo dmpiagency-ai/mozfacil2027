@@ -72,6 +72,13 @@ import {
   validateMozambiquePhone,
   verifyRealAssetPhoto,
 } from '../utils/moduleSecurityVerification';
+import { StandardModuleSearchBar } from './StandardModuleSearchBar';
+import { lookupPublicMfCode } from '../services/mfIdentityService';
+import {
+  findDirectMatchByMfCode,
+  matchesHierarchicalLocation,
+  normalizeMfQueryCode,
+} from '../utils/standardizedSearchLogic';
 
 export type StoreCategoryId =
   | 'Moda e Vestuário'
@@ -93,6 +100,8 @@ export type ProductAvailability =
 
 export interface MozStoreProfile {
   id: string;
+  ownerId?: string;
+  mfCode?: string;
   name: string;
   category: StoreCategoryId;
   logo: string;
@@ -112,6 +121,8 @@ export interface MozModaItem {
   id: string;
   sku: string;
   storeId: string;
+  ownerId?: string;
+  mfCode?: string;
   title: string;
   priceMzn: number;
   formattedPrice: string;
@@ -141,6 +152,7 @@ export interface MozModaItem {
 interface MozModaModuleProps {
   onBackToExplore?: () => void;
   extensionSlots?: ServiceExpansionSlots;
+  currentUserId?: string;
   currentUserMfCode?: string;
 }
 
@@ -513,6 +525,7 @@ function normalizeStoreCategory(raw?: string): StoreCategoryId {
 export const MozModaModule: React.FC<MozModaModuleProps> = ({
   onBackToExplore,
   extensionSlots,
+  currentUserId = '',
   currentUserMfCode = '',
 }) => {
   // Navigation hierarchy state:
@@ -524,7 +537,11 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({
   // Filters & Discovery State
   const [selectedCategory, setSelectedCategory] = useState<StoreCategoryId | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [mfCodeFilter, setMfCodeFilter] = useState('');
   const [provinceFilter, setProvinceFilter] = useState<string>('all');
+  const [districtFilter, setDistrictFilter] = useState<string>('');
+  const [neighborhoodFilter, setNeighborhoodFilter] = useState<string>('');
+  const [streetOrAvenueFilter, setStreetOrAvenueFilter] = useState<string>('');
   const [onlyVerifiedFilter, setOnlyVerifiedFilter] = useState<boolean>(false);
   const [nearMeFilter, setNearMeFilter] = useState<boolean>(false);
 
@@ -693,6 +710,8 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({
             id: String(data.id || docSnap.id),
             sku: String(data.sku || `REF-${String(data.id || docSnap.id).slice(-5).toUpperCase()}`),
             storeId: sId,
+            ownerId: data.ownerId ? String(data.ownerId) : undefined,
+            mfCode: data.mfCode ? String(data.mfCode) : undefined,
             title: String(data.title || bName),
             priceMzn: numericPrice,
             formattedPrice:
@@ -738,6 +757,8 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({
                 : rawStoreLogo;
             remoteStoresMap.set(sId, {
               id: sId,
+              ownerId: data.ownerId ? String(data.ownerId) : undefined,
+              mfCode: data.mfCode ? String(data.mfCode) : undefined,
               name: bName,
               category: cat,
               logo: safeStoreLogo,
@@ -1288,13 +1309,72 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({
     } satisfies LiveShowcaseSyncMessage);
   };
 
+  const handleOpenStoreByMfCode = async (
+    rawCode: string
+  ): Promise<{ ok: boolean; message?: string }> => {
+    const cleanCode = normalizeMfQueryCode(rawCode);
+    if (!cleanCode) {
+      return { ok: false, message: 'Introduza um código MF válido (ex.: MF-12).' };
+    }
+    let resolvedUserId: string | null = null;
+    try {
+      const pub = await lookupPublicMfCode(cleanCode);
+      if (pub.found && pub.userId) {
+        resolvedUserId = pub.userId;
+      }
+    } catch {
+      // Ignore network fallback error
+    }
+    const matched = findDirectMatchByMfCode({
+      items: stores,
+      rawMfCode: cleanCode,
+      resolvedUserId,
+    });
+    if (!matched) {
+      return {
+        ok: false,
+        message: `Nenhuma loja encontrada para o código ${cleanCode}.`,
+      };
+    }
+    setSelectedStoreId(matched.id);
+    setScreen('store_profile');
+    return { ok: true };
+  };
+
+  const handleResetStandardSearch = () => {
+    setMfCodeFilter('');
+    setNearMeFilter(false);
+    setSelectedCategory('all');
+    setProvinceFilter('all');
+    setDistrictFilter('');
+    setNeighborhoodFilter('');
+    setStreetOrAvenueFilter('');
+    setSearchQuery('');
+    setOnlyVerifiedFilter(false);
+  };
+
   // Filtered Stores for Store List
   const filteredStores = stores
     .filter((store) => {
       if (selectedCategory !== 'all' && store.category !== selectedCategory) {
         return false;
       }
-      if (provinceFilter !== 'all' && store.province !== provinceFilter) {
+      const storeProducts = products.filter((p) => p.storeId === store.id);
+      if (
+        !matchesHierarchicalLocation({
+          itemProvince: store.province,
+          itemDistrict: store.city,
+          itemNeighborhood: store.neighborhood,
+          itemStreetTexts: [
+            store.address,
+            ...storeProducts.map((p) => p.address || ''),
+          ],
+          province: provinceFilter === 'all' ? '' : provinceFilter,
+          district: districtFilter,
+          neighborhood: neighborhoodFilter,
+          streetOrAvenue: streetOrAvenueFilter,
+        })
+      ) {
         return false;
       }
       if (onlyVerifiedFilter && !store.verified) {
@@ -1302,7 +1382,6 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({
       }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const storeProducts = products.filter((p) => p.storeId === store.id);
         const matchesProduct = storeProducts.some(
           (p) =>
             p.title.toLowerCase().includes(q) ||
@@ -1313,7 +1392,8 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({
           store.category.toLowerCase().includes(q) ||
           store.neighborhood.toLowerCase().includes(q) ||
           store.city.toLowerCase().includes(q) ||
-          store.province.toLowerCase().includes(q);
+          store.province.toLowerCase().includes(q) ||
+          store.address.toLowerCase().includes(q);
         return matchesStore || matchesProduct;
       }
       return true;
@@ -1613,6 +1693,8 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({
         id: savedProduct.id,
         sku: savedProduct.sku,
         storeId: savedProduct.storeId,
+        ...(currentUserId ? { ownerId: currentUserId } : {}),
+        ...(currentUserMfCode ? { mfCode: currentUserMfCode } : {}),
         title: savedProduct.title,
         priceMzn: savedProduct.priceMzn,
         formattedPrice: savedProduct.formattedPrice,
@@ -2678,6 +2760,44 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({
          ============================================================================ */}
       {screen === 'categories' && (
         <div className="space-y-4">
+          {/* Sequência Padronizada: 1. MF | 2. Perto de mim | 3. Província | 4. Distrito/Município | 5. Bairro | 6. Rua/Avenida */}
+          <StandardModuleSearchBar
+            variant="light"
+            value={{
+              mfCode: mfCodeFilter,
+              nearMeOnly: nearMeFilter,
+              province: provinceFilter === 'all' ? '' : provinceFilter,
+              district: districtFilter,
+              neighborhood: neighborhoodFilter,
+              streetOrAvenue: streetOrAvenueFilter,
+            }}
+            onChange={(next) => {
+              setMfCodeFilter(next.mfCode);
+              setProvinceFilter(next.province || 'all');
+              setDistrictFilter(next.district);
+              setNeighborhoodFilter(next.neighborhood);
+              setStreetOrAvenueFilter(next.streetOrAvenue);
+              if (next.province || next.district || next.neighborhood || next.streetOrAvenue) {
+                setSelectedCategory('all');
+                setScreen('store_list');
+              }
+            }}
+            onOpenByMfCode={handleOpenStoreByMfCode}
+            onToggleNearMe={() => {
+              handleToggleNearMe();
+              setSelectedCategory('all');
+              setScreen('store_list');
+            }}
+            nearMeActive={nearMeFilter}
+            isLocatingNearMe={isLocatingUser}
+            nearMeResultCount={filteredStores.length}
+            currentUserId={currentUserId}
+            extraKnownBairros={Array.from(
+              new Set(stores.map((s) => s.neighborhood).filter(Boolean))
+            )}
+            onResetAll={handleResetStandardSearch}
+          />
+
           {/* Barra de Pesquisa Simples para Lojas ou Produtos */}
           <div className="bg-white rounded-2xl p-3 shadow-sm border border-slate-200/90 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
             <div className="relative flex-1">
@@ -2829,10 +2949,40 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({
          ============================================================================ */}
       {screen === 'store_list' && (
         <div className="space-y-3.5">
+          {/* Sequência Padronizada: 1. MF | 2. Perto de mim | 3. Província | 4. Distrito/Município | 5. Bairro | 6. Rua/Avenida */}
+          <StandardModuleSearchBar
+            variant="light"
+            value={{
+              mfCode: mfCodeFilter,
+              nearMeOnly: nearMeFilter,
+              province: provinceFilter === 'all' ? '' : provinceFilter,
+              district: districtFilter,
+              neighborhood: neighborhoodFilter,
+              streetOrAvenue: streetOrAvenueFilter,
+            }}
+            onChange={(next) => {
+              setMfCodeFilter(next.mfCode);
+              setProvinceFilter(next.province || 'all');
+              setDistrictFilter(next.district);
+              setNeighborhoodFilter(next.neighborhood);
+              setStreetOrAvenueFilter(next.streetOrAvenue);
+            }}
+            onOpenByMfCode={handleOpenStoreByMfCode}
+            onToggleNearMe={handleToggleNearMe}
+            nearMeActive={nearMeFilter}
+            isLocatingNearMe={isLocatingUser}
+            nearMeResultCount={filteredStores.length}
+            currentUserId={currentUserId}
+            extraKnownBairros={Array.from(
+              new Set(stores.map((s) => s.neighborhood).filter(Boolean))
+            )}
+            onResetAll={handleResetStandardSearch}
+          />
+
           {/* Filtros de Descoberta de Lojas */}
           <div className="bg-white rounded-2xl p-3 shadow-sm border border-slate-200/90 space-y-2.5 text-slate-800">
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-              <div className="sm:col-span-5 relative">
+              <div className="sm:col-span-7 relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
@@ -2843,7 +2993,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({
                 />
               </div>
 
-              <div className="sm:col-span-4">
+              <div className="sm:col-span-5">
                 <select
                   value={selectedCategory}
                   onChange={(e) =>
@@ -2859,41 +3009,10 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({
                   ))}
                 </select>
               </div>
-
-              <div className="sm:col-span-3">
-                <select
-                  value={provinceFilter}
-                  onChange={(e) => setProvinceFilter(e.target.value)}
-                  className="w-full h-9 px-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 focus:outline-none focus:border-[#FF6B00]"
-                >
-                  <option value="all">Todas as Localizações</option>
-                  {allProvinces.map((prov) => (
-                    <option key={prov} value={prov}>
-                      {prov}
-                    </option>
-                  ))}
-                </select>
-              </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleToggleNearMe}
-                  disabled={isLocatingUser}
-                  className={`h-8 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
-                    nearMeFilter
-                      ? 'bg-[#0A2F5A] text-white border-[#0A2F5A]'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  <Navigation className="w-3.5 h-3.5 text-[#FF6B00]" />
-                  <span>
-                    {isLocatingUser ? 'A localizar...' : 'Perto de mim'}
-                  </span>
-                </button>
-
                 <button
                   type="button"
                   onClick={() => setOnlyVerifiedFilter((prev) => !prev)}
@@ -2919,7 +3038,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({
             )}
           </div>
 
-          {/* Cartões Compactos de Lojas */}
+          {/* Cartões Compactos de Lojas com Contacto Direto WhatsApp e Telefone */}
           {filteredStores.length === 0 ? (
             <div className="bg-white rounded-2xl p-8 text-center border border-slate-200 space-y-2">
               <Store className="w-8 h-8 text-slate-400 mx-auto" />
@@ -2928,12 +3047,7 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({
               </p>
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedCategory('all');
-                  setProvinceFilter('all');
-                  setSearchQuery('');
-                  setOnlyVerifiedFilter(false);
-                }}
+                onClick={handleResetStandardSearch}
                 className="h-9 px-4 rounded-xl bg-[#0A2F5A] text-white text-xs font-bold cursor-pointer"
               >
                 Limpar filtros
@@ -2943,64 +3057,109 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
               {filteredStores.map((store) => {
                 const distanceInfo = getStoreDistance(store);
+                const cleanWa = (store.whatsapp || store.phone || '').replace(/\D+/g, '');
+                const cleanTel = (store.phone || store.whatsapp || '').replace(/[^\d+]+/g, '');
                 return (
-                  <button
+                  <article
                     key={store.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedStoreId(store.id);
-                      setScreen('store_profile');
-                    }}
-                    className="bg-white hover:border-[#FF6B00] rounded-2xl p-3.5 border border-slate-200/90 shadow-xs hover:shadow-md transition-all flex items-center gap-3.5 text-left cursor-pointer"
+                    className="bg-white hover:border-[#FF6B00] rounded-2xl p-3.5 border border-slate-200/90 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-2.5"
                   >
-                    {/* Fotografia ou Logotipo da Loja */}
-                    <img
-                      src={store.logo}
-                      alt={store.name}
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        const target = e.currentTarget;
-                        if (target.src !== '/assets/aistudio/explore_mod7_moz_moda.jpg') {
-                          target.src = '/assets/aistudio/explore_mod7_moz_moda.jpg';
-                        }
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedStoreId(store.id);
+                        setScreen('store_profile');
                       }}
-                      className="w-16 h-16 rounded-xl object-cover bg-slate-100 border border-slate-200 shrink-0"
-                    />
+                      className="flex items-center gap-3.5 text-left cursor-pointer w-full"
+                    >
+                      <img
+                        src={store.logo}
+                        alt={store.name}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const target = e.currentTarget;
+                          if (target.src !== '/assets/aistudio/explore_mod7_moz_moda.jpg') {
+                            target.src = '/assets/aistudio/explore_mod7_moz_moda.jpg';
+                          }
+                        }}
+                        className="w-16 h-16 rounded-xl object-cover bg-slate-100 border border-slate-200 shrink-0"
+                      />
 
-                    {/* Nome Comercial, Categoria, Localização Resumida, Distância e Selo */}
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center gap-1.5">
-                        <h3 className="text-sm font-extrabold text-[#0A2F5A] truncate">
-                          {store.name}
-                        </h3>
-                        {store.verified && (
-                          <ShieldCheck
-                            aria-label="Loja verificada"
-                            className="w-4 h-4 text-emerald-600 shrink-0"
-                          />
-                        )}
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-1.5">
+                          <h3 className="text-sm font-extrabold text-[#0A2F5A] truncate">
+                            {store.name}
+                          </h3>
+                          {store.verified && (
+                            <ShieldCheck
+                              aria-label="Loja verificada"
+                              className="w-4 h-4 text-emerald-600 shrink-0"
+                            />
+                          )}
+                        </div>
+
+                        <p className="text-xs text-slate-500 truncate">
+                          {store.category}
+                        </p>
+
+                        <div className="flex items-center gap-1.5 text-[11px] text-slate-600 truncate">
+                          <MapPin className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                          <span className="truncate">
+                            {store.neighborhood} · {store.city}, {store.province}
+                          </span>
+                          {distanceInfo && (
+                            <>
+                              <span>·</span>
+                              <span className="font-bold text-[#0A2F5A] shrink-0 tabular-nums">
+                                {distanceInfo.label}
+                              </span>
+                            </>
+                          )}
+                        </div>
                       </div>
+                    </button>
 
-                      <p className="text-xs text-slate-500 truncate">
-                        {store.category}
-                      </p>
-
-                      <div className="flex items-center gap-1.5 text-[11px] text-slate-600 truncate">
-                        <MapPin className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
-                        <span className="truncate">
-                          {store.neighborhood}, {store.province}
+                    <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-100">
+                      {cleanWa.length >= 9 ? (
+                        <a
+                          href={`https://wa.me/${cleanWa}?text=${encodeURIComponent(
+                            `Olá ${store.name}, encontrei a sua loja no MOZFÁCIL (${store.neighborhood}).`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="h-8 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>WhatsApp</span>
+                        </a>
+                      ) : (
+                        <span className="h-8 px-2.5 rounded-lg bg-slate-100 text-slate-400 text-[11px] font-bold inline-flex items-center justify-center">
+                          Sem WhatsApp
                         </span>
-                        {distanceInfo && (
-                          <>
-                            <span>·</span>
-                            <span className="font-bold text-[#0A2F5A] shrink-0 tabular-nums">
-                              {distanceInfo.label}
-                            </span>
-                          </>
-                        )}
-                      </div>
+                      )}
+
+                      {cleanTel.replace(/\D+/g, '').length >= 9 ? (
+                        <a
+                          href={`tel:${cleanTel}`}
+                          className="h-8 px-2.5 rounded-lg bg-[#0A2F5A] hover:bg-[#0d3b70] text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1"
+                        >
+                          <Phone className="w-3.5 h-3.5" />
+                          <span>Ligar</span>
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedStoreId(store.id);
+                            setScreen('store_profile');
+                          }}
+                          className="h-8 px-2.5 rounded-lg bg-[#0A2F5A] text-white text-[11px] font-extrabold cursor-pointer"
+                        >
+                          Ver Loja
+                        </button>
+                      )}
                     </div>
-                  </button>
+                  </article>
                 );
               })}
             </div>

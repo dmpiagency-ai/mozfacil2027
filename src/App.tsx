@@ -158,6 +158,13 @@ import {
 import { MozFacilMeetingRoom } from './components/meeting/MozFacilMeetingRoom';
 import { HeartLinkModule } from './components/HeartLinkModule';
 import { OndeDormirModule } from './components/OndeDormirModule';
+import { StandardModuleSearchBar } from './components/StandardModuleSearchBar';
+import { lookupPublicMfCode } from './services/mfIdentityService';
+import {
+  computeNearbyDistanceKm,
+  matchesHierarchicalLocation,
+  normalizeMfQueryCode,
+} from './utils/standardizedSearchLogic';
 import { RentACarModule } from './components/RentACarModule';
 import { MozModaModule } from './components/MozModaModule';
 import { TxopelaMotoTaxiModule } from './components/TxopelaMotoTaxiModule';
@@ -651,16 +658,21 @@ export default function App() {
   // Search & Filter State
   const [filters, setFilters] = useState<SearchFilters>({
     query: '',
+    mfCode: '',
+    nearMeOnly: false,
     profileType: 'all',
     categoryId: '',
     specialtyId: '',
     province: '',
     district: '',
     neighborhood: '',
+    streetOrAvenue: '',
     coverageAreaType: 'all',
     deliveryMode: 'all',
     availabilityStatus: 'all',
   });
+  const [dirUserCoords, setDirUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [isLocatingDirGps, setIsLocatingDirGps] = useState(false);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [visibleCount, setVisibleCount] = useState(12);
 
@@ -2099,7 +2111,7 @@ export default function App() {
   const filteredPublishedProfiles = useMemo(() => {
     const qNorm = normalizeCategoryName(filters.query);
 
-    return publishedProfiles.filter((prof) => {
+    const matched = publishedProfiles.filter((prof) => {
       if (prof.publicationStatus !== 'published') return false;
 
       if (filters.profileType !== 'all' && prof.profileType !== filters.profileType) {
@@ -2111,16 +2123,17 @@ export default function App() {
       if (filters.specialtyId && !prof.specialtyIds.includes(filters.specialtyId)) {
         return false;
       }
-      if (filters.province && prof.province !== filters.province) {
-        return false;
-      }
-      if (filters.district && prof.district !== filters.district) {
-        return false;
-      }
       if (
-        filters.neighborhood &&
-        normalizeCategoryName(prof.neighborhood) !==
-          normalizeCategoryName(filters.neighborhood)
+        !matchesHierarchicalLocation({
+          itemProvince: prof.province,
+          itemDistrict: prof.district,
+          itemNeighborhood: prof.neighborhood,
+          itemStreetTexts: [prof.streetOrReference, prof.nearestStop, prof.locality],
+          province: filters.province,
+          district: filters.district,
+          neighborhood: filters.neighborhood,
+          streetOrAvenue: filters.streetOrAvenue,
+        })
       ) {
         return false;
       }
@@ -2185,7 +2198,19 @@ export default function App() {
 
       return true;
     });
-  }, [publishedProfiles, filters, servicesByProfileId]);
+
+    if (filters.nearMeOnly && dirUserCoords) {
+      return matched.slice().sort((a, b) => {
+        const dA =
+          computeNearbyDistanceKm(dirUserCoords, a.latitude, a.longitude) ?? 999999;
+        const dB =
+          computeNearbyDistanceKm(dirUserCoords, b.latitude, b.longitude) ?? 999999;
+        return dA - dB;
+      });
+    }
+
+    return matched;
+  }, [publishedProfiles, filters, servicesByProfileId, dirUserCoords]);
 
   // Real-time counts for My Profiles dashboard
   const myProfileCounts = useMemo(() => {
@@ -2233,15 +2258,83 @@ export default function App() {
     navigateTo('directory', { editingProfileId: null, replace: true });
   };
 
+  const handleToggleDirectoryNearMe = () => {
+    if (filters.nearMeOnly) {
+      setFilters((prev) => ({ ...prev, nearMeOnly: false }));
+      return;
+    }
+    if (dirUserCoords) {
+      setFilters((prev) => ({ ...prev, nearMeOnly: true }));
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setFilters((prev) => ({ ...prev, nearMeOnly: true }));
+      return;
+    }
+    setIsLocatingDirGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setDirUserCoords({
+          lat: Number(pos.coords.latitude.toFixed(5)),
+          lng: Number(pos.coords.longitude.toFixed(5)),
+        });
+        setFilters((prev) => ({ ...prev, nearMeOnly: true }));
+        setIsLocatingDirGps(false);
+      },
+      () => {
+        setIsLocatingDirGps(false);
+        setFilters((prev) => ({ ...prev, nearMeOnly: true }));
+      },
+      { enableHighAccuracy: true, timeout: 6000 }
+    );
+  };
+
+  const handleOpenProfileByMfCode = async (
+    rawCode: string
+  ): Promise<{ ok: boolean; message?: string }> => {
+    const cleanCode = normalizeMfQueryCode(rawCode);
+    if (!cleanCode) {
+      return { ok: false, message: 'Introduza um código MF válido (ex.: MF-12).' };
+    }
+    let resolvedUserId: string | null = null;
+    try {
+      const pub = await lookupPublicMfCode(cleanCode);
+      if (pub.found && pub.userId) {
+        resolvedUserId = pub.userId;
+      }
+    } catch {
+      // Ignore network fallback error
+    }
+    const candidates = allKnownProfiles.filter(
+      (p) => p.publicationStatus === 'published' || p.ownerId === firebaseUser?.uid
+    );
+    const matched =
+      (resolvedUserId
+        ? candidates.find((p) => p.ownerId === resolvedUserId)
+        : undefined) ||
+      candidates.find((p) => normalizeMfQueryCode(p.id) === cleanCode);
+    if (!matched) {
+      return {
+        ok: false,
+        message: `Nenhum perfil profissional publicado encontrado para ${cleanCode}.`,
+      };
+    }
+    handleOpenPublicProfile(matched);
+    return { ok: true };
+  };
+
   const handleResetFilters = () => {
     setFilters({
       query: '',
+      mfCode: '',
+      nearMeOnly: false,
       profileType: 'all',
       categoryId: '',
       specialtyId: '',
       province: '',
       district: '',
       neighborhood: '',
+      streetOrAvenue: '',
       coverageAreaType: 'all',
       deliveryMode: 'all',
       availabilityStatus: 'all',
@@ -2928,7 +3021,15 @@ export default function App() {
           {activeView === 'onde_dormir' && (
             <div className="pt-1">
               <OndeDormirModule
+                currentUserId={firebaseUser?.uid || ''}
+                currentUserName={
+                  mozUser?.displayName || firebaseUser?.displayName || ''
+                }
+                currentUserPhone={mozUser?.whatsapp || mozUser?.phone || ''}
                 currentUserMfCode={mozUser?.mfCode || ''}
+                isRegisteredUser={Boolean(mozUser && mozUser.termsAccepted)}
+                isAdmin={isAdmin}
+                onRequireAuth={() => setActiveSidebarModal('register_choice')}
                 onBackToExplore={() =>
                   navigateTo('explore', { moduleId: 'real_estate_accommodation' })
                 }
@@ -2960,6 +3061,7 @@ export default function App() {
           {activeView === 'moz_moda' && (
             <div className="pt-0.5">
               <MozModaModule
+                currentUserId={firebaseUser?.uid || ''}
                 currentUserMfCode={mozUser?.mfCode || ''}
                 onBackToExplore={() =>
                   navigateTo('explore', { moduleId: 'shopping_opportunities' })
@@ -2978,6 +3080,7 @@ export default function App() {
                 }
                 currentUserPhone={mozUser?.whatsapp || mozUser?.phone || ''}
                 currentUserMfCode={mozUser?.mfCode || ''}
+                currentUserSafetySharingAutoEnabled={Boolean(mozUser?.safetySharingAutoEnabled)}
                 isRegisteredUser={Boolean(mozUser && mozUser.termsAccepted)}
                 ownReferralLink={ownReferralLink}
                 initialProviderId={txopelaInitialProviderId}
@@ -3147,9 +3250,43 @@ export default function App() {
                   </button>
                 </div>
 
-                {/* Row 3: 2-Column Quick Selectors (Profissão + Província) & Quick Status Chips */}
+                {/* Sequência Padronizada: 1. MF | 2. Perto de mim | 3. Província | 4. Distrito/Município | 5. Bairro | 6. Rua/Avenida */}
+                <StandardModuleSearchBar
+                  variant="dark"
+                  value={{
+                    mfCode: filters.mfCode || '',
+                    nearMeOnly: Boolean(filters.nearMeOnly),
+                    province: filters.province,
+                    district: filters.district,
+                    neighborhood: filters.neighborhood,
+                    streetOrAvenue: filters.streetOrAvenue || '',
+                  }}
+                  onChange={(next) =>
+                    setFilters((prev) => ({
+                      ...prev,
+                      mfCode: next.mfCode,
+                      nearMeOnly: next.nearMeOnly,
+                      province: next.province,
+                      district: next.district,
+                      neighborhood: next.neighborhood,
+                      streetOrAvenue: next.streetOrAvenue,
+                    }))
+                  }
+                  onOpenByMfCode={handleOpenProfileByMfCode}
+                  onToggleNearMe={handleToggleDirectoryNearMe}
+                  nearMeActive={Boolean(filters.nearMeOnly)}
+                  isLocatingNearMe={isLocatingDirGps}
+                  nearMeResultCount={filteredPublishedProfiles.length}
+                  currentUserId={firebaseUser?.uid || ''}
+                  extraKnownBairros={Array.from(
+                    new Set(publishedProfiles.map((p) => p.neighborhood).filter(Boolean))
+                  )}
+                  onResetAll={handleResetFilters}
+                />
+
+                {/* Row 3: Quick Profissão Selector & Quick Status Chips */}
                 <div className="grid grid-cols-2 sm:grid-cols-12 gap-1.5 sm:gap-2 items-center">
-                  <div className="sm:col-span-4">
+                  <div className="sm:col-span-5">
                     <select
                       value={filters.categoryId}
                       onChange={(e) =>
@@ -3166,30 +3303,8 @@ export default function App() {
                     </select>
                   </div>
 
-                  <div className="sm:col-span-3">
-                    <select
-                      value={filters.province}
-                      onChange={(e) =>
-                        setFilters((prev) => ({
-                          ...prev,
-                          province: e.target.value,
-                          district: '',
-                          neighborhood: '',
-                        }))
-                      }
-                      className="w-full h-8 sm:h-9 px-2.5 rounded-xl bg-white/95 text-slate-900 text-[11px] sm:text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#F97316]"
-                    >
-                      <option value="">Todo Moçambique</option>
-                      {provinces.map((p) => (
-                        <option key={p} value={p}>
-                          {p}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
                   {/* Quick Pills Strip */}
-                  <div className="col-span-2 sm:col-span-5 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                  <div className="col-span-2 sm:col-span-7 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
                     <button
                       type="button"
                       onClick={() =>
@@ -3230,12 +3345,15 @@ export default function App() {
                     </button>
 
                     {(filters.query ||
+                      filters.mfCode ||
+                      filters.nearMeOnly ||
                       filters.profileType !== 'all' ||
                       filters.categoryId ||
                       filters.specialtyId ||
                       filters.province ||
                       filters.district ||
                       filters.neighborhood ||
+                      filters.streetOrAvenue ||
                       filters.coverageAreaType !== 'all' ||
                       filters.deliveryMode !== 'all' ||
                       filters.availabilityStatus !== 'all') && (

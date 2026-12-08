@@ -91,6 +91,13 @@ import {
   subscribeTripSosIncidents,
   subscribeTripsForParticipant,
 } from '../services/motoSeguroMfService';
+import { StandardModuleSearchBar } from './StandardModuleSearchBar';
+import { lookupPublicMfCode } from '../services/mfIdentityService';
+import {
+  findDirectMatchByMfCode,
+  matchesHierarchicalLocation,
+  normalizeMfQueryCode,
+} from '../utils/standardizedSearchLogic';
 
 export interface TxopelaProvider {
   id: string;
@@ -105,6 +112,7 @@ export interface TxopelaProvider {
   province: string;
   district: string;
   neighborhood: string;
+  streetOrAvenue?: string;
   gpsLocation?: string;
   servicesDescription: string;
   openingTime: string;
@@ -135,6 +143,7 @@ interface TxopelaMotoTaxiModuleProps {
   currentUserName?: string;
   currentUserPhone?: string;
   currentUserMfCode?: string;
+  currentUserSafetySharingAutoEnabled?: boolean;
   isRegisteredUser?: boolean;
   ownReferralLink?: ReferralLink | null;
   initialProviderId?: string | null;
@@ -294,6 +303,7 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
   currentUserName = '',
   currentUserPhone = '',
   currentUserMfCode = '',
+  currentUserSafetySharingAutoEnabled = false,
   isRegisteredUser = false,
   ownReferralLink = null,
   initialProviderId = null,
@@ -326,7 +336,11 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
   const [selectedProtectedProvider, setSelectedProtectedProvider] =
     useState<TxopelaProvider>(INITIAL_TXOPELA_PROVIDERS[0]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [mfCodeSearch, setMfCodeSearch] = useState('');
   const [provinceFilter, setProvinceFilter] = useState<string>('all');
+  const [districtFilter, setDistrictFilter] = useState<string>('');
+  const [neighborhoodFilter, setNeighborhoodFilter] = useState<string>('');
+  const [streetOrAvenueFilter, setStreetOrAvenueFilter] = useState<string>('');
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>({
     lat: -25.9668,
     lng: 32.5762,
@@ -432,6 +446,9 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
               province: String(data.province || 'Maputo Cidade'),
               district: String(data.district || 'Centro'),
               neighborhood: String(data.neighborhood || 'Centro'),
+              streetOrAvenue: (data as { streetOrAvenue?: string }).streetOrAvenue
+                ? String((data as { streetOrAvenue?: string }).streetOrAvenue)
+                : undefined,
               gpsLocation: data.gpsLocation ? String(data.gpsLocation) : undefined,
               servicesDescription: String(
                 data.servicesDescription ||
@@ -654,9 +671,68 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
     };
   };
 
+  const handleToggleTxopelaNearMe = () => {
+    handleRefreshUserGps();
+    setSortByNearest(true);
+    setActiveTab('directory');
+  };
+
+  const handleOpenProviderByMfCode = async (
+    rawCode: string
+  ): Promise<{ ok: boolean; message?: string }> => {
+    const cleanCode = normalizeMfQueryCode(rawCode);
+    if (!cleanCode) {
+      return { ok: false, message: 'Introduza um código MF válido (ex.: MF-12).' };
+    }
+    let resolvedUserId: string | null = null;
+    try {
+      const pub = await lookupPublicMfCode(cleanCode);
+      if (pub.found && pub.userId) {
+        resolvedUserId = pub.userId;
+      }
+    } catch {
+      // Ignore network fallback error
+    }
+    const matched = findDirectMatchByMfCode({
+      items: providers,
+      rawMfCode: cleanCode,
+      resolvedUserId,
+    });
+    if (!matched) {
+      return {
+        ok: false,
+        message: `Nenhum mototaxista encontrado para o código ${cleanCode}.`,
+      };
+    }
+    setSelectedProfileProvider(matched);
+    return { ok: true };
+  };
+
+  const handleResetTxopelaSearch = () => {
+    setMfCodeSearch('');
+    setProvinceFilter('all');
+    setDistrictFilter('');
+    setNeighborhoodFilter('');
+    setStreetOrAvenueFilter('');
+    setSearchQuery('');
+  };
+
   const filteredProviders = providers
     .filter((p) => {
-      if (provinceFilter !== 'all' && p.province !== provinceFilter) return false;
+      if (
+        !matchesHierarchicalLocation({
+          itemProvince: p.province,
+          itemDistrict: p.district,
+          itemNeighborhood: p.neighborhood,
+          itemStreetTexts: [p.streetOrAvenue, p.gpsLocation, p.servicesDescription],
+          province: provinceFilter === 'all' ? '' : provinceFilter,
+          district: districtFilter,
+          neighborhood: neighborhoodFilter,
+          streetOrAvenue: streetOrAvenueFilter,
+        })
+      ) {
+        return false;
+      }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         return (
@@ -664,6 +740,7 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
           p.neighborhood.toLowerCase().includes(q) ||
           p.district.toLowerCase().includes(q) ||
           p.province.toLowerCase().includes(q) ||
+          (p.streetOrAvenue || '').toLowerCase().includes(q) ||
           (p.gpsLocation || '').toLowerCase().includes(q) ||
           p.plateNumber.toLowerCase().includes(q) ||
           p.brand.toLowerCase().includes(q) ||
@@ -1768,40 +1845,51 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
           </div>
         </div>
 
-        {/* Search & Province Filter Bar */}
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-          <div className="sm:col-span-8 relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Pesquisar bairro, paragem, matrícula ou motorista..."
-              className="w-full h-10 pl-9 pr-3 rounded-xl bg-white text-slate-800 text-xs sm:text-sm focus:outline-none"
-            />
-          </div>
+        {/* Sequência Padronizada: 1. MF | 2. Perto de mim | 3. Província | 4. Distrito/Município | 5. Bairro | 6. Rua/Avenida */}
+        <StandardModuleSearchBar
+          variant="dark"
+          value={{
+            mfCode: mfCodeSearch,
+            nearMeOnly: userGpsActive && sortByNearest,
+            province: provinceFilter === 'all' ? '' : provinceFilter,
+            district: districtFilter,
+            neighborhood: neighborhoodFilter,
+            streetOrAvenue: streetOrAvenueFilter,
+          }}
+          onChange={(next) => {
+            setMfCodeSearch(next.mfCode);
+            const nextProv = next.province || 'all';
+            setProvinceFilter(nextProv);
+            setDistrictFilter(next.district);
+            setNeighborhoodFilter(next.neighborhood);
+            setStreetOrAvenueFilter(next.streetOrAvenue);
+            if (!userGpsActive && nextProv !== 'all') {
+              setUserCoords(getDefaultProvinceCoordinates(nextProv));
+              setUserLocationLabel(`${nextProv} (Centro)`);
+            }
+          }}
+          onOpenByMfCode={handleOpenProviderByMfCode}
+          onToggleNearMe={handleToggleTxopelaNearMe}
+          nearMeActive={userGpsActive && sortByNearest}
+          isLocatingNearMe={isLocatingUser}
+          nearMeResultCount={filteredProviders.length}
+          currentUserId={currentUserId}
+          extraKnownBairros={Array.from(
+            new Set(providers.map((p) => p.neighborhood).filter(Boolean))
+          )}
+          onResetAll={handleResetTxopelaSearch}
+        />
 
-          <div className="sm:col-span-4">
-            <select
-              value={provinceFilter}
-              onChange={(e) => {
-                const nextProv = e.target.value;
-                setProvinceFilter(nextProv);
-                if (!userGpsActive && nextProv !== 'all') {
-                  setUserCoords(getDefaultProvinceCoordinates(nextProv));
-                  setUserLocationLabel(`${nextProv} (Centro)`);
-                }
-              }}
-              className="w-full h-10 px-3 rounded-xl bg-white text-slate-800 font-bold text-xs focus:outline-none"
-            >
-              <option value="all">Todas as Províncias</option>
-              {allProvinces.map((prov) => (
-                <option key={prov} value={prov}>
-                  {prov}
-                </option>
-              ))}
-            </select>
-          </div>
+        {/* Pesquisa livre complementar (nome, matrícula, paragem) */}
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Pesquisar por motorista, matrícula, marca ou paragem..."
+            className="w-full h-9 pl-9 pr-3 rounded-xl bg-white text-slate-800 text-xs sm:text-sm focus:outline-none"
+          />
         </div>
 
         {/* User GPS Reference & Proximity Sorting Bar */}
@@ -1859,6 +1947,7 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
           currentUserId={currentUserId}
           currentUserName={currentUserName}
           currentUserMfCode={currentUserMfCode}
+          currentUserSafetySharingAutoEnabled={currentUserSafetySharingAutoEnabled}
           isRegisteredUser={isRegisteredUser}
           driverProfiles={driverPublicProjections}
           allTrips={participantTrips}
@@ -1874,6 +1963,7 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
           currentUserId={currentUserId}
           currentUserName={currentUserName}
           currentUserMfCode={currentUserMfCode}
+          currentUserSafetySharingAutoEnabled={currentUserSafetySharingAutoEnabled}
           isRegisteredUser={isRegisteredUser}
           allTrips={participantTrips}
           allRatings={mergedStarRatings}

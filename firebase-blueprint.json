@@ -128,6 +128,10 @@
           "maxLength": 40,
           "description": "Optional MF referral code used during registration."
         },
+        "safetySharingAutoEnabled": {
+          "type": "boolean",
+          "description": "Whether automatic safety trip sharing with the user's trusted contact is enabled in mototáxi trips."
+        },
         "mfIssuedAt": {
           "type": "string",
           "format": "date-time",
@@ -2508,6 +2512,8 @@
         "accountStatus": { "type": "string", "enum": ["active", "pending", "inactive"] },
         "referralCode": { "type": "string", "maxLength": 40 },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "maskedPhone": { "type": "string", "maxLength": 40 },
+        "safetySharingAutoEnabled": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -2559,7 +2565,10 @@
         "passengerMfCode": { "type": "string", "pattern": "^MF-[1-9][0-9]*$" },
         "origin": { "type": "string", "minLength": 2, "maxLength": 180 },
         "destination": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "scheduledDepartureDate": { "type": "string", "maxLength": 20 },
         "scheduledDepartureTime": { "type": "string", "maxLength": 40 },
+        "passengerAutoShareEnabled": { "type": "boolean" },
+        "driverAutoShareEnabled": { "type": "boolean" },
         "state": {
           "type": "string",
           "enum": [
@@ -2672,6 +2681,139 @@
         "status": { "type": "string", "enum": ["sent", "failed", "unavailable"] }
       },
       "required": ["id", "tripId", "ownerUid", "status"]
+    },
+    "OndeDormirEstablishment": {
+      "title": "OndeDormirEstablishment",
+      "description": "Public accommodation establishment listing in MOZFÁCIL ONDE DORMIR (zero sensitive Alvará files or BI PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerMfCode": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "categoryId": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "categoryLabel": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "province": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "phoneOtpVerified": { "type": "boolean" },
+        "docValidationStatus": { "type": "string", "enum": ["pending", "under_review", "approved", "rejected"] },
+        "presencialVerificationStatus": { "type": "string", "enum": ["none", "requested", "verified", "rejected"] },
+        "verifiedBadge": { "type": "boolean" },
+        "planTier": { "type": "string", "enum": ["gratuito", "destaque", "premium"] },
+        "isFeatured": { "type": "boolean" },
+        "publicationStatus": { "type": "string", "enum": ["pending_review", "published", "suspended", "closed", "rejected"] }
+      },
+      "required": ["id", "ownerId", "name", "categoryId", "province", "docValidationStatus", "verifiedBadge", "planTier", "publicationStatus"]
+    },
+    "OndeDormirOwnerDocument": {
+      "title": "OndeDormirOwnerDocument",
+      "description": "Strictly owner-and-admin-only collection storing Alvará ou Licença de Exercício de Actividades.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "establishmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "documentType": { "type": "string", "enum": ["alvara", "licenca_exercicio"] },
+        "status": { "type": "string", "enum": ["pending", "under_review", "approved", "rejected"] }
+      },
+      "required": ["id", "establishmentId", "ownerId", "documentType", "status"]
+    },
+    "OndeDormirFavorite": {
+      "title": "OndeDormirFavorite",
+      "description": "User favorite lodging establishment synced to Firestore.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "establishmentId": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["id", "userId", "establishmentId"]
+    },
+    "OndeDormirInquiry": {
+      "title": "OndeDormirInquiry",
+      "description": "Direct non-binding lodging information request between client and establishment.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "establishmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "requesterId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "isNonBindingInfoRequest": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pendente", "respondido", "arquivado", "cancelado"] }
+      },
+      "required": ["id", "establishmentId", "ownerId", "requesterId", "isNonBindingInfoRequest", "status"]
+    },
+    "OndeDormirReview": {
+      "title": "OndeDormirReview",
+      "description": "Genuine user review on an accommodation establishment.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "establishmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reviewerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "rating": { "type": "number", "minimum": 1, "maximum": 5 },
+        "moderationStatus": { "type": "string", "enum": ["clean", "reported", "removed"] }
+      },
+      "required": ["id", "establishmentId", "reviewerId", "rating", "moderationStatus"]
+    },
+    "OndeDormirReport": {
+      "title": "OndeDormirReport",
+      "description": "Report of suspicious or inaccurate lodging establishment for Admin review.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "establishmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["aberto", "em_analise", "resolvido", "descartado"] }
+      },
+      "required": ["id", "establishmentId", "reporterId", "status"]
+    },
+    "OndeDormirCatalogConfig": {
+      "title": "OndeDormirCatalogConfig",
+      "description": "Admin-managed categories, custom locations, commercial plans, and photo caps.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "required": ["id"]
+    },
+    "OndeDormirPlanRequest": {
+      "title": "OndeDormirPlanRequest",
+      "description": "Owner requests for commercial plan activation or Verificação presencial.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "establishmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "requestKind": { "type": "string", "enum": ["commercial_plan", "presencial_verification"] },
+        "status": { "type": "string", "enum": ["pending_payment_review", "approved", "rejected"] }
+      },
+      "required": ["id", "establishmentId", "ownerId", "requestKind", "status"]
+    },
+    "OndeDormirAuditLog": {
+      "title": "OndeDormirAuditLog",
+      "description": "Immutable operation audit log for ONDE DORMIR.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 120 }
+      },
+      "required": ["id", "actorId", "action"]
+    },
+    "CustomBairro": {
+      "title": "CustomBairro",
+      "description": "User-submitted Bairro entry linked to province and district/municipality for hierarchical location search.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 128 },
+        "province": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "normalizedName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAtIso": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "province", "district", "name", "normalizedName"]
     }
   },
   "firestore": {
@@ -2942,6 +3084,46 @@
     "/moto_seguro_sms_logs/{logId}": {
       "schema": "MotoSeguroSmsLog",
       "description": "Delivery status and retry audit log for PIN and safety-sharing SMS notifications."
+    },
+    "/onde_dormir_establishments/{estId}": {
+      "schema": "OndeDormirEstablishment",
+      "description": "Public accommodation establishments in ONDE DORMIR (zero sensitive documents)."
+    },
+    "/onde_dormir_owner_docs/{estId}": {
+      "schema": "OndeDormirOwnerDocument",
+      "description": "Isolated owner-and-admin-only Alvará/Licença documents for ONDE DORMIR."
+    },
+    "/onde_dormir_favorites/{favId}": {
+      "schema": "OndeDormirFavorite",
+      "description": "Firestore-persisted user favorites for ONDE DORMIR."
+    },
+    "/onde_dormir_inquiries/{inquiryId}": {
+      "schema": "OndeDormirInquiry",
+      "description": "Direct non-binding information requests between clients and lodging establishments."
+    },
+    "/onde_dormir_reviews/{reviewId}": {
+      "schema": "OndeDormirReview",
+      "description": "Authentic client reviews for lodging establishments."
+    },
+    "/onde_dormir_reports/{reportId}": {
+      "schema": "OndeDormirReport",
+      "description": "User reports of incorrect or suspicious lodging listings."
+    },
+    "/onde_dormir_config/{configId}": {
+      "schema": "OndeDormirCatalogConfig",
+      "description": "Admin-managed ONDE DORMIR categories, locations, commercial plans, and photo caps."
+    },
+    "/onde_dormir_plan_requests/{requestId}": {
+      "schema": "OndeDormirPlanRequest",
+      "description": "Owner upgrade & Verificação presencial payment validation requests."
+    },
+    "/onde_dormir_audit_logs/{logId}": {
+      "schema": "OndeDormirAuditLog",
+      "description": "Immutable operation audit log for ONDE DORMIR."
+    },
+    "/custom_bairros/{bairroId}": {
+      "schema": "CustomBairro",
+      "description": "Firestore-persisted custom neighborhoods added by users during hierarchical location searches."
     }
   }
 }

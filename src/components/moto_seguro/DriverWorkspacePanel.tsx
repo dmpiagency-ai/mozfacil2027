@@ -51,6 +51,7 @@ interface DriverWorkspacePanelProps {
   currentUserId: string;
   currentUserName: string;
   currentUserMfCode: string;
+  currentUserSafetySharingAutoEnabled?: boolean;
   isRegisteredUser: boolean;
   driverProfiles: DriverPublicProjection[];
   allTrips: MotoSeguroTrip[];
@@ -66,6 +67,7 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
   currentUserId,
   currentUserName,
   currentUserMfCode,
+  currentUserSafetySharingAutoEnabled = false,
   isRegisteredUser,
   driverProfiles,
   allTrips,
@@ -140,6 +142,9 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
 
   const [origin, setOrigin] = useState('');
   const [destination, setDestination] = useState('');
+  const [scheduledDepartureDate, setScheduledDepartureDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
   const [scheduledDepartureTime, setScheduledDepartureTime] = useState('Imediata');
   const [tripCreateError, setTripCreateError] = useState<string | null>(null);
   const [needsCreditsPrompt, setNeedsCreditsPrompt] = useState(false);
@@ -239,7 +244,9 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
         passenger,
         origin,
         destination,
+        scheduledDepartureDate,
         scheduledDepartureTime,
+        driverAutoShareEnabled: Boolean(currentUserSafetySharingAutoEnabled),
         existingActiveTrips: driverTrips,
         requiredCreditsPerTrip: 0,
       });
@@ -738,6 +745,8 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
                   </p>
                   <p className="text-slate-600">
                     {t.origin} → {t.destination}
+                    {t.scheduledDepartureDate ? ` · ${t.scheduledDepartureDate}` : ''}
+                    {t.scheduledDepartureTime ? ` · ${t.scheduledDepartureTime}` : ''}
                   </p>
                   <p className="text-[10px] text-slate-400">
                     {new Date(t.createdAtIso).toLocaleString('pt-PT')}
@@ -800,6 +809,19 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
 
               <div>
                 <label className="block text-xs font-extrabold text-[#0A2F5A] mb-1">
+                  Data prevista da partida
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={scheduledDepartureDate}
+                  onChange={(e) => setScheduledDepartureDate(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-[#FF6B00]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-extrabold text-[#0A2F5A] mb-1">
                   Hora prevista da partida
                 </label>
                 <input
@@ -842,16 +864,28 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
             </div>
 
             {lookedUpPassenger && (
-              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2">
-                  <UserCheck className="w-4 h-4 text-emerald-700" />
-                  <span className="font-extrabold text-[#0A2F5A]">
-                    {lookedUpPassenger.displayName} ({lookedUpPassenger.mfCode})
+              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <UserCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="font-extrabold text-[#0A2F5A] truncate">
+                      {lookedUpPassenger.displayName} ({lookedUpPassenger.mfCode})
+                    </p>
+                    <p className="text-[11px] font-semibold text-slate-600">
+                      Contacto: {lookedUpPassenger.maskedPhone || 'Verificado no Cadastro Geral'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {lookedUpPassenger.safetySharingAutoEnabled && (
+                    <span className="px-2 py-0.5 rounded-md bg-white border border-emerald-300 text-[10px] font-extrabold text-emerald-800">
+                      Partilha auto activa
+                    </span>
+                  )}
+                  <span className="text-[11px] font-bold text-emerald-700">
+                    Identidade MF activa
                   </span>
                 </div>
-                <span className="text-[11px] font-bold text-emerald-700">
-                  Identidade MF activa
-                </span>
               </div>
             )}
 
@@ -918,7 +952,12 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
                     </p>
                     <p className="text-xs text-slate-600">
                       {activeTrip.origin} → {activeTrip.destination} · Partida prevista:{' '}
-                      <strong>{activeTrip.scheduledDepartureTime}</strong>
+                      <strong>
+                        {activeTrip.scheduledDepartureDate
+                          ? `${activeTrip.scheduledDepartureDate} · `
+                          : ''}
+                        {activeTrip.scheduledDepartureTime}
+                      </strong>
                     </p>
                   </div>
 
@@ -1046,6 +1085,9 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
                       </div>
                       <p className="text-[11px] text-slate-500 leading-snug">
                         {MOTO_SEGURO_PRIVACY_DISCLOSURE.sharedData}
+                        {currentUserSafetySharingAutoEnabled
+                          ? ' · Partilha automática activa no seu perfil MF.'
+                          : ''}
                       </p>
                       <button
                         type="button"
