@@ -41,6 +41,7 @@ export const DEFAULT_RENTACAR_FILTERS: RentACarFiltersState = {
   onlyAvailable: false,
   sortBy: 'recent',
   maxRadiusKm: 'all',
+  nearMeOnly: false,
 };
 
 export function normalizeText(value: string | undefined | null): string {

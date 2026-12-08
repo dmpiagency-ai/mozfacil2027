@@ -297,6 +297,7 @@ export interface RentACarFiltersState {
   onlyAvailable: boolean;
   sortBy: 'recent' | 'price_asc' | 'price_desc' | 'nearest' | 'popular';
   maxRadiusKm: 'all' | 5 | 15 | 50;
+  nearMeOnly: boolean;
 }
 
 export const PHOTO_SLOT_TEMPLATES: Array<{

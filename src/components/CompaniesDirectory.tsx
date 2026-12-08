@@ -34,6 +34,8 @@ import {
   resolveMozambiqueCoords,
   useSmartResearcherGps,
 } from '../utils/geoDistance';
+import { StandardModuleSearchBar } from './StandardModuleSearchBar';
+import { useStandardModuleSearch } from '../hooks/useStandardModuleSearch';
 
 interface CompaniesDirectoryProps {
   companies: CompanyProfile[];
@@ -74,6 +76,26 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
     activateGps,
     researcherOrigin,
   } = useSmartResearcherGps('maputo_polana');
+
+  // StandardModuleSearchBar integration for MF code + geographic search
+  const standardSearch = useStandardModuleSearch({
+    items: companies.map(c => ({
+      ...c,
+      publicationStatus: c.publicationStatus,
+      province: c.province,
+      district: c.district,
+      neighborhood: c.neighborhood,
+      streetOrReference: c.streetOrReference,
+      nearestStop: c.nearestStop,
+      locality: c.locality,
+      latitude: c.latitude,
+      longitude: c.longitude,
+    })),
+    itemType: 'company',
+    userCoords: researcherOrigin.lat && researcherOrigin.lng ? { lat: researcherOrigin.lat, lng: researcherOrigin.lng } : null,
+    userGpsActive: gpsStatus === 'active' || sortByNearest,
+    onOpenDetail: (company) => onSelectCompany(company),
+  });
 
   const entityTypeLabels: Record<CompanyEntityType, string> = {
     private_company: 'Empresa Privada',
@@ -231,6 +253,18 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
             <span>Registar</span>
           </button>
         </div>
+
+        {/* StandardModuleSearchBar: MF Code + Geographic Search (Universal) */}
+        <StandardModuleSearchBar
+          value={standardSearch.filters}
+          onChange={standardSearch.setFilters}
+          onOpenByMfCode={standardSearch.handleOpenByMfCode}
+          onToggleNearMe={standardSearch.handleToggleNearMe}
+          nearMeActive={standardSearch.filters.nearMeOnly}
+          isLocatingNearMe={standardSearch.isLocatingNearMe}
+          nearMeResultCount={standardSearch.nearMeResultCount}
+          onResetAll={standardSearch.handleResetAll}
+        />
 
         {/* Row 2: Search Input + Compact Filter Toggle */}
         <div className="flex items-center gap-2">

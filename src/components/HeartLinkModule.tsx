@@ -78,6 +78,8 @@ import {
   validateMozambiquePhone,
   verifyIdentityPhoto,
 } from '../utils/moduleSecurityVerification';
+import { StandardModuleSearchBar } from './StandardModuleSearchBar';
+import { useStandardModuleSearch } from '../hooks/useStandardModuleSearch';
 
 type HeartLinkIntention = 'amizade' | 'namoro' | 'matrimonio';
 type HeartLinkObjective = 'all' | HeartLinkIntention;
@@ -484,6 +486,34 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   const [genderFilter, setGenderFilter] = useState<string>('all');
   const [objectiveFilter, setObjectiveFilter] = useState<HeartLinkObjective>('all');
   const [visitsCount, setVisitsCount] = useState<number>(2);
+
+  // StandardModuleSearchBar integration for MF code + geographic search
+  const standardSearch = useStandardModuleSearch({
+    items: profiles.map(p => ({
+      ...p,
+      publicationStatus: 'published',
+      province: p.province,
+      district: '',
+      neighborhood: p.city,
+      streetOrReference: '',
+      locality: p.city,
+    })),
+    itemType: 'heartlink',
+    currentUserMfCode,
+    onOpenDetail: (profile) => {
+      // Profile detail is shown inline in the list
+    },
+  });
+
+  // Sync standard search filters with local filters
+  useMemo(() => {
+    if (standardSearch.filters.province !== provinceFilter) {
+      setProvinceFilter(standardSearch.filters.province || 'all');
+    }
+    if (standardSearch.filters.neighborhood !== searchQuery) {
+      setSearchQuery(standardSearch.filters.neighborhood || '');
+    }
+  }, [standardSearch.filters]);
 
   // Favorites & Floating Hearts Widget State
   const [likedIds, setLikedIds] = useState<string[]>(['hl-1']);
@@ -3339,6 +3369,19 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
           ref={profilesExploreRef}
           className="bg-white p-2.5 sm:p-3 rounded-[22px] border border-pink-100 shadow-2xs space-y-2"
         >
+          {/* StandardModuleSearchBar: MF Code + Geographic Search (Universal) */}
+          <StandardModuleSearchBar
+            value={standardSearch.filters}
+            onChange={standardSearch.setFilters}
+            onOpenByMfCode={standardSearch.handleOpenByMfCode}
+            onToggleNearMe={standardSearch.handleToggleNearMe}
+            nearMeActive={standardSearch.filters.nearMeOnly}
+            isLocatingNearMe={standardSearch.isLocatingNearMe}
+            nearMeResultCount={standardSearch.nearMeResultCount}
+            currentUserId={null}
+            onResetAll={standardSearch.handleResetAll}
+          />
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div className="relative sm:col-span-1">
               <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />

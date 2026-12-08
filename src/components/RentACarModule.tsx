@@ -55,6 +55,8 @@ import {
   getPrimaryDisplayPrice,
   getVehicleAvailabilityBadge,
 } from '../utils/rentACarValidation';
+import { StandardModuleSearchBar } from './StandardModuleSearchBar';
+import { useStandardModuleSearch } from '../hooks/useStandardModuleSearch';
 import {
   detectHubFromSearchQuery,
   useSmartResearcherGps,
@@ -139,6 +141,55 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({
     activateGps,
     syncHubWithProvince,
   } = useSmartResearcherGps();
+
+  // StandardModuleSearchBar integration for MF code + geographic search
+  const standardSearch = useStandardModuleSearch({
+    items: vehicles,
+    itemType: 'rentacar',
+    userCoords: researcherOrigin.lat && researcherOrigin.lng ? { lat: researcherOrigin.lat, lng: researcherOrigin.lng } : null,
+    userGpsActive: gpsStatus === 'active',
+    currentUserId,
+    currentUserMfCode,
+    onOpenDetail: (vehicle) => setActiveVehicle(vehicle),
+  });
+
+  // Sync geographic filters between standard search and RentACar filters
+  useMemo(() => {
+    const { province, district, neighborhood, nearMeOnly, streetOrAvenue } = standardSearch.filters;
+    if (
+      filters.province !== province ||
+      filters.district !== district ||
+      filters.neighborhood !== neighborhood ||
+      (filters.nearMeOnly !== nearMeOnly && nearMeOnly !== undefined)
+    ) {
+      setFilters((prev) => ({
+        ...prev,
+        province: province || 'all',
+        district: district || 'all',
+        municipality: district || 'all',
+        neighborhood: neighborhood || 'all',
+        nearMeOnly,
+      }));
+    }
+  }, [standardSearch.filters]);
+
+  // Sync RentACar filters back to standard search when changed manually
+  useMemo(() => {
+    if (
+      standardSearch.filters.province !== filters.province ||
+      standardSearch.filters.district !== filters.district ||
+      standardSearch.filters.neighborhood !== filters.neighborhood ||
+      standardSearch.filters.nearMeOnly !== filters.nearMeOnly
+    ) {
+      standardSearch.setFilters((prev) => ({
+        ...prev,
+        province: filters.province === 'all' ? '' : filters.province,
+        district: filters.district === 'all' ? '' : filters.district,
+        neighborhood: filters.neighborhood === 'all' ? '' : filters.neighborhood,
+        nearMeOnly: filters.nearMeOnly,
+      }));
+    }
+  }, [filters.province, filters.district, filters.neighborhood, filters.nearMeOnly, standardSearch]);
 
   // Subscriptions em tempo real (Firestore)
   useEffect(() => {
@@ -577,178 +628,192 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({
         {/* VISTA PRINCIPAL: EXPLORAR VIATURAS */}
         {viewMode === 'explore' && (
           <>
-            {/* Barra de Pesquisa & Localização em Cascata + Botão de Filtros Expansíveis */}
-            <section className="bg-white rounded-3xl border border-neutral-200 shadow-xs p-3.5 sm:p-4 space-y-3">
-              <div className="flex flex-col sm:flex-row gap-2">
-                <div className="relative flex-1 min-w-0">
-                  <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={filters.searchQuery}
+            {/* StandardModuleSearchBar: MF Code + Geographic Search (Universal) */}
+            <StandardModuleSearchBar
+              value={standardSearch.filters}
+              onChange={standardSearch.setFilters}
+              onOpenByMfCode={standardSearch.handleOpenByMfCode}
+              onToggleNearMe={standardSearch.handleToggleNearMe}
+              nearMeActive={standardSearch.filters.nearMeOnly}
+              isLocatingNearMe={standardSearch.isLocatingNearMe}
+              nearMeResultCount={standardSearch.nearMeResultCount}
+              currentUserId={currentUserId}
+              onResetAll={standardSearch.handleResetAll}
+            />
+
+            {/* RentACar Domain-Specific Filters (Classes, Fuel, Transmission, etc.) */}
+            {standardSearch.filters.mfCode === '' && (
+              <section className="bg-white rounded-3xl border border-neutral-200 shadow-xs p-3.5 sm:p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1 min-w-0">
+                    <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={filters.searchQuery}
+                      onChange={(e) =>
+                        setFilters((prev) => ({
+                          ...prev,
+                          searchQuery: e.target.value,
+                        }))
+                      }
+                      placeholder="Pesquisar marca, modelo, 4x4, casamento ou bairro..."
+                      className="w-full h-11 pl-10 pr-3 rounded-2xl bg-neutral-50 border border-neutral-200 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#FF6B00]"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => activateGps({ enableSort: true })}
+                      className={`h-11 px-3.5 rounded-2xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                        gpsStatus === 'active'
+                          ? 'bg-[#0A2F5A] text-white border-[#0A2F5A]'
+                          : 'bg-neutral-50 hover:bg-neutral-100 text-[#0A2F5A] border-neutral-200'
+                      }`}
+                    >
+                      <LocateFixed className="w-4 h-4 text-[#FF6B00]" />
+                      <span>
+                        {gpsStatus === 'locating'
+                          ? 'A localizar...'
+                          : gpsStatus === 'active'
+                          ? 'Perto de mim ✓'
+                          : 'Perto de mim'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowAdvancedFilters((prev) => !prev)}
+                      className={`h-11 px-4 rounded-2xl border text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                        showAdvancedFilters || activeFilterCount > 0
+                          ? 'bg-[#FF6B00] text-white border-[#FF6B00]'
+                          : 'bg-neutral-50 hover:bg-neutral-100 text-neutral-800 border-neutral-200'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-4 h-4" />
+                      <span>Filtros{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Província & Distrito Rápidos + Ordenação */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                  <select
+                    aria-label="Filtrar por Província"
+                    value={filters.province}
+                    onChange={(e) => handleProvinceChange(e.target.value)}
+                    className="h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 font-bold text-[#0A2F5A] cursor-pointer"
+                  >
+                    <option value="all">Todas as Províncias</option>
+                    {MOZAMBIQUE_LOCATIONS.map((p) => (
+                      <option key={p.name} value={p.name}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Filtrar por Distrito"
+                    value={filters.district}
+                    disabled={!provinceData}
+                    onChange={(e) => handleDistrictChange(e.target.value)}
+                    className="h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 font-bold text-neutral-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    <option value="all">
+                      {provinceData
+                        ? 'Todos os Distritos / Municípios'
+                        : 'Selecione a Província primeiro'}
+                    </option>
+                    {provinceData?.districts.map((d) => (
+                      <option key={d.name} value={d.name}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Ordenar resultados"
+                    value={filters.sortBy}
                     onChange={(e) =>
                       setFilters((prev) => ({
                         ...prev,
-                        searchQuery: e.target.value,
+                        sortBy: e.target.value as RentACarFiltersState['sortBy'],
                       }))
                     }
-                    placeholder="Pesquisar marca, modelo, 4x4, casamento ou bairro..."
-                    className="w-full h-11 pl-10 pr-3 rounded-2xl bg-neutral-50 border border-neutral-200 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#FF6B00]"
-                  />
+                    className="h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 font-bold text-neutral-700 cursor-pointer"
+                  >
+                    <option value="recent">Ordenar: Mais recentes</option>
+                    <option value="price_asc">Menor preço (MT)</option>
+                    <option value="price_desc">Maior preço (MT)</option>
+                    <option value="nearest">Perto de mim</option>
+                    <option value="popular">Mais populares</option>
+                  </select>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                {/* Classes Comerciais Rápidas */}
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   <button
                     type="button"
-                    onClick={() => activateGps({ enableSort: true })}
-                    className={`h-11 px-3.5 rounded-2xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition ${
-                      gpsStatus === 'active'
-                        ? 'bg-[#0A2F5A] text-white border-[#0A2F5A]'
-                        : 'bg-neutral-50 hover:bg-neutral-100 text-[#0A2F5A] border-neutral-200'
+                    onClick={() =>
+                      setFilters((prev) => ({ ...prev, rentalClass: 'all' }))
+                    }
+                    className={`h-8 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      filters.rentalClass === 'all'
+                        ? 'bg-[#0A2F5A] text-white'
+                        : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
                     }`}
                   >
-                    <LocateFixed className="w-4 h-4 text-[#FF6B00]" />
-                    <span>
-                      {gpsStatus === 'locating'
-                        ? 'A localizar...'
-                        : gpsStatus === 'active'
-                        ? 'Perto de mim ✓'
-                        : 'Perto de mim'}
-                    </span>
+                    Todas as Classes
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowAdvancedFilters((prev) => !prev)}
-                    className={`h-11 px-4 rounded-2xl border text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
-                      showAdvancedFilters || activeFilterCount > 0
-                        ? 'bg-[#FF6B00] text-white border-[#FF6B00]'
-                        : 'bg-neutral-50 hover:bg-neutral-100 text-neutral-800 border-neutral-200'
-                    }`}
-                  >
-                    <SlidersHorizontal className="w-4 h-4" />
-                    <span>Filtros{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Província & Distrito Rápidos + Ordenação */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                <select
-                  aria-label="Filtrar por Província"
-                  value={filters.province}
-                  onChange={(e) => handleProvinceChange(e.target.value)}
-                  className="h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 font-bold text-[#0A2F5A] cursor-pointer"
-                >
-                  <option value="all">Todas as Províncias</option>
-                  {MOZAMBIQUE_LOCATIONS.map((p) => (
-                    <option key={p.name} value={p.name}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  aria-label="Filtrar por Distrito"
-                  value={filters.district}
-                  disabled={!provinceData}
-                  onChange={(e) => handleDistrictChange(e.target.value)}
-                  className="h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 font-bold text-neutral-700 disabled:opacity-50 cursor-pointer"
-                >
-                  <option value="all">
-                    {provinceData
-                      ? 'Todos os Distritos / Municípios'
-                      : 'Selecione a Província primeiro'}
-                  </option>
-                  {provinceData?.districts.map((d) => (
-                    <option key={d.name} value={d.name}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  aria-label="Ordenar resultados"
-                  value={filters.sortBy}
-                  onChange={(e) =>
-                    setFilters((prev) => ({
-                      ...prev,
-                      sortBy: e.target.value as RentACarFiltersState['sortBy'],
-                    }))
-                  }
-                  className="h-10 px-3 rounded-xl bg-neutral-50 border border-neutral-200 font-bold text-neutral-700 cursor-pointer"
-                >
-                  <option value="recent">Ordenar: Mais recentes</option>
-                  <option value="price_asc">Menor preço (MT)</option>
-                  <option value="price_desc">Maior preço (MT)</option>
-                  <option value="nearest">Perto de mim</option>
-                  <option value="popular">Mais populares</option>
-                </select>
-              </div>
-
-              {/* Classes Comerciais Rápidas */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setFilters((prev) => ({ ...prev, rentalClass: 'all' }))
-                  }
-                  className={`h-8 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    filters.rentalClass === 'all'
-                      ? 'bg-[#0A2F5A] text-white'
-                      : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
-                  }`}
-                >
-                  Todas as Classes
-                </button>
-                {RENTAL_CLASS_LIST.map((cl) => {
-                  const active = filters.rentalClass === cl.id;
-                  return (
-                    <button
-                      key={cl.id}
-                      type="button"
-                      onClick={() =>
-                        setFilters((prev) => ({
-                          ...prev,
-                          rentalClass: prev.rentalClass === cl.id ? 'all' : cl.id,
-                        }))
-                      }
-                      className={`h-8 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
-                        active
-                          ? 'bg-[#FF6B00] text-white'
-                          : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
-                      }`}
-                    >
-                      {cl.shortLabel}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* PAINEL EXPANSÍVEL DE FILTROS AVANÇADOS (Não polui o ecrã principal) */}
-              {showAdvancedFilters && (
-                <div className="pt-3 border-t border-neutral-100 space-y-3 text-xs">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                    <div>
-                      <label className="font-bold text-neutral-600 block mb-1">Bairro</label>
-                      <select
-                        value={filters.neighborhood}
-                        disabled={neighborhoodOptions.length === 0}
-                        onChange={(e) =>
+                  {RENTAL_CLASS_LIST.map((cl) => {
+                    const active = filters.rentalClass === cl.id;
+                    return (
+                      <button
+                        key={cl.id}
+                        type="button"
+                        onClick={() =>
                           setFilters((prev) => ({
                             ...prev,
-                            neighborhood: e.target.value,
+                            rentalClass: prev.rentalClass === cl.id ? 'all' : cl.id,
                           }))
                         }
-                        className="w-full h-9 px-2.5 rounded-xl bg-neutral-50 border border-neutral-200 font-semibold disabled:opacity-50"
+                        className={`h-8 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
+                          active
+                            ? 'bg-[#FF6B00] text-white'
+                            : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
+                        }`}
                       >
-                        <option value="all">Todos os bairros</option>
-                        {neighborhoodOptions.map((n) => (
-                          <option key={n} value={n}>
-                            {n}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                        {cl.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* PAINEL EXPANSÍVEL DE FILTROS AVANÇADOS (Não polui o ecrã principal) */}
+                {showAdvancedFilters && (
+                  <div className="pt-3 border-t border-neutral-100 space-y-3 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      <div>
+                        <label className="font-bold text-neutral-600 block mb-1">Bairro</label>
+                        <select
+                          value={filters.neighborhood}
+                          disabled={neighborhoodOptions.length === 0}
+                          onChange={(e) =>
+                            setFilters((prev) => ({
+                              ...prev,
+                              neighborhood: e.target.value,
+                            }))
+                          }
+                          className="w-full h-9 px-2.5 rounded-xl bg-neutral-50 border border-neutral-200 font-semibold disabled:opacity-50"
+                        >
+                          <option value="all">Todos os bairros</option>
+                          {neighborhoodOptions.map((n) => (
+                            <option key={n} value={n}>
+                              {n}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
 
                     <div>
                       <label className="font-bold text-neutral-600 block mb-1">Tipo de viatura</label>
@@ -974,8 +1039,9 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({
                 </div>
               )}
             </section>
+          )}
 
-            {/* Contagem limpa de resultados */}
+          {/* Contagem limpa de resultados */}
             <div className="flex items-center justify-between px-1 text-xs text-neutral-600">
               <span>
                 <strong className="text-[#0A2F5A] font-black">

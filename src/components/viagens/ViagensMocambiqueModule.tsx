@@ -32,6 +32,10 @@ import {
   filterAvailableTrips,
   formatViagensMzn,
 } from '../../utils/viagensLogic';
+import { StandardModuleSearchBar } from '../StandardModuleSearchBar';
+import { useStandardModuleSearch } from '../../hooks/useStandardModuleSearch';
+import { normalizeMfQueryCode } from '../../utils/standardizedSearchLogic';
+import { lookupPublicMfCode } from '../../services/mfIdentityService';
 import {
   subscribeActiveTrips,
   subscribeAllCarriersAdmin,
@@ -127,6 +131,34 @@ export const ViagensMocambiqueModule: React.FC<ViagensMocambiqueModuleProps> = (
     passengerCount: 1,
   });
   const [hasSearched, setHasSearched] = useState(false);
+
+  // StandardModuleSearchBar integration for MF code search
+  const standardSearch = useStandardModuleSearch({
+    items: [
+      ...approvedCarriers.map(c => ({
+        ...c,
+        publicationStatus: 'published' as const,
+        province: c.province,
+        district: c.district,
+        neighborhood: '',
+      })),
+      ...activeTrips.map(t => ({
+        ...t,
+        publicationStatus: 'published' as const,
+        province: t.originProvince,
+        district: '',
+        neighborhood: '',
+      })),
+    ],
+    itemType: 'viagens',
+    currentUserId,
+    currentUserMfCode: mozUser?.mfCode || '',
+    onOpenDetail: (item) => {
+      if ('tripId' in item || 'departureDate' in item) {
+        setBookingModalTrip(item as ViagensTrip);
+      }
+    },
+  });
 
   // Active Booking Modal
   const [bookingModalTrip, setBookingModalTrip] = useState<ViagensTrip | null>(null);
@@ -298,6 +330,19 @@ export const ViagensMocambiqueModule: React.FC<ViagensMocambiqueModuleProps> = (
         {/* TAB 1: SEARCH & DISCOVERY (CLEAN 4 FIELDS INITIAL INTERFACE) */}
         {activeTab === 'search' && (
           <div className="space-y-5">
+            {/* StandardModuleSearchBar: MF Code + Geographic Search (Universal) */}
+            <StandardModuleSearchBar
+              value={standardSearch.filters}
+              onChange={standardSearch.setFilters}
+              onOpenByMfCode={standardSearch.handleOpenByMfCode}
+              onToggleNearMe={standardSearch.handleToggleNearMe}
+              nearMeActive={standardSearch.filters.nearMeOnly}
+              isLocatingNearMe={standardSearch.isLocatingNearMe}
+              nearMeResultCount={standardSearch.nearMeResultCount}
+              currentUserId={currentUserId}
+              onResetAll={standardSearch.handleResetAll}
+            />
+
             <form
               onSubmit={handleSearchSubmit}
               className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4"

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://app.kilo.ai/config.json",
+  "instructions": [
+    ".kilo/rules/00-project-identity.md",
+    ".kilo/rules/01-business-logic.md",
+    ".kilo/rules/02-development-standards.md",
+    ".kilo/rules/03-security-rules.md",
+    ".kilo/rules/04-data-integrity.md",
+    ".kilo/rules/05-testing-and-release.md"
+  ]
+}

@@ -96,6 +96,8 @@ import {
   getMainPhotoUrl,
   getPrimaryPropertyAreaM2,
 } from '../../types/imoveis';
+import { StandardModuleSearchBar } from '../StandardModuleSearchBar';
+import { useStandardModuleSearch } from '../../hooks/useStandardModuleSearch';
 import { PropertyFullScreenViewer } from './PropertyFullScreenViewer';
 import { PropertyMapExplorer } from './PropertyMapExplorer';
 import { PropertyRegistrationWizard } from './PropertyRegistrationWizard';
@@ -297,10 +299,34 @@ export const ImoveisModule: React.FC<ImoveisModuleProps> = ({
     return filterAndSortProperties(
       allPublicListings,
       'all',
-      { ...INITIAL_IMOVEIS_FILTERS, sortBy: 'perto_de_mim' },
+      { ...INITIAL_IMOVEIS_FILTERS, sortBy: 'perto_de_mim', nearMeOnly: true },
       userGps
-    ).slice(0, 4);
+    ).slice(0, 6);
   }, [allPublicListings, userGps]);
+
+  // StandardModuleSearchBar integration for MF code + geographic search
+  const standardSearch = useStandardModuleSearch({
+    items: allPublicListings.map(l => ({
+      ...l,
+      publicationStatus: l.status,
+      province: l.province,
+      district: l.district,
+      neighborhood: l.neighborhood,
+      streetOrReference: l.streetAddress,
+      locality: l.locality,
+      latitude: l.gps?.lat,
+      longitude: l.gps?.lng,
+    })),
+    itemType: 'imoveis',
+    userCoords: userGps,
+    userGpsActive: !!userGps,
+    currentUserId,
+    currentUserMfCode,
+    onOpenDetail: (listing) => {
+      setSelectedPropertyId(listing.id);
+      setView('detail');
+    },
+  });
 
   const handleRequestGps = (activateNearMe = false) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -966,6 +992,19 @@ export const ImoveisModule: React.FC<ImoveisModuleProps> = ({
               </button>
             ))}
           </div>
+
+          {/* StandardModuleSearchBar: MF Code + Geographic Search (Universal) */}
+          <StandardModuleSearchBar
+            value={standardSearch.filters}
+            onChange={standardSearch.setFilters}
+            onOpenByMfCode={standardSearch.handleOpenByMfCode}
+            onToggleNearMe={standardSearch.handleToggleNearMe}
+            nearMeActive={standardSearch.filters.nearMeOnly}
+            isLocatingNearMe={standardSearch.isLocatingNearMe}
+            nearMeResultCount={standardSearch.nearMeResultCount}
+            currentUserId={currentUserId}
+            onResetAll={standardSearch.handleResetAll}
+          />
 
           {/* Search, Geo Cascade & Actions Bar */}
           <div className="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-3 shadow-xs">
