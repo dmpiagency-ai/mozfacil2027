@@ -197,11 +197,11 @@ export default function TransporteMercadoriasModule({
             </button>
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-full bg-[#0A2F5A] flex items-center justify-center text-white font-bold text-xs shadow-md">
-                MF
+                <Truck size={14} />
               </div>
               <div>
-                <div className="font-bold text-sm">MozFácil</div>
-                <div className="text-xs text-slate-500">Conexões Rápidas</div>
+                <div className="font-bold text-sm">Transporte de Mercadorias</div>
+                <div className="text-xs text-slate-500">MozFácil</div>
               </div>
             </div>
           </div>
