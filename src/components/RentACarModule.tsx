@@ -154,7 +154,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({
   });
 
   // Sync geographic filters between standard search and RentACar filters
-  useMemo(() => {
+  useEffect(() => {
     const { province, district, neighborhood, nearMeOnly, streetOrAvenue } = standardSearch.filters;
     if (
       filters.province !== province ||
@@ -171,10 +171,10 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({
         nearMeOnly,
       }));
     }
-  }, [standardSearch.filters]);
+  }, [standardSearch.filters, filters.province, filters.district, filters.neighborhood, filters.nearMeOnly]);
 
   // Sync RentACar filters back to standard search when changed manually
-  useMemo(() => {
+  useEffect(() => {
     if (
       standardSearch.filters.province !== filters.province ||
       standardSearch.filters.district !== filters.district ||
