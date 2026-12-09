@@ -455,12 +455,9 @@ export const MinhaIdentidadeMfPanel: React.FC<MinhaIdentidadeMfPanelProps> = ({
     return (
       <div className="max-w-xl mx-auto bg-white rounded-2xl border border-slate-200 p-6 text-center space-y-4">
         <BadgeCheck className="w-10 h-10 text-[#0A2F5A] mx-auto" />
-        <div className="space-y-1">
-          <h1 className="text-lg font-black text-[#0A2F5A]">Minha Identidade MOZFÁCIL</h1>
-          <p className="text-xs sm:text-sm text-slate-600">
-            Inicie sessão ou conclua o Cadastro Geral para aceder ao seu Código Único MF.
-          </p>
-        </div>
+          <div className="space-y-1">
+            <h1 className="text-lg font-black text-[#0A2F5A]">Minha Identidade MOZFÁCIL</h1>
+          </div>
         <div className="flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"

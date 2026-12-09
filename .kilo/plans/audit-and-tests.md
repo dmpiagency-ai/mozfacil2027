@@ -1,42 +1,89 @@
-# Plan: Refatorar UI de texto para lógica interna — Txopela e outros módulos
+# Plan: Auditoria aprofundada — Texto vs Lógica em todos os módulos
 
 ## Goal
-Converter fluxos "Viagem Protegida" e outros cartões/funcionalidades que hoje são texto na interface em lógica interna da app, sem poluir a UI com contexto explicativo.
+Auditar cada módulo (sub-cards, botões, fluxos) para identificar onde existe texto explicativo na interface em vez de lógica funcional. Converter texto em lógica interna.
 
-## Escopo
-- Módulo Txopela & Moto Táxi: `TxopelaProtectedTripConsole.tsx` (2101 linhas, mock data hardcoded "Amina Mussá", "Carlos Mussá"), `TxopelaMotoTaxiModule.tsx`.
-- Outros módulos com texto em vez de lógica: a identificar via auditoria.
+## Módulos a auditar (ordem de prioridade)
+1. Txopela & Moto Táxi (Viagem Protegida) — JÁ INICIADO (mock data removido, banner desativado)
+2. Minha Identidade MF (textos explicativos longos)
+3. Rent-a-Car
+4. Viagens Moçambique
+5. Imóveis
+6. Transporte de Mercadorias
+7. Heart Link
+8. Onde Dormir
+9. MOZ MODA
+10. Empresas e Instituições
+11. Profissionais e Serviços
 
-## Diagnóstico (Viagem Protegida)
-- Componente tem ~2100 linhas com dados mock hardcoded (passageiro, contacto familiar, OTP esperado).
-- UI exibe texto explicativo extenso ("PIN + GPS + Rede de Confiança", "Viagem Protegida (PIN + GPS + Rede de Confiança)").
-- Lógica de segurança (PIN, GPS, SOS, rede de confiança) já existe em `src/utils/txopelaSafetySystem.ts` e `src/utils/moduleSecurityVerification.ts` — mas a UI não a consome; usa estado local mock.
-- Cliente não deve ver fluxo de geração de viagem (já removido botão "Solicitar"/"Viagem Protegida" no commit 284dbd1).
+## Metodologia de auditoria por módulo
+Para cada módulo, verificar:
+1. **Sub-cards**: cada cartão tem botões de ação (WhatsApp, Ligar, Solicitar, etc.) — verificar se levam a fluxos funcionais ou apenas mostram texto
+2. **Botões de ação**: cada botão deve executar lógica (navegação, API call, state change) — não apenas mostrar texto explicativo
+3. **Textos explicativos**: identificar strings longas (>50 chars) em UI que explicam como usar — converter em tooltips curtos ou remover
+4. **Estados mock/simulados**: identificar dados hardcoded (nomes, telefones, OTP) que deveriam vir de props/API
+5. **Fluxos de navegação**: cada ação deve levar a um destino funcional (não a dead-ends)
 
-## Decisões necessárias (perguntar ao utilizador)
-1. A "Viagem Protegida" deve ser acessível apenas ao mototaxista (admin/driver view) ou também ao cliente via link/QR?
-2. Os dados mock ("Amina Mussá") devem ser substituídos por dados reais do utilizador logado (MF identity)?
-3. O console deve ser simplificado para um fluxo de 3 passos (gerar viagem → validar PIN → concluir) em vez de formulário longo?
+## Padrões de "texto em vez de lógica" a procurar
+- Strings com "deve", "porque", "certifique", "nota:", "atenção", "importante"
+- Botões que apenas chamam `setActiveTab` sem lógica de negócio
+- Componentes com `useState` inicializado com strings hardcoded (nomes, telefones)
+- Modais que mostram texto explicativo em vez de executar ação
+- Cards com descrições longas em vez de ações
 
-## Tarefas (ordenadas)
-1. Refatorar `TxopelaProtectedTripConsole.tsx`: remover mock data, ligar a `mfIdentityService` para passageiro real.
-2. Simplificar UI: substituir texto explicativo por ícones + tooltips curtos; lógica em `txopelaSafetySystem.ts`.
-3. Garantir que o console só é acessível ao mototaxista (gating por role/MF).
-4. Auditar outros módulos por texto-em-vez-de-lógica:
-   - `MinhaIdentidadeMfPanel.tsx` (textos explicativos longos)
-   - `RentACarModule`, `ViagensMocambiqueModule`, `ImoveisModule` (labels redundantes)
-   - `TransporteMercadoriasModule` (placeholder text)
-5. Criar checklist de "texto vs lógica" por módulo.
+## Plano de execução por módulo
+
+### Módulo 1: Txopela (parcialmente feito)
+- [x] Remover mock data ("Amina Mussá", "Carlos Mussá")
+- [x] Conectar à identidade MF real
+- [x] Desativar banner introdutório
+- [ ] Simplificar UI: substituir texto explicativo por ícones + tooltips
+- [ ] Verificar que protected_trip só é acessível ao mototaxista
+- [ ] Remover textos redundantes nos sub-cards (WhatsApp, Ligar, SOS)
+
+### Módulo 2: Minha Identidade MF
+- [ ] Auditar textos explicativos longos nos cards de identidade
+- [ ] Converter "Pessoa de Confiança" de texto para fluxo funcional
+- [ ] Verificar botões (Copiar, Partilhar, Gerar QR) executam lógica
+- [ ] Remover redundâncias de texto
+
+### Módulo 3: Rent-a-Car
+- [ ] Auditar sub-cards de viaturas (botões de ação)
+- [ ] Verificar fluxo de reserva (deve ser funcional, não texto)
+- [ ] Verificar filtros e pesquisa
+
+### Módulo 4: Viagens Moçambique
+- [ ] Auditar fluxo de reserva (2 etapas de pagamento)
+- [ ] Verificar bilhete digital
+- [ ] Verificar sub-cards de transportadoras
+
+### Módulo 5: Imóveis
+- [ ] Auditar sub-cards de imóveis
+- [ ] Verificar fluxo de publicação
+- [ ] Verificar filtros
+
+### Módulo 6: Transporte de Mercadorias
+- [ ] Auditar fluxo de solicitação
+- [ ] Verificar sub-cards de empresas transportadoras
+- [ ] Verificar fluxo de propostas
+
+### Módulo 7-11: Heart Link, Onde Dormir, MOZ MODA, Empresas, Profissionais
+- [ ] Auditar cada um por texto vs lógica
+
+## Critérios de sucesso
+- Cada botão de ação executa lógica funcional (não apenas texto)
+- Nenhum texto explicativo > 30 chars em cards/botões
+- Dados mock substituídos por dados reais/props
+- Lint passa com 0 erros
+- Build succeeds
 
 ## Validação
-- `npm run lint`, `npm run test`, `npm run build`.
-- Teste manual: mototaxista gera viagem → PIN validado → concluída, sem texto explicativo na UI.
-- Verificar que cliente não acede ao console de viagem protegida.
-
-## Open Questions
-- Quais outros "cards" específicos o utilizador quer que sejam auditados? (ex: Heart Link, Onde Dormir, MOZ MODA)
-- Preferência de UX: tooltips vs modais vs nada?
+- `npm run lint` → 0 erros
+- `npm run test` → todos passam
+- `npm run build` → sucesso
+- Teste manual por módulo
 
 ## Riscos
-- Refatoração grande do console (2101 linhas) pode quebrar fluxo de segurança.
-- Mock data pode estar a ser usado em testes; verificar antes de remover.
+- Refatoração pode quebrar fluxos de segurança
+- Mudanças em UI podem afetar UX existente
+- Necessário verificar cada módulo individualmente

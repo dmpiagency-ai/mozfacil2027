@@ -270,6 +270,7 @@ export const ACTIVE_PRODUCTION_MODULE_IDS: readonly MozfacilModuleId[] = [
   'transport_vehicles',
   'imoveis_residencias',
   'viagens_mocambique',
+  'cargo_transport',
 ] as const;
 
 export function isProductionModuleActive(
@@ -293,6 +294,7 @@ export const EXPLORE_CAROUSEL_MODULE_IDS: readonly MozfacilModuleId[] = [
   'transport_vehicles',         // Módulo 7 — Rent-a-Car
   'imoveis_residencias',        // Módulo 8 — Residências e Terrenos (Imóveis)
   'viagens_mocambique',         // Módulo 9 — Viagens Moçambique
+  'cargo_transport',            // Módulo 10 — Transporte de Mercadorias
 ] as const;
 
 export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
@@ -362,6 +364,13 @@ export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
         number: idx + 1,
         title: 'Rent-a-Car',
         titleLines: ['Rent-a-Car'],
+        isAvailable: true,
+      };
+    }
+    if (base.id === 'cargo_transport') {
+      return {
+        ...CARGO_TRANSPORT_DEFINITION,
+        number: idx + 1,
         isAvailable: true,
       };
     }
