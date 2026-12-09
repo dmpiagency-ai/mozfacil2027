@@ -2193,19 +2193,7 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
                   </button>
                 </div>
 
-                {/* Acções Inferiores: Solicitar Viagem & Mais informações */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedProtectedProvider(provider);
-                    setActiveTab('protected_trip');
-                  }}
-                  className="w-full h-10 px-3 rounded-full bg-[#FF6B00] hover:bg-[#E05E00] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-                >
-                  <Bike className="w-4 h-4 shrink-0" />
-                  <span>Solicitar Viagem</span>
-                </button>
-
+                {/* Mais informações */}
                 <button
                   type="button"
                   onClick={() => setSelectedProfileProvider(provider)}
@@ -2248,10 +2236,6 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
                 newEntry,
                 ...prev.filter((r) => r.id !== newEntry.id),
               ]);
-            }}
-            onStartProtectedTrip={(p) => {
-              setSelectedProtectedProvider(p);
-              setActiveTab('protected_trip');
             }}
             onWhatsApp={handleWhatsAppProvider}
             onCall={handleCallProvider}

@@ -96,7 +96,6 @@ interface TxopelaProfileModalProps {
   ownReferralLink?: ReferralLink | null;
   onRequireAuth?: () => void;
   onRecommendationCreated?: (entry: TxopelaRecommendationEntry) => void;
-  onStartProtectedTrip: (provider: TxopelaProvider) => void;
   onWhatsApp: (provider: TxopelaProvider) => void;
   onCall: (provider: TxopelaProvider) => void;
   onShareSos: (provider: TxopelaProvider) => void;
@@ -114,7 +113,6 @@ export const TxopelaProfileModal: React.FC<TxopelaProfileModalProps> = ({
   ownReferralLink,
   onRequireAuth,
   onRecommendationCreated,
-  onStartProtectedTrip,
   onWhatsApp,
   onCall,
   onShareSos,
@@ -1079,18 +1077,6 @@ export const TxopelaProfileModal: React.FC<TxopelaProfileModalProps> = ({
                 <span>Ligar</span>
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onStartProtectedTrip(provider);
-              }}
-              className="w-full h-11 px-4 rounded-xl bg-[#0A2F5A] hover:bg-[#0D3B70] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-            >
-              <ShieldCheck className="w-4 h-4 text-[#FF6B00]" />
-              <span>Viagem Protegida (PIN + GPS + Rede de Confiança)</span>
-            </button>
           </div>
         </div>
       </div>
