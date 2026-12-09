@@ -141,6 +141,7 @@ import { CompanyRegistrationForm } from './components/CompanyRegistrationForm';
 import { AdminDashboard } from './components/AdminDashboard';
 import { UtenteRegistrationScreen } from './components/UtenteRegistrationScreen';
 import { MinhaIdentidadeMfPanel } from './components/MinhaIdentidadeMfPanel';
+import ProfileShareViewer from './components/ProfileShareViewer';
 import {
   ExploreModulesScreen,
   ModuleDestinationUnavailable,
@@ -166,6 +167,7 @@ import {
   normalizeMfQueryCode,
 } from './utils/standardizedSearchLogic';
 import { RentACarModule } from './components/RentACarModule';
+import TransporteMercadoriasModule from './components/TransporteMercadoriasModule';
 import { MozModaModule } from './components/MozModaModule';
 import { TxopelaMotoTaxiModule } from './components/TxopelaMotoTaxiModule';
 import { ImoveisModule } from './components/imoveis/ImoveisModule';
@@ -204,7 +206,9 @@ type AppView =
   | 'moz_moda'
   | 'txopela_moto_taxi'
   | 'imoveis'
-  | 'viagens';
+  | 'viagens'
+  | 'mf_share'
+  | 'cargo_transport';
 
 interface NavigationStateSnapshot {
   view: AppView;
@@ -257,7 +261,16 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
     return { view: 'home', moduleId: null, profileId: null, editingProfileId: null };
   }
   const searchParams = new URLSearchParams(window.location.search);
+  const mfShareToken = searchParams.get('mf_share');
   const roomInvite = parseInteractiveRoomInviteFromUrl(window.location.search);
+  if (mfShareToken) {
+    return {
+      view: 'mf_share',
+      moduleId: null,
+      profileId: mfShareToken,
+      editingProfileId: null,
+    };
+  }
   if (roomInvite) {
     const mod = roomInvite.moduleKey;
     const view =
@@ -400,6 +413,14 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
       editingProfileId: null,
     };
   }
+  if (pathname === '/transporte-mercadorias') {
+    return {
+      view: 'cargo_transport',
+      moduleId: 'cargo_transport',
+      profileId: null,
+      editingProfileId: null,
+    };
+  }
   if (pathname === '/moz-moda' || pathname === '/compras' || pathname === '/lojas') {
     return {
       view: 'moz_moda',
@@ -457,6 +478,9 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
     if (matchedModule.id === 'transport_vehicles') {
       return { view: 'rent_a_car', moduleId: 'transport_vehicles', profileId: null, editingProfileId: null };
     }
+    if (matchedModule.id === 'cargo_transport') {
+      return { view: 'cargo_transport', moduleId: 'cargo_transport', profileId: null, editingProfileId: null };
+    }
     if (matchedModule.id === 'imoveis_residencias') {
       return { view: 'imoveis', moduleId: 'imoveis_residencias', profileId: null, editingProfileId: null };
     }
@@ -487,6 +511,8 @@ function resolvePathForNavigation(snap: NavigationStateSnapshot): string {
       return '/imoveis';
     case 'rent_a_car':
       return '/transporte';
+    case 'cargo_transport':
+      return '/transporte-mercadorias';
     case 'moz_moda':
       return '/compras';
     case 'txopela_moto_taxi':
@@ -521,6 +547,8 @@ function resolvePathForNavigation(snap: NavigationStateSnapshot): string {
       return snap.profileId ? `/profissionais/${snap.profileId}` : '/profissionais';
     case 'admin':
       return '/admin';
+    case 'mf_share':
+      return snap.profileId ? `/?mf_share=${snap.profileId}` : '/';
   }
 }
 
@@ -1177,6 +1205,8 @@ export default function App() {
         navigateTo('onde_dormir', { moduleId: 'real_estate_accommodation' });
       } else if (module.id === 'transport_vehicles') {
         navigateTo('rent_a_car', { moduleId: 'transport_vehicles' });
+      } else if (module.id === 'cargo_transport') {
+        navigateTo('cargo_transport', { moduleId: 'cargo_transport' });
       } else if (module.id === 'imoveis_residencias') {
         navigateTo('imoveis', { moduleId: 'imoveis_residencias' });
       } else if (module.id === 'viagens_mocambique') {
@@ -3057,6 +3087,26 @@ export default function App() {
             </div>
           )}
 
+          {/* VIEW 0.48b: TRANSPORTE DE MERCADORIAS — MÓDULO NATIVO INTEGRADO (SLIDE 10) */}
+          {activeView === 'cargo_transport' && (
+            <div className="pt-1">
+              <TransporteMercadoriasModule
+                currentUserId={firebaseUser?.uid || ''}
+                currentUserName={
+                  mozUser?.displayName || firebaseUser?.displayName || ''
+                }
+                currentUserPhone={mozUser?.whatsapp || mozUser?.phone || ''}
+                currentUserMfCode={mozUser?.mfCode || ''}
+                isRegisteredUser={Boolean(mozUser && mozUser.termsAccepted)}
+                isAdmin={isAdmin}
+                onRequireAuth={() => setActiveSidebarModal('register_choice')}
+                onBackToExplore={() =>
+                  navigateTo('explore', { moduleId: 'cargo_transport' })
+                }
+              />
+            </div>
+          )}
+
           {/* VIEW 0.49: MOZ MODA — MÓDULO NATIVO INTEGRADO (SLIDE 3) */}
           {activeView === 'moz_moda' && (
             <div className="pt-0.5">
@@ -3908,6 +3958,15 @@ export default function App() {
               onBack={() => navigateTo('home', { moduleId: null })}
               onNavigateCadastroGeral={() => navigateTo('utente_registration')}
               onUserUpdated={(updatedUser) => setMozUser(updatedUser)}
+            />
+          )}
+
+          {/* VIEW 1.6b: MF PROFILE SHARE VIEWER */}
+          {activeView === 'mf_share' && selectedProfileId && (
+            <ProfileShareViewer
+              token={selectedProfileId}
+              viewerUid={auth.currentUser?.uid || firebaseUser?.uid || ''}
+              onClose={() => navigateTo('home', { moduleId: null })}
             />
           )}
 

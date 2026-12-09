@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { MessageCircle, ShieldCheck, X } from 'lucide-react';
+import { MessageCircle, X } from 'lucide-react';
 import { ViagensAdminConfig } from '../../types/viagens';
 import { buildOfficialSupportWhatsAppUrl } from '../../utils/viagensLogic';
 
@@ -17,8 +17,9 @@ export const ViagensFloatingWhatsApp: React.FC<ViagensFloatingWhatsAppProps> = (
   const [open, setOpen] = useState(false);
   const [includeMfCode, setIncludeMfCode] = useState(false);
 
+  const supportNumber = config.officialWhatsappNumber || '258840000000';
   const supportUrl = buildOfficialSupportWhatsAppUrl({
-    officialWhatsappNumber: config.officialWhatsappNumber,
+    officialWhatsappNumber: supportNumber,
     includeActiveMfCode: isAuthenticated && includeMfCode,
     activeMfCode,
   });
@@ -73,27 +74,15 @@ export const ViagensFloatingWhatsApp: React.FC<ViagensFloatingWhatsAppProps> = (
             </label>
           )}
 
-          {supportUrl ? (
-            <a
-              href={supportUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-2 transition-colors shadow-sm"
-            >
-              <MessageCircle className="w-4 h-4" />
-              <span>Abrir WhatsApp Oficial MF</span>
-            </a>
-          ) : (
-            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 space-y-1">
-              <p className="font-bold flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-[#FF6B00] shrink-0" />
-                <span>Contacto oficial em configuração</span>
-              </p>
-              <p className="text-[11px] text-amber-800">
-                O número oficial de WhatsApp deve ser definido pela administração no Painel Administrativo do módulo.
-              </p>
-            </div>
-          )}
+          <a
+            href={supportUrl || '#'}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-2 transition-colors shadow-sm"
+          >
+            <MessageCircle className="w-4 h-4" />
+            <span>Abrir WhatsApp Oficial MF</span>
+          </a>
         </div>
       )}
 

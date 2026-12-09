@@ -1,88 +1,35 @@
-# Plan: Módulo Transporte de Mercadorias (Cargo Transport)
+# Plan: MF Profile Share Link via QR Code
 
 ## Goal
-Build from scratch the "Transporte de Mercadorias" module — client cargo transport requests, carrier company proposals with dynamic 5-active/5-pending queue, PIN validation, delivery confirmation, ratings, rounds tied to company MF, subscriptions per vehicle, admin panel.
+Logged-in user generates a QR code encoding a link to their own MF profile. Another user scanning/opening the link reaches the owner's profile after a security confirmation, and the link expires (single-use + TTL).
 
-## Context / Patterns
-- Follow existing module conventions: types in `src/types/*.ts`, services in `src/services/*Service.ts`, components in `src/components/` or subfolders, Firestore via Firebase, MF identity via `mfIdentityService`.
-- Reuse: `StandardModuleSearchBar` + `useStandardModuleSearch`, `EntityRatingAndReviews`, `FloatingRoomButton` (WhatsApp support), admin panel patterns from `rentacar/RentACarAdminPanel.tsx` and `viagens/ViagensAdminPanel.tsx`.
-- Collections follow Firestore; security rules in `firestore.rules`.
+## Data Model (new collection `mf_profile_share_links`)
+- id (token, random 24+ chars)
+- ownerUid, ownerMfCode
+- createdAt, expiresAt (TTL, default 24h)
+- used (bool), usedByUid, usedAt
+- revoked (bool)
+- securityConfirmed (bool)
 
-## Phases
+## Service (`src/services/mfProfileShareService.ts`)
+- `createProfileShareLink(ownerUid, ownerMfCode, ttlHours?)` → token + URL
+- `resolveProfileShareLink(token)` → { valid, ownerMfCode, displayName?, expired, used }
+- `confirmProfileShareAccess(token, viewerUid)` → marks used + expired, logs audit
+- `revokeProfileShareLink(token, ownerUid)`
 
-### Phase 1 — Types & Data Model
-Create `src/types/transporteMercadorias.ts` with interfaces from prompt §20:
-- `CargoCompany` (EMPRESAS_TRANSPORTADORAS)
-- `CargoVehicle` + `CargoVehicleCategory` (VIATURAS, CATEGORIAS_VIATURAS)
-- `CargoVehicleSubscription` (SUBSCRICOES_VIATURAS)
-- `CargoRequest` (SOLICITACOES_TRANSPORTE) with photos
-- `CargoProposal` (PROPOSTAS_TRANSPORTE) with states PENDENTE/NOTIFICADA/ATIVA/CANCELADA/ACEITE/ENCERRADA, sequential number
-- `CargoNotification` (NOTIFICACOES)
-- `CargoService` (SERVICOS_TRANSPORTE) with PIN, delivery confirmation
-- `CargoReview` (AVALIACOES)
-- `CargoOperationHistory` (HISTORICO_OPERACOES)
-- Admin config (pricing table 250–2500 credits)
+## UI
+- In Minha Identidade MF panel: "Gerar QR Code do meu perfil" button → modal showing QR image + copy link + expiry countdown + revoke.
+- App.tsx URL param handler: detect `?mf_share=<token>` → fetch link → if valid show security confirmation modal ("Deseja visualizar o perfil de <nome>? Acesso registado.") → on accept reveal public profile card (name, masked phone, province) → mark used/expired. On expired/used → show "Link expirado ou já utilizado".
+- Reuse `lookupPublicMfCode` for profile data (no PII leak).
 
-### Phase 2 — Service Layer
-Create `src/services/transporteMercadoriasService.ts`:
-- CRUD for companies, vehicles, subscriptions
-- Request creation with photo upload
-- Proposal submission (max 10, sequential numbering)
-- Dynamic queue logic: 5 active + 5 pending, auto-advance on cancel/discard
-- Notification system (read/unread, types)
-- Proposal accept + close reception
-- MF lookup (client provides MF → system shows name + phone only)
-- PIN generation (4 digits, single-use, SMS), validation
-- Delivery registration + dual confirmation
-- Rating + rounds counter on company MF
-- Admin config (categories, pricing)
-- History logging
+## Dependencies
+- Add `qrcode` + `@types/qrcode` for client-side QR rendering (justified: no existing QR lib).
 
-### Phase 3 — UI Components
-- `TransporteMercadoriasModule.tsx` — main entry (tabs: search / my requests / carrier / admin)
-- Company profile header (§3)
-- Search bar + filters (§5)
-- Request form with photo upload (§6)
-- Carrier company registration + vehicle fleet management + vehicle detail form with 4 photo slots + video (§7)
-- Subscription status per vehicle (§8)
-- Proposal list with queue states, Activate/Discard/Cancel actions (§10-11)
-- Notification bell + notification page (§4)
-- PIN validation flow (§15)
-- Delivery confirmation flow (§16)
-- Rating UI (§17)
-- Floating WhatsApp support button (§18)
-- Admin panel (§19)
-
-### Phase 4 — Integration
-- Register module in `ExploreModulesScreen` / navigation (App.tsx)
-- MF identity integration (ensure user doc)
-- Firestore rules + indexes
-- Update docs (references/02, 06, 03)
-
-### Phase 5 — Validation
-- Lint + tests + build
-- Manual flow verification
-
-## Key Decisions
-- Queue: store `queuePosition` and `state` on each proposal; maintain at most 5 ACTIVE/NOTIFICADA. Auto-advance by finding next PENDENTE in sequential order.
-- Notifications must distinguish read vs cancelled actions (§10.2 note).
-- Rounds counter stored on company MF doc (not vehicle).
-- Subscription expiry hides vehicle from search but doesn't block other vehicles.
-- Photos stored in Firebase Storage, URLs in Firestore.
-
-## Risks
-- Large scope; implement incrementally, validate each phase.
-- Firestore rules need careful scoping for public vs owner vs admin.
-- SMS delivery for PIN requires backend (Firebase Cloud Functions or existing phoneVerificationService).
-
-## Open Questions
-- Should PIN SMS use existing `phoneVerificationService`? (Recommended: yes)
-- Card image generation for module card — need to generate an image. (User mentioned "gerar uma imagem para card" — likely a placeholder asset; recommend generating a simple SVG/PNG asset in public/.)
-
-## Out of Scope
-- Payment gateway integration beyond existing credits system.
-- Real-time GPS tracking (only distance when authorized).
+## Security
+- Single-use + TTL + revocation.
+- Viewer must be authenticated? Recommended: require login to view (so usage is attributable). Mark usedByUid.
+- No raw phone/address exposed (only public projection).
 
 ## Validation
-- `npm run lint`, `npm run test`, `npm run build`
-- Manual: create request → submit proposals → queue advance → accept → PIN → delivery → rating.
+- npm run lint, npm run test, npm run build
+- Manual: generate QR → open link in incognito → confirm → profile shown → reopen link → "expired/used".

@@ -298,7 +298,7 @@ export interface ViagensAdminConfig {
 
 export const VIAGENS_DEFAULT_ADMIN_CONFIG: ViagensAdminConfig = {
   id: 'official_settings',
-  officialWhatsappNumber: '',
+  officialWhatsappNumber: '258840000000',
   officialWhatsappLabel: 'Apoio Oficial Viagens Moçambique',
   creditsPerSeat: 50,
   mozfacilOfficialMpesa: '',

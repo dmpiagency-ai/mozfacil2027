@@ -4,6 +4,7 @@ export type MozfacilModuleId =
   | 'shopping_opportunities'
   | 'real_estate_accommodation'
   | 'transport_vehicles'
+  | 'cargo_transport'
   | 'entertainment_relationships'
   | 'lost_and_found'
   | 'mourning_funeral'
@@ -12,7 +13,8 @@ export type MozfacilModuleId =
   | 's2s_relationships'
   | 'turma_dos_vencedores'
   | 'imoveis_residencias'
-  | 'viagens_mocambique';
+  | 'viagens_mocambique'
+  | 'cargo_transport';
 
 export interface MozfacilModuleDefinition {
   id: MozfacilModuleId;
@@ -90,6 +92,21 @@ export const MOZFACIL_MODULES: readonly MozfacilModuleDefinition[] = [
     ],
     routePath: '/transporte',
     imagePath: '/assets/modules/mod_5.png',
+    isAvailable: false,
+  },
+  {
+    id: 'cargo_transport',
+    number: 13,
+    title: 'Transporte de Mercadorias',
+    titleLines: ['Transporte de', 'Mercadorias'],
+    description: 'Solicite, compare propostas e contrate o transporte da sua mercadoria, com segurança e confiança.',
+    descriptionLines: [
+      'Solicite, compare propostas e',
+      'contrate o transporte da sua',
+      'mercadoria, com segurança.',
+    ],
+    routePath: '/transporte-mercadorias',
+    imagePath: '/assets/modules/mod_cargo.png',
     isAvailable: false,
   },
   {

@@ -7,5 +7,16 @@
     ".kilo/rules/03-security-rules.md",
     ".kilo/rules/04-data-integrity.md",
     ".kilo/rules/05-testing-and-release.md"
-  ]
+  ],
+  "mcp": {
+    "firebase": {
+      "type": "local",
+      "command": [
+        "npx",
+        "-y",
+        "firebase-tools@14.15.2",
+        "experimental:mcp"
+      ]
+    }
+  }
 }

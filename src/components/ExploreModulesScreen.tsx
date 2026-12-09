@@ -232,6 +232,18 @@ const EXPLORE_SLIDE_CONFIG: Record<MozfacilModuleId, ExploreSlideRichConfig> = {
     secondaryCtaLabel: 'Ver testemunhos reais',
     testimonials: DEFAULT_MODULE_TESTIMONIALS,
   },
+  cargo_transport: {
+    headerTitle: 'TRANSPORTE DE MERCADORIAS',
+    bodyCopy: 'Solicite, compare propostas e contrate o transporte da sua mercadoria,',
+    bodyHighlight: 'com segurança e confiança.',
+    mediaImageUrl:
+      'https://images.unsplash.com/photo-1583496687055-36c846c40b3f?auto=format&fit=crop&w=900&q=85',
+    videoUrl:
+      'https://assets.mixkit.co/videos/preview/mixkit-truck-driving-on-highway-43693-large.mp4',
+    primaryCtaLabel: 'Acessar módulo',
+    secondaryCtaLabel: 'Ver testemunhos reais',
+    testimonials: DEFAULT_MODULE_TESTIMONIALS,
+  },
 };
 
 function formatSecondsMMSS(totalSeconds: number): string {

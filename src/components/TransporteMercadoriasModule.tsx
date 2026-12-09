@@ -4,7 +4,25 @@ import * as S from '../services/transporteMercadoriasService';
 
 type Tab = 'search' | 'request' | 'carrier' | 'admin';
 
-export default function TransporteMercadoriasModule() {
+export default function TransporteMercadoriasModule({
+  currentUserId,
+  currentUserName,
+  currentUserPhone,
+  currentUserMfCode,
+  isRegisteredUser,
+  isAdmin,
+  onRequireAuth,
+  onBackToExplore,
+}: {
+  currentUserId: string;
+  currentUserName: string;
+  currentUserPhone: string;
+  currentUserMfCode: string;
+  isRegisteredUser: boolean;
+  isAdmin: boolean;
+  onRequireAuth: () => void;
+  onBackToExplore: () => void;
+}) {
   const [tab, setTab] = useState<Tab>('search');
   const [companies, setCompanies] = useState<CargoCompany[]>([]);
   const [vehicles, setVehicles] = useState<CargoVehicle[]>([]);

@@ -26,6 +26,7 @@ import {
   Smartphone,
   Users,
   AlertCircle,
+  QrCode,
 } from 'lucide-react';
 import { auth, formatFirebasePhoneAuthError, toUserFriendlyError } from '../firebase';
 import { MozUser } from '../types/mozfacil';
@@ -46,6 +47,7 @@ import {
   normalizePhoneFlexible,
 } from '../utils/mfIdentityValidation';
 import { copyTextToClipboardWithFallback } from '../utils/referralValidation';
+import ProfileShareQrModal from './ProfileShareQrModal';
 import {
   changePrimaryPhonePreservingMf,
   checkPhoneAlreadyRegistered,
@@ -109,6 +111,7 @@ export const MinhaIdentidadeMfPanel: React.FC<MinhaIdentidadeMfPanelProps> = ({
   const [isLoadingActivities, setIsLoadingActivities] = useState(true);
 
   const [mfCopied, setMfCopied] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
   const [showFullTrustedPhone, setShowFullTrustedPhone] = useState(false);
 
   // Edit profile (Name, Trusted Contact, Residential Address)
@@ -577,6 +580,15 @@ export const MinhaIdentidadeMfPanel: React.FC<MinhaIdentidadeMfPanelProps> = ({
               >
                 <Copy className="w-3.5 h-3.5" />
                 <span>{mfCopied ? 'COPIADO!' : 'COPIAR CÓDIGO'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowQrModal(true)}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white text-[#0A2F5A] hover:bg-blue-50 text-xs font-extrabold flex items-center gap-1.5"
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                <span>GERAR QR CODE</span>
               </button>
 
               <a
@@ -1213,6 +1225,14 @@ export const MinhaIdentidadeMfPanel: React.FC<MinhaIdentidadeMfPanelProps> = ({
           </div>
         )}
       </section>
+
+      {showQrModal && mfCode && (
+        <ProfileShareQrModal
+          ownerUid={activeUid}
+          ownerMfCode={mfCode}
+          onClose={() => setShowQrModal(false)}
+        />
+      )}
     </div>
   );
 };
