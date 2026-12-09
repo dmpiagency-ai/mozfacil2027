@@ -631,9 +631,6 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
               <h2 className="text-sm sm:text-base font-black text-[#092452] uppercase leading-snug break-words">
                 Painel Administrativo de Segurança · MOZFÁCIL
               </h2>
-              <p className="text-[11px] text-slate-500 leading-snug break-words mt-0.5">
-                Monitorização de viagens em curso, estado GPS, alertas SOS, incidentes e aprovação de motociclistas
-              </p>
             </div>
           </div>
 
@@ -943,110 +940,6 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
 
   return (
     <div className="w-full max-w-full space-y-3 text-slate-800 overflow-x-hidden">
-      {/* Cabeçalho da Rede de Confiança Familiar (Minimalista e dispensável com X no canto superior direito) */}
-      {showIntroBanner ? (
-        <div className="relative w-full bg-gradient-to-r from-[#092452] via-[#0F3470] to-[#092452] text-white rounded-2xl p-3 sm:p-4 border-2 border-[#FB923C] shadow-md space-y-2.5 overflow-hidden">
-          {/* Botão X no canto superior direito para desactivar/fechar a aba informativa após leitura */}
-          <button
-            type="button"
-            onClick={() => setShowIntroBanner(false)}
-            aria-label="Fechar aviso de Viagem Protegida"
-            title="Fechar aviso após leitura"
-            className="absolute top-2.5 right-2.5 z-10 w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4 stroke-[2.5]" />
-          </button>
-
-          <div className="flex items-start gap-2.5 pr-8 min-w-0">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#FB923C] text-[#092452] flex items-center justify-center font-black shrink-0 mt-0.5">
-              <ShieldCheck className="w-5 h-5 sm:w-6 sm:h-6" />
-            </div>
-
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="inline-flex items-center max-w-full px-2 py-0.5 rounded-md bg-amber-400/20 text-amber-300 border border-amber-300/30 text-[9.5px] sm:text-[10px] font-black uppercase tracking-wide leading-tight">
-                Sistema Bilateral Anti-Sequestro &amp; Anti-Fraude
-              </div>
-              <h2 className="text-[13px] sm:text-base font-black tracking-tight text-white leading-snug break-words">
-                MOZFÁCIL — VIAGEM PROTEGIDA | REDE DE CONFIANÇA
-              </h2>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setIsNetworkOnline((prev) => !prev)}
-              className={`h-7 px-2.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 border cursor-pointer shrink-0 ${
-                isNetworkOnline
-                  ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
-                  : 'bg-amber-500/25 border-amber-300 text-amber-200'
-              }`}
-              title="Alternar estado de internet para testar fila offline do SOS"
-            >
-              {isNetworkOnline ? (
-                <>
-                  <Wifi className="w-3.5 h-3.5 shrink-0" />
-                  <span>Rede Online</span>
-                </>
-              ) : (
-                <>
-                  <WifiOff className="w-3.5 h-3.5 shrink-0" />
-                  <span>Modo Sem Internet</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          <p className="text-[11.5px] sm:text-xs text-blue-100 leading-relaxed break-words">
-            Protege o passageiro, o motociclista e os familiares de confiança: validação visual
-            presencial, confirmação da viagem por PIN único de 4 dígitos, partilha simultânea com
-            os contactos familiares de ambos, GPS em tempo real do telefone do motociclista e botão
-            SOS bilateral.
-          </p>
-        </div>
-      ) : (
-        <div className="w-full bg-[#092452] text-white rounded-xl px-3 py-2 border border-[#FB923C]/70 flex items-center justify-between gap-2 shadow-xs">
-          <div className="flex items-center gap-2 min-w-0">
-            <ShieldCheck className="w-4 h-4 text-[#FB923C] shrink-0" />
-            <span className="text-[11px] font-black tracking-tight truncate">
-              Viagem Protegida · Rede de Confiança
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsNetworkOnline((prev) => !prev)}
-              className={`h-7 px-2 rounded-lg text-[10.5px] font-extrabold inline-flex items-center gap-1 border cursor-pointer ${
-                isNetworkOnline
-                  ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
-                  : 'bg-amber-500/25 border-amber-300 text-amber-200'
-              }`}
-            >
-              {isNetworkOnline ? (
-                <>
-                  <Wifi className="w-3 h-3" />
-                  <span>Online</span>
-                </>
-              ) : (
-                <>
-                  <WifiOff className="w-3 h-3" />
-                  <span>Offline</span>
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowIntroBanner(true)}
-              aria-label="Mostrar detalhes da Viagem Protegida"
-              title="Reabrir informações"
-              className="h-7 w-7 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-blue-100 flex items-center justify-center cursor-pointer"
-            >
-              <Info className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* SECÇÃO A: CADASTRO E VERIFICAÇÃO DO PASSAGEIRO & FAMILIAR DE CONFIANÇA */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-3.5 sm:p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
@@ -1188,10 +1081,6 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
                       · ✓ OTP Confirmado
                     </span>
                   )}
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  Recebe automaticamente os dados da viagem, matrícula, foto do motociclista e link
-                  GPS assim que o PIN for confirmado.
                 </p>
               </div>
             ) : (
@@ -2090,10 +1979,6 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
                     {familyPortalView.readOnlyView.gpsStatus} (
                     {familyPortalView.readOnlyView.lastKnownGps.lat.toFixed(4)},{' '}
                     {familyPortalView.readOnlyView.lastKnownGps.lng.toFixed(4)})
-                  </p>
-                  <p className="text-[10.5px] text-slate-500 pt-1 border-t border-slate-200">
-                    Este link é exclusivo, temporário e de visualização apenas — não permite alterar
-                    ou controlar a viagem nem exibe documentos de identificação.
                   </p>
                 </div>
               )
