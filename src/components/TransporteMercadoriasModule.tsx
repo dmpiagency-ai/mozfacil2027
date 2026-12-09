@@ -9,36 +9,46 @@ import {
   AlertTriangle,
   ArrowLeft,
   Bell,
+  Building2,
+  Camera,
   CheckCircle,
+  CheckCircle2,
+  ChevronRight,
   Clock,
   Copy,
+  CreditCard,
   FileText,
+  Filter,
+  Heart,
+  Home,
+  Info,
+  KeyRound,
+  Lock,
   MapPin,
   Menu,
+  MessageCircle,
+  Navigation,
+  Package,
   Phone,
   Plus,
   RefreshCw,
+  Search,
   Send,
-  Share2,
-  ShieldCheck,
+  Settings,
+  Shield,
+  ShieldAlert,
+  Sliders,
+  Sparkles,
   Star,
   Truck,
   Upload,
+  Users,
+  Video,
   X,
+  XCircle,
+  Award,
+  History,
 } from 'lucide-react';
-import {
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-  writeBatch,
-} from 'firebase/firestore';
 import {
   db,
   deleteObject,
@@ -47,6 +57,10 @@ import {
   storage,
   uploadBytes,
 } from '../firebase';
+import {
+  doc,
+  updateDoc,
+} from 'firebase/firestore';
 import {
   CargoCompany,
   CargoNotification,
@@ -66,15 +80,7 @@ const NAVY = '#0A2F5A';
 const ORANGE = '#FF6B00';
 const WHATSAPP_NUMBER = '+258840000000';
 
-type Tab =
-  | 'search'
-  | 'request'
-  | 'company'
-  | 'carrier'
-  | 'proposals'
-  | 'service'
-  | 'notifications'
-  | 'admin';
+type ViewMode = 'search' | 'request' | 'company' | 'carrier' | 'proposals' | 'service' | 'notifications' | 'admin';
 
 interface TransporteMercadoriasModuleProps {
   currentUserId: string;
@@ -97,11 +103,12 @@ export default function TransporteMercadoriasModule({
   onRequireAuth,
   onBackToExplore,
 }: TransporteMercadoriasModuleProps) {
-  const [tab, setTab] = useState<Tab>('search');
+  const [viewMode, setViewMode] = useState<ViewMode>('search');
   const [viewCompanyId, setViewCompanyId] = useState<string | null>(null);
   const [viewServiceId, setViewServiceId] = useState<string | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [showMenuDrawer, setShowMenuDrawer] = useState(false);
 
   const [companies, setCompanies] = useState<CargoCompany[]>([]);
   const [vehicles, setVehicles] = useState<CargoVehicle[]>([]);
@@ -154,128 +161,152 @@ export default function TransporteMercadoriasModule({
     [companies, viewCompanyId]
   );
 
-  const navigateToRequest = () => setTab('request');
-  const navigateToCarrier = () => setTab('carrier');
+  const activeViewViews = useMemo(() => {
+    const views: { id: ViewMode; label: string; icon: React.ComponentType<{ size?: number }>; count?: number }[] = [
+      { id: 'search', label: 'Pesquisar', icon: Search },
+      { id: 'request', label: 'Solicitar', icon: Plus },
+      { id: 'proposals', label: 'Propostas', icon: FileText, count: myProposals.filter(p => ['ATIVA', 'NOTIFICADA', 'ACEITE'].includes(p.state)).length },
+      { id: 'carrier', label: 'Transportador', icon: Truck },
+      { id: 'notifications', label: 'Notificações', icon: Bell, count: unreadCount },
+    ];
+    if (isAdmin) {
+      views.push({ id: 'admin', label: 'Admin', icon: Settings });
+    }
+    return views;
+  }, [isAdmin, myProposals, unreadCount]);
 
-  const tabs = useMemo(
-    () =>
-      [
-        { id: 'search', label: 'Pesquisar' },
-        { id: 'request', label: 'Solicitar' },
-        { id: 'carrier', label: 'Transportador' },
-        { id: 'proposals', label: 'Propostas' },
-        { id: 'notifications', label: 'Notificações' },
-        ...(isAdmin ? [{ id: 'admin', label: 'Admin' }] : []),
-      ] as { id: Tab; label: string }[],
-    [isAdmin]
-  );
+  const handleOpenNotification = useCallback((notifId: string) => {
+    setNotifications(prev => prev.map(n =>
+      n.id === notifId ? { ...n, read: true } : n
+    ));
+  }, []);
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-[#0A2F5A]">
-      {/* Header */}
-      <header
-        className="sticky top-0 z-30 bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between shadow-sm"
-      >
-        <div className="flex items-center gap-3">
-          <button
-            className="text-[#0A2F5A] hover:text-[#FF6B00] transition-colors"
-            onClick={onBackToExplore}
-            aria-label="Voltar ao Explore"
-          >
-            ←
-          </button>
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-[#0A2F5A] flex items-center justify-center text-white font-bold text-xs shadow-md">
-              MF
-            </div>
-            <div>
-              <div className="font-bold text-sm">MozFácil</div>
-              <div className="text-xs text-gray-500">Conexões Rápidas</div>
+    <div className="min-h-screen bg-slate-50 text-slate-900 pb-[env(safe-area-inset-bottom,0.75rem)]">
+      {/* Inline Back Button + Title (replaces duplicate header) */}
+      <div className="sticky top-0 z-30 bg-slate-50/95 backdrop-blur-sm border-b border-slate-200 px-4 py-3">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onBackToExplore}
+              aria-label="Voltar ao Explore"
+              className="p-2 rounded-lg text-slate-600 hover:bg-slate-200 hover:text-[#0A2F5A] transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+            >
+              <ArrowLeft size={24} />
+            </button>
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-full bg-[#0A2F5A] flex items-center justify-center text-white font-bold text-xs shadow-md">
+                MF
+              </div>
+              <div>
+                <div className="font-bold text-sm">MozFácil</div>
+                <div className="text-xs text-slate-500">Conexões Rápidas</div>
+              </div>
             </div>
           </div>
-          <span className="font-bold text-lg tracking-tight">
-            Transporte de Mercadorias
-          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setNotificationsOpen(true)}
+              aria-label={`Notificações${unreadCount > 0 ? ` (${unreadCount} não lidas)` : ''}`}
+              className="relative p-2.5 rounded-xl text-slate-600 hover:bg-slate-200 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+            >
+              <Bell size={22} />
+              {unreadCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-5 h-5 px-1 rounded-full bg-[#FF6B00] text-white text-[10px] font-bold flex items-center justify-center">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowMenuDrawer(!showMenuDrawer)}
+              aria-label="Menu de opções"
+              className="p-2.5 rounded-xl text-slate-600 hover:bg-slate-200 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+            >
+              <Sliders size={22} />
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-3">
-          <button
-            className="relative p-2 text-[#0A2F5A] hover:bg-gray-100 rounded-full transition-colors"
-            aria-label="Notificações"
-            onClick={() => setNotificationsOpen(true)}
-          >
-            <Bell size={20} />
-            {unreadCount > 0 && (
-              <span className="absolute -top-1 -right-1 bg-[#FF6B00] text-white text-[10px] rounded-full px-1">{unreadCount}</span>
-            )}
-          </button>
-          <button className="p-2 text-[#0A2F5A] hover:bg-gray-100 rounded-full transition-colors" aria-label="Menu">
-            <Menu size={20} />
-          </button>
+      </div>
+
+      {/* Segment Control Navigation (OndeDormir style) - replaces tab bar */}
+      <nav
+        aria-label="Navegação Transporte de Mercadorias"
+        className="sticky top-[60px] z-20 bg-slate-50/95 backdrop-blur-sm border-b border-slate-200 px-4 py-2"
+      >
+        <div className="max-w-7xl mx-auto">
+          <div className="overflow-x-auto flex gap-1 pb-1">
+            {activeViewViews.map((view) => (
+              <button
+                key={view.id}
+                type="button"
+                onClick={() => setViewMode(view.id)}
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition-colors min-h-[44px] ${
+                  viewMode === view.id
+                    ? 'bg-[#0A2F5A] text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <span className="shrink-0"><view.icon size={18} /></span>
+                <span>{view.label}</span>
+                {(view.count ?? 0) > 0 && (
+                  <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                    viewMode === view.id
+                      ? 'bg-white/20 text-white'
+                      : 'bg-[#FF6B00] text-white'
+                  }`}>
+                    {view.count}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
         </div>
-      </header>
-
-      {/* Floating WhatsApp support button */}
-      <FloatingWhatsAppButton />
-
-      {/* Tab navigation */}
-      <nav className="flex gap-1 px-4 py-2 border-b border-gray-200 overflow-x-auto">
-        {tabs.map((item) => (
-          <button
-            key={item.id}
-            onClick={() => setTab(item.id)}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              tab === item.id
-                ? `bg-[#0A2F5A] text-white shadow-sm`
-                : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-100'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
       </nav>
 
-      <main className="p-4 max-w-5xl mx-auto space-y-4">
-        {tab === 'search' && (
+      {/* Main Content */}
+      <main className="max-w-7xl mx-auto px-4 py-4 space-y-4">
+        {viewMode === 'search' && (
           <SearchView
             companies={companies}
             vehicles={vehicles}
             currentUserMfCode={currentUserMfCode}
             onSelectCompany={setViewCompanyId}
-            onRequest={navigateToRequest}
+            onRequest={() => setViewMode('request')}
           />
         )}
-        {tab === 'request' && (
+        {viewMode === 'request' && (
           <RequestView
             currentUserMfCode={currentUserMfCode}
             currentUserName={currentUserName}
             currentUserPhone={currentUserPhone}
-            onCreated={() => setTab('search')}
+            onCreated={() => setViewMode('search')}
             vehicles={vehicles}
           />
         )}
-        {tab === 'company' && activeCompany && (
+        {viewMode === 'company' && activeCompany && (
           <CompanyView
             company={activeCompany}
             vehicles={vehicles.filter((v) => v.companyId === activeCompany.id)}
             onBack={() => setViewCompanyId(null)}
-            onRequest={navigateToRequest}
+            onRequest={() => setViewMode('request')}
           />
         )}
-        {tab === 'carrier' && (
+        {viewMode === 'carrier' && (
           <CarrierView
             currentUserMfCode={currentUserMfCode}
             currentUserName={currentUserName}
-            vehicles={vehicles.filter(
-              (v) => v.companyMf === currentUserMfCode
-            )}
+            vehicles={vehicles.filter((v) => v.companyMf === currentUserMfCode)}
             requests={requests}
             proposals={myProposals}
             services={myServices}
-            onRequest={navigateToRequest}
+            onRequest={() => setViewMode('request')}
             onViewService={setViewServiceId}
           />
         )}
-        {tab === 'proposals' && (
+        {viewMode === 'proposals' && (
           <ProposalsView
             proposals={myProposals}
             requests={requests}
@@ -286,7 +317,7 @@ export default function TransporteMercadoriasModule({
             onCancel={(p) => S.cancelCargoProposal({ proposal: p, by: 'client' })}
           />
         )}
-        {tab === 'service' && viewServiceId && (
+        {viewMode === 'service' && viewServiceId && (
           <ServiceView
             service={services.find((s) => s.id === viewServiceId)}
             onBack={() => setViewServiceId(null)}
@@ -296,7 +327,7 @@ export default function TransporteMercadoriasModule({
             onReview={(review) => S.submitCargoReview(review)}
           />
         )}
-        {tab === 'notifications' && (
+        {viewMode === 'notifications' && (
           <NotificationsView
             notifications={notifications}
             unreadCount={unreadCount}
@@ -304,7 +335,7 @@ export default function TransporteMercadoriasModule({
             onClose={() => setNotificationsOpen(false)}
           />
         )}
-        {tab === 'admin' && isAdmin && (
+        {viewMode === 'admin' && isAdmin && (
           <AdminView
             companies={companies}
             vehicles={vehicles}
@@ -313,14 +344,15 @@ export default function TransporteMercadoriasModule({
             services={services}
           />
         )}
-        {tab === 'admin' && !isAdmin && (
-          <div className="p-8 text-center text-gray-500">
-            <AlertTriangle size={32} className="mx-auto mb-2 text-gray-400" />
-            <p className="text-sm">Acesso restrito a administradores.</p>
+        {viewMode === 'admin' && !isAdmin && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center">
+            <AlertTriangle size={32} className="mx-auto mb-2 text-slate-400" />
+            <p className="text-sm text-slate-500">Acesso restrito a administradores.</p>
           </div>
         )}
       </main>
 
+      {/* Notifications Drawer */}
       {notificationsOpen && (
         <NotificationsDrawer
           notifications={notifications}
@@ -329,32 +361,55 @@ export default function TransporteMercadoriasModule({
           onClose={() => setNotificationsOpen(false)}
         />
       )}
+
+      {/* Menu Drawer */}
+      {showMenuDrawer && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex justify-end" onClick={() => setShowMenuDrawer(false)}>
+          <div className="bg-white w-72 max-w-full h-full p-6 shadow-2xl flex flex-col justify-between" onClick={e => e.stopPropagation()}>
+            <div>
+              <div className="flex items-center justify-between pb-4 border-b border-slate-200">
+                <span className="font-bold text-[#0A2F5A]">Opções do Módulo</span>
+                <button onClick={() => setShowMenuDrawer(false)}><X size={24} className="text-slate-500" /></button>
+              </div>
+              <div className="mt-4 space-y-2 text-sm">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <p className="text-xs text-slate-500">Identidade Digital MF</p>
+                  <p className="font-bold text-[#0A2F5A]">{currentUserMfCode}</p>
+                </div>
+                <button
+                  onClick={() => { setNotificationsOpen(true); setShowMenuDrawer(false); }}
+                  className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-slate-100 flex items-center justify-between"
+                >
+                  <span className="flex items-center gap-2"><Bell size={18} /> Central de Notificações</span>
+                  <span className="bg-[#FF6B00] text-white text-xs px-2 py-0.5 rounded-full font-bold">{unreadCount}</span>
+                </button>
+              </div>
+            </div>
+            <div className="text-xs text-slate-400 border-t pt-4">
+              MOZFÁCIL • Transporte de Mercadorias
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating WhatsApp Support - repositioned to avoid conflicts */}
+      <a
+        href={`https://wa.me/${WHATSAPP_NUMBER.replace('+', '')}?text=Olá%20MOZF%C3%81CIL,%20preciso%20de%20apoio%20no%20m%C3%B3dulo%20Transporte%20de%20Mercadorias.`}
+        target="_blank"
+        rel="noreferrer"
+        className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-40"
+        aria-label="Suporte MOZFÁCIL via WhatsApp"
+      >
+        <button className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-full shadow-lg transition-all group">
+          <MessageCircle size={20} />
+          <span className="text-sm font-semibold group-hover:underline">Apoio MOZFácil</span>
+        </button>
+      </a>
     </div>
   );
 }
 
 /* ===================== Shared UI ===================== */
-
-function FloatingWhatsAppButton() {
-  return (
-    <a
-      href={`https://wa.me/${WHATSAPP_NUMBER.replace('+', '')}?text=Olá%20MOZF%C3%C1CIL,%20preciso%20de%20apoio%20no%20m%C3%B3dulo%20Transporte%20de%20Mercadorias.`}
-      target="_blank"
-      rel="noreferrer"
-      className="fixed bottom-6 right-6 z-50"
-      aria-label="Suporte MOZFÁCIL via WhatsApp"
-    >
-      <button
-        className="flex items-center gap-2 px-4 py-2.5 bg-[#FF6B00] text-white rounded-full shadow-lg hover:bg-orange-600 transition-all group"
-      >
-        <Send size={20} />
-        <span className="text-sm font-semibold group-hover:underline">
-          Suporte MOZFácil
-        </span>
-      </button>
-    </a>
-  );
-}
 
 function Pill({ children, className = '' }: { children: React.ReactNode; className?: string }) {
   return (
@@ -375,7 +430,7 @@ function formatDate(iso: string | null | undefined): string {
   });
 }
 
-/* ===================== Search ===================== */
+/* ===================== Search View ===================== */
 
 function SearchView({
   companies,
@@ -421,73 +476,90 @@ function SearchView({
 
   return (
     <section className="space-y-4">
-      <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
-        <div className="flex flex-col sm:flex-row gap-3 items-end">
-          <div className="flex-1">
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Pesquisar empresas transportadoras
-            </label>
+      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 className="text-lg font-bold text-[#0A2F5A]">Pesquisar Transportadoras</h2>
+            <p className="text-xs text-slate-500">Apenas empresas com viaturas operacionais e subscrição activa.</p>
+          </div>
+          <button
+            type="button"
+            onClick={onRequest}
+            className="px-3 py-2 rounded-xl bg-[#FF6B00] hover:bg-orange-600 text-white text-sm font-bold shadow-xs flex items-center gap-2 transition"
+          >
+            <Plus size={18} /> SOLICITAR
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div>
+            <label className="block text-[11px] font-bold text-[#0A2F5A] uppercase mb-1">1. Código MF</label>
             <input
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              placeholder="Nome, província, distrito..."
+              type="text"
+              placeholder="Ex: MF-TR-8010"
               value={queryText}
               onChange={(e) => setQueryText(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0A2F5A]"
             />
           </div>
-          <div className="w-full sm:w-auto">
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Província
-            </label>
+
+          <div>
+            <label className="block text-[11px] font-bold text-[#0A2F5A] uppercase mb-1">2. Província</label>
             <select
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
               value={province}
               onChange={(e) => setProvince(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0A2F5A]"
             >
               <option value="">Todas</option>
               {provinces.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
+                <option key={p} value={p}>{p}</option>
               ))}
             </select>
           </div>
-          <div className="w-full sm:w-auto">
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Categoria de viatura
-            </label>
+
+          <div>
+            <label className="block text-[11px] font-bold text-[#0A2F5A] uppercase mb-1">3. Distrito</label>
+            <input
+              type="text"
+              placeholder="Ex: KaMpfumo..."
+              value={category === 'all' ? '' : category}
+              onChange={(e) => setCategory(e.target.value as CargoVehicleCategory)}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0A2F5A]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-[#0A2F5A] uppercase mb-1">4. Bairro/Rua</label>
+            <input
+              type="text"
+              placeholder="Ex: Alto Maé..."
+              value={minCapacity}
+              onChange={(e) => setMinCapacity(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0A2F5A]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-[#0A2F5A] uppercase mb-1">5. Categoria</label>
             <select
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
               value={category}
               onChange={(e) => setCategory(e.target.value as CargoVehicleCategory)}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0A2F5A]"
             >
               <option value="all">Todas</option>
               {CARGO_VEHICLE_CATEGORY_DEFAULTS.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {c.name}
-                </option>
+                <option key={c.key} value={c.key}>{c.name}</option>
               ))}
             </select>
-          </div>
-          <div className="w-full sm:w-auto">
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Capacidade mínima (kg)
-            </label>
-            <input
-              type="number"
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              placeholder="kg"
-              value={minCapacity}
-              onChange={(e) => setMinCapacity(e.target.value)}
-            />
           </div>
         </div>
       </div>
 
       <div className="space-y-3">
         {filtered.length === 0 ? (
-          <div className="bg-white p-8 rounded-xl border border-gray-200 text-center text-gray-500">
+          <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center text-slate-500">
             <Truck size={32} className="mx-auto mb-2 opacity-40" />
-            <p className="text-sm">Nenhuma transportadora disponível com os filtros selecionados.</p>
+            <p className="text-sm">Nenhuma transportadora disponível com os filtros seleccionados.</p>
           </div>
         ) : (
           filtered.map((c) => {
@@ -505,56 +577,49 @@ function SearchView({
             return (
               <div
                 key={c.id}
-                className="bg-white border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow cursor-pointer group"
+                className="bg-white border border-slate-200 rounded-2xl p-4 hover:shadow-md transition-shadow cursor-pointer group"
                 onClick={() => onSelectCompany(c.id)}
               >
                 <div className="flex items-start gap-3">
-                  <div className="w-16 h-16 rounded-xl bg-gray-100 flex items-center justify-center shrink-0">
-                    <Truck size={28} className="text-[#0A2F5A]" />
+                  <div className="w-14 h-14 rounded-xl bg-slate-100 flex items-center justify-center shrink-0">
+                    <Truck size={26} className="text-[#0A2F5A]" />
                   </div>
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
-                      <span className="font-bold text-base">{c.companyName}</span>
+                      <span className="font-bold text-base truncate">{c.companyName}</span>
                       {c.verified && (
-                        <span className="flex items-center gap-1 text-green-600 text-xs font-semibold">
-                          <CheckCircle size={12} /> Verificado
+                        <span className="flex items-center gap-1 text-emerald-600 text-xs font-semibold shrink-0">
+                          <CheckCircle2 size={12} /> Verificada
                         </span>
                       )}
                     </div>
-                    <div className="text-xs text-gray-500 mb-1">
-                      <MapPin size={12} className="mr-1" /> {c.province}, {c.district}
+                    <div className="text-xs text-slate-500 mb-1 flex items-center gap-1">
+                      <MapPin size={12} className="shrink-0" /> {c.province}, {c.district}
                     </div>
                     <div className="flex items-center gap-3 text-sm mb-2">
-                      <div className="flex items-center gap-1 text-yellow-500">
+                      <div className="flex items-center gap-1 text-amber-500">
                         <Star size={14} fill="currentColor" />
                         {c.rating.toFixed(1)}
                       </div>
-                      <span className="text-gray-400">({c.reviewsCount})</span>
-                      <span className="text-gray-400">·</span>
+                      <span className="text-slate-400">({c.reviewsCount})</span>
+                      <span className="text-slate-400">·</span>
                       <span className="text-[#0A2F5A] font-medium">{c.totalTrips} corridas</span>
                     </div>
                     {bestVehicle && (
-                      <div className="text-xs text-gray-600 mb-2">
-                        Viatura disponível: {bestVehicle.brand} {bestVehicle.model} ·
-                        {bestVehicle.capacityKg} kg
+                      <div className="text-xs text-slate-600 mb-2">
+                        Viatura: {bestVehicle.brand} {bestVehicle.model} · {bestVehicle.capacityKg} kg
                       </div>
                     )}
                     <div className="flex gap-2">
                       <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectCompany(c.id);
-                        }}
-                        className="flex-1 bg-[#0A2F5A] text-white text-xs py-2 rounded-lg font-semibold hover:bg-[#0a3a80]"
+                        onClick={(e) => { e.stopPropagation(); onSelectCompany(c.id); }}
+                        className="flex-1 bg-[#0A2F5A] text-white text-xs py-2 rounded-lg font-semibold hover:bg-[#0a3a80] min-h-[44px]"
                       >
-                        Ver perfil
+                        Ver Perfil
                       </button>
                       <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onRequest();
-                        }}
-                        className="px-3 py-2 text-xs rounded-lg border border-[#FF6B00] text-[#FF6B00] font-semibold hover:bg-[#FF6B00] hover:text-white"
+                        onClick={(e) => { e.stopPropagation(); onRequest(); }}
+                        className="px-4 py-2 text-xs rounded-lg border border-[#FF6B00] text-[#FF6B00] font-semibold hover:bg-[#FF6B00] hover:text-white min-h-[44px]"
                       >
                         Solicitar
                       </button>
@@ -595,53 +660,49 @@ function CompanyView({
     <section className="space-y-4">
       <div className="flex items-center gap-2 mb-1">
         <button
-          className="text-[#0A2F5A] hover:text-[#FF6B00] text-sm font-medium"
+          className="text-[#0A2F5A] hover:text-[#FF6B00] text-sm font-medium min-h-[44px] min-w-[44px] flex items-center"
           onClick={onBack}
           aria-label="Voltar"
         >
-          ← Voltar
+          <ArrowLeft size={20} /> Voltar
         </button>
       </div>
 
-      <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm">
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
         <div className="flex items-start gap-4">
-          <div className="w-24 h-24 rounded-xl bg-gray-100 flex items-center justify-center shrink-0">
-            <Truck size={36} className="text-[#0A2F5A]" />
+          <div className="w-20 h-20 rounded-xl bg-slate-100 flex items-center justify-center shrink-0">
+            <Truck size={32} className="text-[#0A2F5A]" />
           </div>
-          <div className="flex-1">
-            <div className="flex items-center gap-2 mb-1">
-              <span className="font-bold text-lg">{company.companyName}</span>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 mb-1 flex-wrap">
+              <span className="font-bold text-lg truncate">{company.companyName}</span>
               {company.verified && (
-                <Pill className="bg-green-50 text-green-700 border-green-200">
-                  <CheckCircle size={14} /> Verificado
+                <Pill className="bg-emerald-50 text-emerald-700 border-emerald-200">
+                  <CheckCircle2 size={14} /> Verificada
                 </Pill>
               )}
             </div>
-            <div className="text-xs font-semibold text-[#0A2F5A] mb-1">
-              Transporte de Mercadorias
-            </div>
-            <div className="flex items-center gap-2 text-sm text-gray-600 mb-3">
-              <Star size={14} className="text-yellow-500" />
+            <div className="text-xs font-semibold text-[#0A2F5A] mb-1">Transporte de Mercadorias</div>
+            <div className="flex items-center gap-2 text-sm text-slate-600 mb-3 flex-wrap">
+              <Star size={14} className="text-amber-500" />
               {company.rating.toFixed(1)} ({company.reviewsCount}) ·
               {company.totalTrips} corridas ·
               {company.totalRecommendations} recomendações
             </div>
-            <div className="flex items-center gap-2 text-sm text-gray-600 mb-1">
+            <div className="flex items-center gap-2 text-sm text-slate-600 mb-1 flex-wrap">
               <MapPin size={14} className="mr-1" />
               {company.province}, {company.district}
               {company.municipality && ` · ${company.municipality}`}
             </div>
-            <div className="flex gap-2 mt-2">
-      <button
-        className="flex-1 bg-green-600 text-white text-sm font-semibold py-2.5 rounded-lg flex items-center gap-2 hover:bg-green-700"
-        onClick={() =>
-          window.open(`https://wa.me/${company.whatsapp.replace('+', '')}`, '_blank')
-        }
-      >
-        <Send size={16} /> WhatsApp
-      </button>
+            <div className="flex gap-2 mt-2 flex-wrap">
               <button
-                className="px-3 py-2.5 bg-[#0A2F5A] text-white rounded-lg text-sm font-semibold hover:bg-[#0a3a80]"
+                className="flex-1 bg-emerald-600 text-white text-sm font-semibold py-2.5 rounded-lg flex items-center justify-center gap-2 hover:bg-emerald-700 min-h-[44px]"
+                onClick={() => window.open(`https://wa.me/${company.whatsapp.replace('+', '')}`, '_blank')}
+              >
+                <MessageCircle size={16} /> WhatsApp
+              </button>
+              <button
+                className="px-3 py-2.5 bg-[#0A2F5A] text-white rounded-lg text-sm font-semibold hover:bg-[#0a3a80] min-h-[44px]"
                 onClick={() => window.location.href = `tel:${company.phone}`}
               >
                 <Phone size={16} /> Ligar
@@ -650,78 +711,61 @@ function CompanyView({
           </div>
         </div>
 
-        <div className="mt-5 pt-4 border-t border-gray-100">
+        <div className="mt-5 pt-4 border-t border-slate-100">
           <h3 className="font-bold text-sm mb-3 flex items-center gap-2">
-            <ShieldCheck size={16} className="text-[#0A2F5A]" /> Transporte Seguro
+            <Shield size={16} className="text-[#0A2F5A]" /> Transporte Seguro
           </h3>
-          <div className="grid md:grid-cols-2 gap-3 text-sm">
+          <div className="grid sm:grid-cols-2 gap-3 text-sm">
             <div className="flex items-start gap-2 p-3 bg-blue-50 rounded-lg border border-blue-100">
-              <ShieldCheck size={16} className="text-blue-600 mt-0.5" />
+              <Shield size={16} className="text-blue-600 mt-0.5 shrink-0" />
               <div>
                 <div className="font-semibold text-blue-800 text-xs">Validação por PIN</div>
-                <div className="text-blue-700 text-[11px]">
-                  O serviço só inicia após validação do PIN de 4 dígitos enviado ao cliente.
-                </div>
+                <div className="text-blue-700 text-[11px]">Serviço inicia apenas após PIN de 4 dígitos via SMS.</div>
               </div>
             </div>
             <div className="flex items-start gap-2 p-3 bg-blue-50 rounded-lg border border-blue-100">
-              <MapPin size={16} className="text-blue-600 mt-0.5" />
+              <MapPin size={16} className="text-blue-600 mt-0.5 shrink-0" />
               <div>
-                <div className="font-semibold text-blue-800 text-xs">Acompanhamento do serviço</div>
-                <div className="text-blue-700 text-[11px]">
-                  Acompanhe a recolha, trânsito e entrega da sua mercadoria.
-                </div>
+                <div className="font-semibold text-blue-800 text-xs">Acompanhamento</div>
+                <div className="text-blue-700 text-[11px]">Recolha, trânsito e entrega em tempo real.</div>
               </div>
             </div>
             <div className="flex items-start gap-2 p-3 bg-blue-50 rounded-lg border border-blue-100">
-              <Share2 size={16} className="text-blue-600 mt-0.5" />
+              <Users size={16} className="text-blue-600 mt-0.5 shrink-0" />
               <div>
-                <div className="font-semibold text-blue-800 text-xs">Rede de confiança</div>
-                <div className="text-blue-700 text-[11px]">
-                  Transportadoras verificadas no Cadastro Geral MF.
-                </div>
+                <div className="font-semibold text-blue-800 text-xs">Rede de Confiança MF</div>
+                <div className="text-blue-700 text-[11px]">Transportadoras verificadas no Cadastro Geral.</div>
               </div>
             </div>
             <div className="flex items-start gap-2 p-3 bg-blue-50 rounded-lg border border-blue-100">
-              <Clock size={16} className="text-blue-600 mt-0.5" />
+              <ShieldAlert size={16} className="text-blue-600 mt-0.5 shrink-0" />
               <div>
                 <div className="font-semibold text-blue-800 text-xs">Botão SOS</div>
-                <div className="text-blue-700 text-[11px]">
-                  Acione o suporte MOZFácil a qualquer momento.
-                </div>
+                <div className="text-blue-700 text-[11px]">Suporte MOZFácil disponível 24h.</div>
               </div>
             </div>
           </div>
         </div>
 
-        <div className="mt-5 pt-4 border-t border-gray-100">
+        <div className="mt-5 pt-4 border-t border-slate-100">
           <div className="flex items-center justify-between mb-3">
-            <h3 className="font-bold text-sm">Frota disponível</h3>
-            <span className="text-xs text-gray-500">
-              {eligibleVehicles.length} viatura(s) activa(s)
-            </span>
+            <h3 className="font-bold text-sm">Frota Disponível</h3>
+            <span className="text-xs text-slate-500">{eligibleVehicles.length} viatura(s) activa(s)</span>
           </div>
           {eligibleVehicles.length === 0 ? (
-            <p className="text-sm text-gray-500">
-              Nenhuma viatura com subscrição activa neste momento.
-            </p>
+            <p className="text-sm text-slate-500">Nenhuma viatura com subscrição activa.</p>
           ) : (
             <div className="grid gap-3">
               {eligibleVehicles.map((v) => (
-                <div
-                  key={v.id}
-                  className="border border-gray-200 rounded-lg p-3 bg-gray-50"
-                >
+                <div key={v.id} className="border border-slate-200 rounded-lg p-3 bg-slate-50">
                   <div className="flex items-center justify-between mb-1">
                     <span className="font-semibold text-sm">{v.brand} {v.model}</span>
-                    <Pill className="bg-[#0A2F5A]/10 text-[#0A2F5A] border-[#0A2F5A]/20">
-                      {v.category}
-                    </Pill>
+                    <Pill className="bg-[#0A2F5A]/10 text-[#0A2F5A] border-[#0A2F5A]/20">{v.category}</Pill>
                   </div>
-                  <div className="text-xs text-gray-600 space-y-1">
+                  <div className="text-xs text-slate-600 space-y-1">
                     <div>Matrícula: {v.plateNumber}</div>
                     <div>Capacidade: {v.capacityKg} kg</div>
-                    <div>Estado: <span className="text-green-600 font-medium">Disponível</span></div>
+                    <div>Estado: <span className="text-emerald-600 font-medium">Disponível</span></div>
                   </div>
                 </div>
               ))}
@@ -731,7 +775,7 @@ function CompanyView({
 
         <div className="mt-5">
           <button
-            className="w-full bg-[#FF6B00] text-white text-sm font-semibold py-3 rounded-lg shadow-lg hover:bg-orange-600 flex items-center justify-center gap-2"
+            className="w-full bg-[#FF6B00] text-white text-sm font-semibold py-3 rounded-lg shadow-lg hover:bg-orange-600 flex items-center justify-center gap-2 min-h-[48px]"
             onClick={onRequest}
           >
             <Truck size={18} /> SOLICITAR TRANSPORTE
@@ -766,7 +810,6 @@ function RequestView({
   const [preferredDate, setPreferredDate] = useState('');
   const [additionalInfo, setAdditionalInfo] = useState('');
   const [photos, setPhotos] = useState<{ file: File; preview: string }[]>([]);
-  const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
@@ -788,16 +831,11 @@ function RequestView({
     });
   };
 
-  const uploadPhotos = async (
-    requestId: string
-  ): Promise<{ url: string; name: string }[]> => {
+  const uploadPhotos = async (requestId: string): Promise<{ url: string; name: string }[]> => {
     if (photos.length === 0) return [];
     const uploaded: { url: string; name: string }[] = [];
     for (const p of photos) {
-      const storageRef = ref(
-        storage,
-        `cargo_requests/${requestId}/${Date.now()}_${p.file.name.replace(/\s+/g, '_')}`
-      );
+      const storageRef = ref(storage, `cargo_requests/${requestId}/${Date.now()}_${p.file.name.replace(/\s+/g, '_')}`);
       await uploadBytes(storageRef, p.file);
       const url = await getDownloadURL(storageRef);
       uploaded.push({ url, name: p.file.name });
@@ -829,16 +867,10 @@ function RequestView({
       });
       const uploaded = await uploadPhotos(created.id);
       if (uploaded.length > 0) {
-        await updateDoc(doc(db, 'cargo_requests', created.id), {
-          photos: uploaded,
-          updatedAt: new Date().toISOString(),
-        });
+        await updateDoc(doc(db, 'cargo_requests', created.id), { photos: uploaded, updatedAt: new Date().toISOString() });
       }
       setSuccess(true);
-      setTimeout(() => {
-        setSuccess(false);
-        onCreated();
-      }, 1500);
+      setTimeout(() => { setSuccess(false); onCreated(); }, 1500);
     } catch (err: any) {
       setError(err.message || 'Erro ao publicar solicitação.');
     } finally {
@@ -848,18 +880,11 @@ function RequestView({
 
   if (success) {
     return (
-      <section className="bg-white border border-green-200 rounded-xl p-8 text-center">
-        <CheckCircle size={48} className="mx-auto mb-4 text-green-600" />
+      <section className="bg-white border border-emerald-200 rounded-2xl p-8 text-center">
+        <CheckCircle size={48} className="mx-auto mb-4 text-emerald-600" />
         <h3 className="font-bold text-[#0A2F5A] mb-2">Solicitação publicada com sucesso!</h3>
-        <p className="text-sm text-gray-600 mb-6">
-          As transportadoras elegíveis já podem apresentar propostas.
-        </p>
-        <button
-          onClick={onCreated}
-          className="bg-[#0A2F5A] text-white px-6 py-2 rounded-lg font-semibold hover:bg-[#0a3a80]"
-        >
-          Voltar à pesquisa
-        </button>
+        <p className="text-sm text-slate-600 mb-6">As transportadoras elegíveis já podem apresentar propostas.</p>
+        <button onClick={onCreated} className="bg-[#0A2F5A] text-white px-6 py-2 rounded-lg font-semibold hover:bg-[#0a3a80] min-h-[44px]">Voltar à pesquisa</button>
       </section>
     );
   }
@@ -867,157 +892,63 @@ function RequestView({
   return (
     <section className="space-y-4">
       {error && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-700">
-          {error}
-        </div>
+        <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-700">{error}</div>
       )}
-      <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
+      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
         <h2 className="font-bold text-lg mb-4">Nova solicitação de transporte</h2>
         <div className="grid sm:grid-cols-2 gap-3">
           <div className="col-span-2">
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Tipo de mercadoria
-            </label>
-            <input
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              placeholder="Ex: materiais de construção, produtos agrícolas..."
-              value={cargoType}
-              onChange={(e) => setCargoType(e.target.value)}
-            />
+            <label className="block text-xs font-medium text-slate-600 mb-1">Tipo de mercadoria</label>
+            <input className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" placeholder="Ex: materiais de construção, produtos agrícolas..." value={cargoType} onChange={(e) => setCargoType(e.target.value)} />
           </div>
           <div className="col-span-2">
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Descrição dos bens
-            </label>
-            <textarea
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              rows={3}
-              placeholder="Detalhe os bens a transportar..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
+            <label className="block text-xs font-medium text-slate-600 mb-1">Descrição dos bens</label>
+            <textarea className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" rows={3} placeholder="Detalhe os bens a transportar..." value={description} onChange={(e) => setDescription(e.target.value)} />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Quantidade
-            </label>
-            <input
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              placeholder="Ex: 10 paletes"
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-            />
+            <label className="block text-xs font-medium text-slate-600 mb-1">Quantidade</label>
+            <input className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" placeholder="Ex: 10 paletes" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Peso / tonelagem aproximada (kg)
-            </label>
-            <input
-              type="number"
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              placeholder="kg"
-              value={weight}
-              onChange={(e) => setWeight(e.target.value)}
-            />
+            <label className="block text-xs font-medium text-slate-600 mb-1">Peso / tonelagem (kg)</label>
+            <input type="number" className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" placeholder="kg" value={weight} onChange={(e) => setWeight(e.target.value)} />
           </div>
           <div className="col-span-2">
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Local de recolha
-            </label>
-            <input
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              placeholder="Província, distrito, bairro, rua..."
-              value={pickup}
-              onChange={(e) => setPickup(e.target.value)}
-            />
+            <label className="block text-xs font-medium text-slate-600 mb-1">Local de recolha</label>
+            <input className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" placeholder="Província, distrito, bairro, rua..." value={pickup} onChange={(e) => setPickup(e.target.value)} />
           </div>
           <div className="col-span-2">
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Destino
-            </label>
-            <input
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              placeholder="Província, distrito, bairro, rua..."
-              value={destination}
-              onChange={(e) => setDestination(e.target.value)}
-            />
+            <label className="block text-xs font-medium text-slate-600 mb-1">Destino</label>
+            <input className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" placeholder="Província, distrito, bairro, rua..." value={destination} onChange={(e) => setDestination(e.target.value)} />
           </div>
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Data pretendida
-            </label>
-            <input
-              type="date"
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              value={preferredDate}
-              onChange={(e) => setPreferredDate(e.target.value)}
-            />
+            <label className="block text-xs font-medium text-slate-600 mb-1">Data pretendida</label>
+            <input type="date" className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" value={preferredDate} onChange={(e) => setPreferredDate(e.target.value)} />
           </div>
           <div className="col-span-2">
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Informações adicionais
-            </label>
-            <textarea
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              rows={2}
-              placeholder="Observações relevantes para o transportador..."
-              value={additionalInfo}
-              onChange={(e) => setAdditionalInfo(e.target.value)}
-            />
+            <label className="block text-xs font-medium text-slate-600 mb-1">Informações adicionais</label>
+            <textarea className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" rows={2} placeholder="Observações relevantes para o transportador..." value={additionalInfo} onChange={(e) => setAdditionalInfo(e.target.value)} />
           </div>
           <div className="col-span-2">
-            <label className="block text-xs font-medium text-gray-600 mb-1 flex items-center gap-2">
+            <label className="block text-xs font-medium text-slate-600 mb-1 flex items-center gap-2">
               <Upload size={14} className="text-[#0A2F5A]" /> Fotografias da mercadoria
-              <span className="text-gray-400 text-xs font-normal">(opcional, pode adicionar várias)</span>
+              <span className="text-slate-400 text-xs font-normal">(opcional, pode adicionar várias)</span>
             </label>
-            <input
-              type="file"
-              multiple
-              accept="image/*"
-              onChange={handlePhotoChange}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none"
-            />
+            <input type="file" multiple accept="image/*" onChange={handlePhotoChange} className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none" />
             <div className="mt-2 space-y-1">
               {photos.map((p, i) => (
                 <div key={i} className="relative inline-block mr-2 mb-2">
-                  <img
-                    src={p.preview}
-                    alt="preview"
-                    className="w-20 h-20 rounded-lg object-cover border border-gray-200"
-                  />
-                  <button
-                    onClick={() => removePhoto(i)}
-                    className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-[2px]"
-                    aria-label="Remover fotografia"
-                  >
-                    <X size={12} />
-                  </button>
+                  <img src={p.preview} alt="preview" className="w-20 h-20 rounded-lg object-cover border border-slate-200" />
+                  <button onClick={() => removePhoto(i)} className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-[2px] min-h-[24px] min-w-[24px] flex items-center justify-center" aria-label="Remover fotografia"><X size={12} /></button>
                 </div>
               ))}
-              {photos.length > 0 && (
-                <p className="text-xs text-gray-500">
-                  {photos.length} imagem(ns) selecionada(s)
-                </p>
-              )}
+              {photos.length > 0 && <p className="text-xs text-slate-500">{photos.length} imagem(ns) seleccionada(s)</p>}
             </div>
           </div>
         </div>
-        <p className="text-xs text-gray-500 mt-3">
-          A publicação da solicitação não tem taxa adicional. Aplicam-se os créditos normais de
-          utilização da plataforma, quando exigíveis.
-        </p>
-        <button
-          onClick={submit}
-          disabled={saving}
-          className="w-full bg-[#FF6B00] text-white text-sm font-semibold py-3 rounded-lg shadow-lg disabled:opacity-60 hover:bg-orange-600 flex items-center justify-center gap-2"
-        >
-          {saving ? (
-            <>
-              <span className="animate-spin"></span> A publicar...
-            </>
-          ) : (
-            <>Publicar solicitação</>
-          )}
+        <p className="text-xs text-slate-500 mt-3">A publicação não tem taxa adicional. Aplicam-se créditos normais quando exigíveis.</p>
+        <button onClick={submit} disabled={saving} className="w-full bg-[#FF6B00] text-white text-sm font-semibold py-3 rounded-lg shadow-lg disabled:opacity-60 hover:bg-orange-600 flex items-center justify-center gap-2 min-h-[48px]">
+          {saving ? <> <span className="animate-spin">⏳</span> A publicar... </> : <>Publicar solicitação</> }
         </button>
       </div>
     </section>
@@ -1055,241 +986,93 @@ function CarrierView({
   const [newVehicleDesc, setNewVehicleDesc] = useState('');
   const [registering, setRegistering] = useState(false);
 
-  const activeProposals = useMemo(
-    () => proposals.filter((p) => p.state === 'ATIVA' || p.state === 'NOTIFICADA'),
-    [proposals]
-  );
-  const activeServices = useMemo(
-    () => services.filter((s) => s.status !== 'CONCLUIDO' && s.status !== 'CANCELADO'),
-    [services]
-  );
+  const activeProposals = useMemo(() => proposals.filter((p) => p.state === 'ATIVA' || p.state === 'NOTIFICADA'), [proposals]);
+  const activeServices = useMemo(() => services.filter((s) => s.status !== 'CONCLUIDO' && s.status !== 'CANCELADO'), [services]);
 
   const handleRegisterVehicle = async () => {
-    if (
-      !newVehicleCategory ||
-      !newVehicleBrand ||
-      !newVehicleModel ||
-      !newVehiclePlate ||
-      !newVehicleCapacity
-    ) {
+    if (!newVehicleCategory || !newVehicleBrand || !newVehicleModel || !newVehiclePlate || !newVehicleCapacity) {
       alert('Preencha categoria, marca, modelo, matrícula e capacidade.');
       return;
     }
     setRegistering(true);
     try {
       await S.saveCargoVehicle({
-        id: '',
-        companyId: currentUserMfCode,
-        companyMf: currentUserMfCode,
-        category: newVehicleCategory,
-        brand: newVehicleBrand,
-        model: newVehicleModel,
-        plateNumber: newVehiclePlate,
-        color: newVehicleColor,
-        capacityKg: Number(newVehicleCapacity) || 0,
-        tonnage: Number(newVehicleTonnage) || 0,
-        description: newVehicleDesc,
-        photoFrontal: '',
-        photoLateral: '',
-        photoInterior: '',
-        photoPneus: '',
-        videoUrl: '',
-        operationalStatus: 'disponivel',
-        subscriptionStatus: 'pendente',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        id: '', companyId: currentUserMfCode, companyMf: currentUserMfCode, category: newVehicleCategory,
+        brand: newVehicleBrand, model: newVehicleModel, plateNumber: newVehiclePlate, color: newVehicleColor,
+        capacityKg: Number(newVehicleCapacity) || 0, tonnage: Number(newVehicleTonnage) || 0, description: newVehicleDesc,
+        photoFrontal: '', photoLateral: '', photoInterior: '', photoPneus: '', videoUrl: '',
+        operationalStatus: 'disponivel', subscriptionStatus: 'pendente',
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
       });
-      setNewVehicleCategory('');
-      setNewVehicleBrand('');
-      setNewVehicleModel('');
-      setNewVehiclePlate('');
-      setNewVehicleColor('');
-      setNewVehicleCapacity('');
-      setNewVehicleTonnage('');
-      setNewVehicleDesc('');
-    } finally {
-      setRegistering(false);
-    }
+      setNewVehicleCategory(''); setNewVehicleBrand(''); setNewVehicleModel(''); setNewVehiclePlate('');
+      setNewVehicleColor(''); setNewVehicleCapacity(''); setNewVehicleTonnage(''); setNewVehicleDesc('');
+    } finally { setRegistering(false); }
   };
 
   return (
     <section className="space-y-4">
-      <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
-        <h2 className="font-bold text-lg mb-4">Painel do transportador</h2>
+      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+        <h2 className="font-bold text-lg mb-4">Painel do Transportador</h2>
         <div className="grid sm:grid-cols-3 gap-3 text-sm mb-4">
-          <div className="p-3 bg-blue-50 rounded-lg border border-blue-100">
-            <div className="text-xs text-blue-600 font-semibold mb-1">Viaturas na frota</div>
-            <div className="font-bold text-[#0A2F5A]">{vehicles.length}</div>
-          </div>
-          <div className="p-3 bg-blue-50 rounded-lg border border-blue-100">
-            <div className="text-xs text-blue-600 font-semibold mb-1">Propostas activas</div>
-            <div className="font-bold text-[#0A2F5A]">{activeProposals.length}</div>
-          </div>
-          <div className="p-3 bg-blue-50 rounded-lg border border-blue-100">
-            <div className="text-xs text-blue-600 font-semibold mb-1">Serviços em curso</div>
-            <div className="font-bold text-[#0A2F5A]">{activeServices.length}</div>
-          </div>
+          <div className="p-3 bg-blue-50 rounded-lg border border-blue-100"><div className="text-xs text-blue-600 font-semibold mb-1">Viaturas na frota</div><div className="font-bold text-[#0A2F5A]">{vehicles.length}</div></div>
+          <div className="p-3 bg-blue-50 rounded-lg border border-blue-100"><div className="text-xs text-blue-600 font-semibold mb-1">Propostas activas</div><div className="font-bold text-[#0A2F5A]">{activeProposals.length}</div></div>
+          <div className="p-3 bg-blue-50 rounded-lg border border-blue-100"><div className="text-xs text-blue-600 font-semibold mb-1">Serviços em curso</div><div className="font-bold text-[#0A2F5A]">{activeServices.length}</div></div>
         </div>
 
-        <h3 className="font-bold text-sm mb-3">Registar nova viatura</h3>
+        <h3 className="font-bold text-sm mb-3">Registar Nova Viatura</h3>
         <div className="grid sm:grid-cols-3 gap-3 mb-4">
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Categoria</label>
-            <select
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              value={newVehicleCategory}
-              onChange={(e) => setNewVehicleCategory(e.target.value as CargoVehicleCategory)}
-            >
-              <option value="">Escolher</option>
-              {CARGO_VEHICLE_CATEGORY_DEFAULTS.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {c.name}
-                </option>
-              ))}
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">Categoria</label>
+            <select className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" value={newVehicleCategory} onChange={(e) => setNewVehicleCategory(e.target.value as CargoVehicleCategory)}>
+              <option value="">Escolher</option>{CARGO_VEHICLE_CATEGORY_DEFAULTS.map((c) => (<option key={c.key} value={c.key}>{c.name}</option>))}
             </select>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Marca</label>
-            <input
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              placeholder="Marca"
-              value={newVehicleBrand}
-              onChange={(e) => setNewVehicleBrand(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Modelo</label>
-            <input
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              placeholder="Modelo"
-              value={newVehicleModel}
-              onChange={(e) => setNewVehicleModel(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Matrícula</label>
-            <input
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              placeholder="Matrícula"
-              value={newVehiclePlate}
-              onChange={(e) => setNewVehiclePlate(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Cor</label>
-            <input
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              placeholder="Cor"
-              value={newVehicleColor}
-              onChange={(e) => setNewVehicleColor(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Capacidade (kg)</label>
-            <input
-              type="number"
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              placeholder="kg"
-              value={newVehicleCapacity}
-              onChange={(e) => setNewVehicleCapacity(e.target.value)}
-            />
-          </div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">Marca</label><input className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" placeholder="Marca" value={newVehicleBrand} onChange={(e) => setNewVehicleBrand(e.target.value)} /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">Modelo</label><input className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" placeholder="Modelo" value={newVehicleModel} onChange={(e) => setNewVehicleModel(e.target.value)} /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">Matrícula</label><input className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" placeholder="Matrícula" value={newVehiclePlate} onChange={(e) => setNewVehiclePlate(e.target.value)} /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">Cor</label><input className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" placeholder="Cor" value={newVehicleColor} onChange={(e) => setNewVehicleColor(e.target.value)} /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">Capacidade (kg)</label><input type="number" className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" placeholder="kg" value={newVehicleCapacity} onChange={(e) => setNewVehicleCapacity(e.target.value)} /></div>
         </div>
         <div className="grid sm:grid-cols-3 gap-3 mb-4">
-          <div className="col-span-2">
-            <label className="block text-xs font-medium text-gray-600 mb-1">Descrição</label>
-            <input
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              placeholder="Descrição da viatura"
-              value={newVehicleDesc}
-              onChange={(e) => setNewVehicleDesc(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Tonelagem</label>
-            <input
-              type="number"
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              placeholder="toneladas"
-              value={newVehicleTonnage}
-              onChange={(e) => setNewVehicleTonnage(e.target.value)}
-            />
-          </div>
+          <div className="col-span-2"><label className="block text-xs font-medium text-slate-600 mb-1">Descrição</label><input className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" placeholder="Descrição da viatura" value={newVehicleDesc} onChange={(e) => setNewVehicleDesc(e.target.value)} /></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">Tonelagem</label><input type="number" className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" placeholder="toneladas" value={newVehicleTonnage} onChange={(e) => setNewVehicleTonnage(e.target.value)} /></div>
         </div>
-        <button
-          onClick={handleRegisterVehicle}
-          disabled={registering}
-          className="w-full bg-[#0A2F5A] text-white text-sm font-semibold py-2.5 rounded-lg disabled:opacity-60 hover:bg-[#0a3a80]"
-        >
-          {registering ? 'A registar...' : 'Registar viatura'}
-        </button>
+        <button onClick={handleRegisterVehicle} disabled={registering} className="w-full bg-[#0A2F5A] text-white text-sm font-semibold py-2.5 rounded-lg disabled:opacity-60 hover:bg-[#0a3a80] min-h-[44px]">{registering ? 'A registar...' : 'Registar viatura'}</button>
       </div>
 
-      <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
-        <h3 className="font-bold text-sm mb-3">Minhas viaturas</h3>
+      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+        <h3 className="font-bold text-sm mb-3">Minhas Viaturas</h3>
         {vehicles.length === 0 ? (
-          <p className="text-sm text-gray-500">
-            Ainda não registou nenhuma viatura. Registe acima para começar a receber propostas.
-          </p>
+          <p className="text-sm text-slate-500">Ainda não registou nenhuma viatura. Registe acima para começar a receber propostas.</p>
         ) : (
-          <div className="grid gap-3">
-            {vehicles.map((v) => (
-              <div key={v.id} className="border border-gray-200 rounded-lg p-3 bg-gray-50">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-semibold text-sm">{v.brand} {v.model}</span>
-                  <Pill
-                    className={
-                      v.subscriptionStatus === 'ativa' &&
-                      v.operationalStatus === 'disponivel'
-                        ? 'bg-green-50 text-green-700 border-green-200'
-                        : 'bg-orange-50 text-orange-700 border-orange-200'
-                    }
-                  >
-                    {v.subscriptionStatus === 'ativa' && v.operationalStatus === 'disponivel'
-                      ? 'Disponível'
-                      : 'Indisponível / Sem subscrição'}
-                  </Pill>
-                </div>
-                <div className="text-xs text-gray-600 space-y-1">
-                  <div>Matrícula: {v.plateNumber}</div>
-                  <div>Categoria: {v.category}</div>
-                  <div>Capacidade: {v.capacityKg} kg</div>
-                  <div>Subscrição: {v.subscriptionStatus}</div>
-                </div>
+          <div className="grid gap-3">{vehicles.map((v) => (
+            <div key={v.id} className="border border-slate-200 rounded-lg p-3 bg-slate-50">
+              <div className="flex items-center justify-between mb-1">
+                <span className="font-semibold text-sm">{v.brand} {v.model}</span>
+                <Pill className={v.subscriptionStatus === 'ativa' && v.operationalStatus === 'disponivel' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-orange-50 text-orange-700 border-orange-200'}>
+                  {v.subscriptionStatus === 'ativa' && v.operationalStatus === 'disponivel' ? 'Disponível' : 'Indisponível / Sem subscrição'}
+                </Pill>
               </div>
-            ))}
-          </div>
+              <div className="text-xs text-slate-600 space-y-1"><div>Matrícula: {v.plateNumber}</div><div>Categoria: {v.category}</div><div>Capacidade: {v.capacityKg} kg</div><div>Subscrição: {v.subscriptionStatus}</div></div>
+            </div>
+          ))}</div>
         )}
       </div>
 
-      <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
-        <h3 className="font-bold text-sm mb-3 flex items-center justify-between">
-          Propostas recebidas
-          <button
-            onClick={onRequest}
-            className="text-xs text-[#FF6B00] font-medium hover:underline"
-          >
-            Fazer uma nova solicitação
-          </button>
-        </h3>
+      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+        <h3 className="font-bold text-sm mb-3 flex items-center justify-between">Propostas Recebidas <button onClick={onRequest} className="text-xs text-[#FF6B00] font-medium hover:underline">Nova solicitação</button></h3>
         {activeProposals.length === 0 ? (
-          <p className="text-sm text-gray-500">Não tem propostas activas neste momento.</p>
+          <p className="text-sm text-slate-500">Não tem propostas activas neste momento.</p>
         ) : (
           <div className="space-y-3">
             {activeProposals.map((p) => {
               const req = requests.find((r) => r.id === p.requestId);
               return (
-                <div
-                  key={p.id}
-                  className="border border-gray-200 rounded-lg p-3 bg-white"
-                >
+                <div key={p.id} className="border border-slate-200 rounded-lg p-3 bg-white">
                   <div className="flex items-center justify-between mb-2">
                     <span className="font-semibold text-sm">{p.companyName}</span>
-                    <Pill className="bg-[#0A2F5A]/10 text-[#0A2F5A] border-[#0A2F5A]/20">
-                      {CARGO_PROPOSAL_STATES_LABELS[p.state]}
-                    </Pill>
+                    <Pill className="bg-[#0A2F5A]/10 text-[#0A2F5A] border-[#0A2F5A]/20">{CARGO_PROPOSAL_STATES_LABELS[p.state]}</Pill>
                   </div>
-                  <div className="text-xs text-gray-600 space-y-1">
+                  <div className="text-xs text-slate-600 space-y-1">
                     {req && (
                       <>
                         <div>Mercadoria: {req.cargoType}</div>
@@ -1301,20 +1084,8 @@ function CarrierView({
                     <div>Prazo: {p.estimatedDays} dia(s)</div>
                   </div>
                   <div className="mt-3 flex gap-2">
-                    <button
-                      onClick={() => S.acceptCargoProposal(p)}
-                      className="flex-1 bg-green-600 text-white text-xs py-2 rounded-lg font-semibold hover:bg-green-700"
-                    >
-                      Aceitar proposta
-                    </button>
-                    <button
-                      onClick={() =>
-                        S.cancelCargoProposal({ proposal: p, by: 'transporter' })
-                      }
-                      className="px-3 py-2 text-xs border border-gray-300 rounded-lg font-semibold hover:bg-gray-50"
-                    >
-                      Cancelar
-                    </button>
+                    <button onClick={() => S.acceptCargoProposal(p)} className="flex-1 bg-emerald-600 text-white text-xs py-2 rounded-lg font-semibold hover:bg-emerald-700 min-h-[44px]">Aceitar</button>
+                    <button onClick={() => S.cancelCargoProposal({ proposal: p, by: 'transporter' })} className="px-3 py-2 text-xs border border-slate-300 rounded-lg font-semibold hover:bg-slate-100 min-h-[44px]">Cancelar</button>
                   </div>
                 </div>
               );
@@ -1345,29 +1116,21 @@ function ProposalsView({
   onAccept: (p: CargoProposal) => Promise<void>;
   onCancel: (p: CargoProposal) => Promise<void>;
 }) {
-  const active = useMemo(
-    () =>
-      proposals.filter(
-        (p) => p.state === 'ATIVA' || p.state === 'NOTIFICADA' || p.state === 'ACEITE'
-      ),
-    [proposals]
-  );
+  const active = useMemo(() => proposals.filter((p) => p.state === 'ATIVA' || p.state === 'NOTIFICADA' || p.state === 'ACEITE'), [proposals]);
 
   if (active.length === 0) {
     return (
-      <section className="bg-white p-8 rounded-xl border border-gray-200 text-center text-gray-500">
+      <section className="bg-white p-8 rounded-2xl border border-slate-200 text-center text-slate-500">
         <Truck size={40} className="mx-auto mb-4 opacity-40" />
         <h3 className="font-bold text-[#0A2F5A] mb-2">Nenhuma proposta activa</h3>
-        <p className="text-sm">
-          As propostas das transportadoras aparecem aqui assim que forem activadas.
-        </p>
+        <p className="text-sm">As propostas das transportadoras aparecem aqui assim que forem activadas.</p>
       </section>
     );
   }
 
   return (
     <section className="space-y-4">
-      <h2 className="font-bold text-lg">Propostas recebidas</h2>
+      <h2 className="font-bold text-lg">Propostas Recebidas</h2>
       <div className="space-y-3">
         {active.map((p) => {
           const req = requests.find((r) => r.id === p.requestId);
@@ -1375,68 +1138,24 @@ function ProposalsView({
           const vehicle = vehicles.find((v) => v.id === p.vehicleId);
           const isAceite = p.state === 'ACEITE';
           return (
-            <div key={p.id} className="border border-gray-200 rounded-xl p-4 bg-white">
+            <div key={p.id} className="border border-slate-200 rounded-2xl p-4 bg-white">
               <div className="flex items-center justify-between mb-2">
-                <div>
-                  <span className="font-bold text-base">{company?.companyName || p.companyName}</span>
-                  <span className="ml-2 text-xs text-gray-500">MF: {p.companyMf}</span>
-                </div>
-                <Pill className={isAceite ? 'bg-green-50 text-green-700 border-green-200' : 'bg-[#0A2F5A]/10 text-[#0A2F5A] border-[#0A2F5A]/20'}>
-                  {CARGO_PROPOSAL_STATES_LABELS[p.state]}
-                </Pill>
+                <div><span className="font-bold text-base">{company?.companyName || p.companyName}</span><span className="ml-2 text-xs text-slate-500">MF: {p.companyMf}</span></div>
+                <Pill className={isAceite ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-[#0A2F5A]/10 text-[#0A2F5A] border-[#0A2F5A]/20'}>{CARGO_PROPOSAL_STATES_LABELS[p.state]}</Pill>
               </div>
               <div className="grid sm:grid-cols-4 gap-3 text-xs mb-3">
-                <div>
-                  <div className="text-gray-500 text-[10px] uppercase">Viatura</div>
-                  <div className="font-medium">{vehicle ? `${vehicle.brand} ${vehicle.model}` : '-'}</div>
-                </div>
-                <div>
-                  <div className="text-gray-500 text-[10px] uppercase">Categoria</div>
-                  <div className="font-medium">{vehicle?.category || '-'}</div>
-                </div>
-                <div>
-                  <div className="text-gray-500 text-[10px] uppercase">Capacidade</div>
-                  <div className="font-medium">{vehicle ? vehicle.capacityKg : '-'} kg</div>
-                </div>
-                <div>
-                  <div className="text-gray-500 text-[10px] uppercase">Preço</div>
-                  <div className="font-bold text-[#0A2F5A]">
-                    {p.price.toLocaleString('pt-MZ', { style: 'currency', currency: 'MZN' })}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-gray-500 text-[10px] uppercase">Prazo</div>
-                  <div className="font-medium">{p.estimatedDays} dia(s)</div>
-                </div>
-                <div>
-                  <div className="text-gray-500 text-[10px] uppercase">Nº sequencial</div>
-                  <div className="font-medium">#{p.sequentialNumber}</div>
-                </div>
-                <div>
-                  <div className="text-gray-500 text-[10px] uppercase">Submetida</div>
-                  <div className="font-medium text-[11px]">{formatDate(p.submittedAt)}</div>
-                </div>
+                <div><div className="text-slate-500 text-[10px] uppercase">Viatura</div><div className="font-medium">{vehicle ? `${vehicle.brand} ${vehicle.model}` : '-'}</div></div>
+                <div><div className="text-slate-500 text-[10px] uppercase">Categoria</div><div className="font-medium">{vehicle?.category || '-'}</div></div>
+                <div><div className="text-slate-500 text-[10px] uppercase">Capacidade</div><div className="font-medium">{vehicle ? vehicle.capacityKg : '-'} kg</div></div>
+                <div><div className="text-slate-500 text-[10px] uppercase">Preço</div><div className="font-bold text-[#0A2F5A]">{p.price.toLocaleString('pt-MZ', { style: 'currency', currency: 'MZN' })}</div></div>
+                <div><div className="text-slate-500 text-[10px] uppercase">Prazo</div><div className="font-medium">{p.estimatedDays} dia(s)</div></div>
+                <div><div className="text-slate-500 text-[10px] uppercase">Nº seq.</div><div className="font-medium">#{p.sequentialNumber}</div></div>
+                <div><div className="text-slate-500 text-[10px] uppercase">Submetida</div><div className="font-medium text-[11px]">{formatDate(p.submittedAt)}</div></div>
               </div>
-              {p.additionalConditions && (
-                <div className="text-xs text-gray-600 mb-3">
-                  Condições: {p.additionalConditions}
-                </div>
-              )}
+              {p.additionalConditions && <div className="text-xs text-slate-600 mb-3">Condições: {p.additionalConditions}</div>}
               <div className="flex gap-2">
-                {!isAceite && (
-                  <button
-                    onClick={() => onAccept(p)}
-                    className="flex-1 bg-[#0A2F5A] text-white text-xs py-2 rounded-lg font-semibold hover:bg-[#0a3a80]"
-                  >
-                    ACEITAR PROPOSTA
-                  </button>
-                )}
-                <button
-                  onClick={() => onCancel(p)}
-                  className="px-3 py-2 text-xs border border-gray-300 rounded-lg font-semibold hover:bg-gray-50"
-                >
-                  CANCELAR PROPOSTA
-                </button>
+                {!isAceite && <button onClick={() => onAccept(p)} className="flex-1 bg-[#0A2F5A] text-white text-xs py-2 rounded-lg font-semibold hover:bg-[#0a3a80] min-h-[44px]">ACEITAR PROPOSTA</button>}
+                <button onClick={() => onCancel(p)} className="px-3 py-2 text-xs border border-slate-300 rounded-lg font-semibold hover:bg-slate-100 min-h-[44px]">CANCELAR</button>
               </div>
             </div>
           );
@@ -1473,238 +1192,75 @@ function ServiceView({
   const [recommend, setRecommend] = useState(false);
   const [reviewing, setReviewing] = useState(false);
 
-  const isClient = service.clientMf; // current user would be client
-  const isTransporter = service.companyMf;
-
   return (
     <section className="space-y-4">
       <div className="flex items-center gap-2 mb-1">
-        <button
-          className="text-[#0A2F5A] hover:text-[#FF6B00] text-sm font-medium"
-          onClick={onBack}
-          aria-label="Voltar"
-        >
-          ← Voltar
-        </button>
+        <button className="text-[#0A2F5A] hover:text-[#FF6B00] text-sm font-medium min-h-[44px] min-w-[44px] flex items-center" onClick={onBack} aria-label="Voltar"><ArrowLeft size={20} /> Voltar</button>
       </div>
 
-      <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
-        <h2 className="font-bold text-lg mb-4">Serviço de transporte</h2>
+      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+        <h2 className="font-bold text-lg mb-4">Serviço de Transporte</h2>
         <div className="grid sm:grid-cols-2 gap-4 mb-4">
-          <div>
-            <div className="text-xs text-gray-500">Empresa</div>
-            <div className="font-medium">{service.companyName}</div>
-          </div>
-          <div>
-            <div className="text-xs text-gray-500">Cliente</div>
-            <div className="font-medium">{service.clientName}</div>
-          </div>
-          <div>
-            <div className="text-xs text-gray-500">Viatura</div>
-            <div className="font-medium">{service.vehicleLabel}</div>
-          </div>
-          <div>
-            <div className="text-xs text-gray-500">Preço acordado</div>
-            <div className="font-bold text-[#0A2F5A]">
-              {service.agreedPrice.toLocaleString('pt-MZ', { style: 'currency', currency: 'MZN' })}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-gray-500">Origem</div>
-            <div className="font-medium text-sm">{service.pickupLocation}</div>
-          </div>
-          <div>
-            <div className="text-xs text-gray-500">Destino</div>
-            <div className="font-medium text-sm">{service.destination}</div>
-          </div>
-          <div>
-            <div className="text-xs text-gray-500">Estado</div>
-            <div className="font-medium text-sm">
-              <Pill
-                className={
-                  service.status === 'CONCLUIDO'
-                    ? 'bg-green-50 text-green-700 border-green-200'
-                    : 'bg-[#0A2F5A]/10 text-[#0A2F5A] border-[#0A2F5A]/20'
-                }
-              >
-                {service.status}
-              </Pill>
-            </div>
-          </div>
+          <div><div className="text-xs text-slate-500">Empresa</div><div className="font-medium">{service.companyName}</div></div>
+          <div><div className="text-xs text-slate-500">Cliente</div><div className="font-medium">{service.clientName}</div></div>
+          <div><div className="text-xs text-slate-500">Viatura</div><div className="font-medium">{service.vehicleLabel}</div></div>
+          <div><div className="text-xs text-slate-500">Preço acordado</div><div className="font-bold text-[#0A2F5A]">{service.agreedPrice.toLocaleString('pt-MZ', { style: 'currency', currency: 'MZN' })}</div></div>
+          <div><div className="text-xs text-slate-500">Origem</div><div className="font-medium text-sm">{service.pickupLocation}</div></div>
+          <div><div className="text-xs text-slate-500">Destino</div><div className="font-medium text-sm">{service.destination}</div></div>
+          <div><div className="text-xs text-slate-500">Estado</div><div className="font-medium text-sm"><Pill className={service.status === 'CONCLUIDO' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-[#0A2F5A]/10 text-[#0A2F5A] border-[#0A2F5A]/20'}>{service.status}</Pill></div></div>
         </div>
 
         {!service.pinValidated && service.status === 'GERADO' && (
           <div className="bg-orange-50 border border-orange-200 rounded-lg p-4 mb-4">
-            <div className="flex items-center gap-2 mb-2">
-              <Clock size={16} className="text-orange-600" />
-              <span className="font-bold text-orange-800 text-sm">Validação por PIN</span>
-            </div>
-            <p className="text-sm text-orange-700 mb-3">
-              O cliente recebeu um PIN de 4 dígitos por SMS. No local de recolha, o cliente
-              fornece o PIN e o transportador valida aqui para iniciar o serviço.
-            </p>
+            <div className="flex items-center gap-2 mb-2"><Clock size={16} className="text-orange-600" /><span className="font-bold text-orange-800 text-sm">Validação por PIN</span></div>
+            <p className="text-sm text-orange-700 mb-3">O cliente recebeu PIN de 4 dígitos por SMS. No local de recolha, o cliente fornece o PIN e o transportador valida para iniciar.</p>
             <div className="flex gap-2">
-              <input
-                type="text"
-                maxLength={4}
-                className="w-24 border border-gray-300 rounded-lg px-3 py-2 text-center text-lg font-mono focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-                value={pin}
-                onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
-                placeholder="PIN"
-              />
-              <button
-                onClick={() => onValidatePin(service.id, pin)}
-                disabled={validating || pin.length !== 4}
-                className="flex-1 bg-[#0A2F5A] text-white text-sm font-semibold py-2 rounded-lg disabled:opacity-60 hover:bg-[#0a3a80]"
-              >
-                {validating ? 'Validando...' : 'Validar PIN'}
-              </button>
+              <input type="text" maxLength={4} className="w-24 border border-slate-300 rounded-lg px-3 py-2 text-center text-lg font-mono focus:ring-2 focus:ring-[#0A2F5A] outline-none min-h-[44px]" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} placeholder="PIN" />
+              <button onClick={() => onValidatePin(service.id, pin)} disabled={validating || pin.length !== 4} className="flex-1 bg-[#0A2F5A] text-white text-sm font-semibold py-2 rounded-lg disabled:opacity-60 hover:bg-[#0a3a80] min-h-[44px]">{validating ? 'Validando...' : 'Validar PIN'}</button>
             </div>
           </div>
         )}
 
         {service.pinValidated && service.status !== 'CONCLUIDO' && service.deliveryRegisteredAt === null && (
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4">
-            <div className="flex items-center gap-2 mb-2">
-              <Truck size={16} className="text-blue-600" />
-              <span className="font-bold text-blue-800 text-sm">Registo de entrega</span>
-            </div>
-            <p className="text-sm text-blue-700 mb-3">
-              O PIN foi validado. Agora registre a entrega da mercadoria no destino.
-            </p>
+            <div className="flex items-center gap-2 mb-2"><Truck size={16} className="text-blue-600" /><span className="font-bold text-blue-800 text-sm">Registo de Entrega</span></div>
+            <p className="text-sm text-blue-700 mb-3">PIN validado. Registe a entrega da mercadoria no destino.</p>
             <div className="space-y-2">
-              <label className="block text-xs font-medium text-gray-600 mb-1">
-                Fotografias da entrega (opcional)
-              </label>
-              <input
-                type="file"
-                multiple
-                accept="image/*"
-                onChange={(e) =>
-                  setDeliveryPhotos(Array.from(e.target.files || []))
-                }
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none"
-              />
-              {deliveryPhotos.length > 0 && (
-                <p className="text-xs text-gray-500">{deliveryPhotos.length} imagem(ns)</p>
-              )}
-              <button
-                onClick={async () => {
-                  setRegisteringDelivery(true);
-                  try {
-                    const uploaded: string[] = [];
-                    for (const f of deliveryPhotos) {
-                      const storageRef = ref(
-                        storage,
-                        `cargo_deliveries/${service.id}/${Date.now()}_${f.name.replace(/\s+/g, '_')}`
-                      );
-                      await uploadBytes(storageRef, f);
-                      uploaded.push(await getDownloadURL(storageRef));
-                    }
-                    await onRegisterDelivery(service.id, uploaded);
-                  } finally {
-                    setRegisteringDelivery(false);
-                  }
-                }}
-                disabled={registeringDelivery}
-                className="w-full bg-[#0A2F5A] text-white text-sm font-semibold py-2 rounded-lg disabled:opacity-60 hover:bg-[#0a3a80]"
-              >
-                {registeringDelivery ? 'A registar entrega...' : 'Registrar entrega'}
-              </button>
+              <label className="block text-xs font-medium text-slate-600 mb-1">Fotografias da entrega (opcional)</label>
+              <input type="file" multiple accept="image/*" onChange={(e) => setDeliveryPhotos(Array.from(e.target.files || []))} className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none" />
+              {deliveryPhotos.length > 0 && <p className="text-xs text-slate-500">{deliveryPhotos.length} imagem(ns)</p>}
+              <button onClick={async () => { setRegisteringDelivery(true); try { const uploaded: string[] = []; for (const f of deliveryPhotos) { const storageRef = ref(storage, `cargo_deliveries/${service.id}/${Date.now()}_${f.name.replace(/\s+/g, '_')}`); await uploadBytes(storageRef, f); uploaded.push(await getDownloadURL(storageRef)); } await onRegisterDelivery(service.id, uploaded); } finally { setRegisteringDelivery(false); } }} disabled={registeringDelivery} className="w-full bg-[#0A2F5A] text-white text-sm font-semibold py-2 rounded-lg disabled:opacity-60 hover:bg-[#0a3a80] min-h-[44px]">{registeringDelivery ? 'A registar...' : 'Registrar Entrega'}</button>
             </div>
           </div>
         )}
 
         {!service.clientConfirmedAt && service.deliveryRegisteredAt && service.status !== 'CONCLUIDO' && (
-          <div className="bg-green-50 border border-green-200 rounded-lg p-4 mb-4">
-            <div className="flex items-center gap-2 mb-2">
-              <CheckCircle size={16} className="text-green-600" />
-              <span className="font-bold text-green-800 text-sm">Confirmação de recepção</span>
-            </div>
-            <p className="text-sm text-green-700 mb-3">
-              A entrega foi registada. Confirme que recebeu a mercadoria para concluir o serviço.
-            </p>
-            <button
-              onClick={() => onConfirm(service.id, 'client')}
-              className="w-full bg-green-600 text-white text-sm font-semibold py-2 rounded-lg hover:bg-green-700"
-            >
-              Confirmar recepção da mercadoria
-            </button>
+          <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-4 mb-4">
+            <div className="flex items-center gap-2 mb-2"><CheckCircle size={16} className="text-emerald-600" /><span className="font-bold text-emerald-800 text-sm">Confirmação de Recepção</span></div>
+            <p className="text-sm text-emerald-700 mb-3">A entrega foi registada. Confirme que recebeu a mercadoria para concluir.</p>
+            <button onClick={() => onConfirm(service.id, 'client')} className="w-full bg-emerald-600 text-white text-sm font-semibold py-2 rounded-lg hover:bg-emerald-700 min-h-[44px]">Confirmar Recepção da Mercadoria</button>
           </div>
         )}
 
         {!service.transporterConfirmedAt && service.clientConfirmedAt && service.status !== 'CONCLUIDO' && (
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4">
-            <p className="text-sm text-blue-700 mb-3">
-              O cliente confirmou a recepção. Confirme a conclusão do serviço do seu lado.
-            </p>
-            <button
-              onClick={() => onConfirm(service.id, 'transporter')}
-              className="w-full bg-[#0A2F5A] text-white text-sm font-semibold py-2 rounded-lg hover:bg-[#0a3a80]"
-            >
-              Confirmar conclusão do serviço
-            </button>
+            <p className="text-sm text-blue-700 mb-3">Cliente confirmou recepção. Confirme a conclusão do seu lado.</p>
+            <button onClick={() => onConfirm(service.id, 'transporter')} className="w-full bg-[#0A2F5A] text-white text-sm font-semibold py-2 rounded-lg hover:bg-[#0a3a80] min-h-[44px]">Confirmar Conclusão do Serviço</button>
           </div>
         )}
 
         {service.status === 'CONCLUIDO' && (
-          <div className="bg-green-100 border border-green-200 rounded-lg p-4 mb-4">
-            <div className="flex items-center gap-2 mb-2">
-              <CheckCircle size={16} className="text-green-700" />
-              <span className="font-bold text-green-800 text-sm">Serviço concluído</span>
-            </div>
-            <p className="text-sm text-green-700 mb-3">
-              Serviço concluído com sucesso. Avalie a experiência.
-            </p>
-            <div className="flex items-center gap-2 mb-3">
-              <span className="text-xs text-gray-600">Classificação:</span>
+          <div className="bg-emerald-100 border border-emerald-200 rounded-lg p-4 mb-4">
+            <div className="flex items-center gap-2 mb-2"><CheckCircle size={16} className="text-emerald-700" /><span className="font-bold text-emerald-800 text-sm">Serviço Concluído</span></div>
+            <p className="text-sm text-emerald-700 mb-3">Serviço concluído com sucesso. Avalie a experiência.</p>
+            <div className="flex items-center gap-2 mb-3 flex-wrap">
+              <span className="text-xs text-slate-600">Classificação:</span>
               {[1, 2, 3, 4, 5].map((n) => (
-                <button
-                  key={n}
-                  onClick={() => setRating(n)}
-                  className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold transition-colors ${
-                    rating >= n
-                      ? 'bg-yellow-400 text-white'
-                      : 'bg-gray-100 text-gray-400 hover:bg-yellow-300'
-                  }`}
-                >
-                  {n}
-                </button>
+                <button key={n} onClick={() => setRating(n)} className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold transition-colors min-h-[44px] min-w-[44px] ${rating >= n ? 'bg-amber-400 text-white' : 'bg-slate-100 text-slate-400 hover:bg-amber-300'}`}>{n}</button>
               ))}
-              <label className="flex items-center gap-1 ml-2 text-sm cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={recommend}
-                  onChange={(e) => setRecommend(e.target.checked)}
-                  className="rounded text-[#0A2F5A] focus:ring-[#0A2F5A]"
-                />
-                Recomendar empresa
-              </label>
+              <label className="flex items-center gap-1 ml-2 text-sm cursor-pointer"><input type="checkbox" checked={recommend} onChange={(e) => setRecommend(e.target.checked)} className="rounded text-[#0A2F5A] focus:ring-[#0A2F5A]" /><span className="px-2 py-0.5 rounded bg-[#FF6B00] text-white font-black italic">R</span> Recomendar empresa</label>
             </div>
-            <button
-              onClick={async () => {
-                if (rating === 0) {
-                  alert('Selecione uma classificação.');
-                  return;
-                }
-                setReviewing(true);
-                try {
-                  await onReview({
-                    serviceId: service.id,
-                    companyMf: service.companyMf,
-                    clientMf: service.clientMf,
-                    rating,
-                    recommendation: recommend,
-                  });
-                } finally {
-                  setReviewing(false);
-                }
-              }}
-              disabled={reviewing || rating === 0}
-              className="w-full bg-[#0A2F5A] text-white text-sm font-semibold py-2 rounded-lg disabled:opacity-60 hover:bg-[#0a3a80]"
-            >
-              {reviewing ? 'A avaliar...' : 'Enviar avaliação'}
-            </button>
+            <button onClick={async () => { if (rating === 0) { alert('Selecione uma classificação.'); return; } setReviewing(true); try { await onReview({ serviceId: service.id, companyMf: service.companyMf, clientMf: service.clientMf, rating, recommendation: recommend }); } finally { setReviewing(false); } }} disabled={reviewing || rating === 0} className="w-full bg-[#0A2F5A] text-white text-sm font-semibold py-2 rounded-lg disabled:opacity-60 hover:bg-[#0a3a80] min-h-[44px]">{reviewing ? 'A avaliar...' : 'Enviar Avaliação'}</button>
           </div>
         )}
       </div>
@@ -1727,53 +1283,26 @@ function NotificationsDrawer({
 }) {
   return (
     <div className="fixed inset-0 z-50 flex">
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={onClose} />
       <div className="relative w-full max-w-md h-full bg-white shadow-2xl flex flex-col">
-        <div className="px-4 py-3 border-b border-gray-200 flex items-center justify-between">
+        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
           <h2 className="font-bold text-[#0A2F5A]">Notificações</h2>
-          <button onClick={onClose} className="text-gray-500 hover:text-gray-900" aria-label="Fechar">
-            <X size={20} />
-          </button>
+          <button onClick={onClose} className="text-slate-500 hover:text-slate-900 min-h-[44px] min-w-[44px] flex items-center" aria-label="Fechar"><X size={20} /></button>
         </div>
         <div className="flex-1 overflow-y-auto p-3">
           {notifications.length === 0 ? (
-            <div className="text-center py-10 text-gray-500 text-sm">
-              Sem notificações.
-            </div>
+            <div className="text-center py-10 text-slate-500 text-sm">Sem notificações.</div>
           ) : (
-            <div className="space-y-3">
-              {notifications.map((n) => (
-                <div
-                  key={n.id}
-                  onClick={() => onMarkRead(n.id)}
-                  className={`p-3 rounded-lg border cursor-pointer transition-colors ${
-                    !n.read
-                      ? 'bg-blue-50 border-blue-200'
-                      : 'bg-gray-50 border-gray-200 hover:bg-gray-100'
-                  }`}
-                >
-                  <div className="flex items-start gap-2 mb-1">
-                    <div className={`flex-shrink-0 w-2 h-2 rounded-full ${!n.read ? 'bg-[#FF6B00]' : 'bg-gray-400'} mt-1`} />
-                    <span className="text-xs font-semibold text-[#0A2F5A]">{n.type}</span>
-                  </div>
-                  <div className="text-sm text-gray-700 mb-1">{n.message}</div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-[10px] text-gray-500">{formatDate(n.createdAt)}</span>
-                    {!n.read && <span className="text-[10px] text-[#0A2F5A] font-medium">Não lida</span>}
-                  </div>
-                </div>
-              ))}
-            </div>
+            <div className="space-y-3">{notifications.map((n) => (
+              <div key={n.id} onClick={() => onMarkRead(n.id)} className={`p-3 rounded-lg border cursor-pointer transition-colors ${!n.read ? 'bg-blue-50 border-blue-200' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'}`}>
+                <div className="flex items-start gap-2 mb-1"><div className={`flex-shrink-0 w-2 h-2 rounded-full ${!n.read ? 'bg-[#FF6B00]' : 'bg-slate-400'} mt-1`} /><span className="text-xs font-semibold text-[#0A2F5A]">{n.type}</span></div>
+                <div className="text-sm text-slate-700 mb-1">{n.message}</div>
+                <div className="flex justify-between items-center"><span className="text-[10px] text-slate-500">{formatDate(n.createdAt)}</span>{!n.read && <span className="text-[10px] text-[#0A2F5A] font-medium">Não lida</span>}</div>
+              </div>
+            ))}</div>
           )}
         </div>
-        <div className="px-4 py-3 border-t border-gray-200 text-right">
-          <button
-            onClick={onClose}
-            className="text-sm text-[#0A2F5A] font-medium hover:underline"
-          >
-            Fechar
-          </button>
-        </div>
+        <div className="px-4 py-3 border-t border-slate-200 text-right"><button onClick={onClose} className="text-sm text-[#0A2F5A] font-medium hover:underline min-h-[44px]">Fechar</button></div>
       </div>
     </div>
   );
@@ -1794,40 +1323,21 @@ function NotificationsView({
 }) {
   return (
     <section className="space-y-4">
-      <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
+      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="font-bold text-lg">Minhas notificações</h2>
-          <span className={`text-xs font-semibold px-2 py-1 rounded-full ${
-            unreadCount > 0 ? 'bg-orange-100 text-orange-700' : 'bg-gray-100 text-gray-600'
-          }`}>
-            {unreadCount} não lida(s)
-          </span>
+          <h2 className="font-bold text-lg">Minhas Notificações</h2>
+          <span className={`text-xs font-semibold px-2 py-1 rounded-full ${unreadCount > 0 ? 'bg-orange-100 text-orange-700' : 'bg-slate-100 text-slate-600'}`}>{unreadCount} não lida(s)</span>
         </div>
         {notifications.length === 0 ? (
-          <p className="text-sm text-gray-500 text-center py-8">
-            Sem notificações neste momento.
-          </p>
+          <p className="text-sm text-slate-500 text-center py-8">Sem notificações neste momento.</p>
         ) : (
-          <div className="space-y-3">
-            {notifications.map((n) => (
-              <div
-                key={n.id}
-                onClick={() => onMarkRead(n.id)}
-                className={`p-3 rounded-lg border cursor-pointer transition-colors ${
-                  !n.read
-                    ? 'bg-blue-50 border-blue-200'
-                    : 'bg-gray-50 border-gray-200 hover:bg-gray-100'
-                }`}
-              >
-                <div className="flex items-start gap-2 mb-1">
-                  <span className="text-xs font-semibold text-[#0A2F5A]">{n.type}</span>
-                  {!n.read && <span className="ml-auto text-[10px] bg-[#FF6B00] text-white px-1.5 rounded">Não lida</span>}
-                </div>
-                <div className="text-sm text-gray-700 mb-1">{n.message}</div>
-                <div className="text-[10px] text-gray-500">{formatDate(n.createdAt)}</div>
-              </div>
-            ))}
-          </div>
+          <div className="space-y-3">{notifications.map((n) => (
+            <div key={n.id} onClick={() => onMarkRead(n.id)} className={`p-3 rounded-lg border cursor-pointer transition-colors ${!n.read ? 'bg-blue-50 border-blue-200' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'}`}>
+              <div className="flex items-start gap-2 mb-1"><span className="text-xs font-semibold text-[#0A2F5A]">{n.type}</span>{!n.read && <span className="ml-auto text-[10px] bg-[#FF6B00] text-white px-1.5 rounded">Não lida</span>}</div>
+              <div className="text-sm text-slate-700 mb-1">{n.message}</div>
+              <div className="text-[10px] text-slate-500">{formatDate(n.createdAt)}</div>
+            </div>
+          ))}</div>
         )}
       </div>
     </section>
@@ -1851,107 +1361,37 @@ function AdminView({
 }) {
   const [configCategory, setConfigCategory] = useState<CargoVehicleCategory | ''>('');
   const [configCredits, setConfigCredits] = useState('');
-
   const concluidas = services.filter((s) => s.status === 'CONCLUIDO').length;
 
   return (
     <section className="space-y-4">
-      <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
+      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
         <h2 className="font-bold text-lg mb-4">Painel Administrativo — Transporte de Mercadorias</h2>
         <div className="grid sm:grid-cols-4 gap-3 text-sm mb-6">
-          <div className="p-3 bg-blue-50 rounded-lg border border-blue-100">
-            <div className="text-xs text-blue-600 font-semibold mb-1">Empresas</div>
-            <div className="font-bold text-[#0A2F5A]">{companies.length}</div>
-          </div>
-          <div className="p-3 bg-blue-50 rounded-lg border border-blue-100">
-            <div className="text-xs text-blue-600 font-semibold mb-1">Viaturas</div>
-            <div className="font-bold text-[#0A2F5A]">{vehicles.length}</div>
-          </div>
-          <div className="p-3 bg-blue-50 rounded-lg border border-blue-100">
-            <div className="text-xs text-blue-600 font-semibold mb-1">Solicitações</div>
-            <div className="font-bold text-[#0A2F5A]">{requests.length}</div>
-          </div>
-          <div className="p-3 bg-blue-50 rounded-lg border border-blue-100">
-            <div className="text-xs text-blue-600 font-semibold mb-1">Serviços concluídos</div>
-            <div className="font-bold text-[#0A2F5A]">{concluidas}</div>
-          </div>
+          <div className="p-3 bg-blue-50 rounded-lg border border-blue-100"><div className="text-xs text-blue-600 font-semibold mb-1">Empresas</div><div className="font-bold text-[#0A2F5A]">{companies.length}</div></div>
+          <div className="p-3 bg-blue-50 rounded-lg border border-blue-100"><div className="text-xs text-blue-600 font-semibold mb-1">Viaturas</div><div className="font-bold text-[#0A2F5A]">{vehicles.length}</div></div>
+          <div className="p-3 bg-blue-50 rounded-lg border border-blue-100"><div className="text-xs text-blue-600 font-semibold mb-1">Solicitações</div><div className="font-bold text-[#0A2F5A]">{requests.length}</div></div>
+          <div className="p-3 bg-blue-50 rounded-lg border border-blue-100"><div className="text-xs text-blue-600 font-semibold mb-1">Serviços concluídos</div><div className="font-bold text-[#0A2F5A]">{concluidas}</div></div>
         </div>
 
-        <h3 className="font-bold text-sm mb-3">Configurar categorias de viatura (créditos/mês)</h3>
-        <div className="grid sm:grid-cols-3 gap-3 mb-6">
-          {CARGO_VEHICLE_CATEGORY_DEFAULTS.map((c) => (
-            <div key={c.key} className="border border-gray-200 rounded-lg p-3 bg-gray-50">
-              <div className="font-semibold text-sm">{c.name}</div>
-              <div className="text-xs text-gray-600">{c.monthlyCredits} créditos/mês</div>
-              <div className="text-[10px] text-gray-400 mt-1">{c.active ? 'Activa' : 'Desactivada'}</div>
-            </div>
-          ))}
-        </div>
+        <h3 className="font-bold text-sm mb-3">Configurar Categorias (créditos/mês: 250–2500)</h3>
+        <div className="grid sm:grid-cols-3 gap-3 mb-6">{CARGO_VEHICLE_CATEGORY_DEFAULTS.map((c) => (
+          <div key={c.key} className="border border-slate-200 rounded-lg p-3 bg-slate-50">
+            <div className="font-semibold text-sm">{c.name}</div><div className="text-xs text-slate-600">{c.monthlyCredits} créditos/mês</div>
+            <div className="text-[10px] text-slate-400 mt-1">{c.active ? 'Activa' : 'Desactivada'}</div>
+          </div>
+        ))}</div>
         <div className="grid sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Categoria</label>
-            <select
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              value={configCategory}
-              onChange={(e) => setConfigCategory(e.target.value as CargoVehicleCategory)}
-            >
-              <option value="">Escolher categoria</option>
-              {CARGO_VEHICLE_CATEGORY_DEFAULTS.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Créditos/mês</label>
-            <input
-              type="number"
-              min="250"
-              max="2500"
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none"
-              placeholder="250-2500"
-              value={configCredits}
-              onChange={(e) => setConfigCredits(e.target.value)}
-            />
-          </div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">Categoria</label><select className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" value={configCategory} onChange={(e) => setConfigCategory(e.target.value as CargoVehicleCategory)}><option value="">Escolher</option>{CARGO_VEHICLE_CATEGORY_DEFAULTS.map((c) => (<option key={c.key} value={c.key}>{c.name}</option>))}</select></div>
+          <div><label className="block text-xs font-medium text-slate-600 mb-1">Créditos/mês</label><input type="number" min="250" max="2500" className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" placeholder="250-2500" value={configCredits} onChange={(e) => setConfigCredits(e.target.value)} /></div>
         </div>
-        <button
-          className="w-full bg-[#0A2F5A] text-white text-sm font-semibold py-2.5 rounded-lg mt-3 hover:bg-[#0a3a80]"
-          onClick={() => {
-            alert('Configuração guardada (exemplo: usar saveCargoAdminConfig no serviço).');
-          }}
-        >
-          Guardar configuração
-        </button>
+        <button className="w-full bg-[#0A2F5A] text-white text-sm font-semibold py-2.5 rounded-lg mt-3 hover:bg-[#0a3a80] min-h-[44px]" onClick={() => alert('Configuração guardada (usar saveCargoAdminConfig no serviço).')}>Guardar Configuração</button>
       </div>
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-gray-200">
-          <h3 className="font-bold text-sm mb-3">Últimas solicitações</h3>
-          {requests.slice(0, 5).map((r) => (
-            <div key={r.id} className="text-xs text-gray-600 mb-2">
-              <div className="font-medium">{r.cargoType}</div>
-              <div>{r.pickupLocation} → {r.destination}</div>
-              <div className="text-[10px] text-gray-500">{CARGO_REQUEST_STATUS_LABELS[r.status]}</div>
-            </div>
-          ))}
-        </div>
-        <div className="bg-white p-4 rounded-xl border border-gray-200">
-          <h3 className="font-bold text-sm mb-3">Últimas propostas</h3>
-          {proposals.slice(0, 5).map((p) => (
-            <div key={p.id} className="text-xs text-gray-600 mb-2">
-              <div className="font-medium">{p.companyName}</div>
-              <div>{p.price.toLocaleString('pt-MZ', { style: 'currency', currency: 'MZN' })}</div>
-              <div className="text-[10px] text-gray-500">{CARGO_PROPOSAL_STATES_LABELS[p.state]}</div>
-            </div>
-          ))}
-        </div>
-        <div className="bg-white p-4 rounded-xl border border-gray-200">
-          <h3 className="font-bold text-sm mb-3">Serviços concluídos</h3>
-          <div className="text-2xl font-bold text-[#0A2F5A]">{concluidas}</div>
-          <div className="text-xs text-gray-500 mt-1">com validação de PIN e entrega confirmada</div>
-        </div>
+        <div className="bg-white p-4 rounded-2xl border border-slate-200"><h3 className="font-bold text-sm mb-3">Últimas Solicitações</h3>{requests.slice(0, 5).map((r) => (<div key={r.id} className="text-xs text-slate-600 mb-2"><div className="font-medium">{r.cargoType}</div><div>{r.pickupLocation} → {r.destination}</div><div className="text-[10px] text-slate-500">{CARGO_REQUEST_STATUS_LABELS[r.status]}</div></div>))}</div>
+        <div className="bg-white p-4 rounded-2xl border border-slate-200"><h3 className="font-bold text-sm mb-3">Últimas Propostas</h3>{proposals.slice(0, 5).map((p) => (<div key={p.id} className="text-xs text-slate-600 mb-2"><div className="font-medium">{p.companyName}</div><div>{p.price.toLocaleString('pt-MZ', { style: 'currency', currency: 'MZN' })}</div><div className="text-[10px] text-slate-500">{CARGO_PROPOSAL_STATES_LABELS[p.state]}</div></div>))}</div>
+        <div className="bg-white p-4 rounded-2xl border border-slate-200"><h3 className="font-bold text-sm mb-3">Serviços Concluídos</h3><div className="text-2xl font-bold text-[#0A2F5A]">{concluidas}</div><div className="text-xs text-slate-500 mt-1">com PIN e entrega confirmada</div></div>
       </div>
     </section>
   );
