@@ -313,6 +313,13 @@ export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
         isAvailable: true,
       };
     }
+    if (id === 'cargo_transport') {
+      return {
+        ...CARGO_TRANSPORT_DEFINITION,
+        number: idx + 1,
+        isAvailable: true,
+      };
+    }
     const base = MOZFACIL_MODULES.find((m) => m.id === id) || MOZFACIL_MODULES[0];
     if (base.id === 'shopping_opportunities') {
       return {
@@ -364,13 +371,6 @@ export function getExploreCarouselModules(): MozfacilModuleDefinition[] {
         number: idx + 1,
         title: 'Rent-a-Car',
         titleLines: ['Rent-a-Car'],
-        isAvailable: true,
-      };
-    }
-    if (base.id === 'cargo_transport') {
-      return {
-        ...CARGO_TRANSPORT_DEFINITION,
-        number: idx + 1,
         isAvailable: true,
       };
     }

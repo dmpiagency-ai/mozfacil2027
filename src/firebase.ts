@@ -1,6 +1,7 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
+import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env || {};
@@ -133,6 +134,8 @@ export const auth = getAuth(app);
 })();
 
 export const db = getFirestore(app, activeFirebaseConfig.firestoreDatabaseId);
+export const storage = getStorage(app);
+export { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
 export const googleProvider = new GoogleAuthProvider();
 
 export function getCurrentHostDomain(): string {
