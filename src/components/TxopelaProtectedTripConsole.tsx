@@ -58,6 +58,11 @@ interface TxopelaProtectedTripConsoleProps {
   onSelectProvider: (provider: TxopelaProvider) => void;
   mode: 'protected_trip' | 'security_admin';
   onClose?: () => void;
+  // Dados reais do utilizador autenticado (MF identity)
+  userName?: string;
+  userMfCode?: string;
+  userPhone?: string;
+  userPhoneVerified?: boolean;
 }
 
 const FAMILY_RELATIONS = [
@@ -75,22 +80,22 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
   onSelectProvider,
   mode,
   onClose,
+  userName = '',
+  userMfCode = '',
+  userPhone = '',
+  userPhoneVerified = false,
 }) => {
   // ============================================================================
   // 1. CADASTRO E VERIFICAÇÃO DO PASSAGEIRO + CONTACTO FAMILIAR DE CONFIANÇA
   // ============================================================================
-  const [passengerId] = useState('pass_mz_01');
-  const [passengerName, setPassengerName] = useState('Amina Mussá');
-  const [passengerPhone, setPassengerPhone] = useState('+258 84 512 9088');
-  const [passengerPhoneVerified, setPassengerPhoneVerified] = useState(true);
+  const [passengerId] = useState(userMfCode || 'pass_mz_01');
+  const [passengerName, setPassengerName] = useState(userName || '');
+  const [passengerPhone, setPassengerPhone] = useState(userPhone || '');
+  const [passengerPhoneVerified, setPassengerPhoneVerified] = useState(userPhoneVerified);
   const [passengerExpectedOtp, setPassengerExpectedOtp] = useState<string | null>(null);
   const [passengerOtpInput, setPassengerOtpInput] = useState('');
-  const [passengerPhotoUrl, setPassengerPhotoUrl] = useState<string>(
-    '/assets/aistudio/explore_mod6_txopela.jpg'
-  );
-  const [passengerPhotoStatus, setPassengerPhotoStatus] = useState<string | null>(
-    'Identidade visual validada'
-  );
+  const [passengerPhotoUrl, setPassengerPhotoUrl] = useState<string>('');
+  const [passengerPhotoStatus, setPassengerPhotoStatus] = useState<string | null>(null);
 
   // Contacto de Confiança do Passageiro
   const [trustedName, setTrustedName] = useState('Carlos Mussá');
@@ -126,7 +131,7 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
   // Estado da ligação de rede para simulação/teste de SOS offline e fallback de SMS
   const [isNetworkOnline, setIsNetworkOnline] = useState(true);
   const [simulateSmsChannelFail, setSimulateSmsChannelFail] = useState(false);
-  const [showIntroBanner, setShowIntroBanner] = useState(true);
+  const [showIntroBanner, setShowIntroBanner] = useState(false);
 
   // Portal do Link Seguro Familiar (Pré-visualização somente leitura)
   const [showFamilyPortalModal, setShowFamilyPortalModal] = useState(false);

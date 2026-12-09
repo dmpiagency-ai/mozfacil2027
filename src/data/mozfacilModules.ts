@@ -95,21 +95,6 @@ export const MOZFACIL_MODULES: readonly MozfacilModuleDefinition[] = [
     isAvailable: false,
   },
   {
-    id: 'cargo_transport',
-    number: 13,
-    title: 'Transporte de Mercadorias',
-    titleLines: ['Transporte de', 'Mercadorias'],
-    description: 'Solicite, compare propostas e contrate o transporte da sua mercadoria, com segurança e confiança.',
-    descriptionLines: [
-      'Solicite, compare propostas e',
-      'contrate o transporte da sua',
-      'mercadoria, com segurança.',
-    ],
-    routePath: '/transporte-mercadorias',
-    imagePath: '/assets/modules/mod_cargo.png',
-    isAvailable: false,
-  },
-  {
     id: 'entertainment_relationships',
     number: 6,
     title: 'Entretenimento e Relacionamentos',
@@ -226,12 +211,30 @@ const VIAGENS_MOCAMBIQUE_DEFINITION: MozfacilModuleDefinition = {
   isAvailable: true,
 };
 
+const CARGO_TRANSPORT_DEFINITION: MozfacilModuleDefinition = {
+  id: 'cargo_transport',
+  number: 13,
+  title: 'Transporte de Mercadorias',
+  titleLines: ['Transporte de', 'Mercadorias'],
+  description:
+    'Solicite, compare propostas e contrate o transporte da sua mercadoria, com segurança e confiança.',
+  descriptionLines: [
+    'Solicite, compare propostas e',
+    'contrate o transporte da sua',
+    'mercadoria, com segurança.',
+  ],
+  routePath: '/transporte-mercadorias',
+  imagePath: '/assets/modules/mod_cargo.png',
+  isAvailable: false,
+};
+
 export function getModuleById(
   id: MozfacilModuleId | string | null | undefined
 ): MozfacilModuleDefinition | undefined {
   if (!id) return undefined;
   if (id === 'imoveis_residencias') return IMOVEIS_RESIDENCIAS_DEFINITION;
   if (id === 'viagens_mocambique') return VIAGENS_MOCAMBIQUE_DEFINITION;
+  if (id === 'cargo_transport') return CARGO_TRANSPORT_DEFINITION;
   return MOZFACIL_MODULES.find((m) => m.id === id);
 }
 
@@ -240,6 +243,9 @@ export function getModuleByRoutePath(pathname: string): MozfacilModuleDefinition
   if (clean === '/residencias-terrenos') return IMOVEIS_RESIDENCIAS_DEFINITION;
   if (clean === '/viagens-mocambique' || clean === '/viagens') {
     return VIAGENS_MOCAMBIQUE_DEFINITION;
+  }
+  if (clean === '/transporte-mercadorias') {
+    return CARGO_TRANSPORT_DEFINITION;
   }
   return MOZFACIL_MODULES.find((m) => m.routePath === clean);
 }

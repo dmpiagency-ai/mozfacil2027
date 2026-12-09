@@ -1978,6 +1978,10 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
           onSelectProvider={(p) => setSelectedProtectedProvider(p)}
           mode={activeTab}
           onClose={() => setActiveTab('directory')}
+          userName={currentUserName || ''}
+          userMfCode={currentUserMfCode || ''}
+          userPhone={currentUserPhone || ''}
+          userPhoneVerified={isRegisteredUser || false}
         />
       ) : (
         /* Provider Cards Grid — Layout Renovado (#0A2F5A & #FF6B00) */
