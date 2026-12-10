@@ -224,7 +224,7 @@ const CARGO_TRANSPORT_DEFINITION: MozfacilModuleDefinition = {
     'mercadoria, com segurança.',
   ],
   routePath: '/transporte-mercadorias',
-  imagePath: '/assets/modules/mod_cargo.png',
+  imagePath: 'https://res.cloudinary.com/dy88lqolq/image/upload/v1796892124/Gemini_Generated_Image_fz1u66fz1u66fz1u_y7suxh.jpg',
   isAvailable: false,
 };
 
