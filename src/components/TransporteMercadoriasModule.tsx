@@ -75,10 +75,34 @@ import {
   MAX_PROPOSALS_PER_REQUEST,
 } from '../types/transporteMercadorias';
 import * as S from '../services/transporteMercadoriasService';
+import {
+  uploadCargoRequestPhotos,
+  uploadCargoVehiclePhotos,
+  uploadCargoDeliveryPhotos,
+  buildGoogleMapsUrl,
+  buildGoogleMapsDirectionsUrl,
+} from '../services/transporteMercadoriasService';
 
 const NAVY = '#0A2F5A';
 const ORANGE = '#FF6B00';
 const WHATSAPP_NUMBER = '+258840000000';
+
+// Mozambique provinces with districts for proper filtering
+const MOZAMBIQUE_PROVINCES: Record<string, string[]> = {
+  'Maputo Cidade': ['KaMpfumo', 'KaMubukwana', 'KaMaxaquene', 'KaMavota', 'KaMavota B', 'KaTembe', 'KaNyaka'],
+  'Maputo Província': ['Marracuene', 'Manhiça', 'Moamba', 'Boane', 'Matutuíne', 'Namaacha', 'Magude'],
+  'Gaza': ['Xai-Xai', 'Chibuto', 'Chicualacuala', 'Chigubo', 'Chokwé', 'Guijá', 'Mabalane', 'Manjacaze', 'Massangena', 'Massingir'],
+  'Inhambane': ['Inhambane', 'Funhalouro', 'Govuro', 'Homoine', 'Inharrime', 'Inhassoro', 'Jangamo', 'Mabote', 'Massinga', 'Morrumbene', 'Panda', 'Vilankulo', 'Zavala'],
+  'Sofala': ['Beira', 'Buzi', 'Caia', 'Chemba', 'Cheringoma', 'Chibabava', 'Dondo', 'Gorongosa', 'Machanga', 'Maringue', 'Marromeu', 'Muanza', 'Nhamatanda'],
+  'Manica': ['Chimoio', 'Barue', 'Gondola', 'Guro', 'Macossa', 'Manica', 'Mossurize', 'Sussundenga', 'Tambara'],
+  'Tete': ['Tete', 'Angonia', 'Cahora Bassa', 'Changara', 'Chifunde', 'Chiuta', 'Doa', 'Macanga', 'Magoe', 'Marara', 'Moatize', 'Mutarara', 'Tsangano', 'Zumbo'],
+  'Zambézia': ['Quelimane', 'Alto Molócuè', 'Chinde', 'Gilé', 'Gurué', 'Ile', 'Luabo', 'Maganja da Costa', 'Milange', 'Mocuba', 'Mopeia', 'Morrumbala', 'Namacurra', 'Namarroi', 'Nicoadala', 'Pebane'],
+  'Nampula': ['Nampula', 'Angoche', 'Eráti', 'Ilha de Moçambique', 'Lalaua', 'Malema', 'Meconta', 'Mecuburi', 'Memba', 'Mogincual', 'Mogovolas', 'Moma', 'Monapo', 'Mossuril', 'Muecate', 'Murrupula', 'Nacala-a-Velha', 'Nacala Porto', 'Ribáuè'],
+  'Cabo Delgado': ['Pemba', 'Ancuabe', 'Balama', 'Chiure', 'Ibo', 'Macomia', 'Mecufi', 'Meluco', 'Metuge', 'Mocímboa da Praia', 'Montepuez', 'Mueda', 'Namuno', 'Nangade', 'Palma'],
+  'Niassa': ['Lichinga', 'Cuamba', 'Lago', 'Majiune', 'Mandimba', 'Marrupa', 'Mavago', 'Mecanhelas', 'Metarica', 'Muembe', 'Ngauma', 'Nipepe', 'Sanga'],
+};
+
+const PROVINCE_LIST = Object.keys(MOZAMBIQUE_PROVINCES).sort();
 
 type ViewMode = 'search' | 'request' | 'company' | 'carrier' | 'proposals' | 'service' | 'notifications' | 'admin';
 
@@ -447,8 +471,15 @@ function SearchView({
 }) {
   const [queryText, setQueryText] = useState('');
   const [province, setProvince] = useState('');
+  const [district, setDistrict] = useState('');
+  const [neighborhood, setNeighborhood] = useState('');
   const [category, setCategory] = useState<CargoVehicleCategory | 'all'>('all');
   const [minCapacity, setMinCapacity] = useState('');
+
+  const districts = useMemo(
+    () => (province ? MOZAMBIQUE_PROVINCES[province] || [] : []),
+    [province]
+  );
 
   const filtered = useMemo(() => {
     return companies.filter((c) => {
@@ -456,8 +487,11 @@ function SearchView({
         !queryText ||
         c.companyName.toLowerCase().includes(queryText.toLowerCase()) ||
         c.province.toLowerCase().includes(queryText.toLowerCase()) ||
-        c.district.toLowerCase().includes(queryText.toLowerCase());
+        c.district.toLowerCase().includes(queryText.toLowerCase()) ||
+        c.neighborhood.toLowerCase().includes(queryText.toLowerCase());
       const matchProv = !province || c.province === province;
+      const matchDist = !district || c.district === district;
+      const matchNeigh = !neighborhood || c.neighborhood.toLowerCase().includes(neighborhood.toLowerCase());
       const eligibleVehicles = vehicles.filter(
         (v) =>
           v.companyId === c.id &&
@@ -465,14 +499,16 @@ function SearchView({
           (category === 'all' || v.category === category) &&
           (!minCapacity || v.capacityKg >= Number(minCapacity))
       );
-      return matchText && matchProv && eligibleVehicles.length > 0;
+      return matchText && matchProv && matchDist && matchNeigh && eligibleVehicles.length > 0;
     });
-  }, [companies, vehicles, queryText, province, category, minCapacity]);
+  }, [companies, vehicles, queryText, province, district, neighborhood, category, minCapacity]);
 
-  const provinces = useMemo(
-    () => [...new Set(companies.map((c) => c.province))].sort(),
-    [companies]
-  );
+  const handleProvinceChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const value = e.target.value;
+    setProvince(value);
+    setDistrict(''); // Reset district when province changes
+    setNeighborhood('');
+  };
 
   return (
     <section className="space-y-4">
@@ -493,7 +529,7 @@ function SearchView({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div>
-            <label className="block text-[11px] font-bold text-[#0A2F5A] uppercase mb-1">1. Código MF</label>
+            <label className="block text-[11px] font-bold text-[#0A2F5A] uppercase mb-1">1. Código MF / Empresa</label>
             <input
               type="text"
               placeholder="Ex: MF-TR-8010"
@@ -507,11 +543,11 @@ function SearchView({
             <label className="block text-[11px] font-bold text-[#0A2F5A] uppercase mb-1">2. Província</label>
             <select
               value={province}
-              onChange={(e) => setProvince(e.target.value)}
+              onChange={handleProvinceChange}
               className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0A2F5A]"
             >
               <option value="">Todas</option>
-              {provinces.map((p) => (
+              {PROVINCE_LIST.map((p) => (
                 <option key={p} value={p}>{p}</option>
               ))}
             </select>
@@ -519,38 +555,51 @@ function SearchView({
 
           <div>
             <label className="block text-[11px] font-bold text-[#0A2F5A] uppercase mb-1">3. Distrito</label>
-            <input
-              type="text"
-              placeholder="Ex: KaMpfumo..."
-              value={category === 'all' ? '' : category}
-              onChange={(e) => setCategory(e.target.value as CargoVehicleCategory)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0A2F5A]"
-            />
+            <select
+              value={district}
+              onChange={(e) => setDistrict(e.target.value)}
+              disabled={!province}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0A2F5A] disabled:bg-slate-100"
+            >
+              <option value="">Todos</option>
+              {districts.map((d) => (
+                <option key={d} value={d}>{d}</option>
+              ))}
+            </select>
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-[#0A2F5A] uppercase mb-1">4. Bairro/Rua</label>
+            <label className="block text-[11px] font-bold text-[#0A2F5A] uppercase mb-1">4. Bairro / Rua</label>
             <input
               type="text"
               placeholder="Ex: Alto Maé..."
-              value={minCapacity}
-              onChange={(e) => setMinCapacity(e.target.value)}
+              value={neighborhood}
+              onChange={(e) => setNeighborhood(e.target.value)}
               className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0A2F5A]"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold text-[#0A2F5A] uppercase mb-1">5. Categoria</label>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value as CargoVehicleCategory)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0A2F5A]"
-            >
-              <option value="all">Todas</option>
-              {CARGO_VEHICLE_CATEGORY_DEFAULTS.map((c) => (
-                <option key={c.key} value={c.key}>{c.name}</option>
-              ))}
-            </select>
+            <label className="block text-[11px] font-bold text-[#0A2F5A] uppercase mb-1">5. Categoria / Capacidade</label>
+            <div className="flex gap-2">
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value as CargoVehicleCategory)}
+                className="w-1/2 px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0A2F5A]"
+              >
+                <option value="all">Todas</option>
+                {CARGO_VEHICLE_CATEGORY_DEFAULTS.map((c) => (
+                  <option key={c.key} value={c.key}>{c.name}</option>
+                ))}
+              </select>
+              <input
+                type="number"
+                placeholder="Mín. kg"
+                value={minCapacity}
+                onChange={(e) => setMinCapacity(e.target.value)}
+                className="w-1/2 px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0A2F5A]"
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -577,11 +626,18 @@ function SearchView({
             return (
               <div
                 key={c.id}
-                className="bg-white border border-slate-200 rounded-2xl p-4 hover:shadow-md transition-shadow cursor-pointer group"
+                className="bg-white border border-slate-200 rounded-2xl p-4 hover:shadow-md transition-shadow cursor-pointer group relative overflow-hidden"
                 onClick={() => onSelectCompany(c.id)}
               >
-                <div className="flex items-start gap-3">
-                  <div className="w-14 h-14 rounded-xl bg-slate-100 flex items-center justify-center shrink-0">
+                <div className="absolute inset-0 opacity-10 pointer-events-none">
+                  <img
+                    src="https://res.cloudinary.com/dy88lqolq/image/upload/v1796892124/Gemini_Generated_Image_fz1u66fz1u66fz1u_y7suxh.jpg"
+                    alt=""
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="flex items-start gap-3 relative z-10">
+                  <div className="w-14 h-14 rounded-xl bg-white/90 backdrop-blur-sm flex items-center justify-center shrink-0 border border-slate-200">
                     <Truck size={26} className="text-[#0A2F5A]" />
                   </div>
                   <div className="flex-1 min-w-0">
@@ -616,6 +672,12 @@ function SearchView({
                         className="flex-1 bg-[#0A2F5A] text-white text-xs py-2 rounded-lg font-semibold hover:bg-[#0a3a80] min-h-[44px]"
                       >
                         Ver Perfil
+                      </button>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); window.open(buildGoogleMapsUrl(`${c.neighborhood}, ${c.district}, ${c.province}, Moçambique`), '_blank'); }}
+                        className="px-4 py-2 text-xs rounded-lg border border-slate-400 text-slate-600 font-semibold hover:bg-slate-100 min-h-[44px]"
+                      >
+                        <MapPin size={12} className="inline" /> Mapa
                       </button>
                       <button
                         onClick={(e) => { e.stopPropagation(); onRequest(); }}
@@ -706,6 +768,12 @@ function CompanyView({
                 onClick={() => window.location.href = `tel:${company.phone}`}
               >
                 <Phone size={16} /> Ligar
+              </button>
+              <button
+                className="px-3 py-2.5 bg-slate-600 text-white rounded-lg text-sm font-semibold hover:bg-slate-700 min-h-[44px]"
+                onClick={() => window.open(buildGoogleMapsUrl(`${company.neighborhood}, ${company.district}, ${company.province}, Moçambique`), '_blank')}
+              >
+                <MapPin size={16} /> Ver no Mapa
               </button>
             </div>
           </div>
@@ -831,21 +899,28 @@ function RequestView({
     });
   };
 
-  const uploadPhotos = async (requestId: string): Promise<{ url: string; name: string }[]> => {
-    if (photos.length === 0) return [];
-    const uploaded: { url: string; name: string }[] = [];
-    for (const p of photos) {
-      const storageRef = ref(storage, `cargo_requests/${requestId}/${Date.now()}_${p.file.name.replace(/\s+/g, '_')}`);
-      await uploadBytes(storageRef, p.file);
-      const url = await getDownloadURL(storageRef);
-      uploaded.push({ url, name: p.file.name });
+  const validatePhotos = (files: File[]): string | null => {
+    const maxSize = 5 * 1024 * 1024; // 5MB
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    for (const file of files) {
+      if (!allowedTypes.includes(file.type)) {
+        return `Tipo de ficheiro não suportado: ${file.name}. Use JPEG, PNG ou WebP.`;
+      }
+      if (file.size > maxSize) {
+        return `Ficheiro demasiado grande: ${file.name} (máx. 5MB).`;
+      }
     }
-    return uploaded;
+    return null;
   };
 
   const submit = async () => {
     if (!cargoType || !description || !pickup || !destination || !preferredDate) {
       setError('Preencha os campos obrigatórios: tipo, descrição, recolha, destino e data.');
+      return;
+    }
+    const photoError = validatePhotos(photos.map(p => p.file));
+    if (photoError) {
+      setError(photoError);
       return;
     }
     setSaving(true);
@@ -865,8 +940,8 @@ function RequestView({
         additionalInfo,
         photos: [],
       });
-      const uploaded = await uploadPhotos(created.id);
-      if (uploaded.length > 0) {
+      if (photos.length > 0) {
+        const uploaded = await uploadCargoRequestPhotos(created.id, photos.map(p => p.file));
         await updateDoc(doc(db, 'cargo_requests', created.id), { photos: uploaded, updatedAt: new Date().toISOString() });
       }
       setSuccess(true);
@@ -985,9 +1060,57 @@ function CarrierView({
   const [newVehicleTonnage, setNewVehicleTonnage] = useState('');
   const [newVehicleDesc, setNewVehicleDesc] = useState('');
   const [registering, setRegistering] = useState(false);
+  const [vehiclePhotos, setVehiclePhotos] = useState<{
+    frontal?: File;
+    lateral?: File;
+    interior?: File;
+    pneus?: File;
+    video?: File;
+  }>({});
+  const [vehiclePhotoPreviews, setVehiclePhotoPreviews] = useState<{
+    frontal?: string;
+    lateral?: string;
+    interior?: string;
+    pneus?: string;
+    video?: string;
+  }>({});
 
   const activeProposals = useMemo(() => proposals.filter((p) => p.state === 'ATIVA' || p.state === 'NOTIFICADA'), [proposals]);
   const activeServices = useMemo(() => services.filter((s) => s.status !== 'CONCLUIDO' && s.status !== 'CANCELADO'), [services]);
+
+  const handleVehiclePhotoChange = (field: keyof typeof vehiclePhotos, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (field !== 'video' && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      alert('Tipo de imagem não suportado. Use JPEG, PNG ou WebP.');
+      return;
+    }
+    if (field === 'video' && !file.type.startsWith('video/')) {
+      alert('Tipo de vídeo não suportado.');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      alert('Ficheiro demasiado grande (máx. 10MB).');
+      return;
+    }
+    const preview = URL.createObjectURL(file);
+    setVehiclePhotos(prev => ({ ...prev, [field]: file }));
+    setVehiclePhotoPreviews(prev => ({ ...prev, [field]: preview }));
+  };
+
+  const removeVehiclePhoto = (field: keyof typeof vehiclePhotos) => {
+    setVehiclePhotos(prev => {
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+    setVehiclePhotoPreviews(prev => {
+      if (prev[field]) URL.revokeObjectURL(prev[field]);
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
 
   const handleRegisterVehicle = async () => {
     if (!newVehicleCategory || !newVehicleBrand || !newVehicleModel || !newVehiclePlate || !newVehicleCapacity) {
@@ -996,17 +1119,56 @@ function CarrierView({
     }
     setRegistering(true);
     try {
+      // First create vehicle without photos to get ID
+      const vehicleId = `veh_${currentUserMfCode}_${Date.now()}`;
       await S.saveCargoVehicle({
-        id: '', companyId: currentUserMfCode, companyMf: currentUserMfCode, category: newVehicleCategory,
-        brand: newVehicleBrand, model: newVehicleModel, plateNumber: newVehiclePlate, color: newVehicleColor,
-        capacityKg: Number(newVehicleCapacity) || 0, tonnage: Number(newVehicleTonnage) || 0, description: newVehicleDesc,
-        photoFrontal: '', photoLateral: '', photoInterior: '', photoPneus: '', videoUrl: '',
-        operationalStatus: 'disponivel', subscriptionStatus: 'pendente',
-        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+        id: vehicleId,
+        companyId: currentUserMfCode,
+        companyMf: currentUserMfCode,
+        category: newVehicleCategory,
+        brand: newVehicleBrand,
+        model: newVehicleModel,
+        plateNumber: newVehiclePlate,
+        color: newVehicleColor,
+        capacityKg: Number(newVehicleCapacity) || 0,
+        tonnage: Number(newVehicleTonnage) || 0,
+        description: newVehicleDesc,
+        photoFrontal: '',
+        photoLateral: '',
+        photoInterior: '',
+        photoPneus: '',
+        videoUrl: '',
+        operationalStatus: 'disponivel',
+        subscriptionStatus: 'pendente',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
       });
+
+      // Upload photos if any
+      const hasPhotos = Object.keys(vehiclePhotos).length > 0;
+      if (hasPhotos) {
+        const uploaded = await uploadCargoVehiclePhotos(vehicleId, vehiclePhotos);
+        await updateDoc(doc(db, 'cargo_vehicles', vehicleId), {
+          ...uploaded,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+
+      // Clear form
       setNewVehicleCategory(''); setNewVehicleBrand(''); setNewVehicleModel(''); setNewVehiclePlate('');
       setNewVehicleColor(''); setNewVehicleCapacity(''); setNewVehicleTonnage(''); setNewVehicleDesc('');
-    } finally { setRegistering(false); }
+      Object.keys(vehiclePhotoPreviews).forEach(key => {
+        if (vehiclePhotoPreviews[key as keyof typeof vehiclePhotoPreviews]) {
+          URL.revokeObjectURL(vehiclePhotoPreviews[key as keyof typeof vehiclePhotoPreviews]!);
+        }
+      });
+      setVehiclePhotos({});
+      setVehiclePhotoPreviews({});
+    } catch (err: any) {
+      alert(err.message || 'Erro ao registar viatura.');
+    } finally {
+      setRegistering(false);
+    }
   };
 
   return (
@@ -1036,6 +1198,53 @@ function CarrierView({
           <div className="col-span-2"><label className="block text-xs font-medium text-slate-600 mb-1">Descrição</label><input className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" placeholder="Descrição da viatura" value={newVehicleDesc} onChange={(e) => setNewVehicleDesc(e.target.value)} /></div>
           <div><label className="block text-xs font-medium text-slate-600 mb-1">Tonelagem</label><input type="number" className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#0A2F5A] outline-none" placeholder="toneladas" value={newVehicleTonnage} onChange={(e) => setNewVehicleTonnage(e.target.value)} /></div>
         </div>
+
+        {/* Vehicle Photos Upload */}
+        <div className="mb-4 p-3 bg-slate-50 rounded-lg border border-slate-200">
+          <label className="block text-xs font-medium text-slate-600 mb-2">Fotos e Vídeo da Viatura (opcional)</label>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {(['frontal', 'lateral', 'interior', 'pneus', 'video'] as const).map((field) => (
+              <div key={field} className="flex flex-col items-center gap-1">
+                <label className="text-xs text-slate-500 capitalize">{field}</label>
+                {vehiclePhotoPreviews[field] ? (
+                  <div className="relative w-20 h-20 rounded-lg overflow-hidden border border-slate-200 bg-white">
+                    {field === 'video' ? (
+                      <video src={vehiclePhotoPreviews[field]} className="w-full h-full object-cover" muted />
+                    ) : (
+                      <img src={vehiclePhotoPreviews[field]} alt={field} className="w-full h-full object-cover" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => removeVehiclePhoto(field)}
+                      className="absolute -top-1 -right-1 bg-red-500 text-white rounded-full p-1 min-h-[20px] min-w-[20px] flex items-center justify-center"
+                      aria-label={`Remover ${field}`}
+                    >
+                      <X size={10} />
+                    </button>
+                  </div>
+                ) : (
+                  <input
+                    type="file"
+                    accept={field === 'video' ? 'video/*' : 'image/*'}
+                    onChange={(e) => handleVehiclePhotoChange(field, e)}
+                    className="w-20 h-20 rounded-lg border-2 border-dashed border-slate-300 cursor-pointer opacity-0 absolute"
+                    id={`vehicle-${field}`}
+                  />
+                )}
+                {!vehiclePhotoPreviews[field] && (
+                  <label
+                    htmlFor={`vehicle-${field}`}
+                    className="w-20 h-20 rounded-lg border-2 border-dashed border-slate-300 flex flex-col items-center justify-center cursor-pointer text-xs text-slate-400 hover:border-[#0A2F5A] hover:text-[#0A2F5A] transition-colors"
+                  >
+                    {field === 'video' ? <Video size={16} /> : <Camera size={16} />}
+                    <span className="mt-1">{field === 'video' ? 'Vídeo' : 'Foto'}</span>
+                  </label>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
         <button onClick={handleRegisterVehicle} disabled={registering} className="w-full bg-[#0A2F5A] text-white text-sm font-semibold py-2.5 rounded-lg disabled:opacity-60 hover:bg-[#0a3a80] min-h-[44px]">{registering ? 'A registar...' : 'Registar viatura'}</button>
       </div>
 
@@ -1205,8 +1414,28 @@ function ServiceView({
           <div><div className="text-xs text-slate-500">Cliente</div><div className="font-medium">{service.clientName}</div></div>
           <div><div className="text-xs text-slate-500">Viatura</div><div className="font-medium">{service.vehicleLabel}</div></div>
           <div><div className="text-xs text-slate-500">Preço acordado</div><div className="font-bold text-[#0A2F5A]">{service.agreedPrice.toLocaleString('pt-MZ', { style: 'currency', currency: 'MZN' })}</div></div>
-          <div><div className="text-xs text-slate-500">Origem</div><div className="font-medium text-sm">{service.pickupLocation}</div></div>
-          <div><div className="text-xs text-slate-500">Destino</div><div className="font-medium text-sm">{service.destination}</div></div>
+          <div><div className="text-xs text-slate-500">Origem</div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-medium text-sm">{service.pickupLocation}</span>
+              <button
+                onClick={() => window.open(buildGoogleMapsUrl(`${service.pickupLocation}, Moçambique`), '_blank')}
+                className="text-xs text-[#0A2F5A] hover:underline flex items-center gap-1"
+              >
+                <MapPin size={12} /> Mapa
+              </button>
+            </div>
+          </div>
+          <div><div className="text-xs text-slate-500">Destino</div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-medium text-sm">{service.destination}</span>
+              <button
+                onClick={() => window.open(buildGoogleMapsDirectionsUrl(service.pickupLocation, service.destination), '_blank')}
+                className="text-xs text-[#0A2F5A] hover:underline flex items-center gap-1"
+              >
+                <Navigation size={12} /> Rota
+              </button>
+            </div>
+          </div>
           <div><div className="text-xs text-slate-500">Estado</div><div className="font-medium text-sm"><Pill className={service.status === 'CONCLUIDO' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-[#0A2F5A]/10 text-[#0A2F5A] border-[#0A2F5A]/20'}>{service.status}</Pill></div></div>
         </div>
 
@@ -1229,7 +1458,18 @@ function ServiceView({
               <label className="block text-xs font-medium text-slate-600 mb-1">Fotografias da entrega (opcional)</label>
               <input type="file" multiple accept="image/*" onChange={(e) => setDeliveryPhotos(Array.from(e.target.files || []))} className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none" />
               {deliveryPhotos.length > 0 && <p className="text-xs text-slate-500">{deliveryPhotos.length} imagem(ns)</p>}
-              <button onClick={async () => { setRegisteringDelivery(true); try { const uploaded: string[] = []; for (const f of deliveryPhotos) { const storageRef = ref(storage, `cargo_deliveries/${service.id}/${Date.now()}_${f.name.replace(/\s+/g, '_')}`); await uploadBytes(storageRef, f); uploaded.push(await getDownloadURL(storageRef)); } await onRegisterDelivery(service.id, uploaded); } finally { setRegisteringDelivery(false); } }} disabled={registeringDelivery} className="w-full bg-[#0A2F5A] text-white text-sm font-semibold py-2 rounded-lg disabled:opacity-60 hover:bg-[#0a3a80] min-h-[44px]">{registeringDelivery ? 'A registar...' : 'Registrar Entrega'}</button>
+              <button onClick={async () => {
+                setRegisteringDelivery(true);
+                try {
+                  const uploaded = await uploadCargoDeliveryPhotos(service.id, deliveryPhotos);
+                  await onRegisterDelivery(service.id, uploaded);
+                  setDeliveryPhotos([]);
+                } catch (err: any) {
+                  alert(err.message || 'Erro ao carregar fotos de entrega.');
+                } finally {
+                  setRegisteringDelivery(false);
+                }
+              }} disabled={registeringDelivery} className="w-full bg-[#0A2F5A] text-white text-sm font-semibold py-2 rounded-lg disabled:opacity-60 hover:bg-[#0a3a80] min-h-[44px]">{registeringDelivery ? 'A registar...' : 'Registrar Entrega'}</button>
             </div>
           </div>
         )}

@@ -11,7 +11,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType, storage, ref, uploadBytes, getDownloadURL, deleteObject } from '../firebase';
 import {
   CargoCompany,
   CargoVehicle,
@@ -472,4 +472,84 @@ export function subscribeCargoServicesByClient(clientMf: string, onData: (list: 
   return onSnapshot(query(collection(db, COL.services), where('clientMf', '==', clientMf), limit(100)), (snap) => {
     onData(snap.docs.map((d) => d.data() as CargoService).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
   }, () => onData([]));
+}
+
+// ---------- Image Upload Helpers ----------
+export async function uploadCargoRequestPhotos(requestId: string, files: File[]): Promise<{ url: string; name: string }[]> {
+  const uploaded: { url: string; name: string }[] = [];
+  for (const file of files) {
+    const storageRef = ref(storage, `cargo_requests/${requestId}/${Date.now()}_${file.name.replace(/\s+/g, '_')}`);
+    await uploadBytes(storageRef, file);
+    const url = await getDownloadURL(storageRef);
+    uploaded.push({ url, name: file.name });
+  }
+  return uploaded;
+}
+
+export async function uploadCargoVehiclePhotos(vehicleId: string, photos: {
+  frontal?: File;
+  lateral?: File;
+  interior?: File;
+  pneus?: File;
+  video?: File;
+}): Promise<{ photoFrontal?: string; photoLateral?: string; photoInterior?: string; photoPneus?: string; videoUrl?: string }> {
+  const result: { photoFrontal?: string; photoLateral?: string; photoInterior?: string; photoPneus?: string; videoUrl?: string } = {};
+  
+  if (photos.frontal) {
+    const storageRef = ref(storage, `cargo_vehicles/${vehicleId}/frontal_${Date.now()}_${photos.frontal.name.replace(/\s+/g, '_')}`);
+    await uploadBytes(storageRef, photos.frontal);
+    result.photoFrontal = await getDownloadURL(storageRef);
+  }
+  if (photos.lateral) {
+    const storageRef = ref(storage, `cargo_vehicles/${vehicleId}/lateral_${Date.now()}_${photos.lateral.name.replace(/\s+/g, '_')}`);
+    await uploadBytes(storageRef, photos.lateral);
+    result.photoLateral = await getDownloadURL(storageRef);
+  }
+  if (photos.interior) {
+    const storageRef = ref(storage, `cargo_vehicles/${vehicleId}/interior_${Date.now()}_${photos.interior.name.replace(/\s+/g, '_')}`);
+    await uploadBytes(storageRef, photos.interior);
+    result.photoInterior = await getDownloadURL(storageRef);
+  }
+  if (photos.pneus) {
+    const storageRef = ref(storage, `cargo_vehicles/${vehicleId}/pneus_${Date.now()}_${photos.pneus.name.replace(/\s+/g, '_')}`);
+    await uploadBytes(storageRef, photos.pneus);
+    result.photoPneus = await getDownloadURL(storageRef);
+  }
+  if (photos.video) {
+    const storageRef = ref(storage, `cargo_vehicles/${vehicleId}/video_${Date.now()}_${photos.video.name.replace(/\s+/g, '_')}`);
+    await uploadBytes(storageRef, photos.video);
+    result.videoUrl = await getDownloadURL(storageRef);
+  }
+  return result;
+}
+
+export async function uploadCargoDeliveryPhotos(serviceId: string, files: File[]): Promise<string[]> {
+  const uploaded: string[] = [];
+  for (const file of files) {
+    const storageRef = ref(storage, `cargo_deliveries/${serviceId}/${Date.now()}_${file.name.replace(/\s+/g, '_')}`);
+    await uploadBytes(storageRef, file);
+    uploaded.push(await getDownloadURL(storageRef));
+  }
+  return uploaded;
+}
+
+export async function deleteCargoPhoto(url: string): Promise<void> {
+  try {
+    const storageRef = ref(storage, url);
+    await deleteObject(storageRef);
+  } catch {
+    // Ignore delete errors
+  }
+}
+
+// ---------- Map/Location Helpers ----------
+export function buildGoogleMapsUrl(query: string): string {
+  const encoded = encodeURIComponent(query);
+  return `https://www.google.com/maps/search/?api=1&query=${encoded}`;
+}
+
+export function buildGoogleMapsDirectionsUrl(origin: string, destination: string): string {
+  const encodedOrigin = encodeURIComponent(origin);
+  const encodedDest = encodeURIComponent(destination);
+  return `https://www.google.com/maps/dir/?api=1&origin=${encodedOrigin}&destination=${encodedDest}&travelmode=driving`;
 }
