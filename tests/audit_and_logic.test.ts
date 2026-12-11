@@ -64,9 +64,12 @@ import {
   getHierarchicalGeoOptions,
   getPlanTierLabel,
   getPublicationStatusLabel,
+  getEstablishmentLocationTier,
+  isValidGeoPoint,
   isVerifiedVsSponsoredDistinct,
   reorderGalleryPhotos,
   setMainGalleryPhoto,
+  summarizeEstablishmentLocationCounts,
   validateAlvaraFileUpload,
   type OwnerPhoneOtpGuardState,
 } from '../src/utils/ondeDormirLogic.ts';
@@ -7258,11 +7261,100 @@ async function runAuditAndLogicTests() {
     'utf-8'
   );
   assert(
-    mapExplorerSrc.includes('MOZAMBIQUE_PROVINCE_MAP_META') &&
-      mapExplorerSrc.includes('Mapa Provincial de Moçambique — Onde Dormir') &&
-      mapExplorerSrc.includes('OCEANO ÍNDICO'),
-    'OndeDormirMapExplorer deve renderizar o mapa geográfico real das 11 províncias de Moçambique'
+    mapExplorerSrc.includes('maplibre-gl') &&
+      mapExplorerSrc.includes('cluster: true') &&
+      mapExplorerSrc.includes('isValidGeoPoint') &&
+      !mapExplorerSrc.includes('isApproximate: true'),
+    'OndeDormirMapExplorer deve usar MapLibre GL JS com clustering e sem coordenadas artificiais por centroide'
   );
+
+  // Classificação de localização em 4 níveis + contagem de publicados + pesquisa por endereço
+  assert.strictEqual(isValidGeoPoint({ lat: 0, lng: 0 }), false);
+  assert.strictEqual(isValidGeoPoint({ lat: -25.9692, lng: 32.5732 }), true);
+
+  assert.strictEqual(
+    getEstablishmentLocationTier({
+      gps: { lat: -25.9692, lng: 32.5732 },
+      gpsVerificationStatus: 'confirmed',
+      verifiedBadge: false,
+      fullAddress: 'Av. Julius Nyerere 100',
+      neighborhood: 'Polana',
+      district: 'KaMpfumo',
+      municipality: 'Maputo',
+      city: 'Maputo',
+      province: 'Maputo Cidade',
+    }),
+    'gps_confirmed'
+  );
+  assert.strictEqual(
+    getEstablishmentLocationTier({
+      gps: { lat: -25.9692, lng: 32.5732 },
+      gpsVerificationStatus: 'owner_confirmed',
+      verifiedBadge: false,
+      fullAddress: '',
+      neighborhood: '',
+      district: '',
+      municipality: '',
+      city: '',
+      province: 'Maputo Cidade',
+    }),
+    'gps_owner_confirmed'
+  );
+  assert.strictEqual(
+    getEstablishmentLocationTier({
+      gps: null,
+      gpsVerificationStatus: 'unverified',
+      verifiedBadge: false,
+      fullAddress: 'Av. 24 de Julho 250',
+      neighborhood: '',
+      district: '',
+      municipality: '',
+      city: '',
+      province: 'Maputo Cidade',
+    }),
+    'address_only'
+  );
+  assert.strictEqual(
+    getEstablishmentLocationTier({
+      gps: null,
+      gpsVerificationStatus: 'unverified',
+      verifiedBadge: false,
+      fullAddress: '',
+      neighborhood: '',
+      district: '',
+      municipality: '',
+      city: '',
+      province: 'Maputo Cidade',
+    }),
+    'insufficient'
+  );
+
+  const addrSearchMatches = filterAndSortEstablishments(
+    [legacyMaputoEst],
+    { ...INITIAL_ONDE_DORMIR_FILTERS, searchQuery: 'Polana Cimento' },
+    null,
+    false
+  );
+  assert.strictEqual(addrSearchMatches.length, 1);
+
+  const locSummary = summarizeEstablishmentLocationCounts([
+    legacyMaputoEst,
+    {
+      ...legacyMaputoEst,
+      id: 'est_addr_only',
+      gps: null,
+      gpsVerificationStatus: 'unverified',
+      verifiedBadge: false,
+      fullAddress: 'Rua da Sé 44',
+    },
+    {
+      ...legacyMaputoEst,
+      id: 'est_unpublished',
+      publicationStatus: 'pending_review',
+    },
+  ]);
+  assert.strictEqual(locSummary.publishedTotal, 2);
+  assert.strictEqual(locSummary.addressOnly, 1);
 
   console.log('✓ SECÇÃO 28 (MÓDULO ONDE DORMIR) VALIDADA COM SUCESSO!');
 

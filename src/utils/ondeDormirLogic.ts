@@ -10,6 +10,7 @@ import {
   type OndeDormirEstablishment,
   type OndeDormirFilterState,
   type OndeDormirGeoPoint,
+  type OndeDormirLocationTier,
   type OndeDormirPhotoItem,
   type OndeDormirPlanTier,
   type OndeDormirRoomItem,
@@ -424,6 +425,7 @@ export function filterAndSortEstablishments(
             est.city,
             est.municipality,
             est.neighborhood,
+            est.fullAddress,
             est.referencePoint,
             ...(est.amenities || []).map(getAmenityLabel),
             ...(est.customAmenities || []),
@@ -812,5 +814,139 @@ export function isVerifiedVsSponsoredDistinct(est: {
         : est.planTier === 'destaque'
           ? 'Em Destaque · Patrocinado'
           : null,
+  };
+}
+
+export function isValidGeoPoint(
+  pt: OndeDormirGeoPoint | null | undefined
+): pt is OndeDormirGeoPoint {
+  if (!pt || typeof pt !== 'object') return false;
+  if (!Number.isFinite(pt.lat) || !Number.isFinite(pt.lng)) return false;
+  if (pt.lat < -90 || pt.lat > 90 || pt.lng < -180 || pt.lng > 180) return false;
+  if (pt.lat === 0 && pt.lng === 0) return false;
+  return true;
+}
+
+export function getEstablishmentLocationTier(
+  est: Pick<
+    OndeDormirEstablishment,
+    | 'gps'
+    | 'gpsVerificationStatus'
+    | 'verifiedBadge'
+    | 'fullAddress'
+    | 'neighborhood'
+    | 'district'
+    | 'municipality'
+    | 'city'
+    | 'province'
+  >
+): OndeDormirLocationTier {
+  if (isValidGeoPoint(est.gps)) {
+    if (est.gpsVerificationStatus === 'confirmed' || est.verifiedBadge) {
+      return 'gps_confirmed';
+    }
+    return 'gps_owner_confirmed';
+  }
+  const hasAddress = Boolean(
+    est.fullAddress?.trim() ||
+      est.neighborhood?.trim() ||
+      est.district?.trim() ||
+      est.municipality?.trim() ||
+      est.city?.trim()
+  );
+  return hasAddress ? 'address_only' : 'insufficient';
+}
+
+export function getEstablishmentLocationTierLabel(
+  tier: OndeDormirLocationTier
+): string {
+  switch (tier) {
+    case 'gps_confirmed':
+      return 'GPS confirmado';
+    case 'gps_owner_confirmed':
+      return 'GPS confirmado pelo proprietário';
+    case 'address_only':
+      return 'Endereço sem coordenadas';
+    case 'insufficient':
+    default:
+      return 'Localização insuficiente';
+  }
+}
+
+export function summarizeEstablishmentLocationCounts(
+  establishments: OndeDormirEstablishment[]
+): {
+  publishedTotal: number;
+  gpsConfirmed: number;
+  gpsOwnerConfirmed: number;
+  addressOnly: number;
+  insufficient: number;
+} {
+  let publishedTotal = 0;
+  let gpsConfirmed = 0;
+  let gpsOwnerConfirmed = 0;
+  let addressOnly = 0;
+  let insufficient = 0;
+
+  for (const est of establishments) {
+    if (est.publicationStatus !== 'published') continue;
+    publishedTotal += 1;
+    const tier = getEstablishmentLocationTier(est);
+    if (tier === 'gps_confirmed') gpsConfirmed += 1;
+    else if (tier === 'gps_owner_confirmed') gpsOwnerConfirmed += 1;
+    else if (tier === 'address_only') addressOnly += 1;
+    else insufficient += 1;
+  }
+
+  return {
+    publishedTotal,
+    gpsConfirmed,
+    gpsOwnerConfirmed,
+    addressOnly,
+    insufficient,
+  };
+}
+
+export async function geocodeMozambiqueAddress(params: {
+  fullAddress?: string;
+  neighborhood?: string;
+  district?: string;
+  city?: string;
+  province?: string;
+}): Promise<{ lat: number; lng: number; displayName: string } | null> {
+  const parts = [
+    params.fullAddress,
+    params.neighborhood,
+    params.city || params.district,
+    params.province,
+    'Moçambique',
+  ]
+    .map((p) => String(p || '').trim())
+    .filter(Boolean);
+  if (parts.length <= 1) return null;
+
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=mz&limit=1&q=${encodeURIComponent(
+    parts.join(', ')
+  )}`;
+  const res = await fetch(url, {
+    headers: {
+      Accept: 'application/json',
+    },
+  });
+  if (!res.ok) return null;
+  const rows = (await res.json()) as Array<{
+    lat?: string;
+    lon?: string;
+    display_name?: string;
+  }>;
+  const first = Array.isArray(rows) ? rows[0] : null;
+  if (!first) return null;
+  const lat = Number(first.lat);
+  const lng = Number(first.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return {
+    lat: Number(lat.toFixed(6)),
+    lng: Number(lng.toFixed(6)),
+    displayName: String(first.display_name || parts.join(', ')),
   };
 }

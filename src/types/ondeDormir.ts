@@ -154,6 +154,24 @@ export interface OndeDormirGeoPoint {
   lng: number;
 }
 
+export type OndeDormirGpsVerificationStatus =
+  | 'confirmed'
+  | 'owner_confirmed'
+  | 'suggested_pending'
+  | 'unverified';
+
+export type OndeDormirGpsSource =
+  | 'device_gps'
+  | 'map_pin'
+  | 'geocoded_confirmed'
+  | 'legacy';
+
+export type OndeDormirLocationTier =
+  | 'gps_confirmed'
+  | 'gps_owner_confirmed'
+  | 'address_only'
+  | 'insufficient';
+
 export interface OndeDormirPhotoItem {
   id: string;
   url: string;
@@ -300,6 +318,9 @@ export interface OndeDormirEstablishment {
   fullAddress: string;
   referencePoint: string;
   gps: OndeDormirGeoPoint | null;
+  gpsVerificationStatus?: OndeDormirGpsVerificationStatus;
+  gpsSource?: OndeDormirGpsSource;
+  suggestedGps?: OndeDormirGeoPoint | null;
   phone: string;
   whatsapp: string;
   email: string;

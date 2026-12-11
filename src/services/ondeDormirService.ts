@@ -30,7 +30,9 @@ import {
   type OndeDormirReview,
   type OndeDormirRoomItem,
 } from '../types/ondeDormir';
-import { computeEstablishmentMinPriceMt } from '../utils/ondeDormirLogic';
+import { computeEstablishmentMinPriceMt, isValidGeoPoint } from '../utils/ondeDormirLogic';
+
+export const ONDE_DORMIR_PAGE_SIZE = 150;
 
 function sanitizeId(raw: string, prefix = 'od'): string {
   const cleaned = String(raw || '')
@@ -107,6 +109,54 @@ export function hydrateEstablishment(
     photos.find((p) => !p.moderatedHidden)?.url ||
     (typeof d.mainPhotoUrl === 'string' ? d.mainPhotoUrl : '');
 
+  const rawGps =
+    d.gps &&
+    typeof d.gps === 'object' &&
+    typeof (d.gps as { lat?: unknown }).lat === 'number' &&
+    typeof (d.gps as { lng?: unknown }).lng === 'number'
+      ? {
+          lat: Number((d.gps as { lat: number }).lat),
+          lng: Number((d.gps as { lng: number }).lng),
+        }
+      : null;
+  const gps = isValidGeoPoint(rawGps) ? rawGps : null;
+
+  const rawSuggestedGps =
+    d.suggestedGps &&
+    typeof d.suggestedGps === 'object' &&
+    typeof (d.suggestedGps as { lat?: unknown }).lat === 'number' &&
+    typeof (d.suggestedGps as { lng?: unknown }).lng === 'number'
+      ? {
+          lat: Number((d.suggestedGps as { lat: number }).lat),
+          lng: Number((d.suggestedGps as { lng: number }).lng),
+        }
+      : null;
+  const suggestedGps = isValidGeoPoint(rawSuggestedGps) ? rawSuggestedGps : null;
+
+  const gpsVerificationStatus =
+    d.gpsVerificationStatus === 'confirmed' ||
+    d.gpsVerificationStatus === 'owner_confirmed' ||
+    d.gpsVerificationStatus === 'suggested_pending' ||
+    d.gpsVerificationStatus === 'unverified'
+      ? d.gpsVerificationStatus
+      : gps
+        ? d.verifiedBadge
+          ? 'confirmed'
+          : 'owner_confirmed'
+        : suggestedGps
+          ? 'suggested_pending'
+          : 'unverified';
+
+  const gpsSource =
+    d.gpsSource === 'device_gps' ||
+    d.gpsSource === 'map_pin' ||
+    d.gpsSource === 'geocoded_confirmed' ||
+    d.gpsSource === 'legacy'
+      ? d.gpsSource
+      : gps
+        ? 'legacy'
+        : undefined;
+
   return {
     id,
     referenceCode: String(d.referenceCode || id.slice(0, 10).toUpperCase()),
@@ -125,16 +175,10 @@ export function hydrateEstablishment(
     neighborhood: String(d.neighborhood || ''),
     fullAddress: String(d.fullAddress || ''),
     referencePoint: String(d.referencePoint || ''),
-    gps:
-      d.gps &&
-      typeof d.gps === 'object' &&
-      typeof (d.gps as { lat?: unknown }).lat === 'number' &&
-      typeof (d.gps as { lng?: unknown }).lng === 'number'
-        ? {
-            lat: Number((d.gps as { lat: number }).lat),
-            lng: Number((d.gps as { lng: number }).lng),
-          }
-        : null,
+    gps,
+    gpsVerificationStatus,
+    gpsSource,
+    suggestedGps,
     phone: String(d.phone || ''),
     whatsapp: String(d.whatsapp || ''),
     email: String(d.email || ''),
@@ -226,23 +270,37 @@ export async function recordOndeDormirAuditLog(
 
 export function subscribePublishedOndeDormirEstablishments(
   onUpdate: (items: OndeDormirEstablishment[]) => void,
-  onError?: (err: unknown) => void
+  onError?: (err: unknown) => void,
+  options?: {
+    limitCount?: number;
+    onMeta?: (meta: { hasMore: boolean; loadedCount: number }) => void;
+  }
 ): () => void {
   const path = 'onde_dormir_establishments';
+  const pageLimit = Math.max(20, options?.limitCount ?? ONDE_DORMIR_PAGE_SIZE);
   const q = query(
     collection(db, path),
     where('publicationStatus', '==', 'published'),
-    limit(150)
+    limit(pageLimit + 1)
   );
   return onSnapshot(
     q,
     (snap) => {
       const list: OndeDormirEstablishment[] = [];
       snap.forEach((docSnap) => {
-        list.push(hydrateEstablishment(docSnap.id, docSnap.data() as Record<string, unknown>));
+        const est = hydrateEstablishment(
+          docSnap.id,
+          docSnap.data() as Record<string, unknown>
+        );
+        if (est.publicationStatus === 'published') {
+          list.push(est);
+        }
       });
-      list.sort((a, b) => b.createdAtMs - a.createdAtMs);
-      onUpdate(list);
+      const hasMore = list.length > pageLimit;
+      const sliced = hasMore ? list.slice(0, pageLimit) : list;
+      sliced.sort((a, b) => b.createdAtMs - a.createdAtMs);
+      options?.onMeta?.({ hasMore, loadedCount: sliced.length });
+      onUpdate(sliced);
     },
     (err) => {
       if (onError) onError(err);
@@ -426,7 +484,16 @@ export async function saveOndeDormirEstablishmentInDb(params: {
     neighborhood: est.neighborhood.slice(0, 100),
     fullAddress: est.fullAddress.trim().slice(0, 260),
     referencePoint: est.referencePoint.trim().slice(0, 220),
-    gps: est.gps,
+    gps: isValidGeoPoint(est.gps) ? est.gps : null,
+    gpsVerificationStatus: isValidGeoPoint(est.gps)
+      ? est.gpsVerificationStatus === 'confirmed'
+        ? 'confirmed'
+        : 'owner_confirmed'
+      : isValidGeoPoint(est.suggestedGps)
+        ? 'suggested_pending'
+        : 'unverified',
+    gpsSource: isValidGeoPoint(est.gps) ? est.gpsSource || 'map_pin' : null,
+    suggestedGps: isValidGeoPoint(est.suggestedGps) ? est.suggestedGps : null,
     phone: est.phone.trim().slice(0, 40),
     whatsapp: est.whatsapp.trim().slice(0, 40),
     email: est.email.trim().slice(0, 120),

@@ -28,6 +28,8 @@ import {
   type OndeDormirCatalogConfig,
   type OndeDormirEstablishment,
   type OndeDormirGeoPoint,
+  type OndeDormirGpsSource,
+  type OndeDormirGpsVerificationStatus,
   type OndeDormirInquiry,
   type OndeDormirOwnerDocument,
   type OndeDormirPhotoCategory,
@@ -41,6 +43,7 @@ import {
   enforcePhotoLimitForPlan,
   formatEstablishmentLocationLine,
   formatNightPriceMt,
+  geocodeMozambiqueAddress,
   getDocValidationLabel,
   getEnabledCategories,
   getHierarchicalGeoOptions,
@@ -49,10 +52,12 @@ import {
   getPlanRequestStatusLabel,
   getPlanTierLabel,
   getPublicationStatusLabel,
+  isValidGeoPoint,
   reorderGalleryPhotos,
   setMainGalleryPhoto,
   validateAlvaraFileUpload,
 } from '../../utils/ondeDormirLogic';
+import { OndeDormirPinPickerMap } from './OndeDormirPinPickerMap';
 import { compressImageDataUrl } from '../../utils/moduleSecurityVerification';
 import {
   confirmVerification,
@@ -125,6 +130,13 @@ export const OndeDormirOwnerWorkspace: React.FC<OndeDormirOwnerWorkspaceProps> =
   const [fullAddress, setFullAddress] = useState('');
   const [referencePoint, setReferencePoint] = useState('');
   const [gps, setGps] = useState<OndeDormirGeoPoint | null>(null);
+  const [suggestedGps, setSuggestedGps] = useState<OndeDormirGeoPoint | null>(null);
+  const [gpsSource, setGpsSource] = useState<OndeDormirGpsSource | undefined>(undefined);
+  const [gpsVerificationStatus, setGpsVerificationStatus] =
+    useState<OndeDormirGpsVerificationStatus>('unverified');
+  const [geocodeBusy, setGeocodeBusy] = useState(false);
+  const [geocodeMsg, setGeocodeMsg] = useState<string | null>(null);
+  const [showPinMap, setShowPinMap] = useState(false);
   const [phone, setPhone] = useState(currentUserPhone);
   const [whatsapp, setWhatsapp] = useState(currentUserPhone);
   const [email, setEmail] = useState('');
@@ -247,6 +259,11 @@ export const OndeDormirOwnerWorkspace: React.FC<OndeDormirOwnerWorkspaceProps> =
     setFullAddress('');
     setReferencePoint('');
     setGps(null);
+    setSuggestedGps(null);
+    setGpsSource(undefined);
+    setGpsVerificationStatus('unverified');
+    setGeocodeMsg(null);
+    setShowPinMap(false);
     setPhone(currentUserPhone);
     setWhatsapp(currentUserPhone);
     setEmail('');
@@ -281,6 +298,13 @@ export const OndeDormirOwnerWorkspace: React.FC<OndeDormirOwnerWorkspaceProps> =
     setFullAddress(est.fullAddress);
     setReferencePoint(est.referencePoint);
     setGps(est.gps);
+    setSuggestedGps(est.suggestedGps || null);
+    setGpsSource(est.gpsSource);
+    setGpsVerificationStatus(
+      est.gpsVerificationStatus || (est.gps ? 'owner_confirmed' : 'unverified')
+    );
+    setGeocodeMsg(null);
+    setShowPinMap(Boolean(est.gps || est.suggestedGps));
     setPhone(est.phone);
     setWhatsapp(est.whatsapp);
     setEmail(est.email);
@@ -318,15 +342,65 @@ export const OndeDormirOwnerWorkspace: React.FC<OndeDormirOwnerWorkspaceProps> =
           lat: Number(pos.coords.latitude.toFixed(6)),
           lng: Number(pos.coords.longitude.toFixed(6)),
         });
+        setSuggestedGps(null);
+        setGpsSource('device_gps');
+        setGpsVerificationStatus('owner_confirmed');
+        setGeocodeMsg(null);
+        setShowPinMap(true);
         setFormError(null);
       },
       () => {
         setFormError(
-          'Não foi possível obter a localização GPS. Verifique as permissões ou introduza manualmente.'
+          'Não foi possível obter a localização GPS. Verifique as permissões ou marque a posição no mapa.'
         );
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
+  };
+
+  const handleSuggestGpsFromAddress = async () => {
+    setGeocodeBusy(true);
+    setGeocodeMsg(null);
+    try {
+      const suggestion = await geocodeMozambiqueAddress({
+        fullAddress,
+        neighborhood,
+        district,
+        city,
+        province,
+      });
+      if (!suggestion) {
+        setGeocodeMsg(
+          'Não foi possível encontrar uma sugestão para este endereço. Marque a posição manualmente no mapa.'
+        );
+        setShowPinMap(true);
+        return;
+      }
+      setSuggestedGps({ lat: suggestion.lat, lng: suggestion.lng });
+      if (!isValidGeoPoint(gps)) {
+        setGpsVerificationStatus('suggested_pending');
+      }
+      setGeocodeMsg(
+        `Sugestão encontrada (${suggestion.displayName}). Confirme no mapa antes de guardar como localização exacta.`
+      );
+      setShowPinMap(true);
+    } catch {
+      setGeocodeMsg(
+        'Serviço de geocodificação indisponível no momento. Marque a posição manualmente no mapa.'
+      );
+      setShowPinMap(true);
+    } finally {
+      setGeocodeBusy(false);
+    }
+  };
+
+  const handleConfirmSuggestedGps = () => {
+    if (!isValidGeoPoint(suggestedGps)) return;
+    setGps(suggestedGps);
+    setSuggestedGps(null);
+    setGpsSource('geocoded_confirmed');
+    setGpsVerificationStatus('owner_confirmed');
+    setGeocodeMsg('Posição confirmada pelo proprietário.');
   };
 
   const handleRequestOtp = async () => {
@@ -522,6 +596,15 @@ export const OndeDormirOwnerWorkspace: React.FC<OndeDormirOwnerWorkspaceProps> =
       fullAddress: fullAddress.trim(),
       referencePoint: referencePoint.trim(),
       gps,
+      gpsVerificationStatus: isValidGeoPoint(gps)
+        ? gpsVerificationStatus === 'confirmed'
+          ? 'confirmed'
+          : 'owner_confirmed'
+        : isValidGeoPoint(suggestedGps)
+          ? 'suggested_pending'
+          : 'unverified',
+      gpsSource: isValidGeoPoint(gps) ? gpsSource || 'map_pin' : undefined,
+      suggestedGps: isValidGeoPoint(gps) ? null : suggestedGps,
       phone: phone.trim(),
       whatsapp: whatsapp.trim() || phone.trim(),
       email: email.trim(),
@@ -980,23 +1063,89 @@ export const OndeDormirOwnerWorkspace: React.FC<OndeDormirOwnerWorkspaceProps> =
               />
             </label>
 
-            <div className="md:col-span-2 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleCaptureGps}
-                className="h-10 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0A2F5A] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Compass className="w-4 h-4 text-[#FF6B00]" />
-                <span>Capturar GPS Atual</span>
-              </button>
+            <div className="md:col-span-2 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCaptureGps}
+                  className="h-10 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0A2F5A] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Compass className="w-4 h-4 text-[#FF6B00]" />
+                  <span>Capturar GPS Atual</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleSuggestGpsFromAddress}
+                  disabled={geocodeBusy}
+                  className="h-10 px-3.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#0A2F5A] font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <span>{geocodeBusy ? 'A procurar endereço...' : 'Sugerir pelo Endereço'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowPinMap((v) => !v)}
+                  className="h-10 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0A2F5A] font-extrabold cursor-pointer"
+                >
+                  {showPinMap ? 'Ocultar Mapa' : 'Marcar no Mapa'}
+                </button>
+
+                {gps && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGps(null);
+                      setGpsSource(undefined);
+                      setGpsVerificationStatus('unverified');
+                    }}
+                    className="h-10 px-3 rounded-xl text-rose-700 bg-rose-50 hover:bg-rose-100 font-bold cursor-pointer"
+                  >
+                    Remover GPS
+                  </button>
+                )}
+              </div>
+
               {gps ? (
-                <span className="text-xs font-bold text-emerald-700">
-                  Coordenadas: {gps.lat}, {gps.lng}
-                </span>
+                <p className="text-xs font-bold text-emerald-700">
+                  GPS confirmado ({gpsSource || 'proprietário'}): {gps.lat}, {gps.lng}
+                </p>
+              ) : isValidGeoPoint(suggestedGps) ? (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-amber-900">
+                    Sugestão pendente: {suggestedGps.lat}, {suggestedGps.lng} (não visível como localização exacta até confirmar)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleConfirmSuggestedGps}
+                    className="h-9 px-3.5 rounded-lg bg-[#FF6B00] hover:bg-[#e55f00] text-white text-xs font-black cursor-pointer"
+                  >
+                    Confirmar posição sugerida
+                  </button>
+                </div>
               ) : (
-                <span className="text-[11px] text-slate-500">
-                  Recomendado para aparecer no Mapa e em "Perto de mim".
-                </span>
+                <p className="text-[11px] text-slate-500">
+                  Sem coordenadas GPS confirmadas. Use "Capturar GPS Atual", "Sugerir pelo Endereço" ou marque manualmente no mapa.
+                </p>
+              )}
+
+              {geocodeMsg && (
+                <p className="text-[11px] font-semibold text-[#0A2F5A]">{geocodeMsg}</p>
+              )}
+
+              {showPinMap && (
+                <OndeDormirPinPickerMap
+                  gps={gps}
+                  suggestedGps={suggestedGps}
+                  province={province}
+                  onPickPoint={(pt) => {
+                    setGps(pt);
+                    setSuggestedGps(null);
+                    setGpsSource('map_pin');
+                    setGpsVerificationStatus('owner_confirmed');
+                    setGeocodeMsg('Posição marcada no mapa pelo proprietário.');
+                  }}
+                />
               )}
             </div>
 

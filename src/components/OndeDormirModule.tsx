@@ -58,6 +58,7 @@ import {
 import {
   cancelOndeDormirInquiryInDb,
   createOndeDormirInquiryInDb,
+  ONDE_DORMIR_PAGE_SIZE,
   subscribeOndeDormirCatalogConfig,
   subscribePublishedOndeDormirEstablishments,
   subscribeUserOndeDormirFavorites,
@@ -105,6 +106,7 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
     apart_hotel: Building,
     pousada: Home,
     alojamento_turistico: Building2,
+    outro_alojamento: BedDouble,
   };
   const [activeTab, setActiveTab] = useState<OndeDormirTab>('inicio');
   const [accountMode, setAccountMode] =
@@ -114,6 +116,8 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
   const [establishments, setEstablishments] = useState<OndeDormirEstablishment[]>(
     []
   );
+  const [publishedLimit, setPublishedLimit] = useState<number>(ONDE_DORMIR_PAGE_SIZE);
+  const [hasMorePublished, setHasMorePublished] = useState<boolean>(false);
   const [config, setConfig] = useState<OndeDormirCatalogConfig>(
     DEFAULT_ONDE_DORMIR_CATALOG_CONFIG
   );
@@ -139,13 +143,20 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
   const [quickOrderFeedback, setQuickOrderFeedback] = useState<string | null>(null);
 
   useEffect(() => {
-    const u1 = subscribePublishedOndeDormirEstablishments(setEstablishments);
+    const u1 = subscribePublishedOndeDormirEstablishments(
+      setEstablishments,
+      undefined,
+      {
+        limitCount: publishedLimit,
+        onMeta: (meta) => setHasMorePublished(meta.hasMore),
+      }
+    );
     const u2 = subscribeOndeDormirCatalogConfig(setConfig);
     return () => {
       u1();
       u2();
     };
-  }, []);
+  }, [publishedLimit]);
 
   useEffect(() => {
     if (!currentUserId) {
@@ -734,30 +745,51 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
               </button>
             </div>
 
-            {/* Category Cards */}
+            {/* Category Cards — Visual mobile-first cards (2/3 cols on mobile, 5 on desktop) */}
             <div className="pt-2">
               <span className="text-[11px] font-black uppercase tracking-wide text-slate-500 block mb-2.5">
                 Explorar por tipo de alojamento
               </span>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                {enabledCategories.map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => {
-                      setFilters((prev) => ({ ...prev, categoryIds: [cat.id] }));
-                      setActiveTab('explorar');
-                    }}
-                    className="p-3 rounded-2xl border border-slate-200 hover:border-[#0A2F5A] hover:bg-blue-50/40 text-left cursor-pointer transition bg-white"
-                  >
-                    <span className="text-xs font-black text-[#0A2F5A] block">
-                      {cat.label}
-                    </span>
-                    <span className="text-[10.5px] text-slate-500 line-clamp-1 mt-0.5 block">
-                      {cat.description}
-                    </span>
-                  </button>
-                ))}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                {enabledCategories.map((cat) => {
+                  const Icon = categoryIcons[cat.id] || Building2;
+                  const isSelected = filters.categoryIds.includes(cat.id);
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => {
+                        setFilters((prev) => ({ ...prev, categoryIds: [cat.id] }));
+                        setActiveTab('explorar');
+                      }}
+                      className={`p-3 rounded-2xl border text-left cursor-pointer transition flex flex-col items-start gap-1.5 min-h-[76px] md:min-h-[88px] ${
+                        isSelected
+                          ? 'border-[#0A2F5A] bg-[#0A2F5A] text-white shadow-xs'
+                          : 'border-slate-200 hover:border-[#0A2F5A] hover:bg-blue-50/40 bg-white text-[#0A2F5A]'
+                      }`}
+                    >
+                      <span
+                        className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                          isSelected
+                            ? 'bg-white/15 text-[#FF6B00]'
+                            : 'bg-blue-50 text-[#0A2F5A]'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" aria-hidden="true" />
+                      </span>
+                      <span className="text-xs font-black leading-tight line-clamp-2">
+                        {cat.label}
+                      </span>
+                      <span
+                        className={`hidden md:block text-[10.5px] line-clamp-1 ${
+                          isSelected ? 'text-blue-100' : 'text-slate-500'
+                        }`}
+                      >
+                        {cat.description}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -1196,8 +1228,23 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredEstablishments.map((est) => renderEstablishmentCard(est))}
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {filteredEstablishments.map((est) => renderEstablishmentCard(est))}
+              </div>
+              {hasMorePublished && (
+                <div className="flex justify-center pt-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPublishedLimit((prev) => prev + ONDE_DORMIR_PAGE_SIZE)
+                    }
+                    className="h-11 px-6 rounded-2xl bg-[#0A2F5A] hover:bg-[#0d3b70] text-white text-xs font-black cursor-pointer transition shadow-xs"
+                  >
+                    Carregar mais alojamentos ({establishments.length}+)
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1213,6 +1260,10 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
           onSelectEstablishment={(est) => setSelectedEstId(est.id)}
           onBack={() => setActiveTab('explorar')}
           selectedProvince={filters.province}
+          hasMoreEstablishments={hasMorePublished}
+          onLoadMoreEstablishments={() =>
+            setPublishedLimit((prev) => prev + ONDE_DORMIR_PAGE_SIZE)
+          }
           onProvinceFilterChange={(prov) =>
             setFilters((prev) => ({
               ...prev,
