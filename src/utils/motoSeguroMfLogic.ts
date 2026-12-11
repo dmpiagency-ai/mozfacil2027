@@ -52,6 +52,122 @@ export const MOTO_SEGURO_PRIVACY_DISCLOSURE = {
 };
 
 // ============================================================================
+// 0B. CONVERSÃO DE ESTADOS INTERNOS PARA MENSAGENS AMIGÁVEIS (UI)
+// ============================================================================
+
+import type { ProtectedTripState } from './txopelaSafetySystem';
+
+export function formatMotoSeguroTripStateForUser(state: MotoSeguroTripState): string {
+  switch (state) {
+    case 'Viagem criada':
+      return 'Viagem registada';
+    case 'Aguardando PIN':
+      return 'Aguardando confirmação';
+    case 'PIN confirmado':
+      return 'Confirmado';
+    case 'Aguardando confirmação de segurança':
+      return 'Aguardando verificação de segurança';
+    case 'Viagem iniciada':
+      return 'Viagem em curso';
+    case 'Viagem concluída':
+      return 'Viagem concluída';
+    case 'Viagem cancelada':
+      return 'Viagem cancelada';
+    case 'Ocorrência registada':
+      return 'Ocorrência registada';
+    default:
+      return state;
+  }
+}
+
+export function formatProtectedTripStateForUser(state: ProtectedTripState): string {
+  switch (state) {
+    case 'SOLICITADA':
+      return 'Solicitada';
+    case 'ACEITE':
+      return 'Aceite';
+    case 'AGUARDANDO_PIN':
+      return 'Aguardando confirmação';
+    case 'CONFIRMADA':
+      return 'Confirmada';
+    case 'EM_CURSO':
+      return 'Em curso';
+    case 'CONCLUIDA':
+      return 'Concluída';
+    case 'CANCELADA':
+      return 'Cancelada';
+    case 'SOS_ACTIVO':
+      return 'SOS activo';
+    case 'EM_ANALISE_DE_SEGURANCA':
+      return 'Em análise de segurança';
+    default:
+      return state;
+  }
+}
+
+export function formatDispatchStatusForUser(status: string): string {
+  switch (status) {
+    case 'not_authorized':
+      return 'Não autorizada';
+    case 'pending':
+      return 'A processar';
+    case 'sent':
+      return 'Enviada';
+    case 'failed':
+      return 'Falhou';
+    case 'unavailable':
+      return 'Indisponível';
+    case 'skipped_no_contact':
+      return 'Sem contacto configurado';
+    case 'revoked':
+      return 'Revogada';
+    default:
+      return status;
+  }
+}
+
+export function formatPinSmsStatusForUser(status: string): string {
+  switch (status) {
+    case 'pending':
+      return 'A enviar';
+    case 'sent':
+      return 'Enviado';
+    case 'failed':
+      return 'Falhou';
+    case 'unavailable':
+      return 'Indisponível';
+    default:
+      return status;
+  }
+}
+
+export function formatDriverDocumentStatusForUser(status: string): string {
+  switch (status) {
+    case 'approved':
+      return 'Validado';
+    case 'pending':
+      return 'Pendente';
+    case 'rejected':
+      return 'Rejeitado';
+    default:
+      return status;
+  }
+}
+
+export function formatDriverOverallTierForUser(tier: string): string {
+  switch (tier) {
+    case 'verified_full':
+      return 'Totalmente verificado';
+    case 'pending_validation':
+      return 'Em validação';
+    case 'incomplete':
+      return 'Incompleto';
+    default:
+      return tier;
+  }
+}
+
+// ============================================================================
 // 1. CRYPTO-SAFE RANDOM PIN & DETERMINISTIC HASHING
 // ============================================================================
 

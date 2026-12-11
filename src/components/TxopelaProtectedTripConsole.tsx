@@ -50,6 +50,9 @@ import {
   triggerBilateralSos,
   updateTrustedFamilyContact,
 } from '../utils/txopelaSafetySystem';
+import {
+  formatProtectedTripStateForUser,
+} from '../utils/motoSeguroMfLogic';
 import type { TxopelaProvider } from './TxopelaMotoTaxiModule';
 
 interface TxopelaProtectedTripConsoleProps {
@@ -124,13 +127,11 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
   // Confirmação visual do motociclista e motorizada antes do PIN
   const [visualMatchConfirmed, setVisualMatchConfirmed] = useState(false);
   const [enteredPin, setEnteredPin] = useState('');
-  const [showDriverPinHint, setShowDriverPinHint] = useState(true);
   const [tripError, setTripError] = useState<string | null>(null);
   const [tripNotice, setTripNotice] = useState<string | null>(null);
 
-  // Estado da ligação de rede para simulação/teste de SOS offline e fallback de SMS
+  // Estado da ligação de rede
   const [isNetworkOnline, setIsNetworkOnline] = useState(true);
-  const [simulateSmsChannelFail, setSimulateSmsChannelFail] = useState(false);
   const [showIntroBanner, setShowIntroBanner] = useState(false);
 
   // Portal do Link Seguro Familiar (Pré-visualização somente leitura)
@@ -436,7 +437,6 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
       trip: activeTrip,
       enteredPin,
       visualIdentityConfirmed: visualMatchConfirmed,
-      simulatePrimarySmsFailure: simulateSmsChannelFail,
     });
 
     setActiveTrip(res.trip);
@@ -686,7 +686,7 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
                   {activeTrip ? activeTrip.tripCode : 'Nenhuma'}
                 </p>
                 <span className="text-[10px] font-bold text-[#EA580C]">
-                  Estado: {activeTrip ? activeTrip.state : '—'}
+                  Estado: {activeTrip ? formatProtectedTripStateForUser(activeTrip.state) : '—'}
                 </span>
               </div>
 
@@ -832,7 +832,7 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
                       <p className="font-bold text-[#092452]">
-                        Código: {activeTrip.tripCode} ({activeTrip.state})
+                        Código: {activeTrip.tripCode} ({formatProtectedTripStateForUser(activeTrip.state)})
                       </p>
                       <p className="text-slate-600">
                         Passageiro: <strong>{activeTrip.passenger.fullName}</strong> (
@@ -1313,26 +1313,8 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
                   {activeTrip.tripCode}
                 </span>
                 <span className="px-2.5 py-1 rounded-lg bg-orange-100 text-[#9A3412] font-extrabold text-xs">
-                  Estado: {activeTrip.state}
+                  Estado: {formatProtectedTripStateForUser(activeTrip.state)}
                 </span>
-              </div>
-
-              {/* Simulador do Ecrã do Motociclista mostrando o PIN gerado apenas presencialmente */}
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowDriverPinHint((prev) => !prev)}
-                  className="text-[11px] font-bold text-[#092452] underline cursor-pointer"
-                >
-                  {showDriverPinHint
-                    ? 'Ocultar Ecrã do Motociclista'
-                    : 'Ver PIN no Ecrã do Motociclista'}
-                </button>
-                {showDriverPinHint && (
-                  <span className="px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-300 text-[#092452] font-mono font-black text-xs">
-                    PIN do Motociclista: {activeTrip.pinHashOrValue}
-                  </span>
-                )}
               </div>
             </div>
 
@@ -1379,15 +1361,6 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
                     <span>Confirmar PIN &amp; Activar Rede de Confiança</span>
                   </button>
 
-                  <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer ml-auto">
-                    <input
-                      type="checkbox"
-                      checked={simulateSmsChannelFail}
-                      onChange={(e) => setSimulateSmsChannelFail(e.target.checked)}
-                      className="accent-[#EA580C]"
-                    />
-                    <span>Testar fallback se SMS falhar</span>
-                  </label>
                 </div>
 
                 <p className="text-[11px] text-slate-500">

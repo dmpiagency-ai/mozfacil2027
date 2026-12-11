@@ -20,6 +20,9 @@ import {
 } from '../../types/motoSeguroMf';
 import {
   evaluateMotoSeguroGpsState,
+  formatDispatchStatusForUser,
+  formatMotoSeguroTripStateForUser,
+  formatPinSmsStatusForUser,
   MOTO_SEGURO_EMERGENCY_INSTRUCTIONS,
   MOTO_SEGURO_PRIVACY_DISCLOSURE,
   shouldRevealCounterpartRating,
@@ -361,7 +364,7 @@ export const PassengerTripWorkspace: React.FC<PassengerTripWorkspaceProps> = ({
                         {activeTrip.tripCode}
                       </span>
                       <span className="px-2 py-0.5 rounded-full bg-orange-50 border border-[#FF6B00]/30 text-[#FF6B00] font-extrabold text-[11px]">
-                        {activeTrip.state}
+                        {formatMotoSeguroTripStateForUser(activeTrip.state)}
                       </span>
                     </div>
                     <p className="text-sm font-black text-[#0A2F5A] truncate mt-1">
@@ -404,7 +407,7 @@ export const PassengerTripWorkspace: React.FC<PassengerTripWorkspaceProps> = ({
                         <span>O Seu PIN de Segurança (4 dígitos)</span>
                       </span>
                       <span className="text-[10.5px] font-bold text-slate-600">
-                        SMS: {activeTrip.pinSmsStatus === 'sent' ? 'Enviado' : 'Disponível na conta'}
+                        SMS: {formatPinSmsStatusForUser(activeTrip.pinSmsStatus)}
                       </span>
                     </div>
                     <div className="flex items-center gap-3">
@@ -473,7 +476,7 @@ export const PassengerTripWorkspace: React.FC<PassengerTripWorkspaceProps> = ({
                         </span>
                         <span className="text-[11px] font-bold text-slate-600">
                           {activeTrip.passengerSharingConsent.authorized
-                            ? `Autorizada (${activeTrip.passengerSharingConsent.dispatchStatus})`
+                            ? `Autorizada (${formatDispatchStatusForUser(activeTrip.passengerSharingConsent.dispatchStatus)})`
                             : 'Não autorizada'}
                         </span>
                       </div>

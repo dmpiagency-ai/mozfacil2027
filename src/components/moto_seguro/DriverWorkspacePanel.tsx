@@ -27,6 +27,9 @@ import {
 import {
   computeDriverAccountingSummary,
   evaluateMotoSeguroGpsState,
+  formatDispatchStatusForUser,
+  formatMotoSeguroTripStateForUser,
+  formatPinSmsStatusForUser,
   MOTO_SEGURO_EMERGENCY_INSTRUCTIONS,
   MOTO_SEGURO_HELMET_CONFIRMATION_LABEL,
   MOTO_SEGURO_PRIVACY_DISCLOSURE,
@@ -1036,7 +1039,7 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
                         {activeTrip.tripCode}
                       </span>
                       <span className="px-2.5 py-0.5 rounded-full bg-orange-50 border border-[#FF6B00]/40 text-[#FF6B00] font-extrabold text-[11px]">
-                        {activeTrip.state}
+                        {formatMotoSeguroTripStateForUser(activeTrip.state)}
                       </span>
                     </div>
                     <p className="text-xs sm:text-sm font-black text-[#0A2F5A] mt-1">
@@ -1072,10 +1075,7 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
                         <span>AGUARDANDO CONFIRMAÇÃO DO PASSAGEIRO.</span>
                       </p>
                       <span className="text-[10.5px] font-bold text-slate-600">
-                        SMS:{' '}
-                        {activeTrip.pinSmsStatus === 'sent'
-                          ? 'Enviado'
-                          : 'Disponível na Área do Passageiro'}
+                        SMS: {formatPinSmsStatusForUser(activeTrip.pinSmsStatus)}
                       </span>
                     </div>
 
@@ -1171,7 +1171,7 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
                         </span>
                         <span className="text-[11px] font-bold text-slate-500">
                           {activeTrip.driverSharingConsent.authorized
-                            ? `Autorizada (${activeTrip.driverSharingConsent.dispatchStatus})`
+                            ? `Autorizada (${formatDispatchStatusForUser(activeTrip.driverSharingConsent.dispatchStatus)})`
                             : 'Não autorizada'}
                         </span>
                       </div>
