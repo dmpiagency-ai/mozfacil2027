@@ -2722,6 +2722,19 @@ export default function App() {
 
   return (
     <MozErrorBoundary>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:top-4 focus:left-4 px-4 py-2 bg-[#0D316E] text-white text-sm font-bold rounded-lg shadow-lg"
+      >
+        Saltar para o conteúdo principal
+      </a>
+      {/* Global live region for toast/alert announcements */}
+      <div
+        id="global-announcer"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      />
       <div
         className={`flex flex-col transition-colors h-[100dvh] max-h-[100dvh] overflow-hidden ${
           isExploreDarkTheme
@@ -2942,6 +2955,7 @@ export default function App() {
         {/* MAIN CONTENT AREA                                                 */}
         {/* ================================================================= */}
         <main
+          id="main-content"
           className={`flex-1 w-full mx-auto ${
             activeView === 'meeting'
               ? 'p-0 max-w-none h-full min-h-0 flex flex-col overflow-hidden'
@@ -3779,7 +3793,7 @@ export default function App() {
                                     href={`https://wa.me/${cleanWa}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-1 transition-colors"
+                                    className="min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-1 transition-colors"
                                   >
                                     <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                                     <span>WhatsApp</span>
@@ -3790,7 +3804,7 @@ export default function App() {
                                     disabled={isConsulting}
                                     onClick={() => handleConsultProfile(prof)}
                                     title={`Desbloquear WhatsApp (${getConsultationCreditCostFormatted()})`}
-                                    className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-extrabold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                                    className="min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-extrabold flex items-center justify-center gap-1 transition-colors cursor-pointer"
                                   >
                                     <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                                     <span>WhatsApp</span>
@@ -3800,7 +3814,7 @@ export default function App() {
                                 {cardContactAccess.unlocked ? (
                                   <a
                                     href={`tel:${cleanTel}`}
-                                    className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-[#0D316E] hover:bg-[#092452] text-white text-xs font-extrabold flex items-center justify-center gap-1 transition-colors"
+                                    className="min-h-[44px] rounded-xl bg-[#0D316E] hover:bg-[#092452] text-white text-xs font-extrabold flex items-center justify-center gap-1 transition-colors"
                                   >
                                     <Phone className="w-3.5 h-3.5 shrink-0" />
                                     <span>Ligar</span>
@@ -3811,7 +3825,7 @@ export default function App() {
                                     disabled={isConsulting}
                                     onClick={() => handleConsultProfile(prof)}
                                     title={`Desbloquear Chamada (${getConsultationCreditCostFormatted()})`}
-                                    className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-[#0D316E] hover:bg-[#092452] disabled:opacity-60 text-white text-xs font-extrabold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                                    className="min-h-[44px] rounded-xl bg-[#0D316E] hover:bg-[#092452] disabled:opacity-60 text-white text-xs font-extrabold flex items-center justify-center gap-1 transition-colors cursor-pointer"
                                   >
                                     <Phone className="w-3.5 h-3.5 shrink-0" />
                                     <span>Ligar</span>
@@ -3821,7 +3835,7 @@ export default function App() {
                                 <button
                                   type="button"
                                   onClick={() => handleOpenPublicProfile(prof)}
-                                  className="min-h-[38px] sm:min-h-[40px] rounded-xl bg-white border border-[#0D316E] hover:bg-blue-50 text-[#0D316E] text-xs font-extrabold flex items-center justify-center transition-colors"
+                                  className="min-h-[44px] rounded-xl bg-white border border-[#0D316E] hover:bg-blue-50 text-[#0D316E] text-xs font-extrabold flex items-center justify-center transition-colors"
                                 >
                                   <span>Ver Perfil</span>
                                 </button>
@@ -3986,13 +4000,13 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => navigateTo('register_edit', { editingProfileId: null })}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#F97316] to-[#EA580C] text-white text-xs font-extrabold flex items-center gap-1.5"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#F97316] to-[#EA580C] text-white text-xs font-extrabold flex items-center gap-1.5"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Criar Novo Perfil Profissional</span>
                 </button>
               </div>
-
+              
               {/* Horizontally Scrollable Status Filter Carousel for My Profiles */}
               <div className="bg-white border border-slate-200 rounded-xl p-1.5 overflow-x-auto no-scrollbar scroll-smooth">
                 <div className="flex items-center gap-1.5 min-w-max">
@@ -4013,7 +4027,7 @@ export default function App() {
                       key={st.id}
                       type="button"
                       onClick={() => setMyProfilesFilter(st.id)}
-                      className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all whitespace-nowrap shrink-0 active:scale-[0.98] ${
+                      className={`min-h-[44px] px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all whitespace-nowrap shrink-0 active:scale-[0.98] ${
                         myProfilesFilter === st.id
                           ? 'bg-[#0D316E] text-white shadow-xs'
                           : 'text-slate-600 hover:bg-slate-100'
@@ -4176,7 +4190,7 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => navigateTo('detail', { profileId: prof.id })}
-                              className="flex-1 min-h-[40px] rounded-xl border border-[#0D316E] text-[#0D316E] text-xs font-bold hover:bg-blue-50"
+                              className="flex-1 min-h-[44px] rounded-xl border border-[#0D316E] text-[#0D316E] text-xs font-bold hover:bg-blue-50"
                             >
                               Ver Página do Perfil
                             </button>
@@ -4186,7 +4200,7 @@ export default function App() {
                               onClick={() =>
                                 navigateTo('register_edit', { editingProfileId: prof.id })
                               }
-                              className="flex-1 min-h-[40px] rounded-xl bg-[#0D316E] hover:bg-[#092452] text-white text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                              className="flex-1 min-h-[44px] rounded-xl bg-[#0D316E] hover:bg-[#092452] text-white text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                               <span>

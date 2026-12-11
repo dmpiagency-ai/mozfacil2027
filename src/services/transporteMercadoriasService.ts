@@ -97,6 +97,12 @@ export async function saveCargoSubscription(sub: CargoVehicleSubscription): Prom
   }
 }
 
+export function subscribeCargoSubscriptions(onData: (list: CargoVehicleSubscription[]) => void): () => void {
+  return onSnapshot(query(collection(db, COL.subscriptions), limit(200)), (snap) => {
+    onData(snap.docs.map((d) => d.data() as CargoVehicleSubscription));
+  }, () => onData([]));
+}
+
 // ---------- Requests ----------
 export async function createCargoRequest(req: Omit<CargoRequest, 'id' | 'status' | 'proposalsReceptionOpen' | 'receptionClosedAt' | 'createdAt' | 'updatedAt'>): Promise<CargoRequest> {
   const id = cleanId(`req_${Date.now()}`, 'req');
@@ -189,6 +195,12 @@ export function subscribeCargoProposals(requestId: string, onData: (list: CargoP
   if (!requestId) { onData([]); return () => {}; }
   return onSnapshot(query(collection(db, COL.proposals), where('requestId', '==', requestId), limit(20)), (snap) => {
     onData(snap.docs.map((d) => d.data() as CargoProposal).sort((a, b) => a.sequentialNumber - b.sequentialNumber));
+  }, () => onData([]));
+}
+
+export function subscribeAllCargoProposals(onData: (list: CargoProposal[]) => void): () => void {
+  return onSnapshot(query(collection(db, COL.proposals), limit(200)), (snap) => {
+    onData(snap.docs.map((d) => d.data() as CargoProposal).sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt)));
   }, () => onData([]));
 }
 
@@ -286,7 +298,8 @@ export async function generateCargoService(params: {
   agreedPrice: number;
 }): Promise<CargoService> {
   const id = cleanId(`svc_${Date.now()}`, 'svc');
-  const pin = String(Math.floor(1000 + Math.random() * 9000));
+  // Generate cryptographically secure 4-digit PIN
+  const pin = String(Math.floor(1000 + crypto.getRandomValues(new Uint32Array(1))[0] / 0xFFFFFFFF * 9000));
   const full: CargoService = {
     id,
     proposalId: params.proposal.id,

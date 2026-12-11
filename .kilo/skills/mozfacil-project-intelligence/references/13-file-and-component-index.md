@@ -1,16 +1,29 @@
 # 13 — File & Component Index (key paths)
 
-- src/App.tsx — main shell, routing, state, Firestore listeners
-- src/firebase.ts — Firebase init, phone validation, error helpers
-- src/data/mozfacilModules.ts — module registry
-- src/data/mozambiqueLocations.ts — geo data
-- src/services/*Service.ts — data access per module
-- src/types/*.ts — domain types
-- src/utils/* — pure logic (validation, recommendations, safety)
-- src/components/* — UI modules/forms/details
-- src/components/meeting/*, imoveis/*, viagens/* — module subcomponents
-- functions/src/index.ts — Cloud Functions
-- api/*.js — serverless endpoints
-- firestore.rules — security rules
-- tests/audit_and_logic.test.ts, firestore.rules.test.ts
-- server.ts — Express server
+- `src/App.tsx` — main shell, routing, state, Firestore listeners (**navigation updated**: `cargo_transport`, `mf_share` views)
+- `src/firebase.ts` — Firebase init, phone validation, error helpers
+- `src/data/mozfacilModules.ts` — module registry (**cargo_transport imagePath fixed to Cloudinary URL**, `ACTIVE_PRODUCTION_MODULE_IDS` includes cargo_transport, `EXPLORE_CAROUSEL_MODULE_IDS` includes cargo_transport)
+- `src/data/mozambiqueLocations.ts` — geo data (**Mozambique provinces/districts/neighborhoods structure used in cargo_transport search filters**, replaces hardcoded province list)
+- `src/services/transporteMercadoriasService.ts` — cargo request/proposal/delivery CRUD, photo/video uploads, Google Maps helpers, vehicle eligibility (`isCargoVehicleEligible`), subscriptions (`subscribeCargoSubscriptions`, `subscribeAllCargoProposals`) **[CONFIRMED]**
+- `src/services/mfProfileShareService.ts` — QR share link create/resolve, TTL enforcement **[CONFIRMED]**
+- `src/services/*Service.ts` — data access per module
+- `src/types/transporteMercadorias.ts` — CargoCompany, CargoVehicle, CargoVehicleSubscription, CargoRequest, CargoProposal, CargoService, CargoReview, CargoNotification, CargoOperationHistory, CargoAdminConfig **[CONFIRMED]**
+- `src/types/mfProfileShare.ts` — ProfileShareData, ProfileShareLink **[CONFIRMED]**
+- `src/types/*.ts` — domain types
+- `src/utils/mfCodeNormalization.ts` — **NEW**: normalizeMfCode, formatMfCodeForInput, mfCodeMatchesSearch, isMfCodeSearch, isSequentialMfCode, isCompanyMfCode, getSequentialMfNumber — reusable MF code formatting for search and input **[CONFIRMED]**
+- `src/utils/*` — pure logic (validation, recommendations, safety)
+- `src/components/TransporteMercadoriasModule.tsx` — **major refactor**: MF code normalization in search input, `c.mf` search matching, location data from `mozambiqueLocations.ts`, vehicle eligibility via `isCargoVehicleEligible` + subscriptions, loading/error/empty states, mobile safe areas, sticky header offsets, tab scroll hints **[CONFIRMED]**
+- `src/components/TxopelaProtectedTripConsole.tsx` — 2101 lines, mock data removed, text blocks removed, still text-heavy — **audit in progress**
+- `src/components/TxopelaMotoTaxiModule.tsx` — props passed to console, client "Solicitar" removed
+- `src/components/MinhaIdentidadeMfPanel.tsx` — QR modal integrated, explanatory text removed
+- `src/components/ProfileShareQrModal.tsx`, `src/components/ProfileShareViewer.tsx` — QR share components **[CONFIRMED]**
+- `src/components/ExploreModulesScreen.tsx` — cargo_transport slide config
+- `src/components/*Module.tsx` — HeartLink, OndeDormir, RentACar, MozModa, Imoveis, ViagensMocambique
+- `src/components/meeting/*`, `imoveis/*`, `viagens/*` — module subcomponents
+- `functions/src/index.ts` — Cloud Functions
+- `api/*.js` — serverless endpoints
+- `firestore.rules` — security rules
+- `tests/audit_and_logic.test.ts`, `firestore.rules.test.ts`
+- `server.ts` — Express server
+- `package.json` — esbuild `^0.28.0`
+- `vercel.json`, `firebase.json` — deploy config

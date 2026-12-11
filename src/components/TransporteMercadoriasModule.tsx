@@ -69,6 +69,7 @@ import {
   CargoService,
   CargoVehicle,
   CargoVehicleCategory,
+  CargoVehicleSubscription,
   CARGO_PROPOSAL_STATES_LABELS,
   CARGO_REQUEST_STATUS_LABELS,
   CARGO_VEHICLE_CATEGORY_DEFAULTS,
@@ -81,28 +82,28 @@ import {
   uploadCargoDeliveryPhotos,
   buildGoogleMapsUrl,
   buildGoogleMapsDirectionsUrl,
+  isCargoVehicleEligible,
+  subscribeCargoSubscriptions,
+  subscribeAllCargoProposals,
 } from '../services/transporteMercadoriasService';
+import {
+  normalizeMfCode,
+  formatMfCodeForInput,
+  mfCodeMatchesSearch,
+} from '../utils/mfCodeNormalization';
+import { MOZAMBIQUE_LOCATIONS } from '../data/mozambiqueLocations';
 
 const NAVY = '#0A2F5A';
 const ORANGE = '#FF6B00';
 const WHATSAPP_NUMBER = '+258840000000';
 
-// Mozambique provinces with districts for proper filtering
-const MOZAMBIQUE_PROVINCES: Record<string, string[]> = {
-  'Maputo Cidade': ['KaMpfumo', 'KaMubukwana', 'KaMaxaquene', 'KaMavota', 'KaMavota B', 'KaTembe', 'KaNyaka'],
-  'Maputo Província': ['Marracuene', 'Manhiça', 'Moamba', 'Boane', 'Matutuíne', 'Namaacha', 'Magude'],
-  'Gaza': ['Xai-Xai', 'Chibuto', 'Chicualacuala', 'Chigubo', 'Chokwé', 'Guijá', 'Mabalane', 'Manjacaze', 'Massangena', 'Massingir'],
-  'Inhambane': ['Inhambane', 'Funhalouro', 'Govuro', 'Homoine', 'Inharrime', 'Inhassoro', 'Jangamo', 'Mabote', 'Massinga', 'Morrumbene', 'Panda', 'Vilankulo', 'Zavala'],
-  'Sofala': ['Beira', 'Buzi', 'Caia', 'Chemba', 'Cheringoma', 'Chibabava', 'Dondo', 'Gorongosa', 'Machanga', 'Maringue', 'Marromeu', 'Muanza', 'Nhamatanda'],
-  'Manica': ['Chimoio', 'Barue', 'Gondola', 'Guro', 'Macossa', 'Manica', 'Mossurize', 'Sussundenga', 'Tambara'],
-  'Tete': ['Tete', 'Angonia', 'Cahora Bassa', 'Changara', 'Chifunde', 'Chiuta', 'Doa', 'Macanga', 'Magoe', 'Marara', 'Moatize', 'Mutarara', 'Tsangano', 'Zumbo'],
-  'Zambézia': ['Quelimane', 'Alto Molócuè', 'Chinde', 'Gilé', 'Gurué', 'Ile', 'Luabo', 'Maganja da Costa', 'Milange', 'Mocuba', 'Mopeia', 'Morrumbala', 'Namacurra', 'Namarroi', 'Nicoadala', 'Pebane'],
-  'Nampula': ['Nampula', 'Angoche', 'Eráti', 'Ilha de Moçambique', 'Lalaua', 'Malema', 'Meconta', 'Mecuburi', 'Memba', 'Mogincual', 'Mogovolas', 'Moma', 'Monapo', 'Mossuril', 'Muecate', 'Murrupula', 'Nacala-a-Velha', 'Nacala Porto', 'Ribáuè'],
-  'Cabo Delgado': ['Pemba', 'Ancuabe', 'Balama', 'Chiure', 'Ibo', 'Macomia', 'Mecufi', 'Meluco', 'Metuge', 'Mocímboa da Praia', 'Montepuez', 'Mueda', 'Namuno', 'Nangade', 'Palma'],
-  'Niassa': ['Lichinga', 'Cuamba', 'Lago', 'Majiune', 'Mandimba', 'Marrupa', 'Mavago', 'Mecanhelas', 'Metarica', 'Muembe', 'Ngauma', 'Nipepe', 'Sanga'],
-};
+// Mozambique provinces and districts derived from the project's canonical location data
+const PROVINCE_DATA: Record<string, string[]> = {};
+MOZAMBIQUE_LOCATIONS.forEach((prov) => {
+  PROVINCE_DATA[prov.name] = prov.districts.map((d) => d.name);
+});
 
-const PROVINCE_LIST = Object.keys(MOZAMBIQUE_PROVINCES).sort();
+const PROVINCE_LIST = Object.keys(PROVINCE_DATA).sort();
 
 type ViewMode = 'search' | 'request' | 'company' | 'carrier' | 'proposals' | 'service' | 'notifications' | 'admin';
 
@@ -136,29 +137,39 @@ export default function TransporteMercadoriasModule({
 
   const [companies, setCompanies] = useState<CargoCompany[]>([]);
   const [vehicles, setVehicles] = useState<CargoVehicle[]>([]);
+  const [subscriptions, setSubscriptions] = useState<CargoVehicleSubscription[]>([]);
   const [requests, setRequests] = useState<CargoRequest[]>([]);
   const [proposals, setProposals] = useState<CargoProposal[]>([]);
   const [services, setServices] = useState<CargoService[]>([]);
   const [notifications, setNotifications] = useState<CargoNotification[]>([]);
 
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
   useEffect(() => {
+    let loaded = false;
     const u1 = S.subscribeCargoCompanies(setCompanies);
     const u2 = S.subscribeCargoVehicles(null, setVehicles);
-    const u3 = S.subscribeCargoNotifications(
+    const u3 = S.subscribeCargoSubscriptions(setSubscriptions);
+    const u4 = S.subscribeAllCargoProposals(setProposals);
+    const u5 = S.subscribeCargoNotifications(
       currentUserMfCode || currentUserPhone,
       (list) => {
         setNotifications(list);
         setUnreadCount(list.filter((n) => !n.read).length);
+        if (!loaded) { setLoading(false); loaded = true; }
       }
     );
-    const u4 = S.subscribeCargoRequests(null, setRequests);
-    const u5 = S.subscribeCargoServices(null, setServices);
+    const u6 = S.subscribeCargoRequests(null, setRequests);
+    const u7 = S.subscribeCargoServices(null, setServices);
     return () => {
       u1();
       u2();
       u3();
       u4();
       u5();
+      u6();
+      u7();
     };
   }, [currentUserMfCode, currentUserPhone]);
 
@@ -206,9 +217,9 @@ export default function TransporteMercadoriasModule({
   }, []);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 pb-[env(safe-area-inset-bottom,0.75rem)]">
+    <div className="min-h-screen bg-slate-50 text-slate-900 pb-[env(safe-area-inset-bottom,0.75rem)] pt-[env(safe-area-inset-top)]">
       {/* Inline Back Button + Title (replaces duplicate header) */}
-      <div className="sticky top-0 z-30 bg-slate-50/95 backdrop-blur-sm border-b border-slate-200 px-4 py-3">
+      <div className="sticky top-0 z-30 bg-slate-50/95 backdrop-blur-sm border-b border-slate-200 px-4 pt-[env(safe-area-inset-top)] pb-3">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
@@ -258,10 +269,11 @@ export default function TransporteMercadoriasModule({
       {/* Segment Control Navigation (OndeDormir style) - replaces tab bar */}
       <nav
         aria-label="Navegação Transporte de Mercadorias"
-        className="sticky top-[60px] z-20 bg-slate-50/95 backdrop-blur-sm border-b border-slate-200 px-4 py-2"
+        className="sticky top-[calc(env(safe-area-inset-top)+5rem)] z-20 bg-slate-50/95 backdrop-blur-sm border-b border-slate-200 px-4 py-2"
       >
         <div className="max-w-7xl mx-auto">
-          <div className="overflow-x-auto flex gap-1 pb-1">
+          <div className="overflow-x-auto flex gap-1 pb-4 -mb-2">
+            <div className="absolute inset-y-0 right-0 w-4 bg-gradient-to-r from-slate-50/80 to-transparent pointer-events-none hidden sm:block"></div>
             {activeViewViews.map((view) => (
               <button
                 key={view.id}
@@ -296,9 +308,12 @@ export default function TransporteMercadoriasModule({
           <SearchView
             companies={companies}
             vehicles={vehicles}
+            subscriptions={subscriptions}
             currentUserMfCode={currentUserMfCode}
             onSelectCompany={setViewCompanyId}
             onRequest={() => setViewMode('request')}
+            loading={loading}
+            error={error}
           />
         )}
         {viewMode === 'request' && (
@@ -314,6 +329,7 @@ export default function TransporteMercadoriasModule({
           <CompanyView
             company={activeCompany}
             vehicles={vehicles.filter((v) => v.companyId === activeCompany.id)}
+            subscriptions={subscriptions}
             onBack={() => setViewCompanyId(null)}
             onRequest={() => setViewMode('request')}
           />
@@ -323,6 +339,7 @@ export default function TransporteMercadoriasModule({
             currentUserMfCode={currentUserMfCode}
             currentUserName={currentUserName}
             vehicles={vehicles.filter((v) => v.companyMf === currentUserMfCode)}
+            subscriptions={subscriptions}
             requests={requests}
             proposals={myProposals}
             services={myServices}
@@ -459,17 +476,24 @@ function formatDate(iso: string | null | undefined): string {
 function SearchView({
   companies,
   vehicles,
+  subscriptions,
   currentUserMfCode,
   onSelectCompany,
   onRequest,
+  loading,
+  error,
 }: {
   companies: CargoCompany[];
   vehicles: CargoVehicle[];
+  subscriptions: CargoVehicleSubscription[];
   currentUserMfCode: string;
   onSelectCompany: (id: string) => void;
   onRequest: () => void;
+  loading?: boolean;
+  error?: string | null;
 }) {
   const [queryText, setQueryText] = useState('');
+  const [formattedQueryText, setFormattedQueryText] = useState('');
   const [province, setProvince] = useState('');
   const [district, setDistrict] = useState('');
   const [neighborhood, setNeighborhood] = useState('');
@@ -477,31 +501,36 @@ function SearchView({
   const [minCapacity, setMinCapacity] = useState('');
 
   const districts = useMemo(
-    () => (province ? MOZAMBIQUE_PROVINCES[province] || [] : []),
+    () => (province ? PROVINCE_DATA[province] || [] : []),
     [province]
   );
 
   const filtered = useMemo(() => {
+    const normQuery = normalizeMfCode(queryText);
     return companies.filter((c) => {
       const matchText =
         !queryText ||
         c.companyName.toLowerCase().includes(queryText.toLowerCase()) ||
         c.province.toLowerCase().includes(queryText.toLowerCase()) ||
         c.district.toLowerCase().includes(queryText.toLowerCase()) ||
-        c.neighborhood.toLowerCase().includes(queryText.toLowerCase());
+        c.neighborhood.toLowerCase().includes(neighborhood.toLowerCase()) ||
+        mfCodeMatchesSearch(c.mf, queryText);
       const matchProv = !province || c.province === province;
       const matchDist = !district || c.district === district;
       const matchNeigh = !neighborhood || c.neighborhood.toLowerCase().includes(neighborhood.toLowerCase());
       const eligibleVehicles = vehicles.filter(
         (v) =>
           v.companyId === c.id &&
-          v.operationalStatus === 'disponivel' &&
+          isCargoVehicleEligible(
+            v,
+            subscriptions.find((s) => s.vehicleId === v.id)
+          ) &&
           (category === 'all' || v.category === category) &&
           (!minCapacity || v.capacityKg >= Number(minCapacity))
       );
       return matchText && matchProv && matchDist && matchNeigh && eligibleVehicles.length > 0;
     });
-  }, [companies, vehicles, queryText, province, district, neighborhood, category, minCapacity]);
+  }, [companies, vehicles, subscriptions, queryText, province, district, neighborhood, category, minCapacity]);
 
   const handleProvinceChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const value = e.target.value;
@@ -533,8 +562,13 @@ function SearchView({
             <input
               type="text"
               placeholder="Ex: MF-TR-8010"
-              value={queryText}
-              onChange={(e) => setQueryText(e.target.value)}
+              value={formattedQueryText}
+              onChange={(e) => {
+                const raw = e.target.value;
+                const formatted = formatMfCodeForInput(raw);
+                setQueryText(raw);
+                setFormattedQueryText(formatted);
+              }}
               className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0A2F5A]"
             />
           </div>
@@ -605,17 +639,37 @@ function SearchView({
       </div>
 
       <div className="space-y-3">
-        {filtered.length === 0 ? (
-          <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center text-slate-500">
-            <Truck size={32} className="mx-auto mb-2 opacity-40" />
-            <p className="text-sm">Nenhuma transportadora disponível com os filtros seleccionados.</p>
+        {error && (
+          <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-sm text-red-700">
+            {error}
           </div>
-        ) : (
+        )}
+        {loading ? (
+          <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center">
+            <div className="flex items-center justify-center gap-2 text-slate-500 text-sm">
+              <div className="w-4 h-4 border-2 border-slate-300 border-t-slate-900 rounded-full animate-spin"></div>
+              <span>A carregar transportadoras…</span>
+            </div>
+          </div>
+        ) : filtered.length === 0 ? (
+        <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center text-slate-500">
+          <Truck size={32} className="mx-auto mb-2 opacity-40" />
+          <p className="text-sm">
+            {!queryText && !province && !district && !neighborhood && category === 'all' && !minCapacity
+              ? 'Ainda não há transportadoras cadastradas.'
+              : 'Nenhuma transportadora disponível com os filtros seleccionados.'
+            }
+          </p>
+        </div>
+      ) : (
           filtered.map((c) => {
             const eligibleVehicles = vehicles.filter(
               (v) =>
                 v.companyId === c.id &&
-                v.operationalStatus === 'disponivel' &&
+                isCargoVehicleEligible(
+                  v,
+                  subscriptions.find((s) => s.vehicleId === v.id)
+                ) &&
                 (category === 'all' || v.category === category) &&
                 (!minCapacity || v.capacityKg >= Number(minCapacity))
             );
@@ -633,6 +687,7 @@ function SearchView({
                   <img
                     src="https://res.cloudinary.com/dy88lqolq/image/upload/v1796892124/Gemini_Generated_Image_fz1u66fz1u66fz1u_y7suxh.jpg"
                     alt=""
+                    aria-hidden="true"
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -702,20 +757,26 @@ function SearchView({
 function CompanyView({
   company,
   vehicles,
+  subscriptions,
   onBack,
   onRequest,
 }: {
   company: CargoCompany;
   vehicles: CargoVehicle[];
+  subscriptions: CargoVehicleSubscription[];
   onBack: () => void;
   onRequest: () => void;
 }) {
   const eligibleVehicles = useMemo(
     () =>
       vehicles.filter(
-        (v) => v.subscriptionStatus === 'ativa' && v.operationalStatus === 'disponivel'
+        (v) =>
+          isCargoVehicleEligible(
+            v,
+            subscriptions.find((s) => s.vehicleId === v.id)
+          )
       ),
-    [vehicles]
+    [vehicles, subscriptions]
   );
 
   return (
@@ -1036,6 +1097,7 @@ function CarrierView({
   currentUserMfCode,
   currentUserName,
   vehicles,
+  subscriptions,
   requests,
   proposals,
   services,
@@ -1045,6 +1107,7 @@ function CarrierView({
   currentUserMfCode: string;
   currentUserName: string;
   vehicles: CargoVehicle[];
+  subscriptions: CargoVehicleSubscription[];
   requests: CargoRequest[];
   proposals: CargoProposal[];
   services: CargoService[];
@@ -1257,8 +1320,8 @@ function CarrierView({
             <div key={v.id} className="border border-slate-200 rounded-lg p-3 bg-slate-50">
               <div className="flex items-center justify-between mb-1">
                 <span className="font-semibold text-sm">{v.brand} {v.model}</span>
-                <Pill className={v.subscriptionStatus === 'ativa' && v.operationalStatus === 'disponivel' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-orange-50 text-orange-700 border-orange-200'}>
-                  {v.subscriptionStatus === 'ativa' && v.operationalStatus === 'disponivel' ? 'Disponível' : 'Indisponível / Sem subscrição'}
+                <Pill className={isCargoVehicleEligible(v, subscriptions.find((s) => s.vehicleId === v.id)) ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-orange-50 text-orange-700 border-orange-200'}>
+                  {isCargoVehicleEligible(v, subscriptions.find((s) => s.vehicleId === v.id)) ? 'Disponível' : 'Indisponível / Sem subscrição'}
                 </Pill>
               </div>
               <div className="text-xs text-slate-600 space-y-1"><div>Matrícula: {v.plateNumber}</div><div>Categoria: {v.category}</div><div>Capacidade: {v.capacityKg} kg</div><div>Subscrição: {v.subscriptionStatus}</div></div>
@@ -1442,7 +1505,7 @@ function ServiceView({
         {!service.pinValidated && service.status === 'GERADO' && (
           <div className="bg-orange-50 border border-orange-200 rounded-lg p-4 mb-4">
             <div className="flex items-center gap-2 mb-2"><Clock size={16} className="text-orange-600" /><span className="font-bold text-orange-800 text-sm">Validação por PIN</span></div>
-            <p className="text-sm text-orange-700 mb-3">O cliente recebeu PIN de 4 dígitos por SMS. No local de recolha, o cliente fornece o PIN e o transportador valida para iniciar.</p>
+            <p className="text-sm text-orange-700 mb-3">PIN gerado e partilhado com o cliente. No local de recolha, o cliente fornece o PIN e o transportador valida para iniciar o serviço.</p>
             <div className="flex gap-2">
               <input type="text" maxLength={4} className="w-24 border border-slate-300 rounded-lg px-3 py-2 text-center text-lg font-mono focus:ring-2 focus:ring-[#0A2F5A] outline-none min-h-[44px]" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} placeholder="PIN" />
               <button onClick={() => onValidatePin(service.id, pin)} disabled={validating || pin.length !== 4} className="flex-1 bg-[#0A2F5A] text-white text-sm font-semibold py-2 rounded-lg disabled:opacity-60 hover:bg-[#0a3a80] min-h-[44px]">{validating ? 'Validando...' : 'Validar PIN'}</button>

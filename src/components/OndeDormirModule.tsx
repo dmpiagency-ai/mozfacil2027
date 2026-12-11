@@ -3,9 +3,11 @@ import {
   ArrowLeft,
   BedDouble,
   Building2,
+  Building,
   Compass,
   Heart,
   Home,
+  Hotel,
   Info,
   Map as MapIcon,
   MapPin,
@@ -17,6 +19,9 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  TreePine,
+  TreePalm,
+  UsersRound,
   User,
   X,
 } from 'lucide-react';
@@ -89,6 +94,18 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
   onRequireAuth = () => {},
   onBackToExplore,
 }) => {
+  // Category icon mapping for compact mobile selector
+  const categoryIcons: Record<string, React.ComponentType<{ className?: string }>> = {
+    hotel: Hotel,
+    pensao: BedDouble,
+    guest_house: Home,
+    lodge: TreePine,
+    resort: TreePalm,
+    hostel: UsersRound,
+    apart_hotel: Building,
+    pousada: Home,
+    alojamento_turistico: Building2,
+  };
   const [activeTab, setActiveTab] = useState<OndeDormirTab>('inicio');
   const [accountMode, setAccountMode] =
     useState<OndeDormirAccountMode>('visitante');
@@ -1050,12 +1067,40 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
                   </label>
                 </div>
 
-                {/* Categories */}
+                {/* Categories — responsive: compact icon cards on mobile, pills on desktop */}
                 <div>
                   <span className="font-bold text-slate-600 block mb-1.5">
                     Tipos de Alojamento
                   </span>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 lg:hidden">
+                    {enabledCategories.map((cat) => {
+                      const active = filters.categoryIds.includes(cat.id);
+                      const Icon = categoryIcons[cat.id] || Building2;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() =>
+                            setFilters((prev) => ({
+                              ...prev,
+                              categoryIds: active
+                                ? prev.categoryIds.filter((id) => id !== cat.id)
+                                : [...prev.categoryIds, cat.id],
+                            }))
+                          }
+                          className={`relative flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl border font-bold text-sm cursor-pointer transition min-h-[72px] ${
+                            active
+                              ? 'bg-[#0A2F5A] border-[#0A2F5A] text-white'
+                              : 'bg-white border-slate-200 text-slate-700 hover:border-[#0A2F5A] hover:text-[#0A2F5A]'
+                          }`}
+                        >
+                          <Icon className="w-7 h-7" aria-hidden="true" />
+                          <span className="text-center leading-tight">{cat.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="hidden lg:flex flex-wrap gap-1.5">
                     {enabledCategories.map((cat) => {
                       const active = filters.categoryIds.includes(cat.id);
                       return (

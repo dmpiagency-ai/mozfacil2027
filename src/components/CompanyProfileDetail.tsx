@@ -583,7 +583,7 @@ export const CompanyProfileDetail: React.FC<CompanyProfileDetailProps> = ({
               </div>
             </div>
 
-            <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-900 relative aspect-video flex items-center justify-center">
+              <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-900 relative aspect-video flex items-center justify-center">
               {isPlayingVideo ? (
                 company.videoUrl.includes('youtube.com') || company.videoUrl.includes('youtu.be') ? (
                   <iframe
@@ -596,6 +596,8 @@ export const CompanyProfileDetail: React.FC<CompanyProfileDetailProps> = ({
                     className="w-full h-full border-0"
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                     allowFullScreen
+                    sandbox="allow-scripts allow-same-origin allow-presentation"
+                    referrerPolicy="no-referrer"
                   />
                 ) : (
                   <video

@@ -1613,11 +1613,13 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
 
             <div className="w-full sm:flex-1 space-y-3.5">
               <div>
-                <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
+                <label htmlFor="prof-displayName" className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                   Nome do Profissional / Serviço <span className="text-red-500">*</span>
                 </label>
                 <input
+                  id="prof-displayName"
                   type="text"
+                  autoComplete="name"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder="Ex: Dr. António Machava / Mestre João Auto"
@@ -1627,11 +1629,13 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
+                  <label htmlFor="prof-nuit" className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                     NUIT <span className="text-red-500">*</span>
                   </label>
                   <input
+                    id="prof-nuit"
                     type="text"
+                    autoComplete="off"
                     value={nuit}
                     onChange={(e) => setNuit(e.target.value.replace(/\D/g, '').slice(0, 9))}
                     placeholder="Ex: 123456789 (9 dígitos)"
@@ -1641,11 +1645,13 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
                 </div>
 
                 <div>
-                  <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
+                  <label htmlFor="prof-experienceYears" className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                     Experiência (Anos)
                   </label>
                   <input
+                    id="prof-experienceYears"
                     type="number"
+                    autoComplete="off"
                     min={0}
                     max={80}
                     value={experienceYears}
@@ -1795,10 +1801,11 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
+              <label htmlFor="prof-responsibleName" className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                 Nome do Responsável <span className="text-red-500">*</span>
               </label>
               <input
+                id="prof-responsibleName"
                 type="text"
                 value={responsibleName}
                 onChange={(e) => setResponsibleName(e.target.value)}
@@ -1808,10 +1815,11 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
             </div>
 
             <div>
-              <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
+              <label htmlFor="prof-responsibleRole" className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                 Função <span className="text-red-500">*</span>
               </label>
               <select
+                id="prof-responsibleRole"
                 value={responsibleRole}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -1883,7 +1891,9 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
                   🇲🇿 +258
                 </span>
                 <input
+                  id="prof-phone"
                   type="tel"
+                  autoComplete="tel"
                   value={phone}
                   onChange={(e) => {
                     setPhone(e.target.value);
@@ -2011,11 +2021,13 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
           {/* Optional WhatsApp & Email */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
             <div>
-              <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
+              <label htmlFor="prof-whatsapp" className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                 WhatsApp (Chat Direto)
               </label>
               <input
+                id="prof-whatsapp"
                 type="tel"
+                autoComplete="tel"
                 value={whatsapp}
                 onChange={(e) => setWhatsapp(e.target.value)}
                 placeholder="Ex: +258 84 123 4567"
@@ -2024,11 +2036,13 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
             </div>
 
             <div>
-              <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
+              <label htmlFor="prof-email" className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                 Email de Contacto
               </label>
               <input
+                id="prof-email"
                 type="email"
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Ex: profissional@email.com"
@@ -2043,8 +2057,9 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
           </div>
 
           {/* Authorization Checkbox matching reference print */}
-          <label className="flex items-start gap-2.5 cursor-pointer pt-1">
+          <label htmlFor="prof-authorizedPublication" className="flex items-start gap-2.5 cursor-pointer pt-1">
             <input
+              id="prof-authorizedPublication"
               type="checkbox"
               checked={authorizedPublication}
               onChange={(e) => setAuthorizedPublication(e.target.checked)}
@@ -2096,10 +2111,11 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
           {/* 2-Column Dependent Province & District Selectors */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
+              <label htmlFor="prof-province" className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                 Província <span className="text-red-500">*</span>
               </label>
               <select
+                id="prof-province"
                 value={province}
                 onChange={(e) => {
                   const nextProv = e.target.value;
@@ -2126,10 +2142,11 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
             </div>
 
             <div>
-              <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
+              <label htmlFor="prof-district" className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                 Distrito <span className="text-red-500">*</span>
               </label>
               <select
+                id="prof-district"
                 value={district}
                 onChange={(e) => {
                   const nextDist = e.target.value;
@@ -2179,11 +2196,12 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
           {/* 2-Column Locality & Neighborhood */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
+              <label htmlFor="prof-locality" className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                 Localidade
               </label>
               {district === 'Outro' || availableLocalities.length === 0 ? (
                 <input
+                  id="prof-locality"
                   type="text"
                   value={customLocality}
                   onChange={(e) => {
@@ -2196,6 +2214,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
               ) : (
                 <>
                   <select
+                    id="prof-locality"
                     value={locality}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -2233,11 +2252,12 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
             </div>
 
             <div>
-              <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
+              <label htmlFor="prof-neighborhood" className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                 Bairro <span className="text-red-500">*</span>
               </label>
               {district === 'Outro' || availableNeighborhoods.length === 0 ? (
                 <input
+                  id="prof-neighborhood"
                   type="text"
                   required
                   value={customNeighborhood}
@@ -2251,6 +2271,7 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
               ) : (
                 <>
                   <select
+                    id="prof-neighborhood"
                     value={neighborhood}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -2290,10 +2311,11 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
           </div>
 
           <div>
-            <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
+            <label htmlFor="prof-streetOrReference" className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
               Rua / Avenida
             </label>
             <input
+              id="prof-streetOrReference"
               type="text"
               value={streetOrReference}
               onChange={(e) => setStreetOrReference(e.target.value)}
@@ -2303,11 +2325,12 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
           </div>
 
           <div>
-            <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5 flex items-center gap-1">
+            <label htmlFor="prof-nearestStop" className="block text-xs font-extrabold text-[#0D316E] mb-1.5 flex items-center gap-1">
               <MapPin className="w-3.5 h-3.5 text-red-600 shrink-0" />
               <span>Paragem e referências próximas</span>
             </label>
             <input
+              id="prof-nearestStop"
               type="text"
               value={nearestStop}
               onChange={(e) => setNearestStop(e.target.value)}
@@ -2319,10 +2342,11 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
           {/* Service Coverage Area & Delivery Mode */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
             <div>
-              <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
+              <label htmlFor="prof-coverageAreaType" className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                 Área de Cobertura
               </label>
               <select
+                id="prof-coverageAreaType"
                 value={coverageAreaType}
                 onChange={(e) => setCoverageAreaType(e.target.value as CoverageAreaType)}
                 className="w-full min-h-[48px] h-12 px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#EA580C]"
@@ -2336,10 +2360,11 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
             </div>
 
             <div>
-              <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
+              <label htmlFor="prof-deliveryMode" className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                 Modalidade de Atendimento
               </label>
               <select
+                id="prof-deliveryMode"
                 value={deliveryMode}
                 onChange={(e) => setDeliveryMode(e.target.value as DeliveryMode)}
                 className="w-full min-h-[48px] h-12 px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-[#EA580C]"
@@ -2354,10 +2379,11 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
 
           {coverageAreaType === 'selected_locations' && (
             <div>
-              <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
+              <label htmlFor="prof-coverageLocations" className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                 Zonas / Bairros Abrangidos
               </label>
               <input
+                id="prof-coverageLocations"
                 type="text"
                 value={coverageLocations}
                 onChange={(e) => setCoverageLocations(e.target.value)}
@@ -2448,10 +2474,11 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
             <div>
-              <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
+              <label htmlFor="prof-openingTime" className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                 Hora de Abertura
               </label>
               <input
+                id="prof-openingTime"
                 type="time"
                 value={openingTime}
                 onChange={(e) => setOpeningTime(e.target.value)}
@@ -2459,10 +2486,11 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
               />
             </div>
             <div>
-              <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
+              <label htmlFor="prof-closingTime" className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                 Hora de Fecho
               </label>
               <input
+                id="prof-closingTime"
                 type="time"
                 value={closingTime}
                 onChange={(e) => setClosingTime(e.target.value)}
@@ -2470,10 +2498,11 @@ export const ProfessionalRegistrationForm: React.FC<ProfessionalRegistrationForm
               />
             </div>
             <div className="col-span-2 sm:col-span-1">
-              <label className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
+              <label htmlFor="prof-workingDaysSummary" className="block text-xs font-extrabold text-[#0D316E] mb-1.5">
                 Resumo de Horário
               </label>
               <input
+                id="prof-workingDaysSummary"
                 type="text"
                 value={workingDaysSummary}
                 onChange={(e) => setWorkingDaysSummary(e.target.value)}

@@ -10,9 +10,14 @@ Active production modules (EXPLORE_CAROUSEL order):
 7. Rent-a-Car — `/transporte` (transport_vehicles)
 8. Residências e Terrenos — `/residencias-terrenos` (imoveis_residencias)
 9. Viagens Moçambique — `/viagens-mocambique` (viagens_mocambique)
+10. **Transporte de Mercadorias** — `/transporte-mercadorias` (cargo_transport) **[CONFIRMED]**
 
-Legacy/inactive (defined but isAvailable false): Compras e Oportunidades (repurposed to MOZ MODA), Perdidos e Achados, Luto e Apoio Funerário, Fé e Medicina Tradicional, Turismo e Viagens (repurposed to Txopela), Smile to Smile S2S (repurposed to Heart Link), Turma dos Vencedores, Entretenimento e Relacionamentos.
+**Cross-cutting features (not in carousel):**
+- MF Profile QR Share — `/mf-share/:shareId` (mfProfileShareService, ProfileShareViewer) **[CONFIRMED]**
+- MozFácil Meeting (videoconferencing) — `/meeting`, `/meetingRoom` **[CONFIRMED]**
+- Public places/institutions registration **[CONFIRMED]**
+- Interactive rooms via URL params (`?sala=`) **[CONFIRMED]**
 
-Also: MozFácil Meeting (videoconferencing) via `/meeting`; public places/institutions registration; interactive rooms.
+Legacy/inactive (defined in MOZFACIL_MODULES but isAvailable false): Compras e Oportunidades (repurposed to MOZ MODA), Perdidos e Achados, Luto e Apoio Funerário, Fé e Medicina Tradicional, Turismo e Viagens (repurposed to Txopela), Smile to Smile S2S (repurposed to Heart Link), Turma dos Vencedores, Entretenimento e Relacionamentos.
 
-Cross-check: src/components contains *Module components for HeartLink, OndeDormir, RentACar, MozModa, TxopelaMotoTaxi, Imoveis, ViagensMocambique; services exist for each.
+Cross-check: src/components contains *Module components for HeartLink, OndeDormir, RentACar, MozModa, TxopelaMotoTaxi, Imoveis, ViagensMocambique, **TransporteMercadorias**; services exist for each.

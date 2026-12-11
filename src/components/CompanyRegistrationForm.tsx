@@ -1561,11 +1561,13 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
 
             <div className="space-y-4">
               <div>
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="company-tradeName" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                   Nome comercial <span className="text-red-600">*</span>
                 </label>
                 <input
+                  id="company-tradeName"
                   type="text"
+                  autoComplete="organization"
                   value={tradeName}
                   onChange={(e) => {
                     setTradeName(e.target.value);
@@ -1579,11 +1581,12 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
               </div>
 
               <div>
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="company-selectedCategoryId" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                   Categoria principal <span className="text-red-600">*</span>
                 </label>
                 <div className="space-y-2.5">
                   <select
+                    id="company-selectedCategoryId"
                     value={selectedCategoryId}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -1609,6 +1612,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                     <input
                       type="text"
                       required
+                      autoComplete="off"
                       value={newCategoryName}
                       onChange={(e) => setNewCategoryName(e.target.value)}
                       placeholder="Escreva a sua categoria principal..."
@@ -1620,10 +1624,11 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
               </div>
 
               <div>
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="company-description" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                   Descrição da empresa
                 </label>
                 <textarea
+                  id="company-description"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Apresente brevemente a sua empresa e as suas actividades..."
@@ -1634,11 +1639,13 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                  <label htmlFor="company-nuit" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                     NUIT
                   </label>
                   <input
+                    id="company-nuit"
                     type="text"
+                    autoComplete="off"
                     value={nuit}
                     onChange={(e) => setNuit(e.target.value.replace(/\D/g, '').slice(0, 9))}
                     placeholder="9 dígitos (pode preencher depois)"
@@ -1648,10 +1655,11 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                 </div>
 
                 <div>
-                  <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                  <label htmlFor="company-entityType" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                     Tipo de Entidade
                   </label>
                   <select
+                    id="company-entityType"
                     value={entityType}
                     onChange={(e) => setEntityType(e.target.value as CompanyEntityType)}
                     className="w-full min-h-[48px] h-12 px-4 py-2.5 text-sm rounded-full border border-slate-300 bg-white focus:ring-2 focus:ring-[#0D316E] focus:outline-hidden"
@@ -1697,11 +1705,13 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
 
             <div className="space-y-4">
               <div>
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="company-phone" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                   WhatsApp / Telefone <span className="text-red-600">*</span>
                 </label>
                 <input
+                  id="company-phone"
                   type="tel"
+                  autoComplete="tel"
                   value={phone}
                   onChange={(e) => {
                     setPhone(e.target.value);
@@ -1758,13 +1768,14 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
 
               {/* Código de confirmação OTP boxes */}
               <div className="space-y-2.5">
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700">
+                <label htmlFor="company-otp-0" className="block text-xs sm:text-sm font-semibold text-slate-700">
                   Código de confirmação OTP
                 </label>
                 <div className="grid grid-cols-6 gap-2">
                   {otpDigits.map((digit, idx) => (
                     <input
                       key={idx}
+                      id={`company-otp-${idx}`}
                       ref={(el) => {
                         otpInputRefs.current[idx] = el;
                       }}
@@ -1811,11 +1822,13 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
               </div>
 
               <div>
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="company-whatsapp" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                   Contacto alternativo
                 </label>
                 <input
+                  id="company-whatsapp"
                   type="tel"
+                  autoComplete="tel"
                   value={whatsapp}
                   onChange={(e) => setWhatsapp(e.target.value)}
                   placeholder="+258..."
@@ -1824,11 +1837,13 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
               </div>
 
               <div>
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="company-email" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                   E-mail empresarial
                 </label>
                 <input
+                  id="company-email"
                   type="email"
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="empresa@email.com"
@@ -1837,11 +1852,13 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
               </div>
 
               <div>
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="company-website" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                   Website da empresa
                 </label>
                 <input
-                  type="text"
+                  id="company-website"
+                  type="url"
+                  autoComplete="url"
                   value={website}
                   onChange={(e) => setWebsite(e.target.value)}
                   placeholder="https://www.suaempresa.co.mz"
@@ -1851,11 +1868,13 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
 
               <div className="pt-2 border-t border-slate-200/80 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  <label htmlFor="company-responsibleName" className="block text-xs font-semibold text-slate-700 mb-1.5">
                     Nome do Responsável / Representante <span className="text-red-600">*</span>
                   </label>
                   <input
+                    id="company-responsibleName"
                     type="text"
+                    autoComplete="name"
                     value={responsibleName}
                     onChange={(e) => {
                       setResponsibleName(e.target.value);
@@ -1869,11 +1888,13 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  <label htmlFor="company-responsibleRole" className="block text-xs font-semibold text-slate-700 mb-1.5">
                     Cargo / Função
                   </label>
                   <input
+                    id="company-responsibleRole"
                     type="text"
+                    autoComplete="organization-title"
                     value={responsibleRole}
                     onChange={(e) => setResponsibleRole(e.target.value)}
                     placeholder="Ex: Diretor Geral / Gerente"
@@ -1934,22 +1955,26 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
             {scheduleModality !== '24h' && (
               <div className="grid grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                  <label htmlFor="company-openingTime" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                     Hora de abertura
                   </label>
                   <input
+                    id="company-openingTime"
                     type="time"
+                    autoComplete="off"
                     value={openingTime}
                     onChange={(e) => setOpeningTime(e.target.value)}
                     className="w-full min-h-[48px] h-12 px-4 py-2.5 text-sm rounded-full border border-slate-300 focus:ring-2 focus:ring-[#0D316E] focus:outline-hidden font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                  <label htmlFor="company-closingTime" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                     Hora de encerramento
                   </label>
                   <input
+                    id="company-closingTime"
                     type="time"
+                    autoComplete="off"
                     value={closingTime}
                     onChange={(e) => setClosingTime(e.target.value)}
                     className="w-full min-h-[48px] h-12 px-4 py-2.5 text-sm rounded-full border border-slate-300 focus:ring-2 focus:ring-[#0D316E] focus:outline-hidden font-mono"
@@ -1959,11 +1984,13 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
             )}
 
             <div>
-              <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+              <label htmlFor="company-workingDaysSummary" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                 Dias de funcionamento
               </label>
               <input
+                id="company-workingDaysSummary"
                 type="text"
+                autoComplete="off"
                 value={workingDaysSummary}
                 onChange={(e) => setWorkingDaysSummary(e.target.value)}
                 placeholder="Ex.: Segunda-feira a Sábado"
@@ -2048,10 +2075,11 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
 
             <div className="space-y-4">
               <div>
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="company-province" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                   Província <span className="text-red-600">*</span>
                 </label>
                 <select
+                  id="company-province"
                   value={province}
                   onChange={(e) => {
                     const nextProv = e.target.value;
@@ -2077,10 +2105,11 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
               </div>
 
               <div>
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="company-district" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                   Distrito / Município <span className="text-red-600">*</span>
                 </label>
                 <select
+                  id="company-district"
                   value={district}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -2122,11 +2151,12 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
               </div>
 
               <div>
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="company-neighborhood" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                   Bairro <span className="text-red-600">*</span>
                 </label>
                 {district === 'Outro' || availableNeighborhoods.length === 0 ? (
                   <input
+                    id="company-neighborhood"
                     type="text"
                     required
                     value={customNeighborhood}
@@ -2140,6 +2170,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                 ) : (
                   <>
                     <select
+                      id="company-neighborhood"
                       value={neighborhood}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -2178,11 +2209,13 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
               </div>
 
               <div>
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="company-streetOrReference" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                   Avenida / Rua
                 </label>
                 <input
+                  id="company-streetOrReference"
                   type="text"
+                  autoComplete="address-line1"
                   value={streetOrReference}
                   onChange={(e) => setStreetOrReference(e.target.value)}
                   placeholder="Avenida ou rua"
@@ -2191,11 +2224,13 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
               </div>
 
               <div>
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="company-nearbyLandmark" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                   Referências próximas
                 </label>
                 <input
+                  id="company-nearbyLandmark"
                   type="text"
+                  autoComplete="address-line2"
                   value={nearbyLandmark}
                   onChange={(e) => setNearbyLandmark(e.target.value)}
                   placeholder="Ponto de referência"
@@ -2204,11 +2239,13 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
               </div>
 
               <div>
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="company-nearestStop" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                   Paragem
                 </label>
                 <input
+                  id="company-nearestStop"
                   type="text"
+                  autoComplete="off"
                   value={nearestStop}
                   onChange={(e) => setNearestStop(e.target.value)}
                   placeholder="Paragem mais próxima"
@@ -2217,7 +2254,7 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
               </div>
 
               <div>
-                <label className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
+                <label htmlFor="company-gps" className="block text-xs sm:text-sm font-semibold text-slate-700 mb-1.5">
                   Localização GPS
                 </label>
                 <button
@@ -2233,7 +2270,9 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                 {(hasGps || latitude || longitude) && (
                   <div className="grid grid-cols-2 gap-2.5 mt-2.5">
                     <input
+                      id="company-latitude"
                       type="text"
+                      autoComplete="off"
                       value={latitude}
                       onChange={(e) => {
                         setLatitude(e.target.value);
@@ -2243,7 +2282,9 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                       className="w-full min-h-[42px] px-3.5 py-2 text-xs rounded-full border border-slate-300 bg-slate-50 font-mono"
                     />
                     <input
+                      id="company-longitude"
                       type="text"
+                      autoComplete="off"
                       value={longitude}
                       onChange={(e) => {
                         setLongitude(e.target.value);
@@ -2689,16 +2730,20 @@ export const CompanyRegistrationForm: React.FC<CompanyRegistrationFormProps> = (
                     Assinatura do responsável
                   </span>
                 </div>
-                <input
-                  type="text"
-                  value={responsibleSignature}
-                  onChange={(e) => {
-                    setResponsibleSignature(e.target.value);
-                    setResponsibleName(e.target.value);
-                  }}
-                  placeholder="Escreva o nome completo do responsável..."
-                  className="w-full min-h-[48px] h-12 px-4 py-2.5 text-sm rounded-full border border-slate-300 focus:ring-2 focus:ring-[#0D316E] focus:outline-hidden font-semibold"
-                />
+                <label htmlFor="company-responsibleSignature">
+                  <input
+                    id="company-responsibleSignature"
+                    type="text"
+                    autoComplete="off"
+                    value={responsibleSignature}
+                    onChange={(e) => {
+                      setResponsibleSignature(e.target.value);
+                      setResponsibleName(e.target.value);
+                    }}
+                    placeholder="Escreva o nome completo do responsável..."
+                    className="w-full min-h-[48px] h-12 px-4 py-2.5 text-sm rounded-full border border-slate-300 focus:ring-2 focus:ring-[#0D316E] focus:outline-hidden font-semibold"
+                  />
+                </label>
               </div>
             </div>
 
