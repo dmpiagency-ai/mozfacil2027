@@ -44,6 +44,7 @@ import {
   validateTripParticipantsAndEligibility,
 } from '../utils/motoSeguroMfLogic';
 import { loadPrivateIdentityDetails, lookupPublicMfCode } from './mfIdentityService';
+export { loadPrivateIdentityDetails } from './mfIdentityService';
 
 const TRIPS_COL = 'moto_seguro_trips';
 const PINS_COL = 'moto_seguro_trip_pins';
@@ -1116,6 +1117,320 @@ export function subscribeTripSosIncidents(
     u1();
     u2();
   };
+}
+
+import {
+  buildDriverShareAlertFromTrip,
+  buildPassengerAlertFromTrip,
+  buildDriverAlertFromTrip,
+  buildTripLocationString,
+  buildTimestampLabel,
+} from '../utils/motoSeguroMfLogic';
+import type { MfPrivateIdentityDetails } from '../types/mfIdentity';
+
+export interface SafetyAlertDispatchResult {
+  ok: boolean;
+  channel: 'whatsapp' | 'native_share' | 'clipboard' | 'sms';
+  message: string;
+  error?: string;
+}
+
+/**
+ * Gera link WhatsApp pré-preenchido. O utilizador deve confirmar o envio no WhatsApp.
+ * Não declara envio automático.
+ */
+export function buildSafetyWhatsAppUrl(phoneE164: string, message: string): string {
+  const cleanPhone = phoneE164.replace(/\D/g, '');
+  const encoded = encodeURIComponent(message);
+  return `https://wa.me/${cleanPhone}?text=${encoded}`;
+}
+
+/**
+ * Tenta partilha nativa do dispositivo (Web Share API).
+ * Retorna true se conseguiu partilhar, false se API não disponível ou utilizador cancelou.
+ */
+export async function tryNativeShare(message: string, title = 'Alerta de Segurança MOZFÁCIL'): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.share) {
+    try {
+      await navigator.share({ title, text: message });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * Copia mensagem para a clipboard.
+ */
+export async function copyToClipboard(message: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard) {
+    try {
+      await navigator.clipboard.writeText(message);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * Dispatch de alerta de segurança via SMS (usa endpoint server-side validado).
+ * Valida: Firebase ID token (Admin SDK no server), participação na viagem, consentimento, destinatário.
+ * NÃO confia em message/targetPhoneE164 do cliente — reconstrói mensagem no server.
+ */
+export async function dispatchSafetyAlertSms(params: {
+  tripId: string;
+  tripCode: string;
+  actorUid: string;
+  actorRole: 'PASSAGEIRO' | 'MOTOCICLISTA';
+  alertType: 'driver_share' | 'passenger_alert' | 'driver_alert';
+  recipientPhoneE164: string;
+}): Promise<{ status: 'sent' | 'failed' | 'unavailable'; errorMessage?: string }> {
+  const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+  if (!idToken) {
+    return { status: 'failed', errorMessage: 'Utilizador não autenticado para envio de SMS.' };
+  }
+
+  try {
+    const resp = await fetch('/api/moto-seguro-sms', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        tripId: params.tripId,
+        tripCode: params.tripCode,
+        actorUid: params.actorUid,
+        actorRole: params.actorRole,
+        alertType: params.alertType,
+        targetPhoneE164: params.recipientPhoneE164,
+      }),
+    });
+
+    if (resp.ok) {
+      const data = (await resp.json()) as {
+        sent?: boolean;
+        status?: 'sent' | 'failed' | 'unavailable';
+        provider?: string;
+        errorMessage?: string;
+      };
+      return {
+        status: data.sent ? 'sent' : data.status || 'unavailable',
+        errorMessage: data.errorMessage,
+      };
+    } else {
+      return { status: 'failed', errorMessage: `Erro HTTP ${resp.status} ao contactar o serviço de SMS.` };
+    }
+  } catch (err) {
+    return {
+      status: 'failed',
+      errorMessage: err instanceof Error ? err.message : 'Falha temporária de ligação ao serviço SMS.',
+    };
+  }
+}
+
+/**
+ * Envia alerta "PARTILHAR MOTORISTA" (passageiro → contacto de confiança do passageiro).
+ * Requer: consentimento do passageiro, contacto confirmado, viagem em estado adequado.
+ */
+export async function sendDriverShareAlert(params: {
+  tripId: string;
+  actorUid: string; // passageiro
+  actorRole: 'PASSAGEIRO';
+}): Promise<SafetyAlertDispatchResult> {
+  const tripId = sanitizeId(params.tripId);
+  const tripRef = doc(db, TRIPS_COL, tripId);
+  const tripSnap = await getDoc(tripRef);
+  if (!tripSnap.exists()) {
+    return { ok: false, channel: 'sms', message: '', error: 'Viagem não encontrada.' };
+  }
+  const trip = tripSnap.data() as MotoSeguroTrip;
+
+  // Verificar consentimento do passageiro
+  const consent = trip.passengerSharingConsent;
+  if (!consent.authorized || consent.dispatchStatus !== 'sent') {
+    return { ok: false, channel: 'sms', message: '', error: 'Partilha não autorizada ou contacto não confirmado.' };
+  }
+
+  // Carregar contacto de confiança do passageiro
+  const privateDetails = await loadPrivateIdentityDetails(params.actorUid);
+  const trustedContact = privateDetails?.trustedContact;
+  if (!trustedContact || trustedContact.status !== 'confirmed' || !trustedContact.phoneE164) {
+    return { ok: false, channel: 'sms', message: '', error: 'Pessoa de Confiança não configurada ou não confirmada.' };
+  }
+
+  // Construir mensagem
+  const message = buildDriverShareAlertFromTrip(trip, privateDetails);
+
+  // Enviar SMS
+  const smsRes = await dispatchSafetyAlertSms({
+    tripId: trip.id,
+    tripCode: trip.tripCode,
+    actorUid: params.actorUid,
+    actorRole: 'PASSAGEIRO',
+    alertType: 'driver_share',
+    recipientPhoneE164: trustedContact.phoneE164,
+  });
+
+  // Atualizar log de dispatch
+  await updateDoc(tripRef, {
+    'passengerSharingConsent.lastDriverShareDispatch': {
+      status: smsRes.status,
+      dispatchedAtIso: smsRes.status === 'sent' ? new Date().toISOString() : null,
+      recipientPhoneE164: trustedContact.phoneE164,
+      errorMessage: smsRes.errorMessage,
+    },
+  });
+
+  return {
+    ok: smsRes.status === 'sent',
+    channel: 'sms',
+    message,
+    error: smsRes.errorMessage,
+  };
+}
+
+/**
+ * Envia alerta "ALERTA DO PASSAGEIRO" (passageiro → contacto de confiança do passageiro).
+ * Mesmo destinatário do driver_share, mas formato diferente (inclui origem/destino/código).
+ */
+export async function sendPassengerAlert(params: {
+  tripId: string;
+  actorUid: string; // passageiro
+  actorRole: 'PASSAGEIRO';
+}): Promise<SafetyAlertDispatchResult> {
+  const tripId = sanitizeId(params.tripId);
+  const tripRef = doc(db, TRIPS_COL, tripId);
+  const tripSnap = await getDoc(tripRef);
+  if (!tripSnap.exists()) {
+    return { ok: false, channel: 'sms', message: '', error: 'Viagem não encontrada.' };
+  }
+  const trip = tripSnap.data() as MotoSeguroTrip;
+
+  const consent = trip.passengerSharingConsent;
+  if (!consent.authorized || consent.dispatchStatus !== 'sent') {
+    return { ok: false, channel: 'sms', message: '', error: 'Partilha não autorizada ou contacto não confirmado.' };
+  }
+
+  const privateDetails = await loadPrivateIdentityDetails(params.actorUid);
+  const trustedContact = privateDetails?.trustedContact;
+  if (!trustedContact || trustedContact.status !== 'confirmed' || !trustedContact.phoneE164) {
+    return { ok: false, channel: 'sms', message: '', error: 'Pessoa de Confiança não configurada ou não confirmada.' };
+  }
+
+  const message = buildPassengerAlertFromTrip(trip, privateDetails);
+
+  const smsRes = await dispatchSafetyAlertSms({
+    tripId: trip.id,
+    tripCode: trip.tripCode,
+    actorUid: params.actorUid,
+    actorRole: 'PASSAGEIRO',
+    alertType: 'passenger_alert',
+    recipientPhoneE164: trustedContact.phoneE164,
+  });
+
+  await updateDoc(tripRef, {
+    'passengerSharingConsent.lastPassengerAlertDispatch': {
+      status: smsRes.status,
+      dispatchedAtIso: smsRes.status === 'sent' ? new Date().toISOString() : null,
+      recipientPhoneE164: trustedContact.phoneE164,
+      errorMessage: smsRes.errorMessage,
+    },
+  });
+
+  return {
+    ok: smsRes.status === 'sent',
+    channel: 'sms',
+    message,
+    error: smsRes.errorMessage,
+  };
+}
+
+/**
+ * Envia alerta "ALERTA DO MOTORISTA" (motorista → contacto de confiança do motorista).
+ * Inclui nome do passageiro e telefone se autorizado.
+ */
+export async function sendDriverAlert(params: {
+  tripId: string;
+  actorUid: string; // motorista
+  actorRole: 'MOTOCICLISTA';
+  includePassengerPhone: boolean; // consentimento explícito do passageiro
+}): Promise<SafetyAlertDispatchResult> {
+  const tripId = sanitizeId(params.tripId);
+  const tripRef = doc(db, TRIPS_COL, tripId);
+  const tripSnap = await getDoc(tripRef);
+  if (!tripSnap.exists()) {
+    return { ok: false, channel: 'sms', message: '', error: 'Viagem não encontrada.' };
+  }
+  const trip = tripSnap.data() as MotoSeguroTrip;
+
+  const consent = trip.driverSharingConsent;
+  if (!consent.authorized || consent.dispatchStatus !== 'sent') {
+    return { ok: false, channel: 'sms', message: '', error: 'Partilha não autorizada ou contacto não confirmado.' };
+  }
+
+  const privateDetails = await loadPrivateIdentityDetails(params.actorUid);
+  const trustedContact = privateDetails?.trustedContact;
+  if (!trustedContact || trustedContact.status !== 'confirmed' || !trustedContact.phoneE164) {
+    return { ok: false, channel: 'sms', message: '', error: 'Pessoa de Confiança não configurada ou não confirmada.' };
+  }
+
+  // Carregar detalhes privados do passageiro para telefone (se autorizado)
+  const passengerPrivate = await loadPrivateIdentityDetails(trip.passengerUserId);
+
+  const message = buildDriverAlertFromTrip(trip, passengerPrivate, params.includePassengerPhone);
+
+  const smsRes = await dispatchSafetyAlertSms({
+    tripId: trip.id,
+    tripCode: trip.tripCode,
+    actorUid: params.actorUid,
+    actorRole: 'MOTOCICLISTA',
+    alertType: 'driver_alert',
+    recipientPhoneE164: trustedContact.phoneE164,
+  });
+
+  await updateDoc(tripRef, {
+    'driverSharingConsent.lastDriverAlertDispatch': {
+      status: smsRes.status,
+      dispatchedAtIso: smsRes.status === 'sent' ? new Date().toISOString() : null,
+      recipientPhoneE164: trustedContact.phoneE164,
+      errorMessage: smsRes.errorMessage,
+    },
+  });
+
+  return {
+    ok: smsRes.status === 'sent',
+    channel: 'sms',
+    message,
+    error: smsRes.errorMessage,
+  };
+}
+
+/**
+ * Função unificada para o passageiro partilhar o perfil do motorista (WhatsApp/Native/Clipboard).
+ * Usada no TxopelaMotoTaxiModule e PassengerTripWorkspace.
+ */
+export function getDriverShareAlertMessage(trip: MotoSeguroTrip, driverPrivate: MfPrivateIdentityDetails | null): string {
+  return buildDriverShareAlertFromTrip(trip, driverPrivate);
+}
+
+/**
+ * Função unificada para o passageiro enviar alerta completo (WhatsApp/Native/Clipboard).
+ * Requer detalhes privados do MOTORISTA (para o telefone).
+ */
+export function getPassengerAlertMessage(trip: MotoSeguroTrip, driverPrivate: MfPrivateIdentityDetails | null): string {
+  return buildPassengerAlertFromTrip(trip, driverPrivate);
+}
+
+/**
+ * Função unificada para o motorista enviar alerta (WhatsApp/Native/Clipboard).
+ */
+export function getDriverAlertMessage(trip: MotoSeguroTrip, passengerPrivate: MfPrivateIdentityDetails | null, includePassengerPhone: boolean): string {
+  return buildDriverAlertFromTrip(trip, passengerPrivate, includePassengerPhone);
 }
 
 export async function fetchSmsLogsForTrip(

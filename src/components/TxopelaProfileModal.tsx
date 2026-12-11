@@ -5,6 +5,7 @@ import {
   Calendar,
   Car,
   Check,
+  Clipboard,
   Clock,
   Copy,
   Gift,
@@ -14,7 +15,9 @@ import {
   MoreVertical,
   Navigation,
   Phone,
+  Send,
   Share2,
+  ShieldAlert,
   ShieldCheck,
   Star,
   User,
@@ -33,11 +36,20 @@ import {
   type TxopelaViewerIdentity,
 } from '../utils/txopelaRecommendations';
 import {
+  buildSafetyWhatsAppUrl,
+  copyToClipboard,
+  getDriverShareAlertMessage,
+  sendDriverShareAlert,
+  tryNativeShare,
+} from '../services/motoSeguroMfService';
+import {
   ensureDriverPlatformReferralLink,
   submitTxopelaRecommendationInDb,
   subscribeDriverPlatformReferralMetrics,
 } from '../services/txopelaService';
 import { resolveDriverVerificationBreakdown } from '../utils/motoSeguroMfLogic';
+import type { MfPrivateIdentityDetails } from '../types/mfIdentity';
+import { loadPrivateIdentityDetails } from '../services/motoSeguroMfService';
 
 /**
  * Selo de confirmação: apenas um visto laranja (#FF6B00),
@@ -156,6 +168,90 @@ export const TxopelaProfileModal: React.FC<TxopelaProfileModalProps> = ({
       bonusAtribuidos: 0,
       totalBonusRecebido: 0,
     });
+
+  const [driverPrivateDetails, setDriverPrivateDetails] = useState<MfPrivateIdentityDetails | null>(null);
+  const [loadingDriverDetails, setLoadingDriverDetails] = useState(false);
+
+  // Load driver private details when modal opens
+  useEffect(() => {
+    if (provider.ownerId) {
+      setLoadingDriverDetails(true);
+      loadPrivateIdentityDetails(provider.ownerId)
+        .then((details) => setDriverPrivateDetails(details))
+        .catch(() => setDriverPrivateDetails(null))
+        .finally(() => setLoadingDriverDetails(false));
+    } else {
+      setDriverPrivateDetails(null);
+    }
+  }, [provider.ownerId]);
+
+  const handleShareDriver = async (channel: 'whatsapp' | 'native' | 'clipboard' | 'sms') => {
+    const message = getDriverShareAlertMessage(
+      {
+        id: provider.id,
+        driverName: provider.fullName,
+        driverVehicleType: provider.vehicleType,
+        driverPlateNumber: provider.plateNumber,
+        driverVehicleBrand: provider.brand,
+        driverVehicleModel: provider.vehicleModel,
+        driverPhone: provider.phone,
+        tripCode: '',
+        origin: '',
+        destination: '',
+        startedAtIso: null,
+        createdAtIso: new Date().toISOString(),
+        gpsAuthorizedByDriver: false,
+        gpsEnabled: false,
+        lastGpsCoords: null,
+        initialGpsCoords: null,
+        passengerName: '',
+        passengerUserId: '',
+        passengerMfCode: '',
+        passengerPhone: '',
+        driverUserId: provider.ownerId || '',
+        driverMfCode: provider.mfCode || '',
+        passengerSharingConsent: { authorized: false, dispatchStatus: 'not_authorized', lastDriverShareDispatch: null, lastPassengerAlertDispatch: null },
+        driverSharingConsent: { authorized: false, dispatchStatus: 'not_authorized', lastDriverAlertDispatch: null },
+        pinConfirmedAtIso: null,
+        state: 'Aguardando PIN',
+        completedAtIso: null,
+        completionSubtype: '',
+        roundAwarded: false,
+        roundReversed: false,
+        helmetConfirmed: false,
+        driverVisualConfirmed: false,
+      } as any,
+      driverPrivateDetails
+    );
+    let result: { ok: boolean; channel: string; message: string; error: string } = { ok: false, channel: 'clipboard', message: '', error: 'Canal não suportado' };
+    if (channel === 'whatsapp') {
+      const phone = driverPrivateDetails?.primaryPhoneE164 || provider.phone || '';
+      if (phone) {
+        const url = buildSafetyWhatsAppUrl(phone, message);
+        window.open(url, '_blank');
+        result = { ok: true, channel: 'whatsapp', message, error: '' };
+      } else {
+        result = { ok: false, channel: 'whatsapp', message, error: 'Telefone do motorista não disponível' };
+      }
+    } else if (channel === 'native') {
+      const shared = await tryNativeShare(message, 'Partilhar Motorista — MozFácil');
+      result = { ok: shared, channel: 'native_share', message, error: shared ? '' : 'Partilha nativa não disponível' };
+    } else if (channel === 'clipboard') {
+      const copied = await copyToClipboard(message);
+      result = { ok: copied, channel: 'clipboard', message, error: copied ? '' : 'Falha ao copiar' };
+    } else if (channel === 'sms') {
+      // Need trip context for SMS - use placeholder tripId for now
+      // In real usage, this would be called from PassengerTripWorkspace with actual trip
+      result = { ok: false, channel: 'sms', message, error: 'SMS requer contexto de viagem activa. Use o Painel do Passageiro.' };
+    }
+    setLinkActionFeedback({
+      type: result.ok ? 'copied' : 'error',
+      text: result.ok
+        ? `Motorista partilhado via ${channel === 'sms' ? 'SMS' : channel === 'whatsapp' ? 'WhatsApp' : channel === 'native' ? 'Partilha Nativa' : 'Clipboard'}.`
+        : `Falha ao partilhar motorista: ${result.error}`,
+    });
+    setIsMenuOpen(false);
+  };
 
   const isOwner = useMemo(
     () =>
@@ -504,6 +600,41 @@ export const TxopelaProfileModal: React.FC<TxopelaProfileModalProps> = ({
                 >
                   <Share2 className="w-3.5 h-3.5 text-emerald-600" />
                   <span>Partilhar Corrida (SOS)</span>
+                </button>
+                
+                {/* PARTILHAR MOTORISTA */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    handleShareDriver('whatsapp');
+                  }}
+                  className="w-full px-3.5 py-2 text-left font-bold text-[#0A2F5A] hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5 text-green-600" />
+                  <span>Partilhar Motorista (WhatsApp)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    handleShareDriver('native');
+                  }}
+                  className="w-full px-3.5 py-2 text-left font-bold text-[#0A2F5A] hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                >
+                  <Share2 className="w-3.5 h-3.5 text-[#0A2F5A]" />
+                  <span>Partilhar Motorista (Nativa)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    handleShareDriver('clipboard');
+                  }}
+                  className="w-full px-3.5 py-2 text-left font-bold text-[#0A2F5A] hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                >
+                  <Clipboard className="w-3.5 h-3.5 text-slate-600" />
+                  <span>Copiar Dados do Motorista</span>
                 </button>
               </div>
             )}

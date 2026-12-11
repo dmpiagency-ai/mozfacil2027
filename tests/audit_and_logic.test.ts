@@ -266,6 +266,20 @@ import {
   mergeHierarchicalBairros,
   normalizeMfQueryCode,
 } from '../src/utils/standardizedSearchLogic.ts';
+import {
+  buildDriverShareAlert,
+  buildPassengerAlert,
+  buildDriverAlert,
+  buildDriverShareAlertFromTrip,
+  buildPassengerAlertFromTrip,
+  buildDriverAlertFromTrip,
+  buildTripLocationString,
+  buildTimestampLabel,
+  SafetyAlertDriverShareParams,
+  SafetyAlertPassengerParams,
+  SafetyAlertDriverParams,
+  TripLocationForAlert,
+} from '../src/utils/motoSeguroMfLogic.ts';
 
 async function runAuditAndLogicTests() {
   console.log('=== 1. TESTE DE NORMALIZAÇÃO E ANTI-DUPLICAÇÃO DE CATEGORIAS DINÂMICAS ===');
@@ -7553,6 +7567,137 @@ async function runAuditAndLogicTests() {
   );
 
   console.log('✓ SECÇÃO 29 (PESQUISA PADRONIZADA + FLUXO MOTOTÁXI) VALIDADA COM SUCESSO!');
+
+  console.log('\n=== 30. TESTE DOS MODELOS DE ALERTA DE SEGURANÇA (TXOPELA & MOTO TÁXI) ===');
+
+  // 30.1 - buildDriverShareAlert (Partilhar Motorista)
+  const driverShareParams: SafetyAlertDriverShareParams = {
+    driverName: 'Carlos Mototaxista',
+    vehicleType: 'Moto Táxi',
+    plate: 'AAC-290-MC',
+    brandModel: 'Bajaj Boxer 150',
+    driverPhone: '+258 84 555 2900',
+    location: 'Lat: -25.9692, Lng: 32.5732',
+    timestamp: '08/12/2026, 09:30:45',
+  };
+  const driverShareMsg = buildDriverShareAlert(driverShareParams);
+  assert(driverShareMsg.includes('🛡️ ALERTA DE SEGURANÇA — MOZFÁCIL'), 'Cabeçalho do alerta deve estar presente');
+  assert(driverShareMsg.includes('Carlos Mototaxista'), 'Nome do motorista deve estar na mensagem');
+  assert(driverShareMsg.includes('Moto Táxi'), 'Tipo de veículo deve estar na mensagem');
+  assert(driverShareMsg.includes('AAC-290-MC'), 'Matrícula deve estar na mensagem');
+  assert(driverShareMsg.includes('Bajaj Boxer 150'), 'Marca/modelo deve estar na mensagem');
+  assert(driverShareMsg.includes('+258 84 555 2900'), 'Telefone deve estar na mensagem');
+  assert(driverShareMsg.includes('Lat: -25.9692, Lng: 32.5732'), 'GPS deve estar na mensagem');
+  assert(driverShareMsg.includes('08/12/2026, 09:30:45'), 'Timestamp deve estar na mensagem');
+  assert(driverShareMsg.includes('Partilhado via MozFácil para minha segurança'), 'Rodapé deve estar presente');
+
+  // 30.2 - buildPassengerAlert (Alerta do Passageiro)
+  const passengerAlertParams: SafetyAlertPassengerParams = {
+    driverName: 'Carlos Mototaxista',
+    plate: 'AAC-290-MC',
+    brandModel: 'Bajaj Boxer 150',
+    driverPhone: '+258 84 555 2900',
+    origin: 'Baixa',
+    destination: 'Polana',
+    location: 'Lat: -25.9692, Lng: 32.5732',
+    tripCode: 'MST-20261208-ABCD1234',
+    timestamp: '08/12/2026, 09:30:45',
+  };
+  const passengerAlertMsg = buildPassengerAlert(passengerAlertParams);
+  assert(passengerAlertMsg.includes('🛡️ ALERTA DE SEGURANÇA — MOZFÁCIL'), 'Cabeçalho do alerta deve estar presente');
+  assert(passengerAlertMsg.includes('Estou a utilizar o seguinte motorista'), 'Introdução deve estar presente');
+  assert(passengerAlertMsg.includes('Carlos Mototaxista'), 'Nome do motorista deve estar na mensagem');
+  assert(passengerAlertMsg.includes('AAC-290-MC'), 'Matrícula deve estar na mensagem');
+  assert(passengerAlertMsg.includes('Bajaj Boxer 150'), 'Veículo deve estar na mensagem');
+  assert(passengerAlertMsg.includes('+258 84 555 2900'), 'Contacto do motorista deve estar na mensagem');
+  assert(passengerAlertMsg.includes('Viagem:'), 'Secção de viagem deve estar presente');
+  assert(passengerAlertMsg.includes('Partida: Baixa'), 'Origem deve estar na mensagem');
+  assert(passengerAlertMsg.includes('Destino: Polana'), 'Destino deve estar na mensagem');
+  assert(passengerAlertMsg.includes('GPS: Lat: -25.9692, Lng: 32.5732'), 'GPS deve estar na mensagem');
+  assert(passengerAlertMsg.includes('Código: MST-20261208-ABCD1234'), 'Código da viagem deve estar na mensagem');
+  assert(passengerAlertMsg.includes('08/12/2026, 09:30:45'), 'Timestamp deve estar na mensagem');
+  assert(passengerAlertMsg.includes('Acompanhe esta viagem através da informação partilhada pelo MozFácil'), 'Rodapé deve estar presente');
+
+  // 30.3 - buildDriverAlert (Alerta do Motorista)
+  const driverAlertParams: SafetyAlertDriverParams = {
+    passengerName: 'Maria Passageira',
+    passengerPhoneIfAuthorized: '+258 84 123 4567',
+    origin: 'Baixa',
+    destination: 'Polana',
+    location: 'Lat: -25.9692, Lng: 32.5732',
+    tripCode: 'MST-20261208-ABCD1234',
+    timestamp: '08/12/2026, 09:30:45',
+  };
+  const driverAlertMsg = buildDriverAlert(driverAlertParams);
+  assert(driverAlertMsg.includes('🛡️ ALERTA DE SEGURANÇA — MOZFÁCIL'), 'Cabeçalho do alerta deve estar presente');
+  assert(driverAlertMsg.includes('Estou a realizar um transporte para:'), 'Introdução deve estar presente');
+  assert(driverAlertMsg.includes('Maria Passageira'), 'Nome do passageiro deve estar na mensagem');
+  assert(driverAlertMsg.includes('+258 84 123 4567'), 'Telefone do passageiro (autorizado) deve estar na mensagem');
+  assert(driverAlertMsg.includes('Viagem:'), 'Secção de viagem deve estar presente');
+  assert(driverAlertMsg.includes('Partida: Baixa'), 'Origem deve estar na mensagem');
+  assert(driverAlertMsg.includes('Destino: Polana'), 'Destino deve estar na mensagem');
+  assert(driverAlertMsg.includes('GPS: Lat: -25.9692, Lng: 32.5732'), 'GPS deve estar na mensagem');
+  assert(driverAlertMsg.includes('Código: MST-20261208-ABCD1234'), 'Código da viagem deve estar na mensagem');
+  assert(driverAlertMsg.includes('08/12/2026, 09:30:45'), 'Timestamp deve estar na mensagem');
+  assert(driverAlertMsg.includes('Informação partilhada para acompanhamento de segurança'), 'Rodapé deve estar presente');
+
+  // 30.4 - buildDriverAlert sem telefone autorizado
+  const driverAlertNoPhone = buildDriverAlert({
+    ...driverAlertParams,
+    passengerPhoneIfAuthorized: 'Não autorizado',
+  });
+  assert(driverAlertNoPhone.includes('Não autorizado'), 'Deve mostrar "Não autorizado" quando telefone não autorizado');
+
+  // 30.5 - buildTripLocationString com GPS autorizado
+  const tripWithGps: TripLocationForAlert = {
+    gpsAuthorized: true,
+    coords: { lat: -25.9692, lng: 32.5732, recordedAtMs: Date.now(), recordedAtIso: new Date().toISOString() },
+    origin: 'Baixa',
+    destination: 'Polana',
+  };
+  assert.strictEqual(
+    buildTripLocationString(tripWithGps),
+    'Lat: -25.969200, Lng: 32.573200',
+    'Deve retornar coordenadas GPS quando autorizado'
+  );
+
+  // 30.6 - buildTripLocationString sem GPS (apenas endereço)
+  const tripNoGps: TripLocationForAlert = {
+    gpsAuthorized: false,
+    coords: null,
+    origin: 'Baixa',
+    destination: 'Polana',
+  };
+  assert.strictEqual(
+    buildTripLocationString(tripNoGps),
+    'Baixa → Polana (GPS não partilhado)',
+    'Deve retornar origem/destino com nota de GPS não partilhado'
+  );
+
+  // 30.7 - buildTripLocationString sem dados
+  const tripNoData: TripLocationForAlert = {
+    gpsAuthorized: false,
+    coords: null,
+    origin: '',
+    destination: '',
+  };
+  assert.strictEqual(
+    buildTripLocationString(tripNoData),
+    'Localização não disponível (GPS não partilhado)',
+    'Deve retornar mensagem padrão quando não há dados'
+  );
+
+  // 30.8 - buildTimestampLabel
+  const isoTimestamp = '2026-12-08T09:30:45.000Z';
+  const formatted = buildTimestampLabel(isoTimestamp);
+  assert(formatted.length > 0, 'Deve retornar timestamp formatado não vazio');
+
+  // 30.9 - buildTimestampLabel com null
+  const nowFormatted = buildTimestampLabel(null);
+  assert(nowFormatted.length > 0, 'Deve retornar timestamp actual quando null');
+
+  console.log('✓ SECÇÃO 30 (MODELOS DE ALERTA DE SEGURANÇA) VALIDADA COM SUCESSO!');
+
   console.log(
     '\n✓ FASE 5 CONCLUÍDA: TODOS OS CENÁRIOS OBRIGATÓRIOS E TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO!'
   );

@@ -1,11 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Clipboard,
   KeyRound,
   Navigation,
   RefreshCw,
   Search,
+  Send,
+  Share2,
   ShieldAlert,
   ShieldCheck,
   Star,
@@ -29,6 +32,14 @@ import {
   MOTO_SEGURO_PRIVACY_DISCLOSURE,
   shouldRevealCounterpartRating,
 } from '../../utils/motoSeguroMfLogic';
+import type { MfPrivateIdentityDetails } from '../../types/mfIdentity';
+import {
+  buildSafetyWhatsAppUrl,
+  copyToClipboard,
+  getDriverAlertMessage,
+  sendDriverAlert,
+  tryNativeShare,
+} from '../../services/motoSeguroMfService';
 import {
   cancelSosAlertInDb,
   cancelTripInDb,
@@ -36,6 +47,7 @@ import {
   confirmTripPinAndAwardRoundTx,
   createMotoSeguroTripInDb,
   linkLegacyProviderMfCodeInDb,
+  loadPrivateIdentityDetails,
   lookupPassengerByMfCodeForDriver,
   pushTripGpsUpdateInDb,
   reportAbusiveStarRatingInDb,
@@ -171,6 +183,9 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
     'operacao'
   );
 
+  const [passengerPrivateDetails, setPassengerPrivateDetails] = useState<MfPrivateIdentityDetails | null>(null);
+  const [loadingPassengerDetails, setLoadingPassengerDetails] = useState(false);
+
   const activeTrip = useMemo(() => {
     if (selectedTripId) {
       const exact = driverTrips.find((t) => t.id === selectedTripId);
@@ -184,6 +199,50 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
       null
     );
   }, [driverTrips, selectedTripId]);
+
+  // Load passenger private details when active trip changes
+  useEffect(() => {
+    if (activeTrip?.passengerUserId) {
+      setLoadingPassengerDetails(true);
+      loadPrivateIdentityDetails(activeTrip.passengerUserId)
+        .then((details) => setPassengerPrivateDetails(details))
+        .catch(() => setPassengerPrivateDetails(null))
+        .finally(() => setLoadingPassengerDetails(false));
+    } else {
+      setPassengerPrivateDetails(null);
+    }
+  }, [activeTrip?.passengerUserId]);
+
+  const handleDriverAlert = async (channel: 'whatsapp' | 'native' | 'clipboard' | 'sms', includePassengerPhone: boolean) => {
+    if (!activeTrip || !currentUserId) return;
+    const message = getDriverAlertMessage(activeTrip, passengerPrivateDetails, includePassengerPhone);
+    let result: { ok: boolean; channel: string; message: string; error?: string } = { ok: false, channel: 'clipboard', message: '', error: 'Canal não suportado' };
+    if (channel === 'whatsapp') {
+      const phone = passengerPrivateDetails?.primaryPhoneE164 || '';
+      if (phone) {
+        const url = buildSafetyWhatsAppUrl(phone, message);
+        window.open(url, '_blank');
+        result = { ok: true, channel: 'whatsapp', message, error: '' };
+      } else {
+        result = { ok: false, channel: 'whatsapp', message, error: 'Telefone do passageiro não disponível' };
+      }
+    } else if (channel === 'native') {
+      const shared = await tryNativeShare(message, 'Alerta do Motorista — MozFácil');
+      result = { ok: shared, channel: 'native_share', message, error: shared ? '' : 'Partilha nativa não disponível' };
+    } else if (channel === 'clipboard') {
+      const copied = await copyToClipboard(message);
+      result = { ok: copied, channel: 'clipboard', message, error: copied ? '' : 'Falha ao copiar' };
+    } else if (channel === 'sms') {
+      const smsResult = await sendDriverAlert({ tripId: activeTrip.id, actorUid: currentUserId, actorRole: 'MOTOCICLISTA', includePassengerPhone });
+      result = { ok: smsResult.ok, channel: 'sms', message: smsResult.message, error: smsResult.error };
+    }
+    setActionFeedback({
+      type: result.ok ? 'success' : 'error',
+      text: result.ok
+        ? `Alerta do motorista enviado via ${channel === 'sms' ? 'SMS' : channel === 'whatsapp' ? 'WhatsApp' : channel === 'native' ? 'Partilha Nativa' : 'Clipboard'}.`
+        : `Falha ao enviar alerta: ${result.error}`,
+    });
+  };
 
   const handleLookupPassenger = async (rawCode?: string) => {
     const code = (rawCode ?? passengerMfInput).trim().toUpperCase();
@@ -633,8 +692,41 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
             }`}
           >
             Histórico ({driverTrips.length})
-          </button>
-        </div>
+                       </button>
+                       
+                       {/* BOTÕES DE ALERTA DO MOTORISTA (QUANDO AUTORIZADO) */}
+                       {activeTrip.driverSharingConsent.authorized && activeTrip.driverSharingConsent.dispatchStatus === 'sent' && (
+                         <div className="space-y-2 pt-2 border-t border-slate-200">
+                           <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wide">Alertas de Segurança Rápidos</p>
+                           
+                           {/* ALERTA DO MOTORISTA */}
+                           <div className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                             <p className="text-[11px] font-extrabold text-[#0A2F5A] flex items-center gap-1.5">
+                               <ShieldAlert className="w-3.5 h-3.5 text-red-600" />
+                               Alerta do Motorista
+                             </p>
+                             <p className="text-[10px] text-slate-600">
+                               Envia alerta com dados do passageiro (nome, telefone se autorizado), origem, destino, GPS e código da viagem ao seu Contacto de Confiança.
+                             </p>
+                             <label className="flex items-center gap-2 text-[11px] text-slate-700">
+                               <input
+                                 type="checkbox"
+                                 id="driverAlertIncludePhone"
+                                 defaultChecked={false}
+                                 className="w-4 h-4 accent-[#FF6B00]"
+                               />
+                               Incluir telefone do passageiro (requer consentimento explícito)
+                             </label>
+                             <div className="flex flex-wrap gap-1.5">
+                               <button type="button" onClick={() => handleDriverAlert('whatsapp', (document.getElementById('driverAlertIncludePhone') as HTMLInputElement)?.checked || false)} className="h-8 px-3 rounded-lg bg-green-600 hover:bg-green-700 text-white font-bold text-[10.5px] flex items-center gap-1.5 cursor-pointer"><Share2 className="w-3.5 h-3.5" />WhatsApp</button>
+                               <button type="button" onClick={() => handleDriverAlert('native', (document.getElementById('driverAlertIncludePhone') as HTMLInputElement)?.checked || false)} className="h-8 px-3 rounded-lg bg-[#0A2F5A] hover:bg-[#134685] text-white font-bold text-[10.5px] flex items-center gap-1.5 cursor-pointer"><Send className="w-3.5 h-3.5" />Partilhar</button>
+                               <button type="button" onClick={() => handleDriverAlert('clipboard', (document.getElementById('driverAlertIncludePhone') as HTMLInputElement)?.checked || false)} className="h-8 px-3 rounded-lg border border-slate-300 bg-white text-slate-700 font-bold text-[10.5px] flex items-center gap-1.5 cursor-pointer"><Clipboard className="w-3.5 h-3.5" />Copiar</button>
+                               <button type="button" onClick={() => handleDriverAlert('sms', (document.getElementById('driverAlertIncludePhone') as HTMLInputElement)?.checked || false)} className="h-8 px-3 rounded-lg bg-[#FF6B00] hover:bg-[#E05E00] text-white font-bold text-[10.5px] flex items-center gap-1.5 cursor-pointer" disabled={loadingPassengerDetails}>SMS</button>
+                             </div>
+                           </div>
+                         </div>
+                       )}
+                     </div>
       </div>
 
       {actionFeedback && (

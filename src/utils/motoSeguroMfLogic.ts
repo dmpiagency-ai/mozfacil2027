@@ -118,6 +118,209 @@ export function buildSafetyTrustedContactSmsMessage(params: {
 }
 
 // ============================================================================
+// 1B. TRÊS MODELOS DE ALERTA DE SEGURANÇA (REUTILIZÁVEIS)
+// ============================================================================
+
+export interface SafetyAlertDriverShareParams {
+  driverName: string;
+  vehicleType: 'Moto Táxi' | 'Txopela (Tuk-Tuk)';
+  plate: string;
+  brandModel: string;
+  driverPhone: string;
+  location: string;
+  timestamp: string;
+}
+
+export function buildDriverShareAlert(params: SafetyAlertDriverShareParams): string {
+  return [
+    '🛡️ ALERTA DE SEGURANÇA — MOZFÁCIL',
+    '',
+    'Estou a utilizar o serviço de transporte:',
+    '',
+    `Motorista: ${params.driverName}`,
+    `Serviço: ${params.vehicleType}`,
+    `Matrícula: ${params.plate}`,
+    `Marca/Modelo: ${params.brandModel}`,
+    `Contacto: ${params.driverPhone}`,
+    '',
+    `Localização: ${params.location}`,
+    `Data/Hora: ${params.timestamp}`,
+    '',
+    'Partilhado via MozFácil para minha segurança.',
+  ].join('\n');
+}
+
+export interface SafetyAlertPassengerParams {
+  driverName: string;
+  plate: string;
+  brandModel: string;
+  driverPhone: string;
+  origin: string;
+  destination: string;
+  location: string;
+  tripCode: string;
+  timestamp: string;
+}
+
+export function buildPassengerAlert(params: SafetyAlertPassengerParams): string {
+  return [
+    '🛡️ ALERTA DE SEGURANÇA — MOZFÁCIL',
+    '',
+    'Estou a utilizar o seguinte motorista:',
+    '',
+    `Motorista: ${params.driverName}`,
+    `Matrícula: ${params.plate}`,
+    `Veículo: ${params.brandModel}`,
+    `Contacto: ${params.driverPhone}`,
+    '',
+    'Viagem:',
+    `Partida: ${params.origin}`,
+    `Destino: ${params.destination}`,
+    `GPS: ${params.location}`,
+    `Código: ${params.tripCode}`,
+    `Data/Hora: ${params.timestamp}`,
+    '',
+    'Acompanhe esta viagem através da informação partilhada pelo MozFácil.',
+  ].join('\n');
+}
+
+export interface SafetyAlertDriverParams {
+  passengerName: string;
+  passengerPhoneIfAuthorized: string;
+  origin: string;
+  destination: string;
+  location: string;
+  tripCode: string;
+  timestamp: string;
+}
+
+export function buildDriverAlert(params: SafetyAlertDriverParams): string {
+  return [
+    '🛡️ ALERTA DE SEGURANÇA — MOZFÁCIL',
+    '',
+    'Estou a realizar um transporte para:',
+    '',
+    `Passageiro: ${params.passengerName}`,
+    `Contacto: ${params.passengerPhoneIfAuthorized}`,
+    '',
+    'Viagem:',
+    `Partida: ${params.origin}`,
+    `Destino: ${params.destination}`,
+    `GPS: ${params.location}`,
+    `Código: ${params.tripCode}`,
+    `Data/Hora: ${params.timestamp}`,
+    '',
+    'Informação partilhada para acompanhamento de segurança.',
+  ].join('\n');
+}
+
+// ============================================================================
+// 1C. HELPERS PARA CONSTRUIR ALERTAS A PARTIR DE DADOS REAIS DA VIAGEM
+// ============================================================================
+
+import type { MfPrivateIdentityDetails } from '../types/mfIdentity';
+
+export interface TripLocationForAlert {
+  gpsAuthorized: boolean;
+  coords: MotoSeguroGpsReading | null;
+  origin: string;
+  destination: string;
+}
+
+export function buildTripLocationString(location: TripLocationForAlert): string {
+  if (location.gpsAuthorized && location.coords && Number.isFinite(location.coords.lat) && Number.isFinite(location.coords.lng)) {
+    return `Lat: ${location.coords.lat.toFixed(6)}, Lng: ${location.coords.lng.toFixed(6)}`;
+  }
+  if (location.origin || location.destination) {
+    return `${location.origin || '—'} → ${location.destination || '—'} (GPS não partilhado)`;
+  }
+  return 'Localização não disponível (GPS não partilhado)';
+}
+
+export function buildTimestampLabel(iso?: string | null): string {
+  if (!iso) return new Date().toISOString().replace('T', ' ').slice(0, 19);
+  return new Date(iso).toLocaleString('pt-MZ', {
+    dateStyle: 'short',
+    timeStyle: 'medium',
+    timeZone: 'Africa/Maputo',
+  });
+}
+
+export function buildDriverShareAlertFromTrip(
+  trip: MotoSeguroTrip,
+  driverPrivate: MfPrivateIdentityDetails | null
+): string {
+  const location = buildTripLocationString({
+    gpsAuthorized: trip.gpsAuthorizedByDriver && trip.gpsEnabled,
+    coords: trip.lastGpsCoords || trip.initialGpsCoords,
+    origin: trip.origin,
+    destination: trip.destination,
+  });
+  const timestamp = buildTimestampLabel(trip.startedAtIso || trip.createdAtIso);
+  const driverPhone = driverPrivate?.primaryPhoneE164 || '';
+  return buildDriverShareAlert({
+    driverName: trip.driverName,
+    vehicleType: trip.driverVehicleType,
+    plate: trip.driverPlateNumber,
+    brandModel: `${trip.driverVehicleBrand} ${trip.driverVehicleModel}`,
+    driverPhone,
+    location,
+    timestamp,
+  });
+}
+
+export function buildPassengerAlertFromTrip(
+  trip: MotoSeguroTrip,
+  driverPrivate: MfPrivateIdentityDetails | null
+): string {
+  const location = buildTripLocationString({
+    gpsAuthorized: trip.gpsAuthorizedByDriver && trip.gpsEnabled,
+    coords: trip.lastGpsCoords || trip.initialGpsCoords,
+    origin: trip.origin,
+    destination: trip.destination,
+  });
+  const timestamp = buildTimestampLabel(trip.startedAtIso || trip.createdAtIso);
+  const driverPhone = driverPrivate?.primaryPhoneE164 || '';
+  return buildPassengerAlert({
+    driverName: trip.driverName,
+    plate: trip.driverPlateNumber,
+    brandModel: `${trip.driverVehicleBrand} ${trip.driverVehicleModel}`,
+    driverPhone,
+    origin: trip.origin,
+    destination: trip.destination,
+    location,
+    tripCode: trip.tripCode,
+    timestamp,
+  });
+}
+
+export function buildDriverAlertFromTrip(
+  trip: MotoSeguroTrip,
+  passengerPrivate: MfPrivateIdentityDetails | null,
+  includePassengerPhone: boolean
+): string {
+  const location = buildTripLocationString({
+    gpsAuthorized: trip.gpsAuthorizedByDriver && trip.gpsEnabled,
+    coords: trip.lastGpsCoords || trip.initialGpsCoords,
+    origin: trip.origin,
+    destination: trip.destination,
+  });
+  const timestamp = buildTimestampLabel(trip.startedAtIso || trip.createdAtIso);
+  const passengerPhone = includePassengerPhone && passengerPrivate?.primaryPhoneE164
+    ? passengerPrivate.primaryPhoneE164
+    : 'Não autorizado';
+  return buildDriverAlert({
+    passengerName: trip.passengerName,
+    passengerPhoneIfAuthorized: passengerPhone,
+    origin: trip.origin,
+    destination: trip.destination,
+    location,
+    tripCode: trip.tripCode,
+    timestamp,
+  });
+}
+
+// ============================================================================
 // 2. DRIVER 4-TIER VERIFICATION & STRICT PII ISOLATION PROJECTIONS
 // ============================================================================
 

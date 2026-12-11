@@ -2,8 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Clipboard,
   KeyRound,
   Navigation,
+  Send,
+  Share2,
   ShieldAlert,
   ShieldCheck,
   Star,
@@ -21,11 +24,22 @@ import {
   MOTO_SEGURO_PRIVACY_DISCLOSURE,
   shouldRevealCounterpartRating,
 } from '../../utils/motoSeguroMfLogic';
+import type { MfPrivateIdentityDetails } from '../../types/mfIdentity';
+import {
+  buildSafetyWhatsAppUrl,
+  copyToClipboard,
+  getDriverShareAlertMessage,
+  getPassengerAlertMessage,
+  sendDriverShareAlert,
+  sendPassengerAlert,
+  tryNativeShare,
+} from '../../services/motoSeguroMfService';
 import {
   cancelSosAlertInDb,
   cancelTripInDb,
   completeTripInDb,
   confirmPassengerVisualIdentityInDb,
+  loadPrivateIdentityDetails,
   reportAbusiveStarRatingInDb,
   submitStarRatingInDb,
   subscribePassengerPinForTrip,
@@ -92,6 +106,84 @@ export const PassengerTripWorkspace: React.FC<PassengerTripWorkspaceProps> = ({
   );
 
   const autoShareAttemptedRef = useRef<Set<string>>(new Set());
+
+  const [driverPrivateDetails, setDriverPrivateDetails] = useState<MfPrivateIdentityDetails | null>(null);
+  const [loadingDriverDetails, setLoadingDriverDetails] = useState(false);
+
+  // Load driver private details when active trip changes
+  useEffect(() => {
+    if (activeTrip?.driverUserId) {
+      setLoadingDriverDetails(true);
+      loadPrivateIdentityDetails(activeTrip.driverUserId)
+        .then((details) => setDriverPrivateDetails(details))
+        .catch(() => setDriverPrivateDetails(null))
+        .finally(() => setLoadingDriverDetails(false));
+    } else {
+      setDriverPrivateDetails(null);
+    }
+  }, [activeTrip?.driverUserId]);
+
+  const handleShareDriver = async (channel: 'whatsapp' | 'native' | 'clipboard' | 'sms') => {
+    if (!activeTrip || !currentUserId) return;
+    const message = getDriverShareAlertMessage(activeTrip, driverPrivateDetails);
+    let result: { ok: boolean; channel: string; message: string; error?: string } = { ok: false, channel: 'clipboard', message: '', error: 'Canal não suportado' };
+    if (channel === 'whatsapp') {
+      const phone = driverPrivateDetails?.primaryPhoneE164 || '';
+      if (phone) {
+        const url = buildSafetyWhatsAppUrl(phone, message);
+        window.open(url, '_blank');
+        result = { ok: true, channel: 'whatsapp', message, error: '' };
+      } else {
+        result = { ok: false, channel: 'whatsapp', message, error: 'Telefone do motorista não disponível' };
+      }
+    } else if (channel === 'native') {
+      const shared = await tryNativeShare(message, 'Partilhar Motorista — MozFácil');
+      result = { ok: shared, channel: 'native_share', message, error: shared ? '' : 'Partilha nativa não disponível' };
+    } else if (channel === 'clipboard') {
+      const copied = await copyToClipboard(message);
+      result = { ok: copied, channel: 'clipboard', message, error: copied ? '' : 'Falha ao copiar' };
+    } else if (channel === 'sms') {
+      const smsResult = await sendDriverShareAlert({ tripId: activeTrip.id, actorUid: currentUserId, actorRole: 'PASSAGEIRO' });
+      result = { ok: smsResult.ok, channel: 'sms', message: smsResult.message, error: smsResult.error };
+    }
+    setFeedback({
+      type: result.ok ? 'success' : 'error',
+      text: result.ok
+        ? `Motorista partilhado via ${channel === 'sms' ? 'SMS' : channel === 'whatsapp' ? 'WhatsApp' : channel === 'native' ? 'Partilha Nativa' : 'Clipboard'}.`
+        : `Falha ao partilhar motorista: ${result.error}`,
+    });
+  };
+
+  const handlePassengerAlert = async (channel: 'whatsapp' | 'native' | 'clipboard' | 'sms') => {
+    if (!activeTrip || !currentUserId) return;
+    const message = getPassengerAlertMessage(activeTrip, driverPrivateDetails);
+    let result: { ok: boolean; channel: string; message: string; error?: string } = { ok: false, channel: 'clipboard', message: '', error: 'Canal não suportado' };
+    if (channel === 'whatsapp') {
+      const phone = driverPrivateDetails?.primaryPhoneE164 || '';
+      if (phone) {
+        const url = buildSafetyWhatsAppUrl(phone, message);
+        window.open(url, '_blank');
+        result = { ok: true, channel: 'whatsapp', message, error: '' };
+      } else {
+        result = { ok: false, channel: 'whatsapp', message, error: 'Telefone do motorista não disponível' };
+      }
+    } else if (channel === 'native') {
+      const shared = await tryNativeShare(message, 'Alerta do Passageiro — MozFácil');
+      result = { ok: shared, channel: 'native_share', message, error: shared ? '' : 'Partilha nativa não disponível' };
+    } else if (channel === 'clipboard') {
+      const copied = await copyToClipboard(message);
+      result = { ok: copied, channel: 'clipboard', message, error: copied ? '' : 'Falha ao copiar' };
+    } else if (channel === 'sms') {
+      const smsResult = await sendPassengerAlert({ tripId: activeTrip.id, actorUid: currentUserId, actorRole: 'PASSAGEIRO' });
+      result = { ok: smsResult.ok, channel: 'sms', message: smsResult.message, error: smsResult.error };
+    }
+    setFeedback({
+      type: result.ok ? 'success' : 'error',
+      text: result.ok
+        ? `Alerta do passageiro enviado via ${channel === 'sms' ? 'SMS' : channel === 'whatsapp' ? 'WhatsApp' : channel === 'native' ? 'Partilha Nativa' : 'Clipboard'}.`
+        : `Falha ao enviar alerta: ${result.error}`,
+    });
+  };
 
   useEffect(() => {
     if (!activeTrip || !currentUserId || activeTrip.state !== 'Aguardando PIN') {
@@ -605,9 +697,50 @@ export const PassengerTripWorkspace: React.FC<PassengerTripWorkspaceProps> = ({
                           className="h-9 px-3 rounded-xl bg-[#0A2F5A] text-white font-bold text-xs cursor-pointer"
                         >
                           Encerrar Viagem
-                        </button>
-                      </div>
-                    )}
+                      </button>
+                      
+                      {/* BOTÕES DE ALERTA DE SEGURANÇA (QUANDO AUTORIZADO) */}
+                      {activeTrip.passengerSharingConsent.authorized && activeTrip.passengerSharingConsent.dispatchStatus === 'sent' && (
+                        <div className="space-y-2 pt-2 border-t border-slate-200">
+                          <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wide">Alertas de Segurança Rápidos</p>
+                          
+                          {/* PARTILHAR MOTORISTA */}
+                          <div className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                            <p className="text-[11px] font-extrabold text-[#0A2F5A] flex items-center gap-1.5">
+                              <Send className="w-3.5 h-3.5 text-[#FF6B00]" />
+                              Partilhar Motorista
+                            </p>
+                            <p className="text-[10px] text-slate-600">
+                              Envia dados do motorista (nome, veículo, matrícula, contacto) ao seu Contacto de Confiança.
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              <button type="button" onClick={() => handleShareDriver('whatsapp')} className="h-8 px-3 rounded-lg bg-green-600 hover:bg-green-700 text-white font-bold text-[10.5px] flex items-center gap-1.5 cursor-pointer"><Share2 className="w-3.5 h-3.5" />WhatsApp</button>
+                              <button type="button" onClick={() => handleShareDriver('native')} className="h-8 px-3 rounded-lg bg-[#0A2F5A] hover:bg-[#134685] text-white font-bold text-[10.5px] flex items-center gap-1.5 cursor-pointer"><Send className="w-3.5 h-3.5" />Partilhar</button>
+                              <button type="button" onClick={() => handleShareDriver('clipboard')} className="h-8 px-3 rounded-lg border border-slate-300 bg-white text-slate-700 font-bold text-[10.5px] flex items-center gap-1.5 cursor-pointer"><Clipboard className="w-3.5 h-3.5" />Copiar</button>
+                              <button type="button" onClick={() => handleShareDriver('sms')} className="h-8 px-3 rounded-lg bg-[#FF6B00] hover:bg-[#E05E00] text-white font-bold text-[10.5px] flex items-center gap-1.5 cursor-pointer" disabled={loadingDriverDetails}>SMS</button>
+                            </div>
+                          </div>
+                          
+                          {/* ALERTA DO PASSAGEIRO */}
+                          <div className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                            <p className="text-[11px] font-extrabold text-[#0A2F5A] flex items-center gap-1.5">
+                              <ShieldAlert className="w-3.5 h-3.5 text-red-600" />
+                              Alerta do Passageiro
+                            </p>
+                            <p className="text-[10px] text-slate-600">
+                              Envia alerta completo com origem, destino, GPS e código da viagem ao seu Contacto de Confiança.
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              <button type="button" onClick={() => handlePassengerAlert('whatsapp')} className="h-8 px-3 rounded-lg bg-green-600 hover:bg-green-700 text-white font-bold text-[10.5px] flex items-center gap-1.5 cursor-pointer"><Share2 className="w-3.5 h-3.5" />WhatsApp</button>
+                              <button type="button" onClick={() => handlePassengerAlert('native')} className="h-8 px-3 rounded-lg bg-[#0A2F5A] hover:bg-[#134685] text-white font-bold text-[10.5px] flex items-center gap-1.5 cursor-pointer"><Send className="w-3.5 h-3.5" />Partilhar</button>
+                              <button type="button" onClick={() => handlePassengerAlert('clipboard')} className="h-8 px-3 rounded-lg border border-slate-300 bg-white text-slate-700 font-bold text-[10.5px] flex items-center gap-1.5 cursor-pointer"><Clipboard className="w-3.5 h-3.5" />Copiar</button>
+                              <button type="button" onClick={() => handlePassengerAlert('sms')} className="h-8 px-3 rounded-lg bg-[#FF6B00] hover:bg-[#E05E00] text-white font-bold text-[10.5px] flex items-center gap-1.5 cursor-pointer" disabled={loadingDriverDetails}>SMS</button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   </div>
                 )}
 
