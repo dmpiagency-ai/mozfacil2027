@@ -57,6 +57,8 @@ export interface UseStandardModuleSearchReturn<T extends SearchableItem> {
   handleResetAll: () => void;
 }
 
+const DEFAULT_EXTRA_BAIRROS = (): string[] => [];
+
 export function useStandardModuleSearch<T extends SearchableItem>({
   items,
   itemType,
@@ -65,7 +67,7 @@ export function useStandardModuleSearch<T extends SearchableItem>({
   currentUserId,
   currentUserMfCode,
   onOpenDetail,
-  getExtraKnownBairros = () => [],
+  getExtraKnownBairros = DEFAULT_EXTRA_BAIRROS,
 }: UseStandardModuleSearchOptions<T>): UseStandardModuleSearchReturn<T> {
   const [filters, setFilters] = useState<StandardizedSearchFilterState>(INITIAL_STANDARDIZED_SEARCH_FILTERS);
   const [isLocatingNearMe, setIsLocatingNearMe] = useState(false);
@@ -186,16 +188,27 @@ export function useStandardModuleSearch<T extends SearchableItem>({
     setFilters(INITIAL_STANDARDIZED_SEARCH_FILTERS);
   }, []);
 
-  return {
-    filters,
-    setFilters,
-    filteredItems: filteredItems as T[],
-    nearMeResultCount,
-    isLocatingNearMe,
-    handleToggleNearMe,
-    handleOpenByMfCode,
-    handleResetAll,
-  };
+  return useMemo(
+    () => ({
+      filters,
+      setFilters,
+      filteredItems: filteredItems as T[],
+      nearMeResultCount,
+      isLocatingNearMe,
+      handleToggleNearMe,
+      handleOpenByMfCode,
+      handleResetAll,
+    }),
+    [
+      filters,
+      filteredItems,
+      nearMeResultCount,
+      isLocatingNearMe,
+      handleToggleNearMe,
+      handleOpenByMfCode,
+      handleResetAll,
+    ]
+  );
 }
 
 function getModuleLabel(type: string): string {

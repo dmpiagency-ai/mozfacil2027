@@ -2682,6 +2682,24 @@
       },
       "required": ["id", "tripId", "ownerUid", "status"]
     },
+    "MotoSeguroFamilyLink": {
+      "title": "MotoSeguroFamilyLink",
+      "description": "Server-generated SHA-256 keyed read-only family tracking projection with expiration and revocation (zero raw token or BI).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "tripId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tripCode": { "type": "string", "pattern": "^VS-[0-9]{6}$" },
+        "driverUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "passengerUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "state": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "revoked": { "type": "boolean" },
+        "expiresAtMs": { "type": "number" },
+        "createdAtMs": { "type": "number" },
+        "updatedAtMs": { "type": "number" }
+      },
+      "required": ["id", "tripId", "tripCode", "driverUserId", "passengerUserId", "state", "revoked", "expiresAtMs", "createdAtMs", "updatedAtMs"]
+    },
     "OndeDormirEstablishment": {
       "title": "OndeDormirEstablishment",
       "description": "Public accommodation establishment listing in MOZFÁCIL ONDE DORMIR (zero sensitive Alvará files or BI PII).",
@@ -3084,6 +3102,10 @@
     "/moto_seguro_sms_logs/{logId}": {
       "schema": "MotoSeguroSmsLog",
       "description": "Delivery status and retry audit log for PIN and safety-sharing SMS notifications."
+    },
+    "/moto_seguro_family_links/{linkHash}": {
+      "schema": "MotoSeguroFamilyLink",
+      "description": "Read-only SHA-256 keyed family trip tracking snapshots with expiration and revocation."
     },
     "/onde_dormir_establishments/{estId}": {
       "schema": "OndeDormirEstablishment",

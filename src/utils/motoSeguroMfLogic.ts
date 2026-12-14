@@ -7,17 +7,24 @@ import {
   MotoSeguroDriverAccountingSummary,
   MotoSeguroGpsEvaluation,
   MotoSeguroGpsReading,
+  MotoSeguroGpsSource,
   MotoSeguroParticipantRole,
   MotoSeguroRoundEntry,
   MotoSeguroSosIncident,
   MotoSeguroStarRating,
   MotoSeguroTrip,
+  MotoSeguroTripAlert,
   MotoSeguroTripPinSecretRecord,
   MotoSeguroTripState,
   ParticipantSharingConsentRecord,
   PassengerSafeOperationalSummary,
 } from '../types/motoSeguroMf';
 import { sha256HexSync, isValidSequentialMfCode } from './mfIdentityValidation';
+import {
+  appendDeduplicatedTripAlert,
+  evaluateRouteDeviation,
+  LOW_BATTERY_THRESHOLD_PCT,
+} from './txopelaSafetySystem';
 
 export const MOTO_SEGURO_LOOKUP_ERROR_MESSAGE =
   'Código MF não encontrado ou não autorizado. Solicite ao passageiro um código válido.';
@@ -1395,6 +1402,8 @@ export function recordActiveTripGpsReading(params: {
   lat: number;
   lng: number;
   accuracyMeters?: number;
+  source?: MotoSeguroGpsSource;
+  batteryLevelPct?: number | null;
   nowMs?: number;
 }): { ok: boolean; message: string; trip: MotoSeguroTrip } {
   const nowMs = params.nowMs ?? Date.now();
@@ -1411,16 +1420,74 @@ export function recordActiveTripGpsReading(params: {
     };
   }
 
+  if (!Number.isFinite(params.lat) || !Number.isFinite(params.lng)) {
+    return {
+      ok: false,
+      message: 'Coordenadas GPS inválidas.',
+      trip: params.trip,
+    };
+  }
+
+  const cleanAccuracy =
+    typeof params.accuracyMeters === 'number' &&
+    Number.isFinite(params.accuracyMeters) &&
+    params.accuracyMeters >= 0
+      ? Math.round(params.accuracyMeters)
+      : undefined;
+
+  const cleanBattery =
+    typeof params.batteryLevelPct === 'number' && Number.isFinite(params.batteryLevelPct)
+      ? Math.max(0, Math.min(100, Math.round(params.batteryLevelPct)))
+      : null;
+
   const reading: MotoSeguroGpsReading = {
     lat: Number(params.lat.toFixed(6)),
     lng: Number(params.lng.toFixed(6)),
-    accuracyMeters:
-      typeof params.accuracyMeters === 'number'
-        ? Math.round(params.accuracyMeters)
-        : undefined,
+    ...(cleanAccuracy !== undefined ? { accuracyMeters: cleanAccuracy } : {}),
+    source: params.source || 'MOTOCICLISTA_GPS',
+    ...(cleanBattery !== null ? { batteryLevelPct: cleanBattery } : {}),
     recordedAtMs: nowMs,
     recordedAtIso: nowIso,
   };
+
+  let alerts: MotoSeguroTripAlert[] = Array.isArray(params.trip.alerts)
+    ? [...params.trip.alerts]
+    : [];
+
+  if (cleanBattery !== null && cleanBattery <= LOW_BATTERY_THRESHOLD_PCT) {
+    alerts = appendDeduplicatedTripAlert(alerts, {
+      id: `alert_bat_${params.trip.id}`,
+      dedupKey: `bat_low_${params.trip.id}`,
+      type: 'BATERIA_FRACA',
+      severity: 'warning',
+      title: 'Bateria fraca detectada no dispositivo',
+      description: `Nível real de bateria em ${cleanBattery}%. Considere activar o GPS de apoio do passageiro com consentimento.`,
+      createdAtMs: nowMs,
+      createdAtIso: nowIso,
+      requiresUserConfirmation: false,
+      resolved: false,
+    });
+  }
+
+  const deviation = evaluateRouteDeviation({
+    point: { lat: reading.lat, lng: reading.lng, accuracyMeters: reading.accuracyMeters },
+    referenceRoute: params.trip.referenceRoute || null,
+  });
+
+  if (deviation.evaluated && deviation.deviated && deviation.distanceMeters !== null) {
+    alerts = appendDeduplicatedTripAlert(alerts, {
+      id: `alert_dev_${params.trip.id}`,
+      dedupKey: `route_dev_${params.trip.id}`,
+      type: 'DESVIO_DE_PERCURSO',
+      severity: 'warning',
+      title: 'Desvio de percurso detectado',
+      description: `Desvio real de ${deviation.distanceMeters}m face ao percurso de referência (precisão: ${reading.accuracyMeters}m).`,
+      createdAtMs: nowMs,
+      createdAtIso: nowIso,
+      requiresUserConfirmation: true,
+      resolved: false,
+    });
+  }
 
   return {
     ok: true,
@@ -1428,9 +1495,13 @@ export function recordActiveTripGpsReading(params: {
     trip: {
       ...params.trip,
       gpsEnabled: true,
+      gpsWatchStatus: 'active',
+      lastGpsErrorCode: null,
+      ...(cleanBattery !== null ? { lastBatteryPct: cleanBattery } : {}),
       initialGpsCoords: params.trip.initialGpsCoords || reading,
       lastGpsCoords: reading,
       lastGpsUpdatedAtMs: nowMs,
+      alerts,
       updatedAtMs: nowMs,
       updatedAtIso: nowIso,
     },
@@ -1457,18 +1528,33 @@ export function evaluateMotoSeguroGpsState(
     };
   }
 
+  const isWatchBlocked =
+    trip.gpsWatchStatus === 'permission_denied' ||
+    trip.gpsWatchStatus === 'signal_lost' ||
+    trip.gpsWatchStatus === 'unavailable' ||
+    trip.gpsWatchStatus === 'stale';
+
   if (
+    isWatchBlocked ||
     !trip.gpsEnabled ||
     !trip.lastGpsCoords ||
     !trip.lastGpsUpdatedAtMs ||
     nowMs - trip.lastGpsUpdatedAtMs > MOTO_SEGURO_GPS_STALE_THRESHOLD_MS
   ) {
+    const specificWarning =
+      trip.gpsWatchStatus === 'permission_denied'
+        ? 'Permissão de localização recusada no dispositivo. Activar GPS ou solicitar apoio com consentimento do passageiro.'
+        : trip.gpsWatchStatus === 'signal_lost'
+          ? 'Sinal GPS perdido no dispositivo. A exibir apenas a última localização real conhecida.'
+          : trip.gpsWatchStatus === 'unavailable'
+            ? 'Geolocalização indisponível neste dispositivo ou navegador.'
+            : 'A última localização válida preservada pode não corresponder à posição actual por falta de GPS ou ligação à internet.';
+
     return {
       visibleToAuthorized: true,
       isLiveAndFresh: false,
       statusLabel: MOTO_SEGURO_GPS_STALE_MESSAGE,
-      warningMessage:
-        'A última localização válida preservada pode não corresponder à posição actual por falta de GPS ou ligação à internet.',
+      warningMessage: specificWarning,
       lastValidCoords: trip.lastGpsCoords,
     };
   }
@@ -1476,7 +1562,10 @@ export function evaluateMotoSeguroGpsState(
   return {
     visibleToAuthorized: true,
     isLiveAndFresh: true,
-    statusLabel: 'GPS em tempo real activo',
+    statusLabel:
+      trip.lastGpsCoords.source === 'PASSAGEIRO_APOIO'
+        ? 'GPS de apoio do passageiro activo'
+        : 'GPS em tempo real activo',
     warningMessage: null,
     lastValidCoords: trip.lastGpsCoords,
   };

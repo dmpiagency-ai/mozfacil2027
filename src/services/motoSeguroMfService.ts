@@ -16,13 +16,18 @@ import {
 import { auth, db } from '../firebase';
 import {
   DriverPublicProjection,
+  MotoSeguroFamilyPortalView,
   MotoSeguroGpsReading,
+  MotoSeguroGpsSource,
+  MotoSeguroGpsWatchStatus,
   MotoSeguroParticipantRole,
+  MotoSeguroPassengerGpsBackupConsent,
   MotoSeguroRoundEntry,
   MotoSeguroSmsLogRecord,
   MotoSeguroSosIncident,
   MotoSeguroStarRating,
   MotoSeguroTrip,
+  MotoSeguroTripAlert,
   MotoSeguroTripPinSecretRecord,
   PassengerSafeOperationalSummary,
 } from '../types/motoSeguroMf';
@@ -34,7 +39,7 @@ import {
   cancelMotoSeguroTripState,
   completeMotoSeguroTripState,
   createMotoSeguroTripDraft,
-  evaluatePinConfirmationAndAwardRound,
+  evaluateMotoSeguroGpsState,
   MOTO_SEGURO_LOOKUP_ERROR_MESSAGE,
   recordActiveTripGpsReading,
   regenerateTripPinSecret,
@@ -43,6 +48,7 @@ import {
   validateAndCreateStarRating,
   validateTripParticipantsAndEligibility,
 } from '../utils/motoSeguroMfLogic';
+import { appendDeduplicatedTripAlert } from '../utils/txopelaSafetySystem';
 import { loadPrivateIdentityDetails, lookupPublicMfCode } from './mfIdentityService';
 export { loadPrivateIdentityDetails } from './mfIdentityService';
 
@@ -53,6 +59,7 @@ const ROUNDS_COL = 'moto_seguro_rounds';
 const RATINGS_COL = 'moto_seguro_ratings';
 const SOS_COL = 'moto_seguro_sos';
 const SMS_LOGS_COL = 'moto_seguro_sms_logs';
+const FAMILY_LINKS_COL = 'moto_seguro_family_links';
 
 function sanitizeId(raw: string): string {
   return (raw || '').replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128) || 'unknown';
@@ -320,7 +327,7 @@ export async function createMotoSeguroTripInDb(params: {
 }
 
 /**
- * Step 6 & 6.1: Transactional PIN Verification + Atomic Round (1 R) Issuance.
+ * Step 6 & 6.1: Server-side PIN Verification + Atomic Round (1 R) Issuance (`/api/moto-seguro-pin`).
  */
 export async function confirmTripPinAndAwardRoundTx(params: {
   tripId: string;
@@ -333,80 +340,59 @@ export async function confirmTripPinAndAwardRoundTx(params: {
   roundAwarded?: MotoSeguroRoundEntry | null;
 }> {
   const tripId = sanitizeId(params.tripId);
-  const tripRef = doc(db, TRIPS_COL, tripId);
-  const pinRef = doc(db, PINS_COL, tripId);
-  const roundRef = doc(db, ROUNDS_COL, `round_${tripId}`);
+  const currentUid = auth.currentUser?.uid || '';
+  const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
 
-  let outcome: {
-    ok: boolean;
-    message: string;
-    trip?: MotoSeguroTrip;
-    roundAwarded?: MotoSeguroRoundEntry | null;
-  } = {
-    ok: false,
-    message: 'Não foi possível validar o PIN.',
-  };
-
-  await runTransaction(db, async (tx) => {
-    const [tripSnap, pinSnap, roundSnap] = await Promise.all([
-      tx.get(tripRef),
-      tx.get(pinRef),
-      tx.get(roundRef),
-    ]);
-
-    if (!tripSnap.exists() || !pinSnap.exists()) {
-      outcome = {
-        ok: false,
-        message: 'Registo da viagem ou PIN não encontrado.',
-      };
-      return;
-    }
-
-    const trip = tripSnap.data() as MotoSeguroTrip;
-    const pinSecret = pinSnap.data() as MotoSeguroTripPinSecretRecord;
-
-    const evalRes = evaluatePinConfirmationAndAwardRound({
-      trip,
-      pinSecret,
-      actorDriverUserId: params.actorDriverUserId,
-      enteredPin: params.enteredPin,
-    });
-
-    if (!evalRes.ok) {
-      if (evalRes.errorCode === 'PIN_INCORRECT') {
-        tx.update(pinRef, {
-          attempts: evalRes.pinSecret.attempts,
-          updatedAtMs: evalRes.pinSecret.updatedAtMs,
-        });
-      }
-      outcome = {
-        ok: false,
-        message: evalRes.message,
-        trip: evalRes.trip,
-      };
-      return;
-    }
-
-    const { passengerPinDisplay: _omitted, ...cleanPinUpdate } = evalRes.pinSecret;
-    tx.update(pinRef, {
-      used: cleanPinUpdate.used,
-      updatedAtMs: cleanPinUpdate.updatedAtMs,
-    });
-    tx.update(tripRef, stripUndefined(evalRes.trip));
-
-    if (!roundSnap.exists() && evalRes.roundEntry) {
-      tx.set(roundRef, stripUndefined(evalRes.roundEntry));
-    }
-
-    outcome = {
-      ok: true,
-      message: evalRes.message,
-      trip: evalRes.trip,
-      roundAwarded: roundSnap.exists() ? null : evalRes.roundEntry,
+  if (!idToken || currentUid !== params.actorDriverUserId) {
+    return {
+      ok: false,
+      message: 'Sessão autenticada do motociclista obrigatória para validar o PIN no servidor.',
     };
-  });
+  }
 
-  return outcome;
+  try {
+    const resp = await fetch('/api/moto-seguro-pin', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        tripId,
+        enteredPin: params.enteredPin,
+      }),
+    });
+
+    const data = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      message?: string;
+      trip?: MotoSeguroTrip;
+      roundAwarded?: MotoSeguroRoundEntry | null;
+    };
+
+    if (!resp.ok || !data.ok) {
+      return {
+        ok: false,
+        message: data.message || `Falha na validação do PIN no servidor (HTTP ${resp.status}).`,
+        trip: data.trip,
+      };
+    }
+
+    return {
+      ok: true,
+      message: data.message || 'PIN confirmado com sucesso no servidor.',
+      trip: data.trip,
+      roundAwarded: data.roundAwarded ?? null,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error
+          ? `Não foi possível contactar o servidor para validar o PIN: ${err.message}`
+          : 'Erro de rede ao validar o PIN no servidor.',
+    };
+  }
 }
 
 export async function resendTripPinInDb(params: {
@@ -580,7 +566,7 @@ export async function toggleSharingConsentAndNotifyOwnTrustedContact(params: {
         targetPhoneE164: trustedPhone,
       });
       await updateDoc(tripRef, {
-        [`${consentField}.dispatchStatus`]: smsRes.status === 'sent' ? 'sent' : 'failed',
+        [`${consentField}.dispatchStatus`]: smsRes.status,
         [`${consentField}.dispatchedAtIso`]:
           smsRes.status === 'sent' ? new Date().toISOString() : null,
         ...(smsRes.errorMessage
@@ -645,15 +631,57 @@ export async function startMotoSeguroTripInDb(params: {
   return outcome;
 }
 
+async function syncActiveFamilyLinkSnapshot(trip: MotoSeguroTrip): Promise<void> {
+  const linkMeta = trip.familyTrackingLink;
+  if (!linkMeta || !linkMeta.linkId || linkMeta.status !== 'active') return;
+  if (!/^[a-f0-9]{64}$/.test(linkMeta.linkId)) return;
+
+  try {
+    const gpsEval = evaluateMotoSeguroGpsState(trip);
+    const nowMs = Date.now();
+    const isTerminal =
+      trip.state === 'Viagem concluída' || trip.state === 'Viagem cancelada';
+    const retentionCapMs = nowMs + 15 * 60 * 1000;
+    const nextExpiresAtMs = isTerminal
+      ? Math.min(linkMeta.expiresAtMs || retentionCapMs, retentionCapMs)
+      : linkMeta.expiresAtMs;
+
+    await updateDoc(doc(db, FAMILY_LINKS_COL, linkMeta.linkId), {
+      state: trip.state,
+      gpsStatus: gpsEval.statusLabel,
+      lastKnownGps: trip.lastGpsCoords || null,
+      startedAtIso: trip.startedAtIso || null,
+      completedAtIso: trip.completedAtIso || null,
+      alerts: Array.isArray(trip.alerts)
+        ? trip.alerts.map((a) => ({
+            id: a.id,
+            type: a.type,
+            severity: a.severity,
+            title: a.title,
+            createdAtIso: a.createdAtIso,
+            resolved: a.resolved,
+          }))
+        : [],
+      expiresAtMs: nextExpiresAtMs,
+      updatedAtMs: nowMs,
+    });
+  } catch {
+    // Non-blocking family portal snapshot sync
+  }
+}
+
 export async function pushTripGpsUpdateInDb(params: {
   tripId: string;
   lat: number;
   lng: number;
   accuracyMeters?: number;
-}): Promise<{ ok: boolean; message: string }> {
+  source?: MotoSeguroGpsSource;
+  batteryLevelPct?: number | null;
+}): Promise<{ ok: boolean; message: string; trip?: MotoSeguroTrip }> {
   const tripRef = doc(db, TRIPS_COL, sanitizeId(params.tripId));
   let resMsg = '';
   let ok = false;
+  let updatedTrip: MotoSeguroTrip | undefined;
 
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(tripRef);
@@ -667,24 +695,293 @@ export async function pushTripGpsUpdateInDb(params: {
       lat: params.lat,
       lng: params.lng,
       accuracyMeters: params.accuracyMeters,
+      source: params.source,
+      batteryLevelPct: params.batteryLevelPct,
     });
     if (!upd.ok) {
       resMsg = upd.message;
       return;
     }
-    tx.update(tripRef, {
+    tx.update(tripRef, stripUndefined({
       gpsEnabled: true,
+      gpsWatchStatus: upd.trip.gpsWatchStatus,
+      lastGpsErrorCode: null,
+      lastBatteryPct: upd.trip.lastBatteryPct,
       initialGpsCoords: upd.trip.initialGpsCoords,
       lastGpsCoords: upd.trip.lastGpsCoords,
       lastGpsUpdatedAtMs: upd.trip.lastGpsUpdatedAtMs,
+      alerts: upd.trip.alerts,
       updatedAtMs: upd.trip.updatedAtMs,
       updatedAtIso: upd.trip.updatedAtIso,
-    });
+    }));
     ok = true;
     resMsg = upd.message;
+    updatedTrip = upd.trip;
   });
 
-  return { ok, message: resMsg };
+  if (ok && updatedTrip) {
+    await syncActiveFamilyLinkSnapshot(updatedTrip);
+  }
+
+  return { ok, message: resMsg, trip: updatedTrip };
+}
+
+export async function updateTripGpsWatchStatusInDb(params: {
+  tripId: string;
+  status: MotoSeguroGpsWatchStatus;
+  errorCode?: string | null;
+  batteryLevelPct?: number | null;
+  passengerGpsBackupConsent?: MotoSeguroPassengerGpsBackupConsent;
+}): Promise<{ ok: boolean; message: string }> {
+  const tripRef = doc(db, TRIPS_COL, sanitizeId(params.tripId));
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  let updatedTrip: MotoSeguroTrip | undefined;
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(tripRef);
+      if (!snap.exists()) return;
+      const trip = snap.data() as MotoSeguroTrip;
+      let alerts: MotoSeguroTripAlert[] = Array.isArray(trip.alerts) ? [...trip.alerts] : [];
+
+      if (
+        params.status === 'permission_denied' ||
+        params.status === 'signal_lost' ||
+        params.status === 'unavailable' ||
+        params.status === 'stale'
+      ) {
+        alerts = appendDeduplicatedTripAlert(alerts, {
+          id: `alert_gps_${trip.id}_${params.status}`,
+          dedupKey: `gps_issue_${trip.id}_${params.status}`,
+          type: 'GPS_SEM_ACTUALIZACAO',
+          severity: 'warning',
+          title:
+            params.status === 'permission_denied'
+              ? 'Permissão GPS recusada no dispositivo'
+              : params.status === 'signal_lost'
+                ? 'Sinal GPS perdido durante a viagem'
+                : 'Localização GPS sem actualização recente',
+          description:
+            trip.lastGpsCoords
+              ? `Última localização real registada às ${new Date(
+                  trip.lastGpsCoords.recordedAtMs
+                ).toLocaleTimeString('pt-MZ')}.`
+              : 'Nenhuma coordenada real disponível até ao momento.',
+          createdAtMs: nowMs,
+          createdAtIso: nowIso,
+          requiresUserConfirmation: false,
+          resolved: false,
+        });
+      }
+
+      if (typeof params.batteryLevelPct === 'number' && params.batteryLevelPct <= 15) {
+        alerts = appendDeduplicatedTripAlert(alerts, {
+          id: `alert_bat_${trip.id}`,
+          dedupKey: `bat_low_${trip.id}`,
+          type: 'BATERIA_FRACA',
+          severity: 'warning',
+          title: 'Bateria fraca detectada no dispositivo',
+          description: `Bateria real em ${Math.round(params.batteryLevelPct)}%.`,
+          createdAtMs: nowMs,
+          createdAtIso: nowIso,
+          requiresUserConfirmation: false,
+          resolved: false,
+        });
+      }
+
+      const patch = stripUndefined({
+        gpsWatchStatus: params.status,
+        lastGpsErrorCode: params.errorCode ?? null,
+        ...(typeof params.batteryLevelPct === 'number'
+          ? { lastBatteryPct: Math.round(params.batteryLevelPct) }
+          : {}),
+        ...(params.passengerGpsBackupConsent
+          ? { passengerGpsBackupConsent: params.passengerGpsBackupConsent }
+          : {}),
+        alerts,
+        updatedAtMs: nowMs,
+        updatedAtIso: nowIso,
+      });
+
+      tx.update(tripRef, patch);
+      updatedTrip = {
+        ...trip,
+        gpsWatchStatus: params.status,
+        alerts,
+        updatedAtMs: nowMs,
+        updatedAtIso: nowIso,
+      };
+    });
+
+    if (updatedTrip) {
+      await syncActiveFamilyLinkSnapshot(updatedTrip);
+    }
+    return { ok: true, message: 'Estado GPS actualizado.' };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : 'Erro ao actualizar estado GPS.',
+    };
+  }
+}
+
+export async function confirmTripRouteDeviationSafeInDb(params: {
+  tripId: string;
+  alertId: string;
+  confirmedSafe: boolean;
+}): Promise<{ ok: boolean }> {
+  const tripRef = doc(db, TRIPS_COL, sanitizeId(params.tripId));
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(tripRef);
+      if (!snap.exists()) return;
+      const trip = snap.data() as MotoSeguroTrip;
+      const alerts = (trip.alerts || []).map((a) =>
+        a.id === params.alertId
+          ? { ...a, userConfirmedSafe: params.confirmedSafe, resolved: params.confirmedSafe }
+          : a
+      );
+      tx.update(tripRef, {
+        alerts,
+        updatedAtMs: Date.now(),
+        updatedAtIso: new Date().toISOString(),
+      });
+    });
+    return { ok: true };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export interface QueuedOfflineSosRecord {
+  tripId: string;
+  actorUid: string;
+  actorRole: MotoSeguroParticipantRole;
+  reason: string;
+  createdAtIso: string;
+}
+
+const OFFLINE_SOS_IDB_NAME = 'mozfacil_moto_seguro_offline_sos';
+const OFFLINE_SOS_IDB_STORE = 'pending_sos';
+let offlineSosMemoryQueue: QueuedOfflineSosRecord[] = [];
+
+function openOfflineSosDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(OFFLINE_SOS_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const idb = req.result;
+        if (!idb.objectStoreNames.contains(OFFLINE_SOS_IDB_STORE)) {
+          idb.createObjectStore(OFFLINE_SOS_IDB_STORE, { keyPath: 'tripId' });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function readOfflineSosQueueFromDb(): Promise<QueuedOfflineSosRecord[]> {
+  const idb = await openOfflineSosDb();
+  if (!idb) return [...offlineSosMemoryQueue];
+  return new Promise((resolve) => {
+    try {
+      const tx = idb.transaction(OFFLINE_SOS_IDB_STORE, 'readonly');
+      const store = tx.objectStore(OFFLINE_SOS_IDB_STORE);
+      const getReq = store.getAll();
+      getReq.onsuccess = () => {
+        const list = Array.isArray(getReq.result)
+          ? (getReq.result as QueuedOfflineSosRecord[])
+          : [];
+        offlineSosMemoryQueue = list;
+        idb.close();
+        resolve(list);
+      };
+      getReq.onerror = () => {
+        idb.close();
+        resolve([...offlineSosMemoryQueue]);
+      };
+    } catch {
+      resolve([...offlineSosMemoryQueue]);
+    }
+  });
+}
+
+async function persistOfflineSosQueueToDb(list: QueuedOfflineSosRecord[]): Promise<void> {
+  offlineSosMemoryQueue = [...list];
+  const idb = await openOfflineSosDb();
+  if (!idb) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = idb.transaction(OFFLINE_SOS_IDB_STORE, 'readwrite');
+      const store = tx.objectStore(OFFLINE_SOS_IDB_STORE);
+      store.clear();
+      list.forEach((item) => store.put(item));
+      tx.oncomplete = () => {
+        idb.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        idb.close();
+        resolve();
+      };
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export function recordOfflineSosToQueue(record: QueuedOfflineSosRecord): void {
+  offlineSosMemoryQueue = offlineSosMemoryQueue.filter(
+    (item) => !(item.tripId === record.tripId && item.actorUid === record.actorUid)
+  );
+  offlineSosMemoryQueue.push(record);
+  void persistOfflineSosQueueToDb(offlineSosMemoryQueue);
+}
+
+export function getQueuedOfflineSosCount(): number {
+  return offlineSosMemoryQueue.length;
+}
+
+export async function flushQueuedSosToDb(): Promise<{ flushed: number; remaining: number }> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return { flushed: 0, remaining: offlineSosMemoryQueue.length };
+  }
+  try {
+    const stored = await readOfflineSosQueueFromDb();
+    const list = stored.length > 0 ? stored : offlineSosMemoryQueue;
+    if (!Array.isArray(list) || list.length === 0) {
+      return { flushed: 0, remaining: 0 };
+    }
+
+    const remaining: QueuedOfflineSosRecord[] = [];
+    let flushed = 0;
+    for (const item of list) {
+      try {
+        const res = await triggerSosInDb({
+          tripId: item.tripId,
+          actorUid: item.actorUid,
+          actorRole: item.actorRole,
+          reason: item.reason,
+        });
+        if (res.ok) {
+          flushed += 1;
+        } else {
+          remaining.push(item);
+        }
+      } catch {
+        remaining.push(item);
+      }
+    }
+    await persistOfflineSosQueueToDb(remaining);
+    return { flushed, remaining: remaining.length };
+  } catch {
+    return { flushed: 0, remaining: offlineSosMemoryQueue.length };
+  }
 }
 
 export async function triggerSosInDb(params: {
@@ -692,37 +989,79 @@ export async function triggerSosInDb(params: {
   actorUid: string;
   actorRole: MotoSeguroParticipantRole;
   reason: string;
-}): Promise<{ ok: boolean; message: string; incident?: MotoSeguroSosIncident }> {
+}): Promise<{ ok: boolean; message: string; incident?: MotoSeguroSosIncident; queuedOffline?: boolean }> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    recordOfflineSosToQueue({
+      tripId: params.tripId,
+      actorUid: params.actorUid,
+      actorRole: params.actorRole,
+      reason: params.reason,
+      createdAtIso: new Date().toISOString(),
+    });
+    return {
+      ok: false,
+      queuedOffline: true,
+      message:
+        'Sem ligação à internet. O alerta SOS ainda não foi enviado — ficou guardado localmente e será transmitido ao servidor assim que a rede regressar.',
+    };
+  }
+
   const tripId = sanitizeId(params.tripId);
   const tripRef = doc(db, TRIPS_COL, tripId);
-  let outcome: { ok: boolean; message: string; incident?: MotoSeguroSosIncident } = {
+  let outcome: { ok: boolean; message: string; incident?: MotoSeguroSosIncident; trip?: MotoSeguroTrip } = {
     ok: false,
     message: 'Não foi possível registar o SOS.',
   };
 
-  await runTransaction(db, async (tx) => {
-    const snap = await tx.get(tripRef);
-    if (!snap.exists()) {
-      outcome = { ok: false, message: 'Viagem não encontrada.' };
-      return;
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(tripRef);
+      if (!snap.exists()) {
+        outcome = { ok: false, message: 'Viagem não encontrada.' };
+        return;
+      }
+      const trip = snap.data() as MotoSeguroTrip;
+      const res = buildSosOccurrence({
+        trip,
+        actorUid: params.actorUid,
+        actorRole: params.actorRole,
+        reason: params.reason,
+      });
+      if (!res.ok || !res.incident) {
+        outcome = { ok: false, message: res.message };
+        return;
+      }
+      tx.update(tripRef, stripUndefined(res.trip));
+      tx.set(doc(db, SOS_COL, res.incident.id), stripUndefined(res.incident));
+      outcome = { ok: true, message: res.message, incident: res.incident, trip: res.trip };
+    });
+
+    if (outcome.ok && outcome.trip) {
+      await syncActiveFamilyLinkSnapshot(outcome.trip);
     }
-    const trip = snap.data() as MotoSeguroTrip;
-    const res = buildSosOccurrence({
-      trip,
+
+    return {
+      ok: outcome.ok,
+      message: outcome.message,
+      incident: outcome.incident,
+    };
+  } catch (err) {
+    recordOfflineSosToQueue({
+      tripId: params.tripId,
       actorUid: params.actorUid,
       actorRole: params.actorRole,
       reason: params.reason,
+      createdAtIso: new Date().toISOString(),
     });
-    if (!res.ok || !res.incident) {
-      outcome = { ok: false, message: res.message };
-      return;
-    }
-    tx.update(tripRef, stripUndefined(res.trip));
-    tx.set(doc(db, SOS_COL, res.incident.id), stripUndefined(res.incident));
-    outcome = { ok: true, message: res.message, incident: res.incident };
-  });
-
-  return outcome;
+    return {
+      ok: false,
+      queuedOffline: true,
+      message:
+        err instanceof Error
+          ? `Falha ao transmitir SOS (${err.message}). Guardado localmente para reenvio automático.`
+          : 'Falha de rede ao transmitir SOS. Guardado localmente para reenvio automático.',
+    };
+  }
 }
 
 export async function cancelSosAlertInDb(params: {
@@ -734,7 +1073,10 @@ export async function cancelSosAlertInDb(params: {
 }): Promise<{ ok: boolean; message: string }> {
   const tripRef = doc(db, TRIPS_COL, sanitizeId(params.tripId));
   const sosRef = doc(db, SOS_COL, sanitizeId(params.incidentId));
-  let outcome = { ok: false, message: 'Não foi possível cancelar o alerta.' };
+  let outcome: { ok: boolean; message: string; trip?: MotoSeguroTrip } = {
+    ok: false,
+    message: 'Não foi possível cancelar o alerta.',
+  };
 
   await runTransaction(db, async (tx) => {
     const [tripSnap, sosSnap] = await Promise.all([tx.get(tripRef), tx.get(sosRef)]);
@@ -757,10 +1099,14 @@ export async function cancelSosAlertInDb(params: {
     }
     tx.update(tripRef, stripUndefined(res.trip));
     tx.update(sosRef, stripUndefined(res.incident));
-    outcome = { ok: true, message: res.message };
+    outcome = { ok: true, message: res.message, trip: res.trip };
   });
 
-  return outcome;
+  if (outcome.ok && outcome.trip) {
+    await syncActiveFamilyLinkSnapshot(outcome.trip);
+  }
+
+  return { ok: outcome.ok, message: outcome.message };
 }
 
 export async function completeTripInDb(params: {
@@ -803,6 +1149,10 @@ export async function completeTripInDb(params: {
     outcome = { ok: true, message: res.message, trip: res.trip };
   });
 
+  if (outcome.ok && outcome.trip) {
+    await syncActiveFamilyLinkSnapshot(outcome.trip);
+  }
+
   return outcome;
 }
 
@@ -815,7 +1165,10 @@ export async function cancelTripInDb(params: {
   const tripId = sanitizeId(params.tripId);
   const tripRef = doc(db, TRIPS_COL, tripId);
   const pinRef = doc(db, PINS_COL, tripId);
-  let outcome = { ok: false, message: 'Não foi possível cancelar a viagem.' };
+  let outcome: { ok: boolean; message: string; trip?: MotoSeguroTrip } = {
+    ok: false,
+    message: 'Não foi possível cancelar a viagem.',
+  };
 
   await runTransaction(db, async (tx) => {
     const [tripSnap, pinSnap] = await Promise.all([tx.get(tripRef), tx.get(pinRef)]);
@@ -853,10 +1206,150 @@ export async function cancelTripInDb(params: {
     if (res.roundReversalEntry && !revSnap.exists()) {
       tx.set(revRef, stripUndefined(res.roundReversalEntry));
     }
-    outcome = { ok: true, message: res.message };
+    outcome = { ok: true, message: res.message, trip: res.trip };
   });
 
-  return outcome;
+  if (outcome.ok && outcome.trip) {
+    await syncActiveFamilyLinkSnapshot(outcome.trip);
+  }
+
+  return { ok: outcome.ok, message: outcome.message };
+}
+
+export async function requestServerFamilyTrackingLink(tripId: string): Promise<{
+  ok: boolean;
+  linkId?: string;
+  trackingUrl?: string;
+  expiresAtMs?: number;
+  error?: string;
+}> {
+  const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+  if (!idToken) {
+    return { ok: false, error: 'Autenticação obrigatória para gerar link familiar.' };
+  }
+  try {
+    const resp = await fetch('/api/moto-seguro-family-tracking', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        action: 'generate',
+        tripId: sanitizeId(tripId),
+      }),
+    });
+    const data = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      linkId?: string;
+      trackingUrl?: string;
+      expiresAtMs?: number;
+      error?: string;
+    };
+    if (!resp.ok || !data.ok || !data.trackingUrl) {
+      return { ok: false, error: data.error || 'Não foi possível gerar o link familiar.' };
+    }
+    const absoluteUrl =
+      typeof window !== 'undefined' && data.trackingUrl.startsWith('/')
+        ? `${window.location.origin}${data.trackingUrl}`
+        : data.trackingUrl;
+    return {
+      ok: true,
+      linkId: data.linkId,
+      trackingUrl: absoluteUrl,
+      expiresAtMs: data.expiresAtMs,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erro ao contactar o servidor.',
+    };
+  }
+}
+
+export async function revokeServerFamilyTrackingLink(
+  tripId: string,
+  linkId?: string,
+  reason = 'Revogado pelo titular da viagem'
+): Promise<{ ok: boolean; error?: string }> {
+  const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+  if (!idToken) {
+    return { ok: false, error: 'Autenticação obrigatória para revogar link.' };
+  }
+  try {
+    const resp = await fetch('/api/moto-seguro-family-tracking', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        action: 'revoke',
+        tripId: sanitizeId(tripId),
+        ...(linkId ? { linkId } : {}),
+        reason,
+      }),
+    });
+    const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+    return resp.ok && data.ok
+      ? { ok: true }
+      : { ok: false, error: data.error || 'Não foi possível revogar o link familiar.' };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Erro de rede ao revogar acesso.',
+    };
+  }
+}
+
+export async function fetchFamilyTrackingPortalView(
+  token: string,
+  tripId?: string
+): Promise<{
+  authorized: boolean;
+  readOnlyView?: MotoSeguroFamilyPortalView;
+  error?: string;
+  errorCode?: string;
+}> {
+  const cleanToken = (token || '').trim();
+  if (!cleanToken) {
+    return { authorized: false, error: 'Token em falta.' };
+  }
+  try {
+    const idToken = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => '') : '';
+    const qs = new URLSearchParams({ token: cleanToken });
+    if (tripId) qs.set('tripId', tripId);
+
+    const resp = await fetch(`/api/moto-seguro-family-tracking?${qs.toString()}`, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+      },
+    });
+    const data = (await resp.json().catch(() => ({}))) as {
+      authorized?: boolean;
+      readOnlyView?: MotoSeguroFamilyPortalView;
+      error?: string;
+      errorCode?: string;
+    };
+    if (!resp.ok || !data.authorized || !data.readOnlyView) {
+      return {
+        authorized: false,
+        error: data.error || 'Link de acompanhamento inválido, expirado ou revogado.',
+        errorCode: data.errorCode,
+      };
+    }
+    return {
+      authorized: true,
+      readOnlyView: data.readOnlyView,
+    };
+  } catch {
+    return {
+      authorized: false,
+      error: 'Sem ligação ao servidor para validar o acompanhamento da viagem.',
+    };
+  }
 }
 
 export async function submitStarRatingInDb(params: {
@@ -1117,6 +1610,46 @@ export function subscribeTripSosIncidents(
     u1();
     u2();
   };
+}
+
+export function subscribeAdminSecurityTrips(
+  isAdminUser: boolean,
+  onData: (trips: MotoSeguroTrip[]) => void
+): () => void {
+  if (!isAdminUser) {
+    onData([]);
+    return () => {};
+  }
+  return onSnapshot(
+    query(collection(db, TRIPS_COL), limit(100)),
+    (snap) => {
+      const list = snap.docs
+        .map((d) => d.data() as MotoSeguroTrip)
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onData(list);
+    },
+    () => onData([])
+  );
+}
+
+export function subscribeAdminSosIncidents(
+  isAdminUser: boolean,
+  onData: (incidents: MotoSeguroSosIncident[]) => void
+): () => void {
+  if (!isAdminUser) {
+    onData([]);
+    return () => {};
+  }
+  return onSnapshot(
+    query(collection(db, SOS_COL), limit(100)),
+    (snap) => {
+      const list = snap.docs
+        .map((d) => d.data() as MotoSeguroSosIncident)
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onData(list);
+    },
+    () => onData([])
+  );
 }
 
 import {

@@ -30,11 +30,14 @@ export type GpsConnectionStatus = 'ACTIVO' | 'APOIO_PASSAGEIRO' | 'SEM_ACTUALIZA
 
 export type NotificationChannel = 'SMS' | 'PUSH' | 'WHATSAPP' | 'CHAMADA_EMERGENCIA';
 
+export type NotificationDeliveryStatus = 'pending' | 'sent' | 'failed' | 'unavailable';
+
 export type DriverApprovalStatus = 'APROVADO' | 'PENDENTE_VALIDACAO' | 'SUSPENSO';
 
 export type SafetyAlertType =
   | 'VIAGEM_ATRASADA'
   | 'GPS_SEM_ACTUALIZACAO'
+  | 'BATERIA_FRACA'
   | 'DESVIO_DE_PERCURSO'
   | 'CANCELAMENTO_POS_CONFIRMACAO'
   | 'SOS_ACTIVADO'
@@ -86,7 +89,19 @@ export interface GpsRoutePoint {
   timestampMs: number;
   isoTime: string;
   accuracyMeters?: number;
-  batteryLevelPct?: number;
+  batteryLevelPct?: number | null;
+}
+
+export interface ReferenceRouteWaypoint {
+  lat: number;
+  lng: number;
+  label?: string;
+}
+
+export interface DeviceBatteryStatus {
+  available: boolean;
+  levelPct: number | null;
+  charging?: boolean;
 }
 
 export interface FamilyTrackingLinkToken {
@@ -133,17 +148,22 @@ export interface DriverFamilyNotificationPayload {
 
 export interface MultiChannelDeliveryLog {
   id: string;
+  dedupKey?: string;
   tripId: string;
   recipientLabel: string;
   primaryChannel: NotificationChannel;
+  deliveryStatus: NotificationDeliveryStatus;
   primarySucceeded: boolean;
   fallbackChannelUsed?: NotificationChannel;
+  provider?: string;
+  errorMessage?: string;
   deliveredAtIso: string;
   statusMessage: string;
 }
 
 export interface TripSafetyAlert {
   id: string;
+  dedupKey?: string;
   tripId: string;
   type: SafetyAlertType;
   severity: 'AVISO' | 'CRITICO';
@@ -162,7 +182,7 @@ export interface BilateralSosIncident {
   triggeredBy: 'PASSAGEIRO' | 'MOTOCICLISTA';
   triggeredByName: string;
   reason: string;
-  lastKnownGps: GpsRoutePoint;
+  lastKnownGps: GpsRoutePoint | null;
   createdAtIso: string;
   transmissionStatus: 'TRANSMITIDO_AO_SERVIDOR' | 'GUARDADO_LOCALMENTE_AGUARDANDO_REDE';
   passengerFamilyNotified: boolean;
@@ -208,8 +228,9 @@ export interface ProtectedTxopelaTrip {
   passengerConfirmedCompletion: boolean;
   // GPS & Tracking
   gpsStatus: GpsConnectionStatus;
-  lastKnownGps: GpsRoutePoint;
+  lastKnownGps: GpsRoutePoint | null;
   routeHistory: GpsRoutePoint[];
+  referenceRoute?: ReferenceRouteWaypoint[];
   trackingLink: FamilyTrackingLinkToken;
   // Family Trust Network Notifications
   passengerFamilyPayload?: PassengerFamilyNotificationPayload;
@@ -236,17 +257,19 @@ const ALLOWED_STATE_TRANSITIONS: Record<ProtectedTripState, ProtectedTripState[]
   CANCELADA: [],
 };
 
+export const ROUTE_DEVIATION_MIN_ACCURACY_METERS = 50;
+export const ROUTE_DEVIATION_THRESHOLD_METERS = 800;
+export const LOW_BATTERY_THRESHOLD_PCT = 15;
+
 /**
- * Generates high-entropy non-sequential cryptographic token for family tracking links.
+ * Generates high-entropy non-sequential cryptographic token.
  */
 export function generateSecureTrackingToken(): string {
-  const bytes = new Uint8Array(16);
+  const bytes = new Uint8Array(24);
   if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
     crypto.getRandomValues(bytes);
   } else {
-    for (let i = 0; i < 16; i++) {
-      bytes[i] = ((Date.now() + i * 73) ^ 0x5a) & 0xff;
-    }
+    throw new Error('CSPRNG indisponível neste ambiente para gerar token seguro.');
   }
   const hex = Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, '0'))
@@ -260,6 +283,223 @@ export function generateSecureTrackingToken(): string {
 export function generateProtectedTripCode(): string {
   const token = generateSecureTrackingToken().replace('trk_mz_', '').toUpperCase();
   return `VGP-${token.slice(0, 4)}-${token.slice(4, 8)}`;
+}
+
+/**
+ * Reads real device battery status via Navigator Battery Status API when supported.
+ * Never fabricates a battery percentage when unsupported.
+ */
+export async function readDeviceBatteryStatus(): Promise<DeviceBatteryStatus> {
+  if (typeof navigator === 'undefined') {
+    return { available: false, levelPct: null };
+  }
+  const nav = navigator as Navigator & {
+    getBattery?: () => Promise<{ level: number; charging: boolean }>;
+  };
+  if (typeof nav.getBattery !== 'function') {
+    return { available: false, levelPct: null };
+  }
+  try {
+    const battery = await nav.getBattery();
+    if (!battery || !Number.isFinite(battery.level)) {
+      return { available: false, levelPct: null };
+    }
+    const levelPct = Math.max(0, Math.min(100, Math.round(battery.level * 100)));
+    return {
+      available: true,
+      levelPct,
+      charging: Boolean(battery.charging),
+    };
+  } catch {
+    return { available: false, levelPct: null };
+  }
+}
+
+/**
+ * Computes real great-circle distance (meters) between two WGS84 points using Haversine.
+ */
+export function computeDistanceMeters(
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number }
+): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const sinLat = Math.sin(dLat / 2);
+  const sinLng = Math.sin(dLng / 2);
+  const h =
+    sinLat * sinLat +
+    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * sinLng * sinLng;
+  return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+/**
+ * Computes minimum distance in meters from a coordinate to a polyline reference route.
+ */
+export function computeDistanceFromReferenceRouteMeters(
+  point: { lat: number; lng: number },
+  referenceRoute: ReferenceRouteWaypoint[]
+): number | null {
+  if (!Array.isArray(referenceRoute) || referenceRoute.length < 2) {
+    return null;
+  }
+  if (!Number.isFinite(point.lat) || !Number.isFinite(point.lng)) {
+    return null;
+  }
+
+  let minMeters = Infinity;
+  const refLatRad = (point.lat * Math.PI) / 180;
+  const mPerDegLat = 111132.954;
+  const mPerDegLng = Math.max(1000, 111132.954 * Math.cos(refLatRad));
+
+  const px = point.lng * mPerDegLng;
+  const py = point.lat * mPerDegLat;
+
+  for (let i = 0; i < referenceRoute.length - 1; i++) {
+    const a = referenceRoute[i];
+    const b = referenceRoute[i + 1];
+    if (
+      !Number.isFinite(a.lat) ||
+      !Number.isFinite(a.lng) ||
+      !Number.isFinite(b.lat) ||
+      !Number.isFinite(b.lng)
+    ) {
+      continue;
+    }
+    const ax = a.lng * mPerDegLng;
+    const ay = a.lat * mPerDegLat;
+    const bx = b.lng * mPerDegLng;
+    const by = b.lat * mPerDegLat;
+
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    let t = 0;
+    if (lenSq > 0) {
+      t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+    }
+    const projLat = a.lat + t * (b.lat - a.lat);
+    const projLng = a.lng + t * (b.lng - a.lng);
+    const dist = computeDistanceMeters(point, { lat: projLat, lng: projLng });
+    if (dist < minMeters) {
+      minMeters = dist;
+    }
+  }
+
+  return Number.isFinite(minMeters) ? Math.round(minMeters) : null;
+}
+
+/**
+ * Evaluates route deviation ONLY when a real reference route (>= 2 waypoints),
+ * valid finite coordinates, and sufficient GPS precision (<= 50m) exist.
+ */
+export function evaluateRouteDeviation(params: {
+  point: { lat: number; lng: number; accuracyMeters?: number };
+  referenceRoute?: ReferenceRouteWaypoint[] | null;
+  thresholdMeters?: number;
+}): {
+  evaluated: boolean;
+  deviated: boolean;
+  distanceMeters: number | null;
+  skipReason?: string;
+} {
+  if (!params.referenceRoute || params.referenceRoute.length < 2) {
+    return {
+      evaluated: false,
+      deviated: false,
+      distanceMeters: null,
+      skipReason: 'Sem percurso de referência definido.',
+    };
+  }
+  if (!Number.isFinite(params.point.lat) || !Number.isFinite(params.point.lng)) {
+    return {
+      evaluated: false,
+      deviated: false,
+      distanceMeters: null,
+      skipReason: 'Coordenadas GPS inválidas.',
+    };
+  }
+  if (
+    typeof params.point.accuracyMeters !== 'number' ||
+    !Number.isFinite(params.point.accuracyMeters) ||
+    params.point.accuracyMeters > ROUTE_DEVIATION_MIN_ACCURACY_METERS
+  ) {
+    return {
+      evaluated: false,
+      deviated: false,
+      distanceMeters: null,
+      skipReason: 'Precisão GPS insuficiente para avaliar desvio.',
+    };
+  }
+
+  const distanceMeters = computeDistanceFromReferenceRouteMeters(
+    params.point,
+    params.referenceRoute
+  );
+  if (distanceMeters === null) {
+    return {
+      evaluated: false,
+      deviated: false,
+      distanceMeters: null,
+      skipReason: 'Percurso de referência inválido.',
+    };
+  }
+  const threshold = params.thresholdMeters ?? ROUTE_DEVIATION_THRESHOLD_METERS;
+  return {
+    evaluated: true,
+    deviated: distanceMeters >= threshold,
+    distanceMeters,
+  };
+}
+
+/**
+ * Deduplicates trip safety alerts by `dedupKey` (or unresolved alert type).
+ */
+export function appendDeduplicatedTripAlert<
+  T extends { dedupKey?: string; type: string; resolved: boolean }
+>(existing: T[], candidate: T): T[] {
+  const hasSameKey = existing.some(
+    (item) =>
+      !item.resolved &&
+      ((candidate.dedupKey && item.dedupKey === candidate.dedupKey) ||
+        (!candidate.dedupKey && item.type === candidate.type))
+  );
+  if (hasSameKey) return existing;
+  return [...existing, candidate];
+}
+
+/**
+ * Updates a delivery log ONLY when confirmed by a real external provider.
+ */
+export function confirmNotificationDeliveryStatus(
+  logs: MultiChannelDeliveryLog[],
+  logId: string,
+  outcome: {
+    status: NotificationDeliveryStatus;
+    provider?: string;
+    errorMessage?: string;
+    fallbackChannelUsed?: NotificationChannel;
+    confirmedAtIso?: string;
+  }
+): MultiChannelDeliveryLog[] {
+  const ts = outcome.confirmedAtIso || new Date().toISOString();
+  return logs.map((log) => {
+    if (log.id !== logId) return log;
+    const succeeded = outcome.status === 'sent';
+    return {
+      ...log,
+      deliveryStatus: outcome.status,
+      primarySucceeded: succeeded,
+      ...(outcome.provider ? { provider: outcome.provider } : {}),
+      ...(outcome.fallbackChannelUsed ? { fallbackChannelUsed: outcome.fallbackChannelUsed } : {}),
+      ...(outcome.errorMessage ? { errorMessage: outcome.errorMessage } : {}),
+      deliveredAtIso: ts,
+      statusMessage: succeeded
+        ? `Confirmado pelo fornecedor (${outcome.provider || log.primaryChannel}).`
+        : outcome.errorMessage || `Entrega não confirmada (${outcome.status}).`,
+    };
+  });
 }
 
 /**
@@ -339,7 +579,7 @@ export function updateTrustedFamilyContact(params: {
 
 /**
  * Creates a new Protected Trip only if the driver is approved & verified and the passenger's
- * trusted contact is verified.
+ * trusted contact is verified. Never fabricates GPS accuracy or battery percentage.
  */
 export function createProtectedTripRequest(params: {
   origin: string;
@@ -347,7 +587,13 @@ export function createProtectedTripRequest(params: {
   estimatedDurationMinutes?: number;
   passenger: VerifiedPassengerProfile;
   driver: VerifiedDriverSafetyProfile;
-  initialCoords: { lat: number; lng: number };
+  initialCoords?: {
+    lat: number;
+    lng: number;
+    accuracyMeters?: number;
+    batteryLevelPct?: number | null;
+  } | null;
+  referenceRoute?: ReferenceRouteWaypoint[];
   nowMs?: number;
 }): { ok: boolean; trip?: ProtectedTxopelaTrip; error?: string } {
   const now = params.nowMs ?? Date.now();
@@ -392,15 +638,29 @@ export function createProtectedTripRequest(params: {
   const pin = generateOtpCode();
   const token = generateSecureTrackingToken();
 
-  const initialPoint: GpsRoutePoint = {
-    lat: params.initialCoords.lat,
-    lng: params.initialCoords.lng,
-    source: 'MOTOCICLISTA_GPS',
-    timestampMs: now,
-    isoTime: new Date(now).toISOString(),
-    accuracyMeters: 12,
-    batteryLevelPct: 88,
-  };
+  const hasValidInitialCoords = Boolean(
+    params.initialCoords &&
+      Number.isFinite(params.initialCoords.lat) &&
+      Number.isFinite(params.initialCoords.lng)
+  );
+
+  const initialPoint: GpsRoutePoint | null = hasValidInitialCoords
+    ? {
+        lat: Number(params.initialCoords!.lat.toFixed(6)),
+        lng: Number(params.initialCoords!.lng.toFixed(6)),
+        source: 'MOTOCICLISTA_GPS',
+        timestampMs: now,
+        isoTime: new Date(now).toISOString(),
+        ...(typeof params.initialCoords!.accuracyMeters === 'number' &&
+        Number.isFinite(params.initialCoords!.accuracyMeters)
+          ? { accuracyMeters: Math.round(params.initialCoords!.accuracyMeters) }
+          : {}),
+        ...(typeof params.initialCoords!.batteryLevelPct === 'number' &&
+        Number.isFinite(params.initialCoords!.batteryLevelPct)
+          ? { batteryLevelPct: Math.round(params.initialCoords!.batteryLevelPct) }
+          : {}),
+      }
+    : null;
 
   const trip: ProtectedTxopelaTrip = {
     id: tripId,
@@ -414,7 +674,7 @@ export function createProtectedTripRequest(params: {
     driverVisualIdentityConfirmedByPassenger: false,
     pinHashOrValue: pin,
     pinCreatedAtMs: now,
-    pinExpiresAtMs: now + 10 * 60 * 1000, // 10 minutes expiration
+    pinExpiresAtMs: now + 10 * 60 * 1000,
     pinAttempts: 0,
     maxPinAttempts: 3,
     pinUsed: false,
@@ -422,14 +682,17 @@ export function createProtectedTripRequest(params: {
     acceptedAtIso: new Date(now).toISOString(),
     driverRequestedCompletion: false,
     passengerConfirmedCompletion: false,
-    gpsStatus: 'ACTIVO',
+    gpsStatus: initialPoint ? 'ACTIVO' : 'DESLIGADO',
     lastKnownGps: initialPoint,
-    routeHistory: [initialPoint],
+    routeHistory: initialPoint ? [initialPoint] : [],
+    ...(Array.isArray(params.referenceRoute) && params.referenceRoute.length >= 2
+      ? { referenceRoute: params.referenceRoute }
+      : {}),
     trackingLink: {
       token,
       tripId,
       createdAtMs: now,
-      expiresAtMs: now + 2 * 60 * 60 * 1000, // 2 hours default active window
+      expiresAtMs: now + 2 * 60 * 60 * 1000,
       revoked: false,
     },
     deliveryLogs: [],
@@ -441,7 +704,8 @@ export function createProtectedTripRequest(params: {
 }
 
 /**
- * Validates the 4-digit trip PIN entered by the passenger and activates the Bilateral Family Trust Network.
+ * Validates the 4-digit trip PIN and initializes pending notification logs.
+ * Notifications are NEVER marked as delivered until real provider confirmation arrives.
  */
 export function confirmProtectedTripWithPin(params: {
   trip: ProtectedTxopelaTrip;
@@ -449,7 +713,6 @@ export function confirmProtectedTripWithPin(params: {
   visualIdentityConfirmed: boolean;
   nowMs?: number;
   baseAppOrigin?: string;
-  simulatePrimarySmsFailure?: boolean;
 }): {
   ok: boolean;
   trip: ProtectedTxopelaTrip;
@@ -518,16 +781,14 @@ export function confirmProtectedTripWithPin(params: {
     };
   }
 
-  // Valid PIN! Transition AGUARDANDO_PIN -> CONFIRMADA -> EM_CURSO
   const confirmedIso = new Date(now).toISOString();
   const baseOrigin =
     params.baseAppOrigin ||
     (typeof window !== 'undefined' ? window.location.origin : 'https://mozfacil.co.mz');
-  const secureTrackingUrl = `${baseOrigin}/txopela?viagem_protegida=${encodeURIComponent(
+  const secureTrackingUrl = `${baseOrigin}/?viagem_protegida=${encodeURIComponent(
     current.trackingLink.token
   )}`;
 
-  // Build strict PII-isolated bilateral payloads (NO BI numbers, NO financial data)
   const passengerFamilyPayload: PassengerFamilyNotificationPayload = {
     recipientRole: 'FAMILIAR_DO_PASSAGEIRO',
     recipientName: current.passenger.trustedContact.name,
@@ -561,31 +822,28 @@ export function confirmProtectedTripWithPin(params: {
     secureTrackingUrl,
   };
 
-  const primaryOk = !params.simulatePrimarySmsFailure;
   const deliveryLogs: MultiChannelDeliveryLog[] = [
     {
-      id: `notif_pass_${now}`,
+      id: `notif_pass_${current.id}`,
+      dedupKey: `pin_confirm_pass_${current.id}`,
       tripId: current.id,
       recipientLabel: `${passengerFamilyPayload.recipientName} (${current.passenger.trustedContact.relation} do Passageiro)`,
       primaryChannel: 'SMS',
-      primarySucceeded: primaryOk,
-      fallbackChannelUsed: primaryOk ? undefined : 'PUSH',
+      deliveryStatus: 'pending',
+      primarySucceeded: false,
       deliveredAtIso: confirmedIso,
-      statusMessage: primaryOk
-        ? `SMS + Link GPS enviados para ${passengerFamilyPayload.recipientPhone}`
-        : `Falha no SMS registada; entregue via canal alternativo (Push/WhatsApp) para ${passengerFamilyPayload.recipientPhone}`,
+      statusMessage: `Aguardando confirmação real de envio SMS para ${passengerFamilyPayload.recipientPhone}`,
     },
     {
-      id: `notif_drv_${now}`,
+      id: `notif_drv_${current.id}`,
+      dedupKey: `pin_confirm_drv_${current.id}`,
       tripId: current.id,
       recipientLabel: `${driverFamilyPayload.recipientName} (${current.driver.trustedContact.relation} do Motociclista)`,
       primaryChannel: 'SMS',
-      primarySucceeded: primaryOk,
-      fallbackChannelUsed: primaryOk ? undefined : 'PUSH',
+      deliveryStatus: 'pending',
+      primarySucceeded: false,
       deliveredAtIso: confirmedIso,
-      statusMessage: primaryOk
-        ? `SMS + Link GPS enviados para ${driverFamilyPayload.recipientPhone}`
-        : `Falha no SMS registada; entregue via canal alternativo (Push/WhatsApp) para ${driverFamilyPayload.recipientPhone}`,
+      statusMessage: `Aguardando confirmação real de envio SMS para ${driverFamilyPayload.recipientPhone}`,
     },
   ];
 
@@ -606,28 +864,47 @@ export function confirmProtectedTripWithPin(params: {
 }
 
 /**
- * Updates trip GPS telemetry from the driver's phone (or passenger fallback) and checks for stale GPS,
- * low battery, trip delay, or significant route deviation.
+ * Updates trip GPS telemetry from real device coordinates.
+ * - Never invents accuracy or battery percentage.
+ * - Evaluates battery low alerts ONLY when batteryLevelPct is actually provided by hardware API.
+ * - Evaluates route deviation ONLY when referenceRoute exists and accuracy <= 50m.
+ * - Deduplicates alerts cleanly.
  */
 export function recordTripGpsUpdate(params: {
   trip: ProtectedTxopelaTrip;
   lat: number;
   lng: number;
   source?: 'MOTOCICLISTA_GPS' | 'PASSAGEIRO_APOIO';
-  batteryLevelPct?: number;
-  routeDeviationMeters?: number;
+  accuracyMeters?: number;
+  batteryLevelPct?: number | null;
+  referenceRoute?: ReferenceRouteWaypoint[] | null;
   nowMs?: number;
 }): ProtectedTxopelaTrip {
+  if (!Number.isFinite(params.lat) || !Number.isFinite(params.lng)) {
+    return params.trip;
+  }
+
   const now = params.nowMs ?? Date.now();
   const updated = { ...params.trip };
+  const cleanAccuracy =
+    typeof params.accuracyMeters === 'number' &&
+    Number.isFinite(params.accuracyMeters) &&
+    params.accuracyMeters >= 0
+      ? Math.round(params.accuracyMeters)
+      : undefined;
+  const cleanBattery =
+    typeof params.batteryLevelPct === 'number' && Number.isFinite(params.batteryLevelPct)
+      ? Math.max(0, Math.min(100, Math.round(params.batteryLevelPct)))
+      : null;
+
   const point: GpsRoutePoint = {
-    lat: Number(params.lat.toFixed(5)),
-    lng: Number(params.lng.toFixed(5)),
+    lat: Number(params.lat.toFixed(6)),
+    lng: Number(params.lng.toFixed(6)),
     source: params.source || 'MOTOCICLISTA_GPS',
     timestampMs: now,
     isoTime: new Date(now).toISOString(),
-    accuracyMeters: 10,
-    batteryLevelPct: params.batteryLevelPct ?? 82,
+    ...(cleanAccuracy !== undefined ? { accuracyMeters: cleanAccuracy } : {}),
+    ...(cleanBattery !== null ? { batteryLevelPct: cleanBattery } : {}),
   };
 
   updated.lastKnownGps = point;
@@ -635,30 +912,38 @@ export function recordTripGpsUpdate(params: {
   updated.gpsStatus =
     point.source === 'MOTOCICLISTA_GPS' ? 'ACTIVO' : 'APOIO_PASSAGEIRO';
 
-  const alerts = [...updated.alerts];
+  let alerts = [...updated.alerts];
 
-  if (typeof params.batteryLevelPct === 'number' && params.batteryLevelPct <= 15) {
-    alerts.push({
-      id: `alert_bat_${now}`,
+  if (cleanBattery !== null && cleanBattery <= LOW_BATTERY_THRESHOLD_PCT) {
+    alerts = appendDeduplicatedTripAlert(alerts, {
+      id: `alert_bat_${updated.id}`,
+      dedupKey: `bat_low_${updated.id}`,
       tripId: updated.id,
-      type: 'GPS_SEM_ACTUALIZACAO',
+      type: 'BATERIA_FRACA',
       severity: 'AVISO',
-      title: 'Bateria fraca no telefone do motociclista',
-      description: `Bateria em ${params.batteryLevelPct}%. O GPS de apoio do passageiro foi activado preventivamente.`,
+      title: 'Bateria fraca no telefone',
+      description: `Bateria real detectada em ${cleanBattery}%. Recomenda-se activar GPS de apoio do passageiro com consentimento.`,
       createdAtIso: new Date(now).toISOString(),
       requiresUserConfirmation: false,
       resolved: false,
     });
   }
 
-  if (typeof params.routeDeviationMeters === 'number' && params.routeDeviationMeters >= 800) {
-    alerts.push({
-      id: `alert_dev_${now}`,
+  const routeToUse = params.referenceRoute ?? updated.referenceRoute ?? null;
+  const deviation = evaluateRouteDeviation({
+    point: { lat: point.lat, lng: point.lng, accuracyMeters: point.accuracyMeters },
+    referenceRoute: routeToUse,
+  });
+
+  if (deviation.evaluated && deviation.deviated && deviation.distanceMeters !== null) {
+    alerts = appendDeduplicatedTripAlert(alerts, {
+      id: `alert_dev_${updated.id}`,
+      dedupKey: `route_dev_${updated.id}`,
       tripId: updated.id,
       type: 'DESVIO_DE_PERCURSO',
       severity: 'AVISO',
       title: 'Desvio de percurso detectado',
-      description: `Detectado desvio de aproximadamente ${params.routeDeviationMeters}m da rota habitual. Confirme se o trajecto alternativo foi autorizado.`,
+      description: `Detectado desvio de ${deviation.distanceMeters}m face ao percurso de referência (precisão GPS: ${point.accuracyMeters}m). Confirme se o trajecto alternativo foi autorizado.`,
       createdAtIso: new Date(now).toISOString(),
       requiresUserConfirmation: true,
       resolved: false,
@@ -684,7 +969,17 @@ export function evaluateGpsFreshness(params: {
   updatedTrip: ProtectedTxopelaTrip;
 } {
   const now = params.nowMs ?? Date.now();
-  const threshold = params.staleThresholdMs ?? 90 * 1000; // 90 seconds
+  const threshold = params.staleThresholdMs ?? 90 * 1000;
+
+  if (!params.trip.lastKnownGps) {
+    return {
+      isStale: true,
+      secondsSinceLastUpdate: 0,
+      statusLabel: 'LOCALIZAÇÃO NÃO ACTUALIZADA — Sem leitura GPS registada',
+      updatedTrip: { ...params.trip, gpsStatus: 'SEM_ACTUALIZACAO' },
+    };
+  }
+
   const elapsedMs = Math.max(0, now - params.trip.lastKnownGps.timestampMs);
   const seconds = Math.round(elapsedMs / 1000);
   const isStale = elapsedMs > threshold;
@@ -692,27 +987,20 @@ export function evaluateGpsFreshness(params: {
   const updatedTrip = { ...params.trip };
   if (isStale && updatedTrip.gpsStatus !== 'DESLIGADO') {
     updatedTrip.gpsStatus = 'SEM_ACTUALIZACAO';
-    const hasStaleAlert = updatedTrip.alerts.some(
-      (a) => a.type === 'GPS_SEM_ACTUALIZACAO' && !a.resolved
-    );
-    if (!hasStaleAlert) {
-      updatedTrip.alerts = [
-        ...updatedTrip.alerts,
-        {
-          id: `alert_stale_${now}`,
-          tripId: updatedTrip.id,
-          type: 'GPS_SEM_ACTUALIZACAO',
-          severity: 'AVISO',
-          title: 'Localização GPS sem actualização recente',
-          description: `A última posição conhecida foi registada há ${seconds} segundos (${new Date(
-            updatedTrip.lastKnownGps.timestampMs
-          ).toLocaleTimeString('pt-MZ')}). Esta localização não é actual.`,
-          createdAtIso: new Date(now).toISOString(),
-          requiresUserConfirmation: false,
-          resolved: false,
-        },
-      ];
-    }
+    updatedTrip.alerts = appendDeduplicatedTripAlert(updatedTrip.alerts, {
+      id: `alert_stale_${updatedTrip.id}`,
+      dedupKey: `gps_stale_${updatedTrip.id}`,
+      tripId: updatedTrip.id,
+      type: 'GPS_SEM_ACTUALIZACAO',
+      severity: 'AVISO',
+      title: 'Localização GPS sem actualização recente',
+      description: `A última posição real foi registada há ${seconds} segundos (${new Date(
+        updatedTrip.lastKnownGps!.timestampMs
+      ).toLocaleTimeString('pt-MZ')}). Esta localização não é actual.`,
+      createdAtIso: new Date(now).toISOString(),
+      requiresUserConfirmation: false,
+      resolved: false,
+    });
   }
 
   return {
@@ -721,7 +1009,7 @@ export function evaluateGpsFreshness(params: {
     statusLabel: isStale
       ? `Aviso: GPS sem actualização há ${seconds}s (Última posição conhecida)`
       : `GPS em Tempo Real Activo (${
-          updatedTrip.lastKnownGps.source === 'MOTOCICLISTA_GPS'
+          params.trip.lastKnownGps.source === 'MOTOCICLISTA_GPS'
             ? 'Telefone do Motociclista'
             : 'GPS de Apoio do Passageiro'
         })`,
@@ -731,13 +1019,14 @@ export function evaluateGpsFreshness(params: {
 
 /**
  * Triggers the Bilateral SOS button for either the Passenger or the Driver.
- * Supports offline queueing when there is no internet connection.
+ * Never claims notifications were sent before server persistence confirms.
  */
 export function triggerBilateralSos(params: {
   trip: ProtectedTxopelaTrip;
   triggeredBy: 'PASSAGEIRO' | 'MOTOCICLISTA';
   reason?: string;
   isOnline?: boolean;
+  serverConfirmed?: boolean;
   nowMs?: number;
 }): {
   trip: ProtectedTxopelaTrip;
@@ -746,6 +1035,7 @@ export function triggerBilateralSos(params: {
 } {
   const now = params.nowMs ?? Date.now();
   const online = params.isOnline ?? true;
+  const transmitted = Boolean(online && params.serverConfirmed);
   const updated = { ...params.trip };
 
   const actorName =
@@ -764,36 +1054,34 @@ export function triggerBilateralSos(params: {
       `Alerta SOS de emergência accionado pelo ${params.triggeredBy.toLowerCase()}.`,
     lastKnownGps: updated.lastKnownGps,
     createdAtIso: new Date(now).toISOString(),
-    transmissionStatus: online
+    transmissionStatus: transmitted
       ? 'TRANSMITIDO_AO_SERVIDOR'
       : 'GUARDADO_LOCALMENTE_AGUARDANDO_REDE',
-    passengerFamilyNotified: online,
-    driverFamilyNotified: online,
-    mozfacilSecurityTeamNotified: online,
+    passengerFamilyNotified: false,
+    driverFamilyNotified: false,
+    mozfacilSecurityTeamNotified: transmitted,
   };
 
   updated.state = 'SOS_ACTIVO';
   updated.sosIncidents = [incident, ...updated.sosIncidents];
-  updated.alerts = [
-    {
-      id: `alert_sos_${now}`,
-      tripId: updated.id,
-      type: 'SOS_ACTIVADO',
-      severity: 'CRITICO',
-      title: `SOS Activado por ${actorName} (${params.triggeredBy})`,
-      description: online
-        ? 'Incidente registado. Contactos de confiança de ambos e equipa de segurança MOZFÁCIL notificados com última localização GPS. (Nota: Serviços policiais não são contactados automaticamente; utilize o botão de chamada de emergência se necessário.)'
-        : 'Sem ligação à internet no momento: O alerta SOS e as coordenadas GPS foram guardados no dispositivo e serão transmitidos automaticamente assim que a rede for restabelecida.',
-      createdAtIso: new Date(now).toISOString(),
-      requiresUserConfirmation: false,
-      resolved: false,
-    },
-    ...updated.alerts,
-  ];
+  updated.alerts = appendDeduplicatedTripAlert(updated.alerts, {
+    id: `alert_sos_${now}`,
+    dedupKey: `sos_${updated.id}_${params.triggeredBy}`,
+    tripId: updated.id,
+    type: 'SOS_ACTIVADO',
+    severity: 'CRITICO',
+    title: `SOS Activado por ${actorName} (${params.triggeredBy})`,
+    description: transmitted
+      ? 'Incidente registado no servidor com última localização real conhecida. Contacte as autoridades (112) em perigo imediato.'
+      : 'Sem confirmação do servidor ou sem ligação à internet: o alerta SOS foi guardado localmente e será enviado assim que houver ligação.',
+    createdAtIso: new Date(now).toISOString(),
+    requiresUserConfirmation: false,
+    resolved: false,
+  });
 
-  const userNotice = online
-    ? 'Alerta SOS transmitido aos contactos de confiança de ambas as partes e à Equipa de Segurança MOZFÁCIL. Atenção: a polícia não é contactada automaticamente.'
-    : 'Atenção: Sem internet. O alerta SOS ainda não foi transmitido ao servidor — foi guardado localmente e será enviado assim que a ligação for restabelecida.';
+  const userNotice = transmitted
+    ? 'Alerta SOS registado no servidor com a última localização real conhecida. Atenção: a polícia não é contactada automaticamente.'
+    : 'Atenção: Sem internet ou confirmação do servidor. O alerta SOS ainda não foi transmitido — foi guardado localmente e será enviado assim que a ligação for restabelecida.';
 
   return {
     trip: updated,
@@ -808,7 +1096,7 @@ export function triggerBilateralSos(params: {
 export function completeProtectedTrip(params: {
   trip: ProtectedTxopelaTrip;
   passengerConfirmed: boolean;
-  finalCoords?: { lat: number; lng: number };
+  finalCoords?: { lat: number; lng: number; accuracyMeters?: number };
   securityIssueDescription?: string;
   retentionWindowMs?: number;
   nowMs?: number;
@@ -817,13 +1105,21 @@ export function completeProtectedTrip(params: {
   const updated = { ...params.trip };
   updated.driverRequestedCompletion = true;
 
-  if (params.finalCoords) {
+  if (
+    params.finalCoords &&
+    Number.isFinite(params.finalCoords.lat) &&
+    Number.isFinite(params.finalCoords.lng)
+  ) {
     const finalPoint: GpsRoutePoint = {
-      lat: params.finalCoords.lat,
-      lng: params.finalCoords.lng,
+      lat: Number(params.finalCoords.lat.toFixed(6)),
+      lng: Number(params.finalCoords.lng.toFixed(6)),
       source: 'MOTOCICLISTA_GPS',
       timestampMs: now,
       isoTime: new Date(now).toISOString(),
+      ...(typeof params.finalCoords.accuracyMeters === 'number' &&
+      Number.isFinite(params.finalCoords.accuracyMeters)
+        ? { accuracyMeters: Math.round(params.finalCoords.accuracyMeters) }
+        : {}),
     };
     updated.lastKnownGps = finalPoint;
     updated.routeHistory = [...updated.routeHistory, finalPoint];
@@ -835,25 +1131,23 @@ export function completeProtectedTrip(params: {
     updated.incidentReportText =
       params.securityIssueDescription ||
       'Passageiro não confirmou a conclusão normal da viagem e reportou situação de segurança.';
-    updated.alerts = [
-      {
-        id: `alert_unconfirmed_${now}`,
-        tripId: updated.id,
-        type: 'CANCELAMENTO_POS_CONFIRMACAO',
-        severity: 'CRITICO',
-        title: 'Conclusão não confirmada pelo passageiro',
-        description: updated.incidentReportText,
-        createdAtIso: new Date(now).toISOString(),
-        requiresUserConfirmation: false,
-        resolved: false,
-      },
-      ...updated.alerts,
-    ];
+    updated.alerts = appendDeduplicatedTripAlert(updated.alerts, {
+      id: `alert_unconfirmed_${now}`,
+      dedupKey: `unconfirmed_${updated.id}`,
+      tripId: updated.id,
+      type: 'CANCELAMENTO_POS_CONFIRMACAO',
+      severity: 'CRITICO',
+      title: 'Conclusão não confirmada pelo passageiro',
+      description: updated.incidentReportText,
+      createdAtIso: new Date(now).toISOString(),
+      requiresUserConfirmation: false,
+      resolved: false,
+    });
     return updated;
   }
 
   const completedIso = new Date(now).toISOString();
-  const retentionMs = params.retentionWindowMs ?? 15 * 60 * 1000; // 15 minutes post-trip safety window
+  const retentionMs = params.retentionWindowMs ?? 15 * 60 * 1000;
 
   updated.passengerConfirmedCompletion = true;
   updated.completedAtIso = completedIso;
@@ -866,15 +1160,15 @@ export function completeProtectedTrip(params: {
   updated.deliveryLogs = [
     ...updated.deliveryLogs,
     {
-      id: `notif_done_${now}`,
+      id: `notif_done_${updated.id}`,
+      dedupKey: `trip_done_${updated.id}`,
       tripId: updated.id,
       recipientLabel: 'Contactos de Confiança (Passageiro & Motociclista)',
       primaryChannel: 'SMS',
-      primarySucceeded: true,
+      deliveryStatus: 'pending',
+      primarySucceeded: false,
       deliveredAtIso: completedIso,
-      statusMessage: `Viagem ${updated.tripCode} concluída com segurança às ${new Date(
-        now
-      ).toLocaleTimeString('pt-MZ')}. Acompanhamento GPS encerrado.`,
+      statusMessage: `Aguardando confirmação do servidor para notificação de encerramento da viagem ${updated.tripCode}.`,
     },
   ];
 
@@ -882,8 +1176,8 @@ export function completeProtectedTrip(params: {
 }
 
 /**
- * Validates access to a family tracking link token (prevents unauthorized access, cross-trip guessing,
- * expired links, or revoked tokens).
+ * Read-only projection helper used for structural verification.
+ * In production, family tracking validation occurs exclusively on the server (`/api/moto-seguro-family-tracking`).
  */
 export function resolveFamilyTrackingView(params: {
   trip: ProtectedTxopelaTrip;
@@ -906,7 +1200,7 @@ export function resolveFamilyTrackingView(params: {
     startedAtIso?: string;
     completedAtIso?: string;
     gpsStatus: GpsConnectionStatus;
-    lastKnownGps: GpsRoutePoint;
+    lastKnownGps: GpsRoutePoint | null;
   };
 } {
   const now = params.nowMs ?? Date.now();

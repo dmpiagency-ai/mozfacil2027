@@ -43,7 +43,6 @@ import {
   calculateDistanceMeters,
   compressImageDataUrl,
   formatApproximateDistance,
-  generateOtpCode,
   generateSafetyCode,
   getDefaultProvinceCoordinates,
   parseGpsCoordinates,
@@ -145,8 +144,11 @@ interface TxopelaMotoTaxiModuleProps {
   currentUserMfCode?: string;
   currentUserSafetySharingAutoEnabled?: boolean;
   isRegisteredUser?: boolean;
+  isAdmin?: boolean;
   ownReferralLink?: ReferralLink | null;
   initialProviderId?: string | null;
+  familyTrackingToken?: string | null;
+  onClearFamilyTrackingToken?: () => void;
   onRequireAuth?: () => void;
   onBackToExplore?: () => void;
   onNavigateUtenteRegistration?: () => void;
@@ -305,8 +307,11 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
   currentUserMfCode = '',
   currentUserSafetySharingAutoEnabled = false,
   isRegisteredUser = false,
+  isAdmin = false,
   ownReferralLink = null,
   initialProviderId = null,
+  familyTrackingToken = null,
+  onClearFamilyTrackingToken,
   onRequireAuth,
   onBackToExplore,
   onNavigateUtenteRegistration,
@@ -395,11 +400,6 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
   const [emergencyContactPhone, setEmergencyContactPhone] = useState('');
   const [emergencyContactRelation, setEmergencyContactRelation] =
     useState('Familiar de Confiança');
-  const [emergencyContactOtpInput, setEmergencyContactOtpInput] = useState('');
-  const [emergencyContactExpectedOtp, setEmergencyContactExpectedOtp] = useState<
-    string | null
-  >(null);
-  const [emergencyContactOtpVerified, setEmergencyContactOtpVerified] = useState(false);
   const [familyDataSharingConsent, setFamilyDataSharingConsent] = useState(true);
   const [safetyCommitmentAccepted, setSafetyCommitmentAccepted] = useState(false);
 
@@ -617,9 +617,8 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
 
   const handleRefreshUserGps = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      const refProv = provinceFilter !== 'all' ? provinceFilter : 'Maputo Cidade';
-      setUserCoords(getDefaultProvinceCoordinates(refProv));
-      setUserLocationLabel(`${refProv} (Referência GPS)`);
+      setUserGpsActive(false);
+      setUserLocationLabel('GPS indisponível neste dispositivo/navegador');
       return;
     }
     setIsLocatingUser(true);
@@ -631,14 +630,13 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
         });
         setUserGpsActive(true);
         setUserLocationLabel(
-          `GPS Ativo (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`
+          `GPS real activo (±${Math.round(pos.coords.accuracy)}m)`
         );
         setIsLocatingUser(false);
       },
       () => {
-        const refProv = provinceFilter !== 'all' ? provinceFilter : 'Maputo Cidade';
-        setUserCoords(getDefaultProvinceCoordinates(refProv));
-        setUserLocationLabel(`${refProv} (Localização Aproximada)`);
+        setUserGpsActive(false);
+        setUserLocationLabel('GPS não autorizado ou sinal indisponível');
         setIsLocatingUser(false);
       },
       { enableHighAccuracy: true, timeout: 6000 }
@@ -803,10 +801,13 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
     reader.readAsDataURL(file);
   };
 
-  // 8. Obter GPS handler
+  // 8. Obter GPS handler (somente leitura real; nunca inventar coordenadas)
   const handleObtainGps = () => {
+    setFormError(null);
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGpsLocation(`${province}${district ? ` · ${district}` : ''} (-25.9662, 32.5738)`);
+      setFormError(
+        'Geolocalização indisponível neste dispositivo. Active o GPS do navegador para registar a sua zona real.'
+      );
       return;
     }
     setIsFetchingGps(true);
@@ -818,10 +819,12 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
         setIsFetchingGps(false);
       },
       () => {
-        setGpsLocation(`${province}${district ? ` · ${district}` : ''} (GPS local)`);
         setIsFetchingGps(false);
+        setFormError(
+          'Não foi possível obter a sua localização GPS real. Active a permissão de localização no navegador e tente novamente.'
+        );
       },
-      { enableHighAccuracy: true, timeout: 6000 }
+      { enableHighAccuracy: true, timeout: 8000 }
     );
   };
 
@@ -1078,7 +1081,6 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
         driverLicenseUploaded: true,
         vehiclePhotoUploaded: true,
         emergencyContactRegistered: true,
-        otpVerified: true,
         termsAccepted: true,
         privacyPolicyAccepted: true,
         createdAt: serverTimestamp(),
@@ -1092,6 +1094,58 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
     );
     setActiveTab('directory');
   };
+
+  // ============================================================================
+  // VIEW 0: PORTAL FAMILIAR SOMENTE LEITURA (?viagem_protegida=<token>)
+  // ============================================================================
+  if (familyTrackingToken) {
+    return (
+      <div className="w-full max-w-3xl mx-auto pb-8 px-1 sm:px-2 space-y-3 select-none">
+        <div className="bg-gradient-to-r from-[#061A3E] via-[#092452] to-[#123A7A] rounded-2xl p-3 sm:p-4 text-white border-2 border-[#EA580C] shadow-lg flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ShieldCheck className="w-6 h-6 text-[#FB923C] shrink-0" />
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-base font-black uppercase tracking-tight text-[#FB923C] truncate">
+                Portal Familiar · Viagem Protegida
+              </h1>
+              <p className="text-[11px] text-blue-100 truncate">
+                Acompanhamento seguro somente leitura (validado no servidor)
+              </p>
+            </div>
+          </div>
+          {onClearFamilyTrackingToken && (
+            <button
+              type="button"
+              onClick={onClearFamilyTrackingToken}
+              className="h-8 px-3 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold border border-white/25 cursor-pointer"
+            >
+              Voltar ao Directório
+            </button>
+          )}
+        </div>
+        <TxopelaProtectedTripConsole
+          providers={providers}
+          selectedProvider={selectedProtectedProvider}
+          onSelectProvider={(p) => setSelectedProtectedProvider(p)}
+          mode="family_portal"
+          onClose={onClearFamilyTrackingToken}
+          currentUserId={currentUserId}
+          userName={currentUserName}
+          userMfCode={currentUserMfCode}
+          userPhone={currentUserPhone}
+          isRegisteredUser={isRegisteredUser}
+          isAdmin={isAdmin}
+          trips={participantTrips}
+          driverProjections={driverPublicProjections}
+          sosIncidents={tripSosIncidents}
+          familyTrackingToken={familyTrackingToken}
+          onClearFamilyTrackingToken={onClearFamilyTrackingToken}
+          onRequireAuth={onRequireAuth}
+          onNavigateUtenteRegistration={onNavigateUtenteRegistration}
+        />
+      </div>
+    );
+  }
 
   // ============================================================================
   // VIEW 2: COMPLEMENTARY MOTO TÁXI DRIVER ONBOARDING TIED TO IDENTIDADE DIGITAL MF
@@ -1606,7 +1660,6 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
                   value={emergencyContactPhone}
                   onChange={(e) => {
                     setEmergencyContactPhone(e.target.value);
-                    setEmergencyContactOtpVerified(false);
                   }}
                   placeholder="84 123 4567"
                   className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:border-[#F97316]"
@@ -1614,53 +1667,10 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
               </div>
             </div>
 
-            {/* Verificação OTP do Contacto de Confiança do Motociclista */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const check = validateMozambiquePhone(emergencyContactPhone);
-                    if (!check.valid) {
-                      setFormError(`14. ${check.error}`);
-                      return;
-                    }
-                    const code = generateOtpCode();
-                    setEmergencyContactExpectedOtp(code);
-                    setEmergencyContactOtpInput(code);
-                    setEmergencyContactOtpVerified(true);
-                  }}
-                  className="h-8 px-2.5 rounded-lg bg-[#092452] hover:bg-[#123A7A] text-white font-extrabold text-[11px] cursor-pointer"
-                >
-                  Enviar OTP ao Familiar
-                </button>
-                <input
-                  type="text"
-                  maxLength={4}
-                  value={emergencyContactOtpInput}
-                  onChange={(e) => {
-                    const val = e.target.value.replace(/\D+/g, '').slice(0, 4);
-                    setEmergencyContactOtpInput(val);
-                    if (
-                      emergencyContactExpectedOtp &&
-                      val === emergencyContactExpectedOtp
-                    ) {
-                      setEmergencyContactOtpVerified(true);
-                    }
-                  }}
-                  placeholder="OTP 4 díg."
-                  className="w-20 h-8 px-2 rounded-lg border border-slate-300 bg-white text-center font-mono text-xs font-bold"
-                />
-              </div>
-              <span
-                className={`text-[10.5px] font-extrabold ${
-                  emergencyContactOtpVerified ? 'text-emerald-700' : 'text-slate-500'
-                }`}
-              >
-                {emergencyContactOtpVerified
-                  ? '✓ Contacto Familiar Verificado por OTP'
-                  : 'Verificação OTP recomendada para Rede de Confiança'}
-              </span>
+            <div className="p-2 rounded-lg bg-white border border-orange-200/80 text-[11px] text-slate-600 leading-snug">
+              O contacto de emergência é registado na <strong>Identidade Digital MF</strong>.
+              Notificações reais de viagem e alertas SOS dependem da configuração activa do
+              fornecedor SMS ou partilha directa pelo utilizador.
             </div>
 
             <label className="flex items-start gap-2 pt-1 cursor-pointer">
@@ -1819,20 +1829,22 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
               }`}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Guia Rápido</span>
+              <span>Viagem Protegida</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('security_admin')}
-              className={`h-8 px-2.5 rounded-full font-extrabold text-[11px] flex items-center gap-1 border cursor-pointer ${
-                activeTab === 'security_admin'
-                  ? 'bg-amber-400 text-[#092452] border-amber-300 shadow-xs'
-                  : 'bg-white/10 text-amber-200 border-amber-300/30 hover:bg-white/20'
-              }`}
-            >
-              <span>Painel de Segurança</span>
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('security_admin')}
+                className={`h-8 px-2.5 rounded-full font-extrabold text-[11px] flex items-center gap-1 border cursor-pointer ${
+                  activeTab === 'security_admin'
+                    ? 'bg-amber-400 text-[#092452] border-amber-300 shadow-xs'
+                    : 'bg-white/10 text-amber-200 border-amber-300/30 hover:bg-white/20'
+                }`}
+              >
+                <span>Painel de Segurança</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -1971,17 +1983,26 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
           onNavigateUtenteRegistration={onNavigateUtenteRegistration}
           onRequireAuth={onRequireAuth}
         />
-      ) : activeTab === 'protected_trip' || activeTab === 'security_admin' ? (
+      ) : activeTab === 'protected_trip' || (activeTab === 'security_admin' && isAdmin) ? (
         <TxopelaProtectedTripConsole
           providers={providers}
           selectedProvider={selectedProtectedProvider}
           onSelectProvider={(p) => setSelectedProtectedProvider(p)}
-          mode={activeTab}
+          mode={activeTab === 'security_admin' && isAdmin ? 'security_admin' : 'protected_trip'}
           onClose={() => setActiveTab('directory')}
+          currentUserId={currentUserId}
           userName={currentUserName || ''}
           userMfCode={currentUserMfCode || ''}
           userPhone={currentUserPhone || ''}
-          userPhoneVerified={isRegisteredUser || false}
+          isRegisteredUser={isRegisteredUser || false}
+          isAdmin={isAdmin}
+          trips={participantTrips}
+          driverProjections={driverPublicProjections}
+          sosIncidents={tripSosIncidents}
+          familyTrackingToken={familyTrackingToken}
+          onClearFamilyTrackingToken={onClearFamilyTrackingToken}
+          onRequireAuth={onRequireAuth}
+          onNavigateUtenteRegistration={onNavigateUtenteRegistration}
         />
       ) : (
         /* Provider Cards Grid — Layout Renovado (#0A2F5A & #FF6B00) */

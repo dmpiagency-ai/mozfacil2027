@@ -1,1874 +1,1774 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ShieldCheck,
-  ShieldAlert,
+  AlertTriangle,
+  Battery,
+  CheckCircle2,
+  Clock,
+  Copy,
+  ExternalLink,
+  KeyRound,
+  Link2Off,
+  Lock,
+  MapPin,
   Navigation,
   Phone,
-  MessageCircle,
-  CheckCircle2,
-  AlertTriangle,
-  Lock,
-  KeyRound,
-  Users,
   Radio,
-  Star,
-  Camera,
   RefreshCw,
-  ExternalLink,
-  Ban,
-  FileWarning,
-  Activity,
-  Clock,
-  MapPin,
-  UserCheck,
-  WifiOff,
+  Share2,
+  ShieldAlert,
+  ShieldCheck,
+  Users,
   Wifi,
+  WifiOff,
   X,
-  Info,
-  Pause,
 } from 'lucide-react';
+import type {
+  DriverPublicProjection,
+  MotoSeguroFamilyPortalView,
+  MotoSeguroGpsReading,
+  MotoSeguroSosIncident,
+  MotoSeguroTrip,
+} from '../types/motoSeguroMf';
 import {
-  compressImageDataUrl,
-  generateOtpCode,
-  maskSensitiveDocNumber,
-  parseGpsCoordinates,
-  validateMozambiquePhone,
-  verifyIdentityPhoto,
-} from '../utils/moduleSecurityVerification';
+  cancelSosAlertInDb,
+  cancelTripInDb,
+  completeTripInDb,
+  confirmPassengerVisualIdentityInDb,
+  confirmTripPinAndAwardRoundTx,
+  confirmTripRouteDeviationSafeInDb,
+  copyToClipboard,
+  createMotoSeguroTripInDb,
+  fetchFamilyTrackingPortalView,
+  flushQueuedSosToDb,
+  getQueuedOfflineSosCount,
+  lookupPassengerByMfCodeForDriver,
+  pushTripGpsUpdateInDb,
+  requestServerFamilyTrackingLink,
+  revokeServerFamilyTrackingLink,
+  startMotoSeguroTripInDb,
+  subscribeAdminSecurityTrips,
+  subscribeAdminSosIncidents,
+  subscribePassengerPinForTrip,
+  toggleSharingConsentAndNotifyOwnTrustedContact,
+  triggerSosInDb,
+  tryNativeShare,
+  updateTripGpsWatchStatusInDb,
+} from '../services/motoSeguroMfService';
 import {
-  ProtectedTxopelaTrip,
-  SecurityAdminAuditEntry,
-  VerifiedDriverSafetyProfile,
-  VerifiedPassengerProfile,
-  buildFamilyTrustNetworkWhatsAppUrl,
-  completeProtectedTrip,
-  confirmProtectedTripWithPin,
-  createProtectedTripRequest,
-  evaluateGpsFreshness,
-  recordTripGpsUpdate,
-  triggerBilateralSos,
-  updateTrustedFamilyContact,
-} from '../utils/txopelaSafetySystem';
-import {
-  formatProtectedTripStateForUser,
+  evaluateMotoSeguroGpsState,
+  formatDispatchStatusForUser,
+  formatDriverOverallTierForUser,
+  formatMotoSeguroTripStateForUser,
+  formatPinSmsStatusForUser,
+  MOTO_SEGURO_EMERGENCY_INSTRUCTIONS,
 } from '../utils/motoSeguroMfLogic';
+import {
+  computeDistanceMeters,
+  readDeviceBatteryStatus,
+  type DeviceBatteryStatus,
+} from '../utils/txopelaSafetySystem';
 import type { TxopelaProvider } from './TxopelaMotoTaxiModule';
 
-interface TxopelaProtectedTripConsoleProps {
+export interface TxopelaProtectedTripConsoleProps {
   providers: TxopelaProvider[];
   selectedProvider: TxopelaProvider;
   onSelectProvider: (provider: TxopelaProvider) => void;
-  mode: 'protected_trip' | 'security_admin';
+  mode: 'protected_trip' | 'security_admin' | 'family_portal';
   onClose?: () => void;
-  // Dados reais do utilizador autenticado (MF identity)
+  currentUserId?: string;
   userName?: string;
   userMfCode?: string;
   userPhone?: string;
-  userPhoneVerified?: boolean;
+  isRegisteredUser?: boolean;
+  isAdmin?: boolean;
+  trips?: MotoSeguroTrip[];
+  driverProjections?: DriverPublicProjection[];
+  sosIncidents?: MotoSeguroSosIncident[];
+  familyTrackingToken?: string | null;
+  onClearFamilyTrackingToken?: () => void;
+  onRequireAuth?: () => void;
+  onNavigateUtenteRegistration?: () => void;
 }
 
-const FAMILY_RELATIONS = [
-  'Cônjuge / Esposo(a)',
-  'Pai / Mãe',
-  'Irmão / Irmã',
-  'Filho / Filha',
-  'Tio / Tia',
-  'Outro Familiar de Confiança',
-];
+const GPS_STALE_CHECK_INTERVAL_MS = 15 * 1000;
+const GPS_WRITE_MIN_INTERVAL_MS = 10 * 1000;
+const GPS_WRITE_MIN_DISTANCE_METERS = 25;
+
+function describeAccuracyBadge(accuracyMeters?: number): {
+  label: string;
+  toneClass: string;
+} {
+  if (typeof accuracyMeters !== 'number' || !Number.isFinite(accuracyMeters)) {
+    return { label: 'Precisão não informada', toneClass: 'bg-slate-100 text-slate-600' };
+  }
+  const rounded = Math.round(accuracyMeters);
+  if (rounded <= 20) {
+    return { label: `Elevada (~${rounded}m)`, toneClass: 'bg-emerald-100 text-emerald-800' };
+  }
+  if (rounded <= 50) {
+    return { label: `Média (~${rounded}m)`, toneClass: 'bg-sky-100 text-sky-800' };
+  }
+  return { label: `Fraca (~${rounded}m)`, toneClass: 'bg-amber-100 text-amber-800' };
+}
+
+function buildMapsUrl(lat: number, lng: number): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat},${lng}`)}`;
+}
 
 export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsoleProps> = ({
-  providers,
   selectedProvider,
-  onSelectProvider,
   mode,
   onClose,
-  userName = '',
+  currentUserId = '',
   userMfCode = '',
-  userPhone = '',
-  userPhoneVerified = false,
+  isRegisteredUser = false,
+  isAdmin = false,
+  trips = [],
+  driverProjections = [],
+  sosIncidents = [],
+  familyTrackingToken = null,
+  onClearFamilyTrackingToken,
+  onRequireAuth,
+  onNavigateUtenteRegistration,
 }) => {
   // ============================================================================
-  // 1. CADASTRO E VERIFICAÇÃO DO PASSAGEIRO + CONTACTO FAMILIAR DE CONFIANÇA
+  // 1. REAL NETWORK, BATTERY, OFFLINE SOS QUEUE & REAL-TIME GPS TELEMETRY
   // ============================================================================
-  const [passengerId] = useState(userMfCode || 'pass_mz_01');
-  const [passengerName, setPassengerName] = useState(userName || '');
-  const [passengerPhone, setPassengerPhone] = useState(userPhone || '');
-  const [passengerPhoneVerified, setPassengerPhoneVerified] = useState(userPhoneVerified);
-  const [passengerExpectedOtp, setPassengerExpectedOtp] = useState<string | null>(null);
-  const [passengerOtpInput, setPassengerOtpInput] = useState('');
-  const [passengerPhotoUrl, setPassengerPhotoUrl] = useState<string>('');
-  const [passengerPhotoStatus, setPassengerPhotoStatus] = useState<string | null>(null);
-
-  // Contacto de Confiança do Passageiro
-  const [trustedName, setTrustedName] = useState('Carlos Mussá');
-  const [trustedPhone, setTrustedPhone] = useState('+258 84 901 3344');
-  const [trustedRelation, setTrustedRelation] = useState('Cônjuge / Esposo(a)');
-  const [trustedOtpVerified, setTrustedOtpVerified] = useState(true);
-  const [trustedExpectedOtp, setTrustedExpectedOtp] = useState<string | null>(null);
-  const [trustedOtpInput, setTrustedOtpInput] = useState('');
-  const [trustedConsent, setTrustedConsent] = useState(true);
-  const [isEditingTrustedContact, setIsEditingTrustedContact] = useState(false);
-
-  const [profileFeedback, setProfileFeedback] = useState<string | null>(null);
-  const [profileError, setProfileError] = useState<string | null>(null);
-
-  // ============================================================================
-  // 2. DADOS DA VIAGEM PROTEGIDA, PIN, REDE DE CONFIANÇA E GPS
-  // ============================================================================
-  const [originInput, setOriginInput] = useState(
-    `${selectedProvider.neighborhood}, ${selectedProvider.district}`
+  const [isNetworkOnline, setIsNetworkOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
   );
-  const [destinationInput, setDestinationInput] = useState(
-    `Terminal Central / Mercado Municipal (${selectedProvider.province})`
+  const [offlineSosPendingCount, setOfflineSosPendingCount] = useState<number>(() =>
+    getQueuedOfflineSosCount()
   );
-  const [estimatedMinutes, setEstimatedMinutes] = useState<number>(20);
-
-  // Confirmação visual do motociclista e motorizada antes do PIN
-  const [visualMatchConfirmed, setVisualMatchConfirmed] = useState(false);
-  const [enteredPin, setEnteredPin] = useState('');
-  const [tripError, setTripError] = useState<string | null>(null);
-  const [tripNotice, setTripNotice] = useState<string | null>(null);
-
-  // Estado da ligação de rede
-  const [isNetworkOnline, setIsNetworkOnline] = useState(true);
-  const [showIntroBanner, setShowIntroBanner] = useState(false);
-
-  // Telemetria GPS em tempo real (watchPosition do navegador) — activa apenas durante viagem em curso
-  const [gpsWatchId, setGpsWatchId] = useState<number | null>(null);
-  const [gpsPermissionDenied, setGpsPermissionDenied] = useState(false);
-
-  // Avaliação pós-viagem e reporte de incidente
-  const [passengerStars, setPassengerStars] = useState<number>(5);
-  const [driverStars, setDriverStars] = useState<number>(5);
-  const [incidentReportInput, setIncidentReportInput] = useState('');
-
-  // Controlo de aprovação dos motociclistas e logs de auditoria do Painel Admin
-  const [driverApprovals, setDriverApprovals] = useState<
-    Record<string, 'APROVADO' | 'PENDENTE_VALIDACAO'>
-  >(() => {
-    const map: Record<string, 'APROVADO' | 'PENDENTE_VALIDACAO'> = {};
-    providers.forEach((p) => {
-      map[p.id] = p.verified ? 'APROVADO' : 'PENDENTE_VALIDACAO';
-    });
-    return map;
+  const [batteryStatus, setBatteryStatus] = useState<DeviceBatteryStatus>({
+    available: false,
+    levelPct: null,
   });
 
-  const [adminAuthorized, setAdminAuthorized] = useState(true);
-  const [auditLogs, setAuditLogs] = useState<SecurityAdminAuditEntry[]>([
-    {
-      id: 'audit_init_1',
-      actorId: 'sec_officer_mz_01',
-      actorRole: 'EQUIPA_SEGURANCA_MOZFACIL',
-      action: 'Inicialização do Painel de Monitorização de Viagens Protegidas Txopela & Moto Táxi',
-      timestampIso: new Date().toISOString(),
-    },
-  ]);
-
-  // Construir perfil de segurança do motociclista seleccionado
-  const buildDriverSafetyProfile = (p: TxopelaProvider): VerifiedDriverSafetyProfile => {
-    const approval = driverApprovals[p.id] || 'APROVADO';
-    const familyPhoneRaw = p.emergencyContactPhone || '+258 84 609 7711';
-    const familyPhoneCheck = validateMozambiquePhone(familyPhoneRaw);
-    const familyFormatted = familyPhoneCheck.valid
-      ? familyPhoneCheck.formattedPhone
-      : familyPhoneRaw;
-    const familyWaDigits = familyPhoneCheck.valid
-      ? familyPhoneCheck.normalizedWhatsapp
-      : familyPhoneRaw.replace(/\D+/g, '');
-
-    return {
-      id: p.id,
-      fullName: p.fullName,
-      phone: p.phone,
-      formattedPhone: p.phone,
-      phoneOtpVerified: true,
-      photoUrl: p.photo,
-      vehicleType: p.vehicleType,
-      brand: p.brand,
-      plateNumber: p.plateNumber,
-      vehiclePhotoUrl: p.vehiclePhoto || p.photo,
-      biNumberMasked: maskSensitiveDocNumber('110100849201M'),
-      approvalStatus: approval,
-      trustedContact: {
-        ownerUserId: p.id,
-        name: p.emergencyContactName || `Familiar de ${p.fullName.split(' ')[0]}`,
-        phone: familyFormatted,
-        formattedPhone: familyFormatted,
-        whatsappDigits: familyWaDigits || '258846097711',
-        relation: p.emergencyContactRelation || 'Familiar de Confiança',
-        otpVerified: true,
-        consentAccepted: true,
-      },
-    };
-  };
-
-  const buildPassengerSafetyProfile = (): VerifiedPassengerProfile => {
-    const pCheck = validateMozambiquePhone(passengerPhone);
-    const tCheck = validateMozambiquePhone(trustedPhone);
-    return {
-      id: passengerId,
-      fullName: passengerName.trim() || 'Passageiro MozFácil',
-      phone: passengerPhone,
-      formattedPhone: pCheck.valid ? pCheck.formattedPhone : passengerPhone,
-      phoneOtpVerified: passengerPhoneVerified,
-      photoUrl: passengerPhotoUrl,
-      trustedContact: {
-        ownerUserId: passengerId,
-        name: trustedName.trim(),
-        phone: trustedPhone,
-        formattedPhone: tCheck.valid ? tCheck.formattedPhone : trustedPhone,
-        whatsappDigits: tCheck.valid ? tCheck.normalizedWhatsapp : '258849013344',
-        relation: trustedRelation,
-        otpVerified: trustedOtpVerified,
-        consentAccepted: trustedConsent,
-      },
-    };
-  };
-
-  // Inicializar uma viagem demonstrativa ou activa
-  const [activeTrip, setActiveTrip] = useState<ProtectedTxopelaTrip | null>(() => {
-    const coords = parseGpsCoordinates(
-      selectedProvider.gpsLocation,
-      selectedProvider.province,
-      selectedProvider.district,
-      selectedProvider.neighborhood
+  // Real active MotoSeguroTrip from persistent Firestore trips (never a parallel store)
+  const activeTrip = useMemo(() => {
+    const nonTerminal = trips.find(
+      (t) => t.state !== 'Viagem concluída' && t.state !== 'Viagem cancelada'
     );
-    const res = createProtectedTripRequest({
-      origin: `${selectedProvider.neighborhood}, ${selectedProvider.district}`,
-      destination: `Terminal Central (${selectedProvider.province})`,
-      estimatedDurationMinutes: 20,
-      passenger: {
-        id: 'pass_mz_01',
-        fullName: 'Amina Mussá',
-        phone: '+258 84 512 9088',
-        formattedPhone: '+258 84 512 9088',
-        phoneOtpVerified: true,
-        photoUrl: '/assets/aistudio/explore_mod6_txopela.jpg',
-        trustedContact: {
-          ownerUserId: 'pass_mz_01',
-          name: 'Carlos Mussá',
-          phone: '+258 84 901 3344',
-          formattedPhone: '+258 84 901 3344',
-          whatsappDigits: '258849013344',
-          relation: 'Cônjuge / Esposo(a)',
-          otpVerified: true,
-          consentAccepted: true,
-        },
-      },
-      driver: {
-        id: selectedProvider.id,
-        fullName: selectedProvider.fullName,
-        phone: selectedProvider.phone,
-        formattedPhone: selectedProvider.phone,
-        phoneOtpVerified: true,
-        photoUrl: selectedProvider.photo,
-        vehicleType: selectedProvider.vehicleType,
-        brand: selectedProvider.brand,
-        plateNumber: selectedProvider.plateNumber,
-        vehiclePhotoUrl: selectedProvider.vehiclePhoto || selectedProvider.photo,
-        biNumberMasked: '1101****01M',
-        approvalStatus: 'APROVADO',
-        trustedContact: {
-          ownerUserId: selectedProvider.id,
-          name:
-            selectedProvider.emergencyContactName ||
-            `Familiar de ${selectedProvider.fullName.split(' ')[0]}`,
-          phone: selectedProvider.emergencyContactPhone || '+258 84 609 7711',
-          formattedPhone:
-            selectedProvider.emergencyContactPhone || '+258 84 609 7711',
-          whatsappDigits: (
-            selectedProvider.emergencyContactPhone || '258846097711'
-          ).replace(/\D+/g, ''),
-          relation:
-            selectedProvider.emergencyContactRelation || 'Familiar de Confiança',
-          otpVerified: true,
-          consentAccepted: true,
-        },
-      },
-      initialCoords: { lat: coords.lat, lng: coords.lng },
-    });
-    return res.trip || null;
-  });
+    return nonTerminal || trips[0] || null;
+  }, [trips]);
 
-  const recordAdminAudit = (action: string, targetTripId?: string) => {
-    setAuditLogs((prev) => [
-      {
-        id: `audit_${Date.now()}_${prev.length}`,
-        actorId: 'sec_officer_mz_01',
-        actorRole: 'EQUIPA_SEGURANCA_MOZFACIL',
-        action,
-        targetTripId,
-        timestampIso: new Date().toISOString(),
-      },
-      ...prev,
-    ]);
-  };
+  const activeTripId = activeTrip?.id || '';
+  const activeTripState = activeTrip?.state || '';
+  const isDriverOnActiveTrip = Boolean(
+    activeTrip && currentUserId && activeTrip.driverUserId === currentUserId
+  );
+  const isPassengerOnActiveTrip = Boolean(
+    activeTrip && currentUserId && activeTrip.passengerUserId === currentUserId
+  );
 
-  // Upload de foto do passageiro
-  const handlePassengerPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setProfileError(null);
-    const reader = new FileReader();
-    reader.onload = async () => {
-      if (typeof reader.result === 'string') {
-        const compact = await compressImageDataUrl(reader.result, 640, 0.76);
-        const check = await verifyIdentityPhoto(compact, 'upload');
-        if (!check.ok) {
-          setProfileError(check.message);
-          return;
+  // Passenger real PIN from `/moto_seguro_passenger_pins/{tripId}` (never visible to driver)
+  const [passengerVisiblePin, setPassengerVisiblePin] = useState<string | null>(null);
+  useEffect(() => {
+    if (!activeTripId || !isPassengerOnActiveTrip || !currentUserId) {
+      setPassengerVisiblePin(null);
+      return;
+    }
+    return subscribePassengerPinForTrip(activeTripId, currentUserId, setPassengerVisiblePin);
+  }, [activeTripId, isPassengerOnActiveTrip, currentUserId]);
+
+  // Real Battery Status API (only when browser/hardware supports it; never fabricated)
+  useEffect(() => {
+    let mounted = true;
+    const refreshBattery = async () => {
+      const next = await readDeviceBatteryStatus();
+      if (mounted) setBatteryStatus(next);
+    };
+    void refreshBattery();
+    const timer = setInterval(() => {
+      void refreshBattery();
+    }, 60 * 1000);
+    return () => {
+      mounted = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  // Network online/offline listeners + automatic SOS queue flush when connection recovers
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => {
+      setIsNetworkOnline(true);
+      void flushQueuedSosToDb().then((res) => {
+        setOfflineSosPendingCount(res.remaining);
+        if (res.flushed > 0) {
+          setTripNotice(
+            `Ligação restabelecida: ${res.flushed} alerta(s) SOS guardado(s) localmente foram transmitidos ao servidor.`
+          );
         }
-        setPassengerPhotoUrl(compact);
-        setPassengerPhotoStatus(`${check.badgeLabel} (${check.confidenceScore}%)`);
+      });
+    };
+    const handleOffline = () => {
+      setIsNetworkOnline(false);
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  // Consented Passenger Backup GPS opt-in
+  const passengerBackupAuthorized = Boolean(activeTrip?.passengerGpsBackupConsent?.authorized);
+
+  // Real GPS `watchPosition()` lifecycle — runs only when trip is active & device belongs to active sender
+  const gpsWatchIdRef = useRef<number | null>(null);
+  const lastGpsSentRef = useRef<{ lat: number; lng: number; timeMs: number } | null>(null);
+  const lastGpsUpdateMsRef = useRef<number>(0);
+
+  const [localGpsWatchFeedback, setLocalGpsWatchFeedback] = useState<string | null>(null);
+
+  const shouldRunDeviceGpsWatch = Boolean(
+    mode === 'protected_trip' &&
+      activeTrip &&
+      (activeTrip.state === 'Viagem iniciada' || activeTrip.state === 'Ocorrência registada') &&
+      (isDriverOnActiveTrip ||
+        (isPassengerOnActiveTrip && passengerBackupAuthorized))
+  );
+
+  useEffect(() => {
+    const clearCurrentWatch = () => {
+      if (
+        gpsWatchIdRef.current !== null &&
+        typeof navigator !== 'undefined' &&
+        navigator.geolocation
+      ) {
+        navigator.geolocation.clearWatch(gpsWatchIdRef.current);
+        gpsWatchIdRef.current = null;
       }
     };
-    reader.readAsDataURL(file);
-  };
 
-  // OTP do Passageiro
-  const handleSendPassengerOtp = () => {
-    setProfileError(null);
-    const check = validateMozambiquePhone(passengerPhone);
-    if (!check.valid) {
-      setProfileError(check.error || 'Telefone do passageiro inválido.');
-      return;
-    }
-    const code = generateOtpCode();
-    setPassengerExpectedOtp(code);
-    setPassengerPhoneVerified(false);
-    setProfileFeedback(`Código OTP ${code} enviado por SMS para ${check.formattedPhone}.`);
-  };
-
-  const handleConfirmPassengerOtp = () => {
-    if (!passengerExpectedOtp || passengerOtpInput.trim() !== passengerExpectedOtp) {
-      setProfileError('Código OTP do passageiro incorrecto.');
-      return;
-    }
-    setPassengerPhoneVerified(true);
-    setProfileError(null);
-    setProfileFeedback('Telefone principal do passageiro verificado por OTP com sucesso.');
-  };
-
-  // OTP do Contacto Familiar de Confiança
-  const handleSendTrustedContactOtp = () => {
-    setProfileError(null);
-    const check = validateMozambiquePhone(trustedPhone);
-    if (!check.valid) {
-      setProfileError(check.error || 'Telefone do contacto de confiança inválido.');
-      return;
-    }
-    const code = generateOtpCode();
-    setTrustedExpectedOtp(code);
-    setTrustedOtpVerified(false);
-    setProfileFeedback(
-      `Código OTP ${code} enviado por SMS para o familiar (${check.formattedPhone}).`
-    );
-  };
-
-  const handleSaveTrustedContactUpdate = () => {
-    setProfileError(null);
-    const currentPassenger = buildPassengerSafetyProfile();
-    const res = updateTrustedFamilyContact({
-      actingUserId: passengerId,
-      existingContact: currentPassenger.trustedContact,
-      newName: trustedName,
-      newPhone: trustedPhone,
-      newRelation: trustedRelation,
-      enteredOtp: trustedOtpInput,
-      expectedOtp: trustedExpectedOtp,
-      consentAccepted: trustedConsent,
-    });
-
-    if (!res.ok || !res.updated) {
-      setProfileError(res.error || 'Não foi possível actualizar o contacto de confiança.');
+    if (!shouldRunDeviceGpsWatch || !activeTripId) {
+      clearCurrentWatch();
       return;
     }
 
-    setTrustedOtpVerified(true);
-    setIsEditingTrustedContact(false);
-    setProfileFeedback(
-      `Contacto de confiança (${res.updated.name} · ${res.updated.formattedPhone}) verificado por OTP e actualizado.`
-    );
-  };
-
-  // Solicitar / Associar Nova Viagem Protegida
-  const handleRequestNewProtectedTrip = () => {
-    setTripError(null);
-    setTripNotice(null);
-
-    const coords = parseGpsCoordinates(
-      selectedProvider.gpsLocation,
-      selectedProvider.province,
-      selectedProvider.district,
-      selectedProvider.neighborhood
-    );
-    const res = createProtectedTripRequest({
-      origin: originInput,
-      destination: destinationInput,
-      estimatedDurationMinutes: estimatedMinutes,
-      passenger: buildPassengerSafetyProfile(),
-      driver: buildDriverSafetyProfile(selectedProvider),
-      initialCoords: { lat: coords.lat, lng: coords.lng },
-    });
-
-    if (!res.ok || !res.trip) {
-      setTripError(res.error || 'Não foi possível iniciar o pedido de viagem.');
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLocalGpsWatchFeedback('Geolocalização indisponível neste dispositivo/navegador.');
+      void updateTripGpsWatchStatusInDb({
+        tripId: activeTripId,
+        status: 'unavailable',
+        errorCode: 'GEOLOCATION_UNSUPPORTED',
+        batteryLevelPct: batteryStatus.available ? batteryStatus.levelPct : null,
+      });
       return;
     }
 
-    setActiveTrip(res.trip);
-    setVisualMatchConfirmed(false);
-    setEnteredPin('');
-    setTripNotice(
-      `Viagem ${res.trip.tripCode} associada com ${selectedProvider.fullName}. O motociclista gerou um PIN temporário de 4 dígitos. Verifique os dados abaixo e introduza o PIN.`
-    );
-  };
+    const activeSource = isDriverOnActiveTrip ? 'MOTOCICLISTA_GPS' : 'PASSAGEIRO_APOIO';
 
-  // Confirmar Viagem com PIN de 4 dígitos
-  const handleConfirmPin = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeTrip) return;
-    setTripError(null);
-    setTripNotice(null);
-
-    const res = confirmProtectedTripWithPin({
-      trip: activeTrip,
-      enteredPin,
-      visualIdentityConfirmed: visualMatchConfirmed,
-    });
-
-    setActiveTrip(res.trip);
-    if (!res.ok) {
-      setTripError(res.error || 'Falha na validação do PIN.');
-      return;
-    }
-
-    setTripNotice(
-      'PIN validado com sucesso! Estado alterado para CONFIRMADA / EM CURSO. A Rede de Confiança Familiar enviou notificações simultâneas aos familiares do passageiro e do motociclista.'
-    );
-    recordAdminAudit(
-      `Viagem ${res.trip.tripCode} confirmada por PIN e Rede de Confiança Familiar activada`,
-      res.trip.id
-    );
-  };
-
-  // Telemetria GPS em tempo real via watchPosition do navegador (activa apenas durante viagem em curso)
-  const handleStartGpsWatch = () => {
-    if (!activeTrip) return;
-    if (!navigator.geolocation) {
-      setTripError('O navegador não suporta geolocalização.');
-      return;
-    }
-    setGpsPermissionDenied(false);
-    const watchId = navigator.geolocation.watchPosition(
+    gpsWatchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
-        const updated = recordTripGpsUpdate({
-          trip: activeTrip,
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          source: 'MOTOCICLISTA_GPS',
-          batteryLevelPct: pos.coords.accuracy !== undefined ? undefined : undefined,
-        });
-        setActiveTrip(updated);
-        setTripNotice('Posição GPS do motociclista actualizada em tempo real.');
+        const nowMs = Date.now();
+        lastGpsUpdateMsRef.current = nowMs;
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const accuracyMeters = Number.isFinite(pos.coords.accuracy)
+          ? Math.round(pos.coords.accuracy)
+          : undefined;
+
+        setLocalGpsWatchFeedback(null);
+
+        const prev = lastGpsSentRef.current;
+        const elapsedMs = prev ? nowMs - prev.timeMs : Infinity;
+        const movedMeters = prev ? computeDistanceMeters(prev, { lat, lng }) : Infinity;
+
+        if (
+          elapsedMs < GPS_WRITE_MIN_INTERVAL_MS &&
+          movedMeters < GPS_WRITE_MIN_DISTANCE_METERS
+        ) {
+          return;
+        }
+
+        lastGpsSentRef.current = { lat, lng, timeMs: nowMs };
+        void (async () => {
+          const bat = await readDeviceBatteryStatus();
+          setBatteryStatus(bat);
+          await pushTripGpsUpdateInDb({
+            tripId: activeTripId,
+            lat,
+            lng,
+            accuracyMeters,
+            source: activeSource,
+            batteryLevelPct: bat.available ? bat.levelPct : null,
+          });
+        })();
       },
       (err) => {
-        setGpsPermissionDenied(true);
-        setTripError('Permissão de localização negada ou indisponível. GPS em tempo real desactivado.');
+        const nextStatus = err.code === 1 ? 'permission_denied' : 'signal_lost';
+        setLocalGpsWatchFeedback(
+          err.code === 1
+            ? 'Permissão de localização recusada no dispositivo.'
+            : 'Sinal GPS perdido ou tempo limite excedido.'
+        );
+        void updateTripGpsWatchStatusInDb({
+          tripId: activeTripId,
+          status: nextStatus,
+          errorCode: `GEO_ERR_${err.code}`,
+          batteryLevelPct: batteryStatus.available ? batteryStatus.levelPct : null,
+        });
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 }
     );
-    setGpsWatchId(watchId);
-    recordAdminAudit(`Telemetria GPS activada para viagem ${activeTrip.tripCode}`, activeTrip.id);
-  };
 
-  const handleStopGpsWatch = () => {
-    if (gpsWatchId !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
-      navigator.geolocation.clearWatch(gpsWatchId);
-      setGpsWatchId(null);
-    }
-  };
+    const staleTimer = setInterval(() => {
+      const refTime = activeTrip?.lastGpsUpdatedAtMs || lastGpsUpdateMsRef.current;
+      if (refTime > 0 && Date.now() - refTime > 90 * 1000) {
+        void updateTripGpsWatchStatusInDb({
+          tripId: activeTripId,
+          status: 'stale',
+          errorCode: 'GPS_STALE_90S',
+        });
+      }
+    }, GPS_STALE_CHECK_INTERVAL_MS);
 
-  // Actualizar GPS do Motorista (pulso único sob demanda, usa watchPosition se disponível)
-  const handleDriverGpsPulse = () => {
-    if (!activeTrip) return;
+    return () => {
+      clearCurrentWatch();
+      clearInterval(staleTimer);
+    };
+  }, [
+    shouldRunDeviceGpsWatch,
+    activeTripId,
+    activeTripState,
+    isDriverOnActiveTrip,
+    isPassengerOnActiveTrip,
+    passengerBackupAuthorized,
+  ]);
+
+  // ============================================================================
+  // 2. CONSOLE ACTION STATES (TRIP CREATION, PIN, GPS ACTIONS, FAMILY LINK, SOS)
+  // ============================================================================
+  const [tripError, setTripError] = useState<string | null>(null);
+  const [tripNotice, setTripNotice] = useState<string | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
+
+  // Quick Trip Creation from Console (Driver enters Passenger MF Code -> creates real MotoSeguroTrip)
+  const [passengerMfInput, setPassengerMfInput] = useState('');
+  const [tripOriginInput, setTripOriginInput] = useState(
+    `${selectedProvider.neighborhood}, ${selectedProvider.district}`
+  );
+  const [tripDestinationInput, setTripDestinationInput] = useState('');
+  const [tripTimeInput, setTripTimeInput] = useState('Imediata');
+
+  // PIN & Start confirmations
+  const [enteredPin, setEnteredPin] = useState('');
+  const [driverVisualConfirmed, setDriverVisualConfirmed] = useState(false);
+  const [helmetConfirmed, setHelmetConfirmed] = useState(false);
+
+  // SOS reason / accidental cancel reason
+  const [sosReasonInput, setSosReasonInput] = useState('');
+  const [cancelSosReasonInput, setCancelSosReasonInput] = useState('');
+
+  // Server Family Tracking Link actions (token kept strictly transient in memory for share/copy, NEVER rendered in UI)
+  const [transientShareUrl, setTransientShareUrl] = useState<string | null>(null);
+  const [isFamilyLinkBusy, setIsFamilyLinkBusy] = useState(false);
+
+  // Own driver profile lookup in driverProjections
+  const ownDriverProjection = useMemo(
+    () =>
+      driverProjections.find(
+        (d) =>
+          (currentUserId && d.ownerId === currentUserId) ||
+          (userMfCode && d.mfCode.toUpperCase() === userMfCode.toUpperCase())
+      ) || null,
+    [driverProjections, currentUserId, userMfCode]
+  );
+
+  const handleTogglePassengerBackupGps = async (authorized: boolean) => {
+    if (!activeTrip || !isPassengerOnActiveTrip) return;
     setTripError(null);
-    if (!navigator.geolocation) {
-      setTripError('O navegador não suporta geolocalização.');
+    setTripNotice(null);
+
+    if (!authorized) {
+      await updateTripGpsWatchStatusInDb({
+        tripId: activeTrip.id,
+        status: activeTrip.gpsWatchStatus || 'active',
+        passengerGpsBackupConsent: {
+          authorized: false,
+          authorizedAtIso: null,
+          permissionState: 'prompt',
+        },
+      });
+      setTripNotice('GPS de apoio do passageiro desactivado.');
       return;
     }
+
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setTripError('Este navegador/dispositivo não suporta geolocalização para GPS de apoio.');
+      return;
+    }
+
+    setIsBusy(true);
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const updated = recordTripGpsUpdate({
-          trip: activeTrip,
+      async (pos) => {
+        const bat = await readDeviceBatteryStatus();
+        await updateTripGpsWatchStatusInDb({
+          tripId: activeTrip.id,
+          status: 'active',
+          batteryLevelPct: bat.available ? bat.levelPct : null,
+          passengerGpsBackupConsent: {
+            authorized: true,
+            authorizedAtIso: new Date().toISOString(),
+            permissionState: 'granted',
+          },
+        });
+        await pushTripGpsUpdateInDb({
+          tripId: activeTrip.id,
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
-          source: 'MOTOCICLISTA_GPS',
+          accuracyMeters: Math.round(pos.coords.accuracy),
+          source: 'PASSAGEIRO_APOIO',
+          batteryLevelPct: bat.available ? bat.levelPct : null,
         });
-        setActiveTrip(updated);
-        setTripNotice('Posição GPS do telefone do motociclista actualizada em tempo real.');
+        setIsBusy(false);
+        setTripNotice('GPS de apoio do passageiro autorizado e posição real registada.');
       },
-      () => {
-        setTripError('Não foi possível obter a localização GPS do dispositivo.');
+      async (err) => {
+        await updateTripGpsWatchStatusInDb({
+          tripId: activeTrip.id,
+          status: err.code === 1 ? 'permission_denied' : 'signal_lost',
+          passengerGpsBackupConsent: {
+            authorized: false,
+            authorizedAtIso: null,
+            permissionState: err.code === 1 ? 'denied' : 'unavailable',
+          },
+        });
+        setIsBusy(false);
+        setTripError(
+          'Permissão de localização recusada no dispositivo do passageiro. O GPS de apoio não pode ser activado.'
+        );
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
   };
 
-  // Verificar actualização do GPS (detecção automática de perda de sinal via watchPosition)
-  const handleCheckStaleGps = () => {
+  const handleCopyFamilyLink = async () => {
     if (!activeTrip) return;
-    const check = evaluateGpsFreshness({
-      trip: activeTrip,
-      nowMs: Date.now(),
-    });
-    setActiveTrip(check.updatedTrip);
-    setTripNotice(check.statusLabel);
+    setTripError(null);
+    setTripNotice(null);
+    setIsFamilyLinkBusy(true);
+    try {
+      let url = transientShareUrl;
+      if (!url || activeTrip.familyTrackingLink?.status !== 'active') {
+        const res = await requestServerFamilyTrackingLink(activeTrip.id);
+        if (!res.ok || !res.trackingUrl) {
+          setTripError(res.error || 'Não foi possível gerar o link familiar no servidor.');
+          return;
+        }
+        url = res.trackingUrl;
+        setTransientShareUrl(url);
+      }
+      const copied = await copyToClipboard(url);
+      if (copied) {
+        setTripNotice(
+          'Link seguro de acompanhamento familiar copiado para a área de transferência.'
+        );
+      } else {
+        setTripError(
+          'Não foi possível copiar automaticamente. Utilize "Partilhar link".'
+        );
+      }
+    } finally {
+      setIsFamilyLinkBusy(false);
+    }
   };
 
-  // Accionar SOS Bilateral (Passageiro ou Motociclista)
-  const handleTriggerSos = (actor: 'PASSAGEIRO' | 'MOTOCICLISTA') => {
+  const handleShareFamilyLink = async () => {
     if (!activeTrip) return;
-    const res = triggerBilateralSos({
-      trip: activeTrip,
-      triggeredBy: actor,
-      isOnline: isNetworkOnline,
-    });
-    setActiveTrip(res.trip);
-    setTripNotice(res.userNotice);
-    recordAdminAudit(
-      `SOS BILATERAL accionado por ${actor} na viagem ${res.trip.tripCode}`,
-      res.trip.id
-    );
+    setTripError(null);
+    setTripNotice(null);
+    setIsFamilyLinkBusy(true);
+    try {
+      let url = transientShareUrl;
+      if (!url || activeTrip.familyTrackingLink?.status !== 'active') {
+        const res = await requestServerFamilyTrackingLink(activeTrip.id);
+        if (!res.ok || !res.trackingUrl) {
+          setTripError(res.error || 'Não foi possível gerar o link familiar no servidor.');
+          return;
+        }
+        url = res.trackingUrl;
+        setTransientShareUrl(url);
+      }
+      const text = `Acompanhamento de Viagem Protegida MozFácil (${activeTrip.tripCode}): ${activeTrip.origin} → ${activeTrip.destination}`;
+      const sharedNative = await tryNativeShare(`${text}\n${url}`, 'Viagem Protegida MozFácil');
+      if (sharedNative) {
+        setTripNotice('Menu de partilha do dispositivo concluído.');
+        return;
+      }
+      const waHref = `https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}`;
+      window.location.href = waHref;
+    } finally {
+      setIsFamilyLinkBusy(false);
+    }
   };
 
-  // Ciclo de vida da telemetria GPS: activa watchPosition apenas durante EM_CURSO, pára em conclusão/cancelamento/desmontagem
+  const handleRevokeFamilyLink = async () => {
+    if (!activeTrip) return;
+    setTripError(null);
+    setTripNotice(null);
+    setIsFamilyLinkBusy(true);
+    try {
+      const res = await revokeServerFamilyTrackingLink(
+        activeTrip.id,
+        activeTrip.familyTrackingLink?.linkId
+      );
+      if (!res.ok) {
+        setTripError(res.error || 'Falha ao revogar o link familiar.');
+        return;
+      }
+      setTransientShareUrl(null);
+      setTripNotice('Acesso do link familiar revogado de imediato no servidor.');
+    } finally {
+      setIsFamilyLinkBusy(false);
+    }
+  };
+
+  // ============================================================================
+  // 3. MODE STATES & SUBSCRIPTIONS (UNCONDITIONAL HOOK ORDER)
+  // ============================================================================
+  const [portalLoading, setPortalLoading] = useState(false);
+  const [portalError, setPortalError] = useState<string | null>(null);
+  const [portalView, setPortalView] = useState<MotoSeguroFamilyPortalView | null>(null);
+  const [adminTrips, setAdminTrips] = useState<MotoSeguroTrip[]>([]);
+  const [adminSosIncidents, setAdminSosIncidents] = useState<MotoSeguroSosIncident[]>([]);
+
   useEffect(() => {
-    if (!activeTrip) return;
-    if (activeTrip.state === 'EM_CURSO' && gpsWatchId === null) {
-      handleStartGpsWatch();
-    }
-    if (activeTrip.state !== 'EM_CURSO' && gpsWatchId !== null) {
-      handleStopGpsWatch();
-    }
-    return () => {
-      handleStopGpsWatch();
+    if (mode !== 'family_portal' || !familyTrackingToken) return;
+    let active = true;
+    const loadPortal = async (showSpinner: boolean) => {
+      if (showSpinner) setPortalLoading(true);
+      const res = await fetchFamilyTrackingPortalView(familyTrackingToken);
+      if (!active) return;
+      if (res.authorized && res.readOnlyView) {
+        setPortalView(res.readOnlyView);
+        setPortalError(null);
+      } else {
+        setPortalView(null);
+        setPortalError(
+          res.error || 'Link de acompanhamento inválido, expirado ou revogado.'
+        );
+      }
+      setPortalLoading(false);
     };
-  }, [activeTrip, gpsWatchId]);
 
-  // Reenviar SOS guardado localmente quando a internet volta
-  const handleFlushOfflineSos = () => {
-    if (!activeTrip) return;
-    setIsNetworkOnline(true);
-    const updatedIncidents = activeTrip.sosIncidents.map((inc) => ({
-      ...inc,
-      transmissionStatus: 'TRANSMITIDO_AO_SERVIDOR' as const,
-      passengerFamilyNotified: true,
-      driverFamilyNotified: true,
-      mozfacilSecurityTeamNotified: true,
-    }));
-    setActiveTrip({
-      ...activeTrip,
-      sosIncidents: updatedIncidents,
-    });
-    setTripNotice(
-      'Ligação restabelecida: Os alertas SOS guardados localmente foram transmitidos aos familiares e à Equipa de Segurança MOZFÁCIL.'
-    );
-  };
+    void loadPortal(true);
+    const poll = setInterval(() => {
+      void loadPortal(false);
+    }, 10 * 1000);
 
-  // Concluir Viagem
-  const handleFinishTrip = (passengerConfirmed: boolean) => {
-    if (!activeTrip) return;
-    const updated = completeProtectedTrip({
-      trip: activeTrip,
-      passengerConfirmed,
-      securityIssueDescription: incidentReportInput.trim() || undefined,
-    });
-    setActiveTrip(updated);
-    setTripNotice(
-      passengerConfirmed
-        ? `Viagem ${updated.tripCode} concluída! O acompanhamento GPS foi encerrado e os contactos de confiança de ambos foram notificados.`
-        : `A conclusão não foi confirmada pelo passageiro. A viagem ${updated.tripCode} entrou no estado EM_ANALISE_DE_SEGURANCA.`
-    );
-    recordAdminAudit(
-      passengerConfirmed
-        ? `Viagem ${updated.tripCode} concluída com confirmação bilateral`
-        : `Alerta: Passageiro reportou anomalia na conclusão da viagem ${updated.tripCode}`,
-      updated.id
-    );
-  };
+    return () => {
+      active = false;
+      clearInterval(poll);
+    };
+  }, [mode, familyTrackingToken]);
 
-  // Revogar Link de Acompanhamento Familiar
-  const handleRevokeTrackingLink = () => {
-    if (!activeTrip) return;
-    setActiveTrip({
-      ...activeTrip,
-      trackingLink: {
-        ...activeTrip.trackingLink,
-        revoked: true,
-        revokedReason: 'Revogado manualmente pelo utilizador.',
-      },
-    });
-    setTripNotice('O link de acompanhamento familiar desta viagem foi revogado.');
-  };
+  useEffect(() => {
+    if (mode !== 'security_admin' || !isAdmin) {
+      setAdminTrips([]);
+      setAdminSosIncidents([]);
+      return;
+    }
+    const unsubTrips = subscribeAdminSecurityTrips(true, setAdminTrips);
+    const unsubSos = subscribeAdminSosIncidents(true, setAdminSosIncidents);
+    return () => {
+      unsubTrips();
+      unsubSos();
+    };
+  }, [mode, isAdmin]);
 
-  // ============================================================================
-  // PAINEL ADMINISTRATIVO DE SEGURANÇA MOZFÁCIL (SECÇÃO 14)
-  // ============================================================================
-  if (mode === 'security_admin') {
+  if (mode === 'family_portal') {
     return (
-      <div className="relative w-full max-w-full bg-white rounded-2xl border border-slate-200 shadow-lg p-3.5 sm:p-5 space-y-4 text-slate-800 overflow-x-hidden">
-        {/* Botão X (Fechar) no canto superior direito para desactivar o Painel de Segurança */}
-        {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar Painel de Segurança"
-            title="Fechar Painel de Segurança"
-            className="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-600 hover:text-[#092452] flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4 stroke-[2.5]" />
-          </button>
-        )}
-
-        <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-200 pr-9">
-          <div className="flex items-start gap-2.5 min-w-0 flex-1">
-            <div className="w-10 h-10 rounded-xl bg-[#092452] text-[#FB923C] flex items-center justify-center shrink-0">
-              <ShieldAlert className="w-5 h-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h2 className="text-sm sm:text-base font-black text-[#092452] uppercase leading-snug break-words">
-                Painel Administrativo de Segurança · MOZFÁCIL
-              </h2>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
-                adminAuthorized
-                  ? 'bg-emerald-100 text-emerald-800'
-                  : 'bg-red-100 text-red-800'
-              }`}
-            >
-              {adminAuthorized
-                ? '✓ Funcionário Autorizado (Auditoria Activa)'
-                : 'Acesso Restrito'}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                const next = !adminAuthorized;
-                setAdminAuthorized(next);
-                recordAdminAudit(
-                  next
-                    ? 'Sessão de operador de segurança autenticada'
-                    : 'Tentativa de consulta bloqueada (utilizador não autorizado)'
-                );
-              }}
-              className="h-8 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
-            >
-              {adminAuthorized ? 'Simular Sem Permissão' : 'Autenticar Operador'}
-            </button>
-          </div>
-        </div>
-
-        {!adminAuthorized ? (
-          <div className="p-6 rounded-2xl bg-red-50 border border-red-200 text-center space-y-2">
-            <Lock className="w-8 h-8 text-red-600 mx-auto" />
-            <p className="text-sm font-black text-red-900">
-              Acesso Restrito à Equipa de Segurança Autorizada MOZFÁCIL
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-lg p-4 sm:p-5 space-y-4 text-slate-800">
+        {portalLoading ? (
+          <div className="py-8 text-center space-y-2">
+            <RefreshCw className="w-7 h-7 text-[#092452] animate-spin mx-auto" />
+            <p className="text-xs font-bold text-slate-600">
+              A validar link de acompanhamento no servidor...
             </p>
-            <p className="text-xs text-red-700">
-              Esta tentativa de acesso foi registada no histórico de auditoria de segurança.
+          </div>
+        ) : portalError || !portalView ? (
+          <div className="p-6 rounded-2xl bg-red-50 border border-red-200 text-center space-y-2.5">
+            <Link2Off className="w-8 h-8 text-red-600 mx-auto" />
+            <h2 className="text-sm font-black text-red-900">
+              Acompanhamento Familiar Indisponível
+            </h2>
+            <p className="text-xs text-red-700 max-w-md mx-auto">
+              {portalError || 'Este link de acompanhamento é inválido, expirou ou foi revogado.'}
             </p>
+            {onClearFamilyTrackingToken && (
+              <button
+                type="button"
+                onClick={onClearFamilyTrackingToken}
+                className="h-9 px-4 rounded-full bg-[#092452] text-white text-xs font-extrabold cursor-pointer"
+              >
+                Ir para o Directório
+              </button>
+            )}
           </div>
         ) : (
-          <>
-            {/* Resumo Operacional */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                <span className="text-[11px] font-bold text-slate-500">
-                  Viagem Monitorizada
-                </span>
-                <p className="text-sm font-black text-[#092452] mt-0.5">
-                  {activeTrip ? activeTrip.tripCode : 'Nenhuma'}
+          <div className="space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+              <div>
+                <p className="text-[11px] font-bold text-slate-500 uppercase">
+                  Viagem Protegida · Somente Leitura
                 </p>
-                <span className="text-[10px] font-bold text-[#EA580C]">
-                  Estado: {activeTrip ? formatProtectedTripStateForUser(activeTrip.state) : '—'}
-                </span>
+                <h2 className="text-base font-black text-[#092452]">
+                  {portalView.tripCode} · {formatMotoSeguroTripStateForUser(portalView.state)}
+                </h2>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">
+                Expira às {new Date(portalView.expiresAtMs).toLocaleTimeString('pt-MZ')}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                <p className="font-black text-[#092452] uppercase text-[11px]">
+                  Trajecto &amp; Participantes
+                </p>
+                <p>
+                  Passageiro: <strong>{portalView.passengerName}</strong>
+                </p>
+                <p>
+                  Origem: <strong>{portalView.origin}</strong>
+                </p>
+                <p>
+                  Destino: <strong>{portalView.destination}</strong>
+                </p>
+                {portalView.startedAtIso && (
+                  <p className="text-slate-600">
+                    Iniciada às {new Date(portalView.startedAtIso).toLocaleTimeString('pt-MZ')}
+                  </p>
+                )}
               </div>
 
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                <span className="text-[11px] font-bold text-slate-500">
-                  Estado GPS
-                </span>
-                <p className="text-sm font-black text-emerald-700 mt-0.5">
-                  {activeTrip ? activeTrip.gpsStatus : 'DESLIGADO'}
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                <p className="font-black text-[#092452] uppercase text-[11px]">
+                  Motociclista &amp; Veículo
                 </p>
-                <span className="text-[10px] text-slate-500">
-                  {activeTrip
-                    ? `${activeTrip.lastKnownGps.lat.toFixed(4)}, ${activeTrip.lastKnownGps.lng.toFixed(4)}`
-                    : '—'}
-                </span>
-              </div>
-
-              <div className="p-3 rounded-xl bg-red-50/70 border border-red-200">
-                <span className="text-[11px] font-bold text-red-700">
-                  Alertas SOS / Críticos
-                </span>
-                <p className="text-lg font-black text-red-700 tabular-nums">
-                  {activeTrip ? activeTrip.sosIncidents.length : 0}
+                <p>
+                  Motorista: <strong>{portalView.driverName}</strong>
                 </p>
-                <span className="text-[10px] text-red-600">
-                  {activeTrip ? `${activeTrip.alerts.length} alerta(s) registados` : '0 alertas'}
-                </span>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                <span className="text-[11px] font-bold text-slate-500">
-                  Motociclistas Aprovados
-                </span>
-                <p className="text-lg font-black text-[#092452] tabular-nums">
-                  {
-                    Object.values(driverApprovals).filter((st) => st === 'APROVADO')
-                      .length
-                  }{' '}
-                  / {providers.length}
+                <p>
+                  Veículo: <strong>{portalView.driverVehicleType}</strong> ·{' '}
+                  {portalView.driverVehicleModel || portalView.driverVehicleBrand}
                 </p>
-                <span className="text-[10px] text-emerald-700 font-bold">
-                  BI + Carta + Matrícula
-                </span>
+                <p>
+                  Matrícula:{' '}
+                  <strong className="font-mono text-[#EA580C]">
+                    {portalView.driverPlateNumber}
+                  </strong>
+                </p>
+                {portalView.driverOperationalPhone && (
+                  <p>
+                    Contacto Operacional: <strong>{portalView.driverOperationalPhone}</strong>
+                  </p>
+                )}
               </div>
             </div>
 
-            {/* Estado de Verificação e Aprovação dos Motociclistas */}
-            <div className="space-y-2">
-              <h3 className="text-xs font-black text-[#092452] uppercase">
-                1. Estado de Verificação e Aprovação dos Motociclistas
-              </h3>
-              <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
-                {providers.map((p) => {
-                  const status = driverApprovals[p.id] || 'APROVADO';
-                  return (
-                    <div
-                      key={`admin-drv-${p.id}`}
-                      className="p-2.5 bg-white flex flex-wrap items-center justify-between gap-2 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-extrabold text-[#092452]">
-                          {p.fullName} ·{' '}
-                          <span className="font-mono text-[#EA580C]">
-                            {p.plateNumber}
-                          </span>
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          {p.brand} · {p.phone} · {p.neighborhood}, {p.province}
-                        </p>
-                        <p className="text-[11px] text-slate-600 mt-0.5">
-                          Pessoa de Confiança:{' '}
-                          <strong className="text-[#092452]">
-                            {p.emergencyContactName ||
-                              `Familiar de ${p.fullName.split(' ')[0]}`}
-                          </strong>{' '}
-                          ({p.emergencyContactPhone || '+258 84 609 7711'})
-                          {p.emergencyContactRelation
-                            ? ` · ${p.emergencyContactRelation}`
-                            : ''}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold ${
-                            status === 'APROVADO'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {status}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nextStatus =
-                              status === 'APROVADO'
-                                ? 'PENDENTE_VALIDACAO'
-                                : 'APROVADO';
-                            setDriverApprovals((prev) => ({
-                              ...prev,
-                              [p.id]: nextStatus,
-                            }));
-                            recordAdminAudit(
-                              `Estado do motociclista ${p.fullName} (${p.plateNumber}) alterado para ${nextStatus}`
-                            );
-                          }}
-                          className="h-7 px-2.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-[11px] font-bold cursor-pointer"
-                        >
-                          {status === 'APROVADO'
-                            ? 'Suspender / Rever'
-                            : 'Aprovar Motociclista'}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Viagens em Curso, Alertas SOS e Incidentes Reportados */}
-            {activeTrip && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-black text-[#092452] uppercase">
-                    2. Dados Essenciais da Viagem Activa &amp; Histórico de Incidentes
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      recordAdminAudit(
-                        `Consulta auditada aos dados da viagem ${activeTrip.tripCode}`,
-                        activeTrip.id
-                      )
-                    }
-                    className="text-[11px] font-bold text-[#EA580C] hover:underline cursor-pointer"
+            <div className="p-3 rounded-xl bg-sky-50/70 border border-sky-200 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-black text-[#092452] flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-[#EA580C]" />
+                  <span>Estado da Localização: {portalView.gpsStatus}</span>
+                </span>
+                {portalView.lastKnownGps && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
+                      describeAccuracyBadge(portalView.lastKnownGps.accuracyMeters).toneClass
+                    }`}
                   >
-                    Registar Inspecção de Segurança
-                  </button>
-                </div>
+                    {describeAccuracyBadge(portalView.lastKnownGps.accuracyMeters).label}
+                  </span>
+                )}
+              </div>
 
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div>
-                      <p className="font-bold text-[#092452]">
-                        Código: {activeTrip.tripCode} ({formatProtectedTripStateForUser(activeTrip.state)})
-                      </p>
-                      <p className="text-slate-600">
-                        Passageiro: <strong>{activeTrip.passenger.fullName}</strong> (
-                        {activeTrip.passenger.formattedPhone})
-                      </p>
-                      <p className="text-slate-600">
-                        Familiar Passageiro:{' '}
-                        <strong>{activeTrip.passenger.trustedContact.name}</strong> (
-                        {activeTrip.passenger.trustedContact.formattedPhone})
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-slate-600">
-                        Motociclista: <strong>{activeTrip.driver.fullName}</strong> (
-                        {activeTrip.driver.formattedPhone})
-                      </p>
-                      <p className="text-slate-600">
-                        Familiar Motociclista:{' '}
-                        <strong>{activeTrip.driver.trustedContact.name}</strong> (
-                        {activeTrip.driver.trustedContact.formattedPhone})
-                        {activeTrip.driver.trustedContact.relation
-                          ? ` · ${activeTrip.driver.trustedContact.relation}`
-                          : ''}
-                      </p>
-                      <p className="text-slate-600">
-                        Motorizada: <strong>{activeTrip.driver.plateNumber}</strong> ·{' '}
-                        {activeTrip.driver.brand}
-                      </p>
-                      <p className="text-slate-600">
-                        Trajecto: {activeTrip.origin} → {activeTrip.destination}
-                      </p>
-                    </div>
+              {portalView.lastKnownGps ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-slate-700">
+                    <p>
+                      Última leitura real às{' '}
+                      <strong>
+                        {new Date(portalView.lastKnownGps.recordedAtMs).toLocaleTimeString('pt-MZ')}
+                      </strong>{' '}
+                      ({portalView.lastKnownGps.source === 'PASSAGEIRO_APOIO'
+                        ? 'Apoio do Passageiro'
+                        : 'GPS do Motociclista'})
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Coordenadas: {portalView.lastKnownGps.lat.toFixed(5)},{' '}
+                      {portalView.lastKnownGps.lng.toFixed(5)}
+                    </p>
                   </div>
-
-                  {activeTrip.alerts.length > 0 && (
-                    <div className="pt-2 border-t border-slate-200 space-y-1.5">
-                      <p className="font-extrabold text-red-700">
-                        Alertas de Segurança &amp; SOS Registados:
-                      </p>
-                      {activeTrip.alerts.map((al) => (
-                        <div
-                          key={al.id}
-                          className="p-2 rounded-lg bg-white border border-red-200 flex items-start justify-between gap-2"
-                        >
-                          <div>
-                            <p className="font-bold text-red-900">
-                              [{al.type}] {al.title}
-                            </p>
-                            <p className="text-[11px] text-slate-600">
-                              {al.description}
-                            </p>
-                          </div>
-                          <span className="text-[10px] font-mono text-slate-400 shrink-0">
-                            {new Date(al.createdAtIso).toLocaleTimeString('pt-MZ')}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Registo de Auditoria de Operações Críticas */}
-            <div className="space-y-1.5">
-              <h3 className="text-xs font-black text-[#092452] uppercase">
-                3. Registo de Auditoria de Consultas Sensíveis ({auditLogs.length})
-              </h3>
-              <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl bg-slate-50 text-[11px]">
-                {auditLogs.map((log) => (
-                  <div
-                    key={log.id}
-                    className="px-3 py-1.5 flex items-center justify-between gap-2"
+                  <a
+                    href={buildMapsUrl(
+                      portalView.lastKnownGps.lat,
+                      portalView.lastKnownGps.lng
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="h-8 px-3 rounded-lg bg-[#092452] text-white font-bold text-[11px] inline-flex items-center gap-1"
                   >
-                    <span className="text-slate-700">
-                      <strong className="text-[#092452]">[{log.actorRole}]</strong>{' '}
-                      {log.action}
-                    </span>
-                    <span className="font-mono text-[10px] text-slate-400 shrink-0">
-                      {new Date(log.timestampIso).toLocaleTimeString('pt-MZ')}
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Ver no Mapa</span>
+                  </a>
+                </div>
+              ) : (
+                <p className="text-slate-600">
+                  Nenhuma coordenada real transmitida até ao momento.
+                </p>
+              )}
+            </div>
+
+            {portalView.alerts.length > 0 && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 space-y-1.5 text-xs">
+                <p className="font-black text-red-900">Alertas de Segurança Registados</p>
+                {portalView.alerts.map((al) => (
+                  <div
+                    key={al.id}
+                    className="p-2 rounded-lg bg-white border border-red-200 flex items-center justify-between gap-2"
+                  >
+                    <span className="font-bold text-red-900">{al.title}</span>
+                    <span className="text-[10.5px] text-slate-500">
+                      {new Date(al.createdAtIso).toLocaleTimeString('pt-MZ')}
                     </span>
                   </div>
                 ))}
               </div>
-            </div>
-          </>
+            )}
+          </div>
         )}
       </div>
     );
   }
 
   // ============================================================================
-  // CONSOLA PRINCIPAL: MOZFÁCIL — VIAGEM PROTEGIDA | REDE DE CONFIANÇA
+  // 4. MODE: SECURITY ADMIN PANEL (REAL `isAdmin` ENFORCED, REAL FIRESTORE DATA)
   // ============================================================================
-  const gpsFreshness = activeTrip
-    ? evaluateGpsFreshness({ trip: activeTrip })
-    : null;
+  if (mode === 'security_admin') {
+    if (!isAdmin) {
+      return (
+        <div className="bg-white rounded-2xl border border-red-200 shadow-lg p-6 text-center space-y-2.5">
+          <Lock className="w-8 h-8 text-red-600 mx-auto" />
+          <h2 className="text-sm font-black text-red-900">
+            Acesso Restrito à Equipa de Segurança Autorizada MOZFÁCIL
+          </h2>
+          <p className="text-xs text-red-700">
+            Apenas administradores autenticados têm permissão para consultar o painel operacional.
+          </p>
+        </div>
+      );
+    }
 
-  return (
-    <div className="w-full max-w-full space-y-3 text-slate-800 overflow-x-hidden">
-      {/* SECÇÃO A: CADASTRO E VERIFICAÇÃO DO PASSAGEIRO & FAMILIAR DE CONFIANÇA */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-3.5 sm:p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <UserCheck className="w-4 h-4 text-[#EA580C]" />
-            <h3 className="text-xs sm:text-sm font-black text-[#092452] uppercase">
-              1. Perfil Verificado do Passageiro &amp; Contacto Familiar de Confiança
-            </h3>
-          </div>
-          <span
-            className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
-              passengerPhoneVerified && trustedOtpVerified
-                ? 'bg-emerald-100 text-emerald-800'
-                : 'bg-amber-100 text-amber-800'
-            }`}
+    const activeAdminTrips = adminTrips.filter(
+      (t) => t.state !== 'Viagem concluída' && t.state !== 'Viagem cancelada'
+    );
+    const activeSosCount = adminSosIncidents.filter((s) => s.status === 'active').length;
+    const approvedDriversCount = driverProjections.filter(
+      (d) => d.verification.overallTier === 'verified_full'
+    ).length;
+
+    return (
+      <div className="relative w-full max-w-full bg-white rounded-2xl border border-slate-200 shadow-lg p-4 sm:p-5 space-y-4 text-slate-800">
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar Painel de Segurança"
+            className="absolute top-3 right-3 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
           >
-            {passengerPhoneVerified && trustedOtpVerified
-              ? '✓ Passageiro + Familiar Verificados por OTP'
-              : 'Verificação OTP Pendente'}
+            <X className="w-4 h-4" />
+          </button>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 pr-10">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-[#092452] text-[#FB923C] flex items-center justify-center">
+              <ShieldAlert className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-sm sm:text-base font-black text-[#092452] uppercase">
+                Painel Administrativo de Segurança · MOZFÁCIL
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Monitorização persistente em tempo real (dados reais do Firestore)
+              </p>
+            </div>
+          </div>
+          <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">
+            ✓ Administrador Autenticado
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {/* Coluna 1: Dados do Passageiro */}
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
-            <div className="flex items-center gap-3">
-              <img
-                src={passengerPhotoUrl}
-                alt={passengerName}
-                referrerPolicy="no-referrer"
-                className="w-14 h-14 rounded-xl object-cover border-2 border-[#EA580C] shrink-0"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-extrabold text-[#092452] truncate">
-                  {passengerName}
-                </p>
-                <p className="text-[11px] text-emerald-700 font-bold truncate">
-                  {passengerPhotoStatus || 'Fotografia de perfil'}
-                </p>
-                <label className="inline-flex items-center gap-1 mt-1 text-[11px] font-extrabold text-[#EA580C] hover:underline cursor-pointer">
-                  <Camera className="w-3 h-3" />
-                  <span>Actualizar Foto de Perfil</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handlePassengerPhotoUpload}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div>
-                <label className="block text-[11px] font-bold text-[#092452] mb-0.5">
-                  Nome Completo do Passageiro *
-                </label>
-                <input
-                  type="text"
-                  value={passengerName}
-                  onChange={(e) => setPassengerName(e.target.value)}
-                  className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-[#092452] mb-0.5">
-                  Telefone Principal (+258) *
-                </label>
-                <div className="flex items-center gap-1">
-                  <input
-                    type="tel"
-                    value={passengerPhone}
-                    onChange={(e) => {
-                      setPassengerPhone(e.target.value);
-                      setPassengerPhoneVerified(false);
-                    }}
-                    className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSendPassengerOtp}
-                    className="h-9 px-2.5 rounded-lg bg-[#092452] text-white font-bold text-[11px] shrink-0 cursor-pointer"
-                  >
-                    OTP
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {passengerExpectedOtp && !passengerPhoneVerified && (
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  type="text"
-                  maxLength={4}
-                  value={passengerOtpInput}
-                  onChange={(e) => setPassengerOtpInput(e.target.value)}
-                  placeholder="OTP 4 dígitos"
-                  className="h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs w-32"
-                />
-                <button
-                  type="button"
-                  onClick={handleConfirmPassengerOtp}
-                  className="h-8 px-3 rounded-lg bg-emerald-600 text-white font-bold text-xs cursor-pointer"
-                >
-                  Confirmar OTP
-                </button>
-              </div>
-            )}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <span className="text-[11px] font-bold text-slate-500">Viagens Activas</span>
+            <p className="text-lg font-black text-[#092452] tabular-nums">
+              {activeAdminTrips.length}
+            </p>
           </div>
-
-          {/* Coluna 2: Contacto Familiar de Confiança do Passageiro */}
-          <div className="p-3 rounded-xl bg-orange-50/50 border border-orange-200/80 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-[#092452] flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5 text-[#EA580C]" />
-                <span>Familiar / Pessoa de Confiança (Rede de Confiança)</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsEditingTrustedContact((prev) => !prev);
-                  setProfileError(null);
-                }}
-                className="text-[11px] font-extrabold text-[#EA580C] hover:underline cursor-pointer"
-              >
-                {isEditingTrustedContact ? 'Cancelar' : 'Actualizar Familiar'}
-              </button>
-            </div>
-
-            {!isEditingTrustedContact ? (
-              <div className="text-xs space-y-1">
-                <p className="font-bold text-slate-900">
-                  {trustedName} ({trustedRelation})
-                </p>
-                <p className="text-slate-600">
-                  Telemóvel Verificado: <strong>{trustedPhone}</strong>{' '}
-                  {trustedOtpVerified && (
-                    <span className="text-emerald-700 font-extrabold">
-                      · ✓ OTP Confirmado
-                    </span>
-                  )}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2 pt-1">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#092452] mb-0.5">
-                      Nome do Familiar *
-                    </label>
-                    <input
-                      type="text"
-                      value={trustedName}
-                      onChange={(e) => setTrustedName(e.target.value)}
-                      className="w-full h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#092452] mb-0.5">
-                      Relação com o Utilizador *
-                    </label>
-                    <select
-                      value={trustedRelation}
-                      onChange={(e) => setTrustedRelation(e.target.value)}
-                      className="w-full h-8 px-2 rounded-lg border border-slate-300 bg-white text-xs"
-                    >
-                      {FAMILY_RELATIONS.map((rel) => (
-                        <option key={rel} value={rel}>
-                          {rel}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="tel"
-                    value={trustedPhone}
-                    onChange={(e) => {
-                      setTrustedPhone(e.target.value);
-                      setTrustedOtpVerified(false);
-                    }}
-                    placeholder="+258 84 901 3344"
-                    className="flex-1 h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSendTrustedContactOtp}
-                    className="h-8 px-2.5 rounded-lg bg-[#EA580C] text-white font-bold text-[11px] cursor-pointer shrink-0"
-                  >
-                    Enviar OTP Familiar
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    maxLength={4}
-                    value={trustedOtpInput}
-                    onChange={(e) => setTrustedOtpInput(e.target.value)}
-                    placeholder="Código OTP (4 dígitos)"
-                    className="h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs w-40"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSaveTrustedContactUpdate}
-                    className="h-8 px-3 rounded-lg bg-[#092452] text-white font-bold text-xs cursor-pointer"
-                  >
-                    Validar &amp; Guardar
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <label className="flex items-start gap-2 pt-1 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={trustedConsent}
-                onChange={(e) => setTrustedConsent(e.target.checked)}
-                className="mt-0.5 w-3.5 h-3.5 accent-[#EA580C]"
-              />
-              <span className="text-[11px] text-slate-700 font-medium leading-tight">
-                Autorizo a partilha automática dos dados essenciais de segurança e link GPS da
-                viagem com o meu contacto familiar de confiança.
-              </span>
-            </label>
+          <div className="p-3 rounded-xl bg-red-50/70 border border-red-200">
+            <span className="text-[11px] font-bold text-red-700">Alertas SOS Activos</span>
+            <p className="text-lg font-black text-red-700 tabular-nums">{activeSosCount}</p>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <span className="text-[11px] font-bold text-slate-500">Total Viagens Registadas</span>
+            <p className="text-lg font-black text-[#092452] tabular-nums">
+              {adminTrips.length}
+            </p>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <span className="text-[11px] font-bold text-slate-500">Motociclistas Verificados</span>
+            <p className="text-lg font-black text-emerald-700 tabular-nums">
+              {approvedDriversCount} / {driverProjections.length}
+            </p>
           </div>
         </div>
 
-        {profileError && (
-          <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
-            {profileError}
-          </div>
-        )}
-        {profileFeedback && (
-          <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
-            ✓ {profileFeedback}
-          </div>
+        <div className="space-y-2">
+          <h3 className="text-xs font-black text-[#092452] uppercase">
+            1. Viagens Monitorizadas ({adminTrips.length})
+          </h3>
+          {adminTrips.length === 0 ? (
+            <p className="text-xs text-slate-500 p-3 rounded-xl bg-slate-50 border border-slate-200">
+              Nenhuma viagem registada até ao momento.
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+              {adminTrips.slice(0, 15).map((t) => {
+                const gpsEval = evaluateMotoSeguroGpsState(t);
+                return (
+                  <div
+                    key={t.id}
+                    className="p-3 bg-white flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="font-black text-[#092452]">
+                        {t.tripCode} · {formatMotoSeguroTripStateForUser(t.state)}
+                      </p>
+                      <p className="text-slate-600">
+                        Motociclista: <strong>{t.driverName}</strong> ({t.driverPlateNumber}) ·
+                        Passageiro: <strong>{t.passengerName}</strong> ({t.passengerMfCode})
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {t.origin} → {t.destination} · GPS: {gpsEval.statusLabel}
+                      </p>
+                    </div>
+                    {t.state !== 'Viagem concluída' && t.state !== 'Viagem cancelada' && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await completeTripInDb({
+                            tripId: t.id,
+                            mode: 'alternative_controlled_closure',
+                            actorUid: currentUserId,
+                            actorRole: 'ADMIN',
+                            alternativeClosureReason:
+                              'Encerramento administrativo controlado após análise de segurança.',
+                          });
+                        }}
+                        className="h-8 px-3 rounded-lg bg-[#092452] text-white font-bold text-[11px] cursor-pointer"
+                      >
+                        Encerramento Controlado
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <h3 className="text-xs font-black text-red-900 uppercase">
+            2. Ocorrências SOS ({adminSosIncidents.length})
+          </h3>
+          {adminSosIncidents.length === 0 ? (
+            <p className="text-xs text-slate-500 p-3 rounded-xl bg-slate-50 border border-slate-200">
+              Nenhuma ocorrência SOS registada.
+            </p>
+          ) : (
+            <div className="divide-y divide-red-100 border border-red-200 rounded-xl overflow-hidden">
+              {adminSosIncidents.slice(0, 15).map((inc) => (
+                <div key={inc.id} className="p-3 bg-red-50/40 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-black text-red-900">
+                      {inc.tripCode} · Accionado por {inc.triggeredByRole} ({inc.status})
+                    </span>
+                    <span className="text-[10.5px] text-slate-500">
+                      {new Date(inc.createdAtMs).toLocaleString('pt-MZ')}
+                    </span>
+                  </div>
+                  <p className="text-slate-700">{inc.reason}</p>
+                  {inc.lastKnownCoords && (
+                    <a
+                      href={buildMapsUrl(inc.lastKnownCoords.lat, inc.lastKnownCoords.lng)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#092452] underline"
+                    >
+                      <MapPin className="w-3 h-3" />
+                      <span>
+                        Última coordenada real ({inc.lastKnownCoords.lat.toFixed(5)},{' '}
+                        {inc.lastKnownCoords.lng.toFixed(5)})
+                      </span>
+                    </a>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // 5. MODE: OPERATIONAL PROTECTED TRIP CONSOLE (`MotoSeguroTrip` INTEGRATED)
+  // ============================================================================
+  if (!currentUserId || !isRegisteredUser) {
+    return (
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 text-center space-y-3">
+        <ShieldCheck className="w-8 h-8 text-[#EA580C] mx-auto" />
+        <h2 className="text-sm sm:text-base font-black text-[#092452]">
+          Viagem Protegida · Identidade Digital MF Obrigatória
+        </h2>
+        <p className="text-xs text-slate-600 max-w-md mx-auto">
+          Para iniciar ou acompanhar a sua Viagem Protegida com PIN, GPS real e link familiar
+          seguro, entre na sua conta e conclua o Cadastro Geral MF.
+        </p>
+        <div className="flex flex-wrap justify-center gap-2">
+          {!currentUserId && onRequireAuth && (
+            <button
+              type="button"
+              onClick={onRequireAuth}
+              className="h-9 px-4 rounded-full bg-[#092452] text-white font-extrabold text-xs cursor-pointer"
+            >
+              Entrar / Autenticar
+            </button>
+          )}
+          {onNavigateUtenteRegistration && (
+            <button
+              type="button"
+              onClick={onNavigateUtenteRegistration}
+              className="h-9 px-4 rounded-full bg-[#EA580C] text-white font-extrabold text-xs cursor-pointer"
+            >
+              Concluir Cadastro Geral MF
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const handleCreateTripFromConsole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTripError(null);
+    setTripNotice(null);
+    if (!ownDriverProjection) {
+      setTripError(
+        'Apenas motociclistas com perfil activo e documentos submetidos podem registar uma viagem pelo Código MF do passageiro.'
+      );
+      return;
+    }
+    setIsBusy(true);
+    try {
+      const lookup = await lookupPassengerByMfCodeForDriver(passengerMfInput);
+      if (!lookup.found || !lookup.passenger) {
+        setTripError(lookup.errorMessage || 'Passageiro não encontrado pelo Código MF.');
+        return;
+      }
+      const res = await createMotoSeguroTripInDb({
+        driver: ownDriverProjection,
+        passenger: lookup.passenger,
+        origin: tripOriginInput,
+        destination: tripDestinationInput,
+        scheduledDepartureTime: tripTimeInput || 'Imediata',
+        existingActiveTrips: trips,
+      });
+      if (!res.ok || !res.trip) {
+        setTripError(res.errorMessage || 'Não foi possível criar a viagem.');
+        return;
+      }
+      setPassengerMfInput('');
+      setTripDestinationInput('');
+      setTripNotice(
+        `Viagem ${res.trip.tripCode} registada! O passageiro deve confirmar os dados e fornecer o PIN de 4 dígitos.`
+      );
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleConfirmServerPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeTrip) return;
+    setTripError(null);
+    setTripNotice(null);
+    setIsBusy(true);
+    try {
+      const res = await confirmTripPinAndAwardRoundTx({
+        tripId: activeTrip.id,
+        actorDriverUserId: currentUserId,
+        enteredPin,
+      });
+      if (!res.ok) {
+        setTripError(res.message);
+        return;
+      }
+      setEnteredPin('');
+      setTripNotice(res.message);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleStartTripWithRealGps = async () => {
+    if (!activeTrip) return;
+    setTripError(null);
+    setTripNotice(null);
+    setIsBusy(true);
+
+    const finalizeStart = async (initialReading: MotoSeguroGpsReading | null, gpsEnabled: boolean) => {
+      const res = await startMotoSeguroTripInDb({
+        tripId: activeTrip.id,
+        actorDriverUserId: currentUserId,
+        driverVisualConfirmed,
+        helmetConfirmed,
+        initialCoords: initialReading,
+        gpsEnabled,
+      });
+      if (!res.ok) {
+        setTripError(res.message);
+      } else {
+        setTripNotice(res.message);
+      }
+      setIsBusy(false);
+    };
+
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      await finalizeStart(null, false);
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const reading: MotoSeguroGpsReading = {
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+          accuracyMeters: Math.round(pos.coords.accuracy),
+          source: 'MOTOCICLISTA_GPS',
+          batteryLevelPct: batteryStatus.available ? batteryStatus.levelPct : null,
+          recordedAtMs: Date.now(),
+          recordedAtIso: new Date().toISOString(),
+        };
+        void finalizeStart(reading, true);
+      },
+      () => {
+        void finalizeStart(null, false);
+      },
+      { enableHighAccuracy: true, timeout: 7000 }
+    );
+  };
+
+  const handleTriggerSos = async () => {
+    if (!activeTrip) return;
+    setTripError(null);
+    setTripNotice(null);
+    setIsBusy(true);
+    try {
+      const role = isDriverOnActiveTrip ? 'MOTOCICLISTA' : 'PASSAGEIRO';
+      const res = await triggerSosInDb({
+        tripId: activeTrip.id,
+        actorUid: currentUserId,
+        actorRole: role,
+        reason: sosReasonInput.trim() || `Pedido de socorro SOS pelo ${role.toLowerCase()}.`,
+      });
+      setOfflineSosPendingCount(getQueuedOfflineSosCount());
+      if (!res.ok) {
+        if (res.queuedOffline) {
+          setTripNotice(res.message);
+        } else {
+          setTripError(res.message);
+        }
+        return;
+      }
+      setSosReasonInput('');
+      setTripNotice(res.message);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const gpsEval = activeTrip ? evaluateMotoSeguroGpsState(activeTrip) : null;
+  const activeTripSos = activeTrip
+    ? sosIncidents.find((s) => s.tripId === activeTrip.id && s.status === 'active') || null
+    : null;
+  const linkMeta = activeTrip?.familyTrackingLink;
+
+  return (
+    <div className="w-full max-w-full space-y-3 text-slate-800">
+      {/* BARRA DE ESTADO REAL (REDE, BATERIA REAL, FILA SOS OFFLINE) */}
+      <div className="bg-white rounded-2xl border border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shadow-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-extrabold text-[11px] ${
+              isNetworkOnline
+                ? 'bg-emerald-100 text-emerald-800'
+                : 'bg-red-100 text-red-800'
+            }`}
+          >
+            {isNetworkOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+            <span>{isNetworkOnline ? 'Ligação Online' : 'Sem Internet (Offline)'}</span>
+          </span>
+
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[11px]">
+            <Battery className="w-3.5 h-3.5 text-[#092452]" />
+            <span>
+              {batteryStatus.available && batteryStatus.levelPct !== null
+                ? `Bateria: ${batteryStatus.levelPct}%${batteryStatus.charging ? ' (A carregar)' : ''}`
+                : 'Bateria: Indisponível neste dispositivo'}
+            </span>
+          </span>
+        </div>
+
+        {offlineSosPendingCount > 0 && (
+          <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-extrabold text-[11px]">
+            {offlineSosPendingCount} SOS por transmitir (aguarda rede)
+          </span>
         )}
       </div>
 
-      {/* SECÇÃO B: SELECÇÃO DO MOTOCICLISTA APROVADO, ORIGEM/DESTINO E ASSOCIAÇÃO POR PIN */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-3.5 sm:p-4 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+      {tripError && (
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700 flex items-center justify-between gap-2">
+          <span>{tripError}</span>
+          <button type="button" onClick={() => setTripError(null)} className="cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {tripNotice && (
+        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center justify-between gap-2">
+          <span>{tripNotice}</span>
+          <button type="button" onClick={() => setTripNotice(null)} className="cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* SECÇÃO 1: CRIAR VIAGEM REAL (SE FOR MOTORISTA SEM VIAGEM ACTIVA) OU VER VIAGEM ACTIVA */}
+      {!activeTrip ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-sm">
           <div className="flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-[#EA580C]" />
-            <h3 className="text-xs sm:text-sm font-black text-[#092452] uppercase">
-              2. Validação do Motociclista, Associação da Viagem e Confirmação por PIN
+            <ShieldCheck className="w-5 h-5 text-[#EA580C]" />
+            <h3 className="text-sm font-black text-[#092452] uppercase">
+              Nenhuma Viagem Protegida Activa
             </h3>
           </div>
 
-          <div className="flex items-center gap-2">
-            <label className="text-xs font-bold text-slate-600">Motociclista:</label>
-            <select
-              value={selectedProvider.id}
-              onChange={(e) => {
-                const found = providers.find((p) => p.id === e.target.value);
-                if (found) {
-                  onSelectProvider(found);
-                  setOriginInput(`${found.neighborhood}, ${found.district}`);
-                  setDestinationInput(`Terminal Central (${found.province})`);
-                }
-              }}
-              className="h-8 px-2.5 rounded-lg border border-slate-300 bg-slate-50 text-xs font-bold text-[#092452]"
-            >
-              {providers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.fullName} ({p.plateNumber}) —{' '}
-                  {driverApprovals[p.id] || 'APROVADO'}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Cartão de Identificação Visual do Motociclista & Motorizada */}
-        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <img
-              src={selectedProvider.photo}
-              alt={selectedProvider.fullName}
-              referrerPolicy="no-referrer"
-              className="w-16 h-16 rounded-2xl object-cover border-2 border-[#EA580C] shrink-0"
-            />
-            <div className="min-w-0 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <h4 className="text-sm font-black text-[#092452]">
-                  {selectedProvider.fullName}
-                </h4>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                    (driverApprovals[selectedProvider.id] || 'APROVADO') ===
-                    'APROVADO'
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-red-100 text-red-800'
-                  }`}
+          {ownDriverProjection ? (
+            <form onSubmit={handleCreateTripFromConsole} className="space-y-2.5">
+              <p className="text-xs text-slate-600">
+                Registe uma viagem real utilizando o <strong>Código MF do passageiro</strong>.
+                Estado do seu perfil:{' '}
+                <strong>
+                  {formatDriverOverallTierForUser(ownDriverProjection.verification.overallTier)}
+                </strong>
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <input
+                  type="text"
+                  required
+                  value={passengerMfInput}
+                  onChange={(e) => setPassengerMfInput(e.target.value)}
+                  placeholder="Código MF do Passageiro (ex.: MF-104)"
+                  className="h-9 px-3 rounded-lg border border-slate-300"
+                />
+                <input
+                  type="text"
+                  value={tripTimeInput}
+                  onChange={(e) => setTripTimeInput(e.target.value)}
+                  placeholder="Hora (ex.: Imediata ou 14:30)"
+                  className="h-9 px-3 rounded-lg border border-slate-300"
+                />
+                <input
+                  type="text"
+                  required
+                  value={tripOriginInput}
+                  onChange={(e) => setTripOriginInput(e.target.value)}
+                  placeholder="Local de partida"
+                  className="h-9 px-3 rounded-lg border border-slate-300"
+                />
+                <input
+                  type="text"
+                  required
+                  value={tripDestinationInput}
+                  onChange={(e) => setTripDestinationInput(e.target.value)}
+                  placeholder="Destino da viagem"
+                  className="h-9 px-3 rounded-lg border border-slate-300"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={isBusy}
+                className="h-9 px-4 rounded-full bg-[#EA580C] hover:bg-[#C2410C] text-white font-extrabold text-xs cursor-pointer disabled:opacity-50"
+              >
+                {isBusy ? 'A registar...' : 'Registar Viagem Protegida'}
+              </button>
+            </form>
+          ) : (
+            <div className="text-xs text-slate-600 space-y-2">
+              <p>
+                Para iniciar uma Viagem Protegida como passageiro, forneça o seu Código MF (
+                <strong>{userMfCode || 'MF'}</strong>) ao motociclista seleccionado no
+                directório (<strong>{selectedProvider.fullName}</strong>).
+              </p>
+              {selectedProvider.phone && (
+                <a
+                  href={`tel:${selectedProvider.phone}`}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-[#092452] text-white font-extrabold text-[11px]"
                 >
-                  {driverApprovals[selectedProvider.id] || 'APROVADO'}
-                </span>
-              </div>
-              <p className="text-xs font-bold text-slate-700">
-                Matrícula:{' '}
-                <span className="font-mono px-1.5 py-0.5 rounded bg-white border border-slate-300 text-[#092452]">
-                  {selectedProvider.plateNumber}
-                </span>{' '}
-                · {selectedProvider.brand} ({selectedProvider.vehicleType})
-              </p>
-              <p className="text-[11px] text-slate-500">
-                Telefone Verificado: {selectedProvider.phone} · BI Validado (Privado) · Familiar de
-                Confiança Registado
-              </p>
+                  <Phone className="w-3.5 h-3.5" />
+                  <span>Contactar {selectedProvider.fullName}</span>
+                </a>
+              )}
             </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleRequestNewProtectedTrip}
-            className="h-9 px-3.5 rounded-xl bg-[#092452] hover:bg-[#123A7A] text-white font-extrabold text-xs flex items-center gap-1.5 shrink-0 cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5 text-[#FB923C]" />
-            <span>Solicitar Nova Viagem &amp; Gerar PIN</span>
-          </button>
+          )}
         </div>
+      ) : (
+        <>
+          {/* CARTÃO PRINCIPAL DA VIAGEM PERSISTENTE */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+              <div>
+                <p className="text-[11px] font-bold text-slate-500 uppercase">
+                  Viagem {activeTrip.tripCode}
+                </p>
+                <h3 className="text-base font-black text-[#092452]">
+                  {formatMotoSeguroTripStateForUser(activeTrip.state)}
+                </h3>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-sky-100 text-sky-900 text-[11px] font-extrabold">
+                {isDriverOnActiveTrip ? 'Papel: Motociclista' : 'Papel: Passageiro'}
+              </span>
+            </div>
 
-        {/* Origem, Destino e Tempo Estimado */}
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-          <div className="sm:col-span-5">
-            <label className="block text-[11px] font-extrabold text-[#092452] mb-1">
-              Local de Origem (Embarque) *
-            </label>
-            <input
-              type="text"
-              value={originInput}
-              onChange={(e) => setOriginInput(e.target.value)}
-              className="w-full h-9 px-3 rounded-xl border border-slate-300 text-xs"
-            />
-          </div>
-          <div className="sm:col-span-5">
-            <label className="block text-[11px] font-extrabold text-[#092452] mb-1">
-              Local de Destino *
-            </label>
-            <input
-              type="text"
-              value={destinationInput}
-              onChange={(e) => setDestinationInput(e.target.value)}
-              className="w-full h-9 px-3 rounded-xl border border-slate-300 text-xs"
-            />
-          </div>
-          <div className="sm:col-span-2">
-            <label className="block text-[11px] font-extrabold text-[#092452] mb-1">
-              Tempo Est. (min)
-            </label>
-            <input
-              type="number"
-              min={5}
-              max={180}
-              value={estimatedMinutes}
-              onChange={(e) => setEstimatedMinutes(Number(e.target.value) || 20)}
-              className="w-full h-9 px-2.5 rounded-xl border border-slate-300 text-xs font-bold"
-            />
-          </div>
-        </div>
-
-        {/* Confirmação Presencial + Introdução do PIN de 4 dígitos */}
-        {activeTrip && (
-          <div className="p-3.5 rounded-2xl bg-blue-50/70 border border-blue-200 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-1 rounded-lg bg-[#092452] text-white font-mono font-black text-xs">
-                  {activeTrip.tripCode}
-                </span>
-                <span className="px-2.5 py-1 rounded-lg bg-orange-100 text-[#9A3412] font-extrabold text-xs">
-                  Estado: {formatProtectedTripStateForUser(activeTrip.state)}
-                </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                <p className="font-black text-[#092452] text-[11px] uppercase">Motociclista</p>
+                <p className="font-bold text-slate-900">
+                  {activeTrip.driverName} ({activeTrip.driverMfCode})
+                </p>
+                <p className="text-slate-600">
+                  {activeTrip.driverVehicleType} · {activeTrip.driverVehicleBrand} · Matrícula:{' '}
+                  <strong className="font-mono text-[#EA580C]">
+                    {activeTrip.driverPlateNumber}
+                  </strong>
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                <p className="font-black text-[#092452] text-[11px] uppercase">
+                  Passageiro &amp; Trajecto
+                </p>
+                <p className="font-bold text-slate-900">
+                  {activeTrip.passengerName} ({activeTrip.passengerMfCode})
+                </p>
+                <p className="text-slate-600">
+                  {activeTrip.origin} → {activeTrip.destination}
+                </p>
               </div>
             </div>
 
-            {activeTrip.state === 'AGUARDANDO_PIN' && (
-              <form onSubmit={handleConfirmPin} className="space-y-2.5">
-                <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-white border border-blue-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={visualMatchConfirmed}
-                    onChange={(e) => setVisualMatchConfirmed(e.target.checked)}
-                    className="mt-0.5 w-4 h-4 accent-[#EA580C] shrink-0"
-                  />
-                  <span className="text-xs font-bold text-[#092452] leading-snug">
-                    Confirmo presencialmente que o motociclista ({activeTrip.driver.fullName}), a
-                    motorizada ({activeTrip.driver.brand}) e a matrícula (
-                    {activeTrip.driver.plateNumber}) correspondem aos dados verificados na
-                    aplicação.
+            {/* CONFIRMAÇÃO DO PIN NO SERVIDOR E INÍCIO EFECTIVO */}
+            {activeTrip.state === 'Aguardando PIN' && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-black text-amber-900 flex items-center gap-1.5">
+                    <KeyRound className="w-4 h-4 text-[#EA580C]" />
+                    <span>Confirmação por PIN de 4 Dígitos (Validado no Servidor)</span>
                   </span>
-                </label>
+                  <span className="text-[11px] font-bold text-amber-800">
+                    SMS PIN: {formatPinSmsStatusForUser(activeTrip.pinSmsStatus)}
+                  </span>
+                </div>
 
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <div className="flex items-center gap-2">
-                    <label className="text-xs font-extrabold text-[#092452]">
-                      Introduza o PIN de 4 dígitos comunicado pelo motociclista:
+                {isPassengerOnActiveTrip && (
+                  <div className="space-y-2">
+                    {passengerVisiblePin ? (
+                      <div className="p-2.5 rounded-lg bg-white border border-amber-300 flex items-center justify-between">
+                        <span className="font-bold text-slate-700">
+                          O seu PIN confidencial de embarque:
+                        </span>
+                        <span className="text-lg font-black font-mono tracking-widest text-[#092452]">
+                          {passengerVisiblePin}
+                        </span>
+                      </div>
+                    ) : (
+                      <p className="text-slate-600">
+                        Aguardando leitura do seu PIN de embarque. Partilhe-o apenas presencialmente
+                        com o motociclista.
+                      </p>
+                    )}
+
+                    <label className="flex items-center gap-2 cursor-pointer font-bold text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={activeTrip.passengerVisualConfirmed}
+                        onChange={(e) => {
+                          void confirmPassengerVisualIdentityInDb({
+                            tripId: activeTrip.id,
+                            passengerUid: currentUserId,
+                            confirmed: e.target.checked,
+                          });
+                        }}
+                        className="w-4 h-4 accent-[#EA580C]"
+                      />
+                      <span>Confirmo visualmente o motociclista, capacete e matrícula.</span>
                     </label>
+                  </div>
+                )}
+
+                {isDriverOnActiveTrip && (
+                  <form onSubmit={handleConfirmServerPin} className="flex flex-wrap items-center gap-2">
                     <input
                       type="text"
                       inputMode="numeric"
                       maxLength={4}
+                      required
                       value={enteredPin}
-                      onChange={(e) =>
-                        setEnteredPin(e.target.value.replace(/\D+/g, '').slice(0, 4))
-                      }
-                      placeholder="0000"
-                      className="w-24 h-10 px-3 rounded-xl border-2 border-[#092452] bg-white text-center font-mono font-black text-base text-[#092452]"
+                      onChange={(e) => setEnteredPin(e.target.value.replace(/\D+/g, '').slice(0, 4))}
+                      placeholder="PIN (4 dígitos)"
+                      className="h-9 w-36 px-3 rounded-lg border border-slate-300 bg-white font-mono text-sm font-black text-center"
                     />
-                  </div>
+                    <button
+                      type="submit"
+                      disabled={isBusy || enteredPin.length !== 4}
+                      className="h-9 px-4 rounded-lg bg-[#092452] hover:bg-[#123A7A] text-white font-extrabold text-xs cursor-pointer disabled:opacity-50"
+                    >
+                      {isBusy ? 'A validar no servidor...' : 'Confirmar PIN no Servidor'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
 
-                  <button
-                    type="submit"
-                    className="h-10 px-4 rounded-xl bg-gradient-to-b from-[#FB923C] to-[#EA580C] hover:from-[#F97316] hover:to-[#C2410C] text-white font-extrabold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer"
-                  >
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>Confirmar PIN &amp; Activar Rede de Confiança</span>
-                  </button>
-
-                </div>
-
-                <p className="text-[11px] text-slate-500">
-                  Tentativas: {activeTrip.pinAttempts}/{activeTrip.maxPinAttempts} · O PIN é
-                  temporário, de uso único e nunca é enviado aos familiares antes da confirmação da
-                  viagem.
+            {activeTrip.state === 'Aguardando confirmação de segurança' && isDriverOnActiveTrip && (
+              <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 space-y-2 text-xs">
+                <p className="font-black text-[#092452]">
+                  PIN confirmado! Valide segurança &amp; capacete para iniciar a viagem e GPS:
                 </p>
-              </form>
-            )}
-          </div>
-        )}
-
-        {tripError && (
-          <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-extrabold text-red-700">
-            ⚠️ {tripError}
-          </div>
-        )}
-        {tripNotice && (
-          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-extrabold text-emerald-900">
-            🛡️ {tripNotice}
-          </div>
-        )}
-      </div>
-
-      {/* SECÇÃO C: REDE DE CONFIANÇA FAMILIAR BILATERAL (ACTIVA APÓS CONFIRMAÇÃO DO PIN) */}
-      {activeTrip &&
-        activeTrip.passengerFamilyPayload &&
-        activeTrip.driverFamilyPayload && (
-          <div className="bg-white rounded-2xl border-2 border-emerald-500/80 shadow-md p-3.5 sm:p-4 space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-emerald-600" />
-                <h3 className="text-xs sm:text-sm font-black text-[#092452] uppercase">
-                  3. MOZFÁCIL — VIAGEM PROTEGIDA | REDE DE CONFIANÇA (Notificação Bilateral Activa)
-                </h3>
-              </div>
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold text-[11px]">
-                ✓ Confirmada em{' '}
-                {activeTrip.pinConfirmedAtIso
-                  ? new Date(activeTrip.pinConfirmedAtIso).toLocaleTimeString('pt-MZ')
-                  : 'agora'}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {/* Cartão 1: Notificação recebida pelo Familiar do Passageiro */}
-              <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-black text-emerald-950 uppercase text-[11px]">
-                    1. Enviado ao Familiar do Passageiro
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-emerald-200/70 text-emerald-900 font-bold text-[10px]">
-                    {activeTrip.passengerFamilyPayload.recipientName}
-                  </span>
-                </div>
-
-                <div className="space-y-1 text-[11.5px] text-slate-700">
-                  <p>
-                    • <strong>Motociclista:</strong>{' '}
-                    {activeTrip.passengerFamilyPayload.driverName} (
-                    {activeTrip.passengerFamilyPayload.driverPhone})
-                  </p>
-                  <p>
-                    • <strong>Motorizada &amp; Matrícula:</strong>{' '}
-                    {activeTrip.passengerFamilyPayload.motorcyclePlate} ·{' '}
-                    {activeTrip.passengerFamilyPayload.motorcycleBrandModel}
-                  </p>
-                  <p>
-                    • <strong>Passageiro:</strong>{' '}
-                    {activeTrip.passengerFamilyPayload.passengerName}
-                  </p>
-                  <p>
-                    • <strong>Origem → Destino:</strong>{' '}
-                    {activeTrip.passengerFamilyPayload.origin} →{' '}
-                    {activeTrip.passengerFamilyPayload.destination}
-                  </p>
-                  <p>
-                    • <strong>Código da Viagem:</strong>{' '}
-                    <span className="font-mono font-bold">
-                      {activeTrip.passengerFamilyPayload.tripCode}
-                    </span>
-                  </p>
-                  <p className="text-[10.5px] text-emerald-800 font-semibold">
-                    🔒 Protecção de Dados: Nenhum nº de BI ou dado financeiro incluído.
-                  </p>
-                </div>
-
-                <a
-                  href={buildFamilyTrustNetworkWhatsAppUrl(
-                    activeTrip.passengerFamilyPayload
-                  )}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="h-9 px-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-xs"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span>
-                    Enviar Cópia WhatsApp ao Familiar ({activeTrip.passengerFamilyPayload.recipientPhone})
-                  </span>
-                </a>
-              </div>
-
-              {/* Cartão 2: Notificação recebida pelo Familiar do Motociclista */}
-              <div className="p-3 rounded-xl bg-blue-50/60 border border-blue-200 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-black text-[#092452] uppercase text-[11px]">
-                    2. Enviado ao Familiar do Motociclista
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-blue-200/70 text-[#092452] font-bold text-[10px]">
-                    {activeTrip.driverFamilyPayload.recipientName}
-                  </span>
-                </div>
-
-                <div className="space-y-1 text-[11.5px] text-slate-700">
-                  <p>
-                    • <strong>Passageiro:</strong>{' '}
-                    {activeTrip.driverFamilyPayload.passengerName} (
-                    {activeTrip.driverFamilyPayload.passengerPhone})
-                  </p>
-                  <p>
-                    • <strong>Motociclista &amp; Matrícula:</strong>{' '}
-                    {activeTrip.driverFamilyPayload.driverName} ·{' '}
-                    {activeTrip.driverFamilyPayload.motorcyclePlate}
-                  </p>
-                  <p>
-                    • <strong>Origem → Destino:</strong>{' '}
-                    {activeTrip.driverFamilyPayload.origin} →{' '}
-                    {activeTrip.driverFamilyPayload.destination}
-                  </p>
-                  <p>
-                    • <strong>Código da Viagem:</strong>{' '}
-                    <span className="font-mono font-bold">
-                      {activeTrip.driverFamilyPayload.tripCode}
-                    </span>
-                  </p>
-                  <p className="text-[10.5px] text-[#092452] font-semibold">
-                    🔒 Protecção de Dados: Nenhum nº de BI ou dado financeiro incluído.
-                  </p>
-                </div>
-
-                <a
-                  href={buildFamilyTrustNetworkWhatsAppUrl(
-                    activeTrip.driverFamilyPayload
-                  )}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="h-9 px-3 rounded-xl bg-[#092452] hover:bg-[#123A7A] text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-xs"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span>
-                    Enviar Cópia WhatsApp ao Familiar ({activeTrip.driverFamilyPayload.recipientPhone})
-                  </span>
-                </a>
-              </div>
-            </div>
-
-            {/* Registo Multicanal (SMS / Push / Fallback) */}
-            {activeTrip.deliveryLogs.length > 0 && (
-              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] space-y-1">
-                <p className="font-extrabold text-[#092452]">
-                  Registo de Entrega Multicanal (SMS Primário + Push/WhatsApp Complementar):
-                </p>
-                {activeTrip.deliveryLogs.map((d) => (
-                  <p key={d.id} className="text-slate-600">
-                    ✓ <strong>{d.recipientLabel}:</strong> {d.statusMessage}
-                  </p>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-      {/* SECÇÃO D: GPS EM TEMPO REAL DO MOTOCICLISTA, LINK SEGURO FAMILIAR & BOTÃO SOS BILATERAL */}
-      {activeTrip && (
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-3.5 sm:p-4 space-y-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-            <div className="flex items-center gap-2">
-              <Radio className="w-4 h-4 text-emerald-600 animate-pulse" />
-              <h3 className="text-xs sm:text-sm font-black text-[#092452] uppercase">
-                4. Telemetria GPS do Motociclista, Link Seguro Familiar &amp; SOS Bilateral
-              </h3>
-            </div>
-
-            {gpsFreshness && (
-              <span
-                className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
-                  gpsFreshness.isStale
-                    ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                    : 'bg-emerald-100 text-emerald-800'
-                }`}
-              >
-                {gpsFreshness.statusLabel}
-              </span>
-            )}
-          </div>
-
-          {/* Painel de Estado GPS Claro + Controlos de Telemetria */}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-            <div className="md:col-span-7 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-extrabold text-[#092452] flex items-center gap-1.5">
-                  <Navigation className="w-3.5 h-3.5 text-[#EA580C]" />
-                  <span>
-                    Fonte Principal: Telefone do Motociclista ({activeTrip.driver.fullName})
-                  </span>
-                </span>
-                <span className="font-mono text-[11px] text-slate-500">
-                  {activeTrip.routeHistory.length} ponto(s) registados
-                </span>
-              </div>
-
-              <p className="text-[11.5px] text-slate-700">
-                <strong>Última localização conhecida:</strong>{' '}
-                {activeTrip.lastKnownGps.lat.toFixed(5)},{' '}
-                {activeTrip.lastKnownGps.lng.toFixed(5)} · actualizada às{' '}
-                {new Date(activeTrip.lastKnownGps.timestampMs).toLocaleTimeString('pt-MZ')}
-              </p>
-
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={driverVisualConfirmed}
+                    onChange={(e) => setDriverVisualConfirmed(e.target.checked)}
+                    className="w-4 h-4 accent-[#EA580C]"
+                  />
+                  <span>Confirmo a presença do passageiro correcto no ponto de partida.</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={helmetConfirmed}
+                    onChange={(e) => setHelmetConfirmed(e.target.checked)}
+                    className="w-4 h-4 accent-[#EA580C]"
+                  />
+                  <span>Capacete de protecção verificado e colocado.</span>
+                </label>
                 <button
                   type="button"
-                  onClick={() => handleDriverGpsPulse()}
-                  className="h-8 px-3 rounded-lg bg-[#092452] hover:bg-[#123A7A] text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                  disabled={isBusy || !driverVisualConfirmed || !helmetConfirmed}
+                  onClick={() => void handleStartTripWithRealGps()}
+                  className="h-9 px-4 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs cursor-pointer disabled:opacity-50"
                 >
-                  <Navigation className="w-3 h-3 text-[#FB923C]" />
-                  <span>Actualizar GPS Motociclista</span>
-                </button>
-
-                {gpsWatchId === null && activeTrip.state === 'EM_CURSO' && (
-                  <button
-                    type="button"
-                    onClick={handleStartGpsWatch}
-                    className="h-8 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer"
-                  >
-                    <Radio className="w-3 h-3" />
-                    <span>Iniciar Telemetria GPS</span>
-                  </button>
-                )}
-
-                {gpsWatchId !== null && (
-                  <button
-                    type="button"
-                    onClick={handleStopGpsWatch}
-                    className="h-8 px-2.5 rounded-lg bg-slate-600 hover:bg-slate-700 text-white font-bold text-[11px] cursor-pointer"
-                  >
-                    <Pause className="w-3 h-3" />
-                    <span>Parar Telemetria</span>
-                  </button>
-                )}
-
-                {gpsPermissionDenied && (
-                  <span className="px-2 py-0.5 rounded bg-red-100 text-red-800 text-[10px] font-bold">
-                    Permissão GPS negada
-                  </span>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handleCheckStaleGps}
-                  className="h-8 px-2.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-[11px] cursor-pointer"
-                >
-                  <WifiOff className="w-3 h-3" />
-                  <span>Verificar Sinal GPS</span>
+                  Iniciar Viagem com GPS Real
                 </button>
               </div>
-            </div>
+            )}
+          </div>
 
-            {/* Link Exclusivo e Seguro para Familiares */}
-            <div className="md:col-span-5 p-3 rounded-xl bg-blue-50/50 border border-blue-200 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-extrabold text-[#092452] flex items-center gap-1">
-                  <Lock className="w-3.5 h-3.5 text-[#EA580C]" />
-                  <span>Link Exclusivo para Familiares</span>
-                </span>
+          {/* TELEMETRIA GPS REAL E GPS DE APOIO CONSENTIDO */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5 shadow-sm text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-black text-[#092452] uppercase flex items-center gap-1.5">
+                <Radio className="w-4 h-4 text-[#EA580C]" />
+                <span>Localização GPS Real ({gpsEval?.statusLabel || 'Inactiva'})</span>
+              </span>
+              {activeTrip.lastGpsCoords && (
                 <span
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                    activeTrip.trackingLink.revoked
-                      ? 'bg-red-100 text-red-800'
-                      : 'bg-emerald-100 text-emerald-800'
+                  className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
+                    describeAccuracyBadge(activeTrip.lastGpsCoords.accuracyMeters).toneClass
                   }`}
                 >
-                  {activeTrip.trackingLink.revoked ? 'Revogado' : 'Validade Activa'}
-                </span>
-              </div>
-
-              <p className="text-[10.5px] text-slate-600">
-                Link de acompanhamento gerado e gerido pelo servidor. Token não exposto no painel.
-                Familiares acedem via convite seguro enviado por SMS/WhatsApp após confirmação do PIN.
-              </p>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {!activeTrip.trackingLink.revoked && (
-                  <button
-                    type="button"
-                    onClick={handleRevokeTrackingLink}
-                    className="h-8 px-2.5 rounded-lg bg-red-100 hover:bg-red-200 text-red-800 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
-                  >
-                    <Ban className="w-3 h-3" />
-                    <span>Revogar Link</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Alertas de Desvio de Percurso com Pedido de Confirmação ao Utilizador */}
-          {activeTrip.alerts.filter((a) => !a.resolved).length > 0 && (
-            <div className="space-y-2">
-              {activeTrip.alerts
-                .filter((a) => !a.resolved)
-                .map((alert) => (
-                  <div
-                    key={alert.id}
-                    className={`p-3 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
-                      alert.severity === 'CRITICO'
-                        ? 'bg-red-50 border-red-300 text-red-950'
-                        : 'bg-amber-50 border-amber-300 text-amber-950'
-                    }`}
-                  >
-                    <div>
-                      <p className="font-black flex items-center gap-1.5">
-                        <AlertTriangle className="w-4 h-4 shrink-0" />
-                        <span>{alert.title}</span>
-                      </p>
-                      <p className="text-[11px] mt-0.5">{alert.description}</p>
-                    </div>
-
-                    {alert.requiresUserConfirmation && (
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveTrip({
-                              ...activeTrip,
-                              alerts: activeTrip.alerts.map((a) =>
-                                a.id === alert.id
-                                  ? { ...a, userConfirmedSafe: true, resolved: true }
-                                  : a
-                              ),
-                            });
-                            setTripNotice('Desvio de percurso confirmado como seguro pelo utilizador.');
-                          }}
-                          className="h-8 px-3 rounded-lg bg-emerald-600 text-white font-bold text-[11px] cursor-pointer"
-                        >
-                          Estou Seguro (Confirmar Rota)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleTriggerSos('PASSAGEIRO')}
-                          className="h-8 px-3 rounded-lg bg-red-600 text-white font-bold text-[11px] cursor-pointer"
-                        >
-                          Accionar SOS!
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))}
-            </div>
-          )}
-
-          {/* BOTÃO SOS BILATERAL (PASSAGEIRO & MOTOCICLISTA) */}
-          <div className="p-3.5 rounded-2xl bg-red-50/90 border-2 border-red-300 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h4 className="text-xs sm:text-sm font-black text-red-900 uppercase flex items-center gap-1.5">
-                  <ShieldAlert className="w-4 h-4 text-red-600" />
-                  <span>Botão SOS Bilateral de Emergência (1 Toque)</span>
-                </h4>
-                <p className="text-[11px] text-red-800">
-                  Regista imediatamente o incidente, captura a última localização GPS e envia alerta
-                  aos familiares de ambos e à Equipa de Segurança MOZFÁCIL.
-                </p>
-              </div>
-
-              {!isNetworkOnline &&
-                activeTrip.sosIncidents.some(
-                  (i) =>
-                    i.transmissionStatus === 'GUARDADO_LOCALMENTE_AGUARDANDO_REDE'
-                ) && (
-                  <button
-                    type="button"
-                    onClick={handleFlushOfflineSos}
-                    className="h-8 px-3 rounded-lg bg-amber-600 text-white font-extrabold text-[11px] cursor-pointer"
-                  >
-                    Restabelecer Rede &amp; Transmitir SOS Pendente
-                  </button>
-                )}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => handleTriggerSos('PASSAGEIRO')}
-                className="h-11 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-              >
-                <ShieldAlert className="w-4 h-4" />
-                <span>SOS Passageiro (Emergência)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleTriggerSos('MOTOCICLISTA')}
-                className="h-11 px-4 rounded-xl bg-[#092452] hover:bg-[#123A7A] text-white font-black text-xs flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-              >
-                <ShieldAlert className="w-4 h-4 text-[#FB923C]" />
-                <span>SOS Motociclista (Emergência)</span>
-              </button>
-
-              <a
-                href={`tel:${activeTrip.driver.phone.replace(/[^\d+]+/g, '')}`}
-                className="h-11 px-4 rounded-xl bg-white hover:bg-red-100 border border-red-300 text-red-900 font-extrabold text-xs flex items-center justify-center gap-1.5"
-              >
-                <Phone className="w-4 h-4 text-red-600" />
-                <span>Chamada Rápida ({activeTrip.driver.phone})</span>
-              </a>
-            </div>
-          </div>
-
-          {/* SECÇÃO E: CONCLUSÃO DA VIAGEM, CONFIRMAÇÃO BILATERAL E AVALIAÇÃO */}
-          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-xs sm:text-sm font-black text-[#092452] uppercase flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span>5. Conclusão Segura da Viagem &amp; Avaliação Bilateral</span>
-              </h4>
-              {activeTrip.completedAtIso && (
-                <span className="text-[11px] font-bold text-emerald-700">
-                  Concluída às{' '}
-                  {new Date(activeTrip.completedAtIso).toLocaleTimeString('pt-MZ')}
+                  {describeAccuracyBadge(activeTrip.lastGpsCoords.accuracyMeters).label}
                 </span>
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => handleFinishTrip(true)}
-                className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                <span>Confirmar Chegada Segura &amp; Encerrar GPS</span>
-              </button>
+            {(localGpsWatchFeedback || gpsEval?.warningMessage) && (
+              <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-bold">
+                {localGpsWatchFeedback || gpsEval?.warningMessage}
+              </div>
+            )}
 
-              <button
-                type="button"
-                onClick={() => handleFinishTrip(false)}
-                className="h-10 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+            {activeTrip.lastGpsCoords ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="space-y-0.5">
+                  <p className="font-bold text-slate-800">
+                    Origem:{' '}
+                    {activeTrip.lastGpsCoords.source === 'PASSAGEIRO_APOIO'
+                      ? 'GPS de Apoio do Passageiro'
+                      : 'GPS do Motociclista'}
+                  </p>
+                  <p className="text-slate-600 flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>
+                      Última actualização real às{' '}
+                      <strong>
+                        {new Date(activeTrip.lastGpsCoords.recordedAtMs).toLocaleTimeString('pt-MZ')}
+                      </strong>
+                    </span>
+                  </p>
+                </div>
+                <a
+                  href={buildMapsUrl(activeTrip.lastGpsCoords.lat, activeTrip.lastGpsCoords.lng)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-8 px-3 rounded-lg bg-[#092452] text-white font-bold inline-flex items-center gap-1"
+                >
+                  <Navigation className="w-3.5 h-3.5" />
+                  <span>Abrir Mapa</span>
+                </a>
+              </div>
+            ) : (
+              <p className="text-slate-500">
+                Nenhuma coordenada real registada ainda para esta viagem.
+              </p>
+            )}
+
+            {isPassengerOnActiveTrip &&
+              (activeTrip.state === 'Viagem iniciada' ||
+                activeTrip.state === 'Ocorrência registada') && (
+                <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-200 flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <p className="font-bold text-[#092452]">GPS de Apoio do Passageiro</p>
+                    <p className="text-[11px] text-slate-600">
+                      {passengerBackupAuthorized
+                        ? 'Activo com o seu consentimento e permissão do dispositivo.'
+                        : 'Opcional quando o GPS do motociclista falhar ou tiver bateria fraca.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void handleTogglePassengerBackupGps(!passengerBackupAuthorized)}
+                    className={`h-8 px-3 rounded-lg font-extrabold text-[11px] cursor-pointer ${
+                      passengerBackupAuthorized
+                        ? 'bg-red-100 text-red-800 hover:bg-red-200'
+                        : 'bg-[#092452] text-white hover:bg-[#123A7A]'
+                    }`}
+                  >
+                    {passengerBackupAuthorized
+                      ? 'Desactivar Apoio GPS'
+                      : 'Autorizar GPS de Apoio'}
+                  </button>
+                </div>
+              )}
+
+            {/* ALERTAS DEDUPLICADOS DE BATERIA / DESVIO / GPS */}
+            {Array.isArray(activeTrip.alerts) && activeTrip.alerts.length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                {activeTrip.alerts.map((al) => (
+                  <div
+                    key={al.id}
+                    className={`p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${
+                      al.resolved
+                        ? 'bg-slate-50 border-slate-200 text-slate-600'
+                        : 'bg-amber-50 border-amber-200 text-amber-950'
+                    }`}
+                  >
+                    <div>
+                      <p className="font-extrabold">
+                        {al.title} {al.resolved ? '(Confirmado seguro)' : ''}
+                      </p>
+                      <p className="text-[11px]">{al.description}</p>
+                    </div>
+                    {al.requiresUserConfirmation && !al.resolved && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void confirmTripRouteDeviationSafeInDb({
+                            tripId: activeTrip.id,
+                            alertId: al.id,
+                            confirmedSafe: true,
+                          })
+                        }
+                        className="h-7 px-2.5 rounded-lg bg-emerald-600 text-white font-bold text-[11px] cursor-pointer"
+                      >
+                        Confirmar Desvio Seguro
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* LINK FAMILIAR REAL (SEM MOSTRAR O TOKEN NO PAINEL) + NOTIFICAÇÕES */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-sm text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-black text-[#092452] uppercase flex items-center gap-1.5">
+                <Users className="w-4 h-4 text-[#EA580C]" />
+                <span>Link Familiar Seguro &amp; Rede de Confiança</span>
+              </span>
+              <span
+                className={`px-2.5 py-0.5 rounded-full font-extrabold text-[11px] ${
+                  linkMeta?.status === 'active'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : linkMeta?.status === 'revoked'
+                      ? 'bg-red-100 text-red-800'
+                      : 'bg-slate-100 text-slate-600'
+                }`}
               >
-                <FileWarning className="w-4 h-4" />
-                <span>Não Confirmar Conclusão / Reportar Situação</span>
-              </button>
+                {linkMeta?.status === 'active'
+                  ? `Link Activo (expira ${new Date(linkMeta.expiresAtMs).toLocaleTimeString('pt-MZ')})`
+                  : linkMeta?.status === 'revoked'
+                    ? 'Acesso Revogado'
+                    : 'Sem link gerado'}
+              </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 items-center">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[#092452]">
-                <span>Avaliar Motociclista:</span>
-                {[1, 2, 3, 4, 5].map((st) => (
-                  <button
-                    key={`p-star-${st}`}
-                    type="button"
-                    onClick={() => setPassengerStars(st)}
-                    className="cursor-pointer"
-                  >
-                    <Star
-                      className={`w-4 h-4 ${
-                        st <= passengerStars
-                          ? 'fill-amber-400 text-amber-500'
-                          : 'text-slate-300'
-                      }`}
-                    />
-                  </button>
-                ))}
-              </div>
+            <p className="text-[11px] text-slate-600">
+              Por segurança, o código secreto do link nunca é exposto no ecrã. Gere e partilhe
+              directamente apenas com o seu familiar de confiança.
+            </p>
 
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[#092452]">
-                <span>Avaliar Passageiro:</span>
-                {[1, 2, 3, 4, 5].map((st) => (
-                  <button
-                    key={`d-star-${st}`}
-                    type="button"
-                    onClick={() => setDriverStars(st)}
-                    className="cursor-pointer"
-                  >
-                    <Star
-                      className={`w-4 h-4 ${
-                        st <= driverStars
-                          ? 'fill-amber-400 text-amber-500'
-                          : 'text-slate-300'
-                      }`}
-                    />
-                  </button>
-                ))}
-              </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={isFamilyLinkBusy}
+                onClick={() => void handleCopyFamilyLink()}
+                className="h-8 px-3 rounded-lg bg-[#092452] hover:bg-[#123A7A] text-white font-extrabold text-[11px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copiar link</span>
+              </button>
 
-              <input
-                type="text"
-                value={incidentReportInput}
-                onChange={(e) => setIncidentReportInput(e.target.value)}
-                placeholder="Observação ou reporte de incidente (opcional)"
-                className="h-9 px-3 rounded-xl border border-slate-300 bg-white text-xs"
-              />
+              <button
+                type="button"
+                disabled={isFamilyLinkBusy}
+                onClick={() => void handleShareFamilyLink()}
+                className="h-8 px-3 rounded-lg bg-[#EA580C] hover:bg-[#C2410C] text-white font-extrabold text-[11px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Partilhar link</span>
+              </button>
+
+              {linkMeta?.status === 'active' && (
+                <button
+                  type="button"
+                  disabled={isFamilyLinkBusy}
+                  onClick={() => void handleRevokeFamilyLink()}
+                  className="h-8 px-3 rounded-lg bg-red-100 hover:bg-red-200 text-red-800 font-extrabold text-[11px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Link2Off className="w-3.5 h-3.5" />
+                  <span>Revogar acesso</span>
+                </button>
+              )}
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-bold text-slate-700">
+                  SMS Contacto de Confiança:{' '}
+                  <strong>
+                    {formatDispatchStatusForUser(
+                      (isDriverOnActiveTrip
+                        ? activeTrip.driverSharingConsent.dispatchStatus
+                        : activeTrip.passengerSharingConsent.dispatchStatus) || 'not_authorized'
+                    )}
+                  </strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={async () => {
+                  const currentAuth = isDriverOnActiveTrip
+                    ? activeTrip.driverSharingConsent.authorized
+                    : activeTrip.passengerSharingConsent.authorized;
+                  const res = await toggleSharingConsentAndNotifyOwnTrustedContact({
+                    tripId: activeTrip.id,
+                    actorUid: currentUserId,
+                    actorRole: isDriverOnActiveTrip ? 'MOTOCICLISTA' : 'PASSAGEIRO',
+                    authorized: !currentAuth,
+                  });
+                  setTripNotice(res.message);
+                }}
+                className="h-8 px-3 rounded-lg border border-slate-300 hover:bg-slate-50 font-bold text-[11px] cursor-pointer"
+              >
+                {(isDriverOnActiveTrip
+                  ? activeTrip.driverSharingConsent.authorized
+                  : activeTrip.passengerSharingConsent.authorized)
+                  ? 'Revogar Notificação Automática'
+                  : 'Autorizar & Notificar Familiar'}
+              </button>
             </div>
           </div>
-        </div>
-      )}
 
+          {/* BOTÃO SOS REAL + CONCLUSÃO / CANCELAMENTO PERSISTENTE */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-sm text-xs">
+            <div className="p-3 rounded-xl bg-red-50/70 border border-red-200 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-black text-red-900 flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-red-600" />
+                  <span>Emergência SOS Bilateral</span>
+                </span>
+              </div>
+              <ul className="text-[11px] text-red-800 space-y-0.5 list-disc pl-4">
+                {MOTO_SEGURO_EMERGENCY_INSTRUCTIONS.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+
+              {activeTripSos ? (
+                <div className="space-y-2 pt-1">
+                  <p className="font-bold text-red-900">
+                    SOS Activo registado às{' '}
+                    {new Date(activeTripSos.createdAtMs).toLocaleTimeString('pt-MZ')}.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={cancelSosReasonInput}
+                      onChange={(e) => setCancelSosReasonInput(e.target.value)}
+                      placeholder="Motivo para cancelar SOS acidental..."
+                      className="h-8 flex-1 min-w-[180px] px-2.5 rounded-lg border border-red-300 bg-white text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await cancelSosAlertInDb({
+                          tripId: activeTrip.id,
+                          incidentId: activeTripSos.id,
+                          actorUid: currentUserId,
+                          actorRole: isDriverOnActiveTrip ? 'MOTOCICLISTA' : 'PASSAGEIRO',
+                          cancelReason: cancelSosReasonInput,
+                        });
+                        if (!res.ok) setTripError(res.message);
+                        else {
+                          setCancelSosReasonInput('');
+                          setTripNotice(res.message);
+                        }
+                      }}
+                      className="h-8 px-3 rounded-lg bg-slate-800 text-white font-bold text-[11px] cursor-pointer"
+                    >
+                      Cancelar SOS Acidental
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={sosReasonInput}
+                    onChange={(e) => setSosReasonInput(e.target.value)}
+                    placeholder="Motivo opcional da emergência..."
+                    className="h-9 flex-1 min-w-[180px] px-3 rounded-lg border border-red-300 bg-white text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void handleTriggerSos()}
+                    className="h-9 px-4 rounded-full bg-red-600 hover:bg-red-700 text-white font-black text-xs cursor-pointer disabled:opacity-50"
+                  >
+                    Accionar SOS
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {activeTrip.state !== 'Viagem concluída' &&
+              activeTrip.state !== 'Viagem cancelada' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isDriverOnActiveTrip &&
+                      (activeTrip.state === 'Viagem iniciada' ||
+                        activeTrip.state === 'Ocorrência registada') && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={async () => {
+                            const res = await completeTripInDb({
+                              tripId: activeTrip.id,
+                              mode: 'driver_requests_completion',
+                              actorUid: currentUserId,
+                              actorRole: 'MOTOCICLISTA',
+                              finalCoords: activeTrip.lastGpsCoords,
+                            });
+                            if (!res.ok) setTripError(res.message);
+                            else setTripNotice(res.message);
+                          }}
+                          className="h-9 px-4 rounded-full bg-[#092452] text-white font-extrabold text-xs cursor-pointer"
+                        >
+                          Solicitar Conclusão (Motorista)
+                        </button>
+                      )}
+
+                    {isPassengerOnActiveTrip &&
+                      (activeTrip.state === 'Viagem iniciada' ||
+                        activeTrip.state === 'Ocorrência registada') && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={async () => {
+                            const res = await completeTripInDb({
+                              tripId: activeTrip.id,
+                              mode: 'passenger_confirms',
+                              actorUid: currentUserId,
+                              actorRole: 'PASSAGEIRO',
+                              finalCoords: activeTrip.lastGpsCoords,
+                            });
+                            if (!res.ok) setTripError(res.message);
+                            else setTripNotice(res.message);
+                          }}
+                          className="h-9 px-4 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5 inline mr-1" />
+                          <span>Confirmar Chegada em Segurança</span>
+                        </button>
+                      )}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={async () => {
+                      const res = await cancelTripInDb({
+                        tripId: activeTrip.id,
+                        actorUid: currentUserId,
+                        actorRole: isDriverOnActiveTrip ? 'MOTOCICLISTA' : 'PASSAGEIRO',
+                        reason: 'Cancelamento solicitado pelo participante na consola.',
+                      });
+                      if (!res.ok) setTripError(res.message);
+                      else setTripNotice(res.message);
+                    }}
+                    className="h-8 px-3 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold text-[11px] cursor-pointer"
+                  >
+                    Cancelar Viagem
+                  </button>
+                </div>
+              )}
+          </div>
+        </>
+      )}
     </div>
   );
 };

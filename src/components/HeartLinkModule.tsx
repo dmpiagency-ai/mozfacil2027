@@ -506,14 +506,12 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   });
 
   // Sync standard search filters with local filters
-  useMemo(() => {
-    if (standardSearch.filters.province !== provinceFilter) {
-      setProvinceFilter(standardSearch.filters.province || 'all');
-    }
-    if (standardSearch.filters.neighborhood !== searchQuery) {
-      setSearchQuery(standardSearch.filters.neighborhood || '');
-    }
-  }, [standardSearch.filters]);
+  useEffect(() => {
+    const nextProvince = standardSearch.filters.province || 'all';
+    const nextNeighborhood = standardSearch.filters.neighborhood || '';
+    setProvinceFilter((prev) => (prev === nextProvince ? prev : nextProvince));
+    setSearchQuery((prev) => (prev === nextNeighborhood ? prev : nextNeighborhood));
+  }, [standardSearch.filters.province, standardSearch.filters.neighborhood]);
 
   // Favorites & Floating Hearts Widget State
   const [likedIds, setLikedIds] = useState<string[]>(['hl-1']);

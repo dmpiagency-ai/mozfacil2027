@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useMemo, useCallback, Component, ErrorInfo, ReactNode } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, Component, ErrorInfo, ReactNode } from 'react';
 import {
   getRedirectResult,
   onAuthStateChanged,
@@ -262,7 +262,16 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
   }
   const searchParams = new URLSearchParams(window.location.search);
   const mfShareToken = searchParams.get('mf_share');
+  const viagemProtegidaToken = searchParams.get('viagem_protegida');
   const roomInvite = parseInteractiveRoomInviteFromUrl(window.location.search);
+  if (viagemProtegidaToken) {
+    return {
+      view: 'txopela_moto_taxi',
+      moduleId: 'tourism_travel',
+      profileId: null,
+      editingProfileId: null,
+    };
+  }
   if (mfShareToken) {
     return {
       view: 'mf_share',
@@ -711,6 +720,11 @@ export default function App() {
   );
   const [userAttribution, setUserAttribution] = useState<ReferralAttribution | null>(null);
   const [ownReferralLink, setOwnReferralLink] = useState<ReferralLink | null>(null);
+  const initialLockedReferralLinkRef = useRef<ReferralLink | null>(null);
+  const userAttributionRef = useRef<ReferralAttribution | null>(null);
+  initialLockedReferralLinkRef.current = initialLockedReferralLink;
+  userAttributionRef.current = userAttribution;
+  const syncedOwnReferralKeyRef = useRef<string>('');
   const [invalidReferralTokenError, setInvalidReferralTokenError] = useState<string | null>(null);
   const [rawInvalidReferralToken, setRawInvalidReferralToken] = useState<string | null>(null);
   const [openReviewSectionInitially, setOpenReviewSectionInitially] = useState(false);
@@ -723,6 +737,11 @@ export default function App() {
   const [activeInteractiveRoomConfig, setActiveInteractiveRoomConfig] =
     useState<InteractiveRoomConfig | null>(null);
   const [txopelaInitialProviderId, setTxopelaInitialProviderId] = useState<string | null>(null);
+  const [txopelaFamilyTrackingToken, setTxopelaFamilyTrackingToken] = useState<string | null>(() =>
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('viagem_protegida')
+      : null
+  );
 
   // Client-side History Navigation Helper (Preserves Browser Back / Forward & Active Referral Attribution)
   const navigateTo = useCallback(
@@ -1029,6 +1048,15 @@ export default function App() {
       });
     }
 
+    const searchQs = new URLSearchParams(window.location.search);
+    const familyPortalToken = (searchQs.get('viagem_protegida') || '').trim();
+    if (familyPortalToken) {
+      setTxopelaFamilyTrackingToken(familyPortalToken);
+      setActiveView('txopela_moto_taxi');
+      setSelectedModuleId('tourism_travel');
+      return;
+    }
+
     const txopelaRecProviderId = parseDriverRecommendationParam(window.location.search);
     if (txopelaRecProviderId) {
       // Link de recomendação directa de motorista (sem gerar atribuição de convite/bónus da plataforma)
@@ -1077,15 +1105,18 @@ export default function App() {
           rawToken: parsed.rawReferralToken,
         });
         if (res.valid && res.link) {
+          const currentAttribution = userAttributionRef.current;
+          const currentLockedLink = initialLockedReferralLinkRef.current;
           const immutabilityDecision = resolveImmutableIncomingReferralLink({
-            existingAttribution: userAttribution,
-            initialLockedLink: initialLockedReferralLink,
+            existingAttribution: currentAttribution,
+            initialLockedLink: currentLockedLink,
             candidateIncomingLink: res.link,
           });
 
           const effectiveLink = immutabilityDecision.effectiveLink || res.link;
           setActiveReferralLink(effectiveLink);
-          if (!initialLockedReferralLink) {
+          if (!currentLockedLink) {
+            initialLockedReferralLinkRef.current = effectiveLink;
             setInitialLockedReferralLink(effectiveLink);
           }
 
@@ -1111,7 +1142,7 @@ export default function App() {
             setSelectedProfileId(targetProfId);
           }
         } else {
-          if (!initialLockedReferralLink && !userAttribution) {
+          if (!initialLockedReferralLinkRef.current && !userAttributionRef.current) {
             setActiveReferralLink(null);
           }
           setInvalidReferralTokenError(
@@ -1122,7 +1153,7 @@ export default function App() {
         }
       }
     }
-  }, [initialLockedReferralLink, userAttribution, buildRoomPresetForModuleKey]);
+  }, [buildRoomPresetForModuleKey]);
 
   // Sync initial history entry and listen to browser back/forward (popstate)
   useEffect(() => {
@@ -1950,13 +1981,19 @@ export default function App() {
     if (!rawPhone) return;
     if (ownReferralLink && ownReferralLink.referrerPhoneE164) return;
 
+    const syncKey = `${firebaseUser.uid}:${rawPhone}`;
+    if (syncedOwnReferralKeyRef.current === syncKey) return;
+    syncedOwnReferralKeyRef.current = syncKey;
+
     createOrGetReferralLink({
       referrerUserId: firebaseUser.uid,
       referrerDisplayName: mozUser.displayName || firebaseUser.displayName || 'Membro MozFácil',
       referrerPhone: rawPhone,
     })
       .then((link) => setOwnReferralLink(link))
-      .catch(() => {});
+      .catch(() => {
+        syncedOwnReferralKeyRef.current = '';
+      });
   }, [isAuthReady, firebaseUser, mozUser, ownReferralLink]);
 
   // Phase 4: Derived consultation receipt for the currently selected profile
@@ -3146,8 +3183,20 @@ export default function App() {
                 currentUserMfCode={mozUser?.mfCode || ''}
                 currentUserSafetySharingAutoEnabled={Boolean(mozUser?.safetySharingAutoEnabled)}
                 isRegisteredUser={Boolean(mozUser && mozUser.termsAccepted)}
+                isAdmin={isAdmin}
                 ownReferralLink={ownReferralLink}
                 initialProviderId={txopelaInitialProviderId}
+                familyTrackingToken={txopelaFamilyTrackingToken}
+                onClearFamilyTrackingToken={() => {
+                  setTxopelaFamilyTrackingToken(null);
+                  if (typeof window !== 'undefined') {
+                    const url = new URL(window.location.href);
+                    if (url.searchParams.has('viagem_protegida')) {
+                      url.searchParams.delete('viagem_protegida');
+                      window.history.replaceState({}, '', url.toString());
+                    }
+                  }
+                }}
                 onRequireAuth={() => setActiveSidebarModal('register_choice')}
                 onNavigateUtenteRegistration={() => navigateTo('utente_registration')}
                 onOpenCreditTopUp={() => setActiveSidebarModal('user_info')}

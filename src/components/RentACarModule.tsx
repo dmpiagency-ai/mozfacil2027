@@ -153,43 +153,74 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({
     onOpenDetail: (vehicle) => setActiveVehicle(vehicle),
   });
 
-  // Sync geographic filters between standard search and RentACar filters
-  useEffect(() => {
-    const { province, district, neighborhood, nearMeOnly, streetOrAvenue } = standardSearch.filters;
-    if (
-      filters.province !== province ||
-      filters.district !== district ||
-      filters.neighborhood !== neighborhood ||
-      (filters.nearMeOnly !== nearMeOnly && nearMeOnly !== undefined)
-    ) {
-      setFilters((prev) => ({
-        ...prev,
-        province: province || 'all',
-        district: district || 'all',
-        municipality: district || 'all',
-        neighborhood: neighborhood || 'all',
-        nearMeOnly,
-      }));
-    }
-  }, [standardSearch.filters, filters.province, filters.district, filters.neighborhood, filters.nearMeOnly]);
+  const {
+    filters: standardSearchFilters,
+    setFilters: setStandardSearchFilters,
+  } = standardSearch;
 
-  // Sync RentACar filters back to standard search when changed manually
+  // Sync geographic filters from StandardModuleSearchBar -> RentACar filters
   useEffect(() => {
-    if (
-      standardSearch.filters.province !== filters.province ||
-      standardSearch.filters.district !== filters.district ||
-      standardSearch.filters.neighborhood !== filters.neighborhood ||
-      standardSearch.filters.nearMeOnly !== filters.nearMeOnly
-    ) {
-      standardSearch.setFilters((prev) => ({
+    const nextProvince = standardSearchFilters.province || 'all';
+    const nextDistrict = standardSearchFilters.district || 'all';
+    const nextNeighborhood = standardSearchFilters.neighborhood || 'all';
+    const nextNearMe = Boolean(standardSearchFilters.nearMeOnly);
+
+    setFilters((prev) => {
+      if (
+        prev.province === nextProvince &&
+        prev.district === nextDistrict &&
+        prev.neighborhood === nextNeighborhood &&
+        Boolean(prev.nearMeOnly) === nextNearMe
+      ) {
+        return prev;
+      }
+      return {
         ...prev,
-        province: filters.province === 'all' ? '' : filters.province,
-        district: filters.district === 'all' ? '' : filters.district,
-        neighborhood: filters.neighborhood === 'all' ? '' : filters.neighborhood,
-        nearMeOnly: filters.nearMeOnly,
-      }));
-    }
-  }, [filters.province, filters.district, filters.neighborhood, filters.nearMeOnly, standardSearch]);
+        province: nextProvince,
+        district: nextDistrict,
+        municipality: nextDistrict,
+        neighborhood: nextNeighborhood,
+        nearMeOnly: nextNearMe,
+      };
+    });
+  }, [
+    standardSearchFilters.province,
+    standardSearchFilters.district,
+    standardSearchFilters.neighborhood,
+    standardSearchFilters.nearMeOnly,
+  ]);
+
+  // Sync RentACar filters -> StandardModuleSearchBar when changed locally
+  useEffect(() => {
+    const nextProvince = filters.province === 'all' ? '' : filters.province;
+    const nextDistrict = filters.district === 'all' ? '' : filters.district;
+    const nextNeighborhood = filters.neighborhood === 'all' ? '' : filters.neighborhood;
+    const nextNearMe = Boolean(filters.nearMeOnly);
+
+    setStandardSearchFilters((prev) => {
+      if (
+        prev.province === nextProvince &&
+        prev.district === nextDistrict &&
+        prev.neighborhood === nextNeighborhood &&
+        Boolean(prev.nearMeOnly) === nextNearMe
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        province: nextProvince,
+        district: nextDistrict,
+        neighborhood: nextNeighborhood,
+        nearMeOnly: nextNearMe,
+      };
+    });
+  }, [
+    filters.province,
+    filters.district,
+    filters.neighborhood,
+    filters.nearMeOnly,
+    setStandardSearchFilters,
+  ]);
 
   // Subscriptions em tempo real (Firestore)
   useEffect(() => {

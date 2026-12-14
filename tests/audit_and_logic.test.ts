@@ -138,11 +138,14 @@ import {
   buildFamilyTrustNetworkWhatsAppUrl,
   canTransitionTripState,
   completeProtectedTrip,
+  confirmNotificationDeliveryStatus,
   confirmProtectedTripWithPin,
   createProtectedTripRequest,
   evaluateGpsFreshness,
+  evaluateRouteDeviation,
   generateProtectedTripCode,
   generateSecureTrackingToken,
+  readDeviceBatteryStatus,
   recordTripGpsUpdate,
   resolveFamilyTrackingView,
   triggerBilateralSos,
@@ -150,6 +153,20 @@ import {
   type VerifiedDriverSafetyProfile,
   type VerifiedPassengerProfile,
 } from '../src/utils/txopelaSafetySystem.ts';
+import {
+  evaluateServerPinVerification,
+  hashTripPinServer,
+  timingSafeHexEquals,
+} from '../api/moto-seguro-pin.js';
+import {
+  generateServerFamilyToken,
+  hashFamilyTrackingToken,
+  sanitizeFamilyPortalView,
+} from '../api/moto-seguro-family-tracking.js';
+import {
+  buildDeduplicationKey,
+  sendSmsViaGateway,
+} from '../api/moto-seguro-sms.js';
 import {
   attemptCopyDriverRecommendationLink,
   buildDriverPlatformReferralShareData,
@@ -4920,45 +4937,62 @@ async function runAuditAndLogicTests() {
     'Cenário 2c: O PIN é de uso único e não pode ser reutilizado'
   );
 
-  // Cenário 15: Falha no envio de SMS -> fallback para canal alternativo (Push/WhatsApp)
-  const smsFallbackRes = confirmProtectedTripWithPin({
+  // Cenário 15: Notificações nunca são marcadas como enviadas antes da confirmação real do fornecedor
+  const pendingSmsRes = confirmProtectedTripWithPin({
     trip: activeTrip,
     enteredPin: activeTrip.pinHashOrValue,
     visualIdentityConfirmed: true,
     nowMs: baseNowMs + 18000,
-    simulatePrimarySmsFailure: true,
   });
-  assert.strictEqual(smsFallbackRes.ok, true);
+  assert.strictEqual(pendingSmsRes.ok, true);
   assert.strictEqual(
-    smsFallbackRes.trip.deliveryLogs[0].primarySucceeded,
+    pendingSmsRes.trip.deliveryLogs[0].deliveryStatus,
+    'pending',
+    'Cenário 15a: Log de SMS inicia como pending e nunca como enviado sem confirmação real'
+  );
+  assert.strictEqual(
+    pendingSmsRes.trip.deliveryLogs[0].primarySucceeded,
     false,
-    'Cenário 15a: Deve registar falha no envio de SMS primário'
+    'Cenário 15b: primarySucceeded permanece false até resposta positiva do fornecedor'
   );
-  assert.strictEqual(
-    smsFallbackRes.trip.deliveryLogs[0].fallbackChannelUsed,
-    'PUSH',
-    'Cenário 15b: Deve accionar e registar canal alternativo quando o SMS falha'
+  const failedProviderLogs = confirmNotificationDeliveryStatus(
+    pendingSmsRes.trip.deliveryLogs,
+    pendingSmsRes.trip.deliveryLogs[0].id,
+    { status: 'failed', provider: 'sms_gateway', errorMessage: 'Gateway timeout' }
   );
+  assert.strictEqual(failedProviderLogs[0].deliveryStatus, 'failed');
+  assert.strictEqual(failedProviderLogs[0].primarySucceeded, false);
+  const sentProviderLogs = confirmNotificationDeliveryStatus(
+    pendingSmsRes.trip.deliveryLogs,
+    pendingSmsRes.trip.deliveryLogs[0].id,
+    { status: 'sent', provider: 'twilio' }
+  );
+  assert.strictEqual(sentProviderLogs[0].deliveryStatus, 'sent');
+  assert.strictEqual(sentProviderLogs[0].primarySucceeded, true);
 
-  // Cenário 7 & 8: Bateria fraca, desvio de percurso e GPS desligado / sem actualização recente (stale GPS)
+  // Cenário 7 & 8: Bateria fraca real, desvio de percurso com rota de referência e precisão suficiente, e stale GPS
   runningTrip = recordTripGpsUpdate({
     trip: runningTrip,
-    lat: -25.9621,
-    lng: 32.5789,
+    lat: -25.9501,
+    lng: 32.5920,
     source: 'MOTOCICLISTA_GPS',
+    accuracyMeters: 18,
     batteryLevelPct: 11,
-    routeDeviationMeters: 950,
+    referenceRoute: [
+      { lat: -25.9662, lng: 32.5738 },
+      { lat: -25.9680, lng: 32.5750 },
+    ],
     nowMs: baseNowMs + 60000,
   });
   assert(
     runningTrip.alerts.some((a) => a.title.includes('Bateria fraca')),
-    'Cenário 8: Deve gerar alerta preventivo quando a bateria do telefone do motociclista está fraca'
+    'Cenário 8: Deve gerar alerta preventivo quando a bateria real detectada está fraca'
   );
   assert(
     runningTrip.alerts.some(
       (a) => a.type === 'DESVIO_DE_PERCURSO' && a.requiresUserConfirmation
     ),
-    'Cenário 7a: Desvio significativo de percurso deve pedir confirmação ao utilizador antes de escalar'
+    'Cenário 7a: Desvio real com percurso de referência e precisão <= 50m deve pedir confirmação ao utilizador'
   );
 
   const staleCheck = evaluateGpsFreshness({
@@ -4977,7 +5011,7 @@ async function runAuditAndLogicTests() {
   );
   runningTrip = staleCheck.updatedTrip;
 
-  // Cenário 6, 9 & 10: Falha de internet + SOS do passageiro + SOS do motociclista
+  // Cenário 6, 9 & 10: Falha de internet + SOS do passageiro + SOS do motociclista com confirmação real do servidor
   const offlinePassengerSos = triggerBilateralSos({
     trip: runningTrip,
     triggeredBy: 'PASSAGEIRO',
@@ -5001,6 +5035,7 @@ async function runAuditAndLogicTests() {
     triggeredBy: 'MOTOCICLISTA',
     reason: 'Emergência de segurança reportada pelo motociclista',
     isOnline: true,
+    serverConfirmed: true,
     nowMs: baseNowMs + 260000,
   });
   assert.strictEqual(
@@ -7697,6 +7732,247 @@ async function runAuditAndLogicTests() {
   assert(nowFormatted.length > 0, 'Deve retornar timestamp actual quando null');
 
   console.log('✓ SECÇÃO 30 (MODELOS DE ALERTA DE SEGURANÇA) VALIDADA COM SUCESSO!');
+
+  console.log('\n=== 31. TXOPELA REAL TELEMETRY, SERVER PIN, SERVER FAMILY LINK & ZERO-SIMULATION AUDIT ===');
+
+  // 31.1 Bateria indisponível nunca inventa percentagens
+  const batNoApi = await readDeviceBatteryStatus();
+  assert.strictEqual(batNoApi.available, false);
+  assert.strictEqual(batNoApi.levelPct, null);
+
+  // 31.2 Desvio de rota exige percurso de referência + precisão GPS <= 50m
+  const noRouteEval = evaluateRouteDeviation({
+    point: { lat: -25.9501, lng: 32.592, accuracyMeters: 12 },
+    referenceRoute: null,
+  });
+  assert.strictEqual(noRouteEval.evaluated, false);
+  assert.strictEqual(noRouteEval.deviated, false);
+
+  const poorAccEval = evaluateRouteDeviation({
+    point: { lat: -25.9501, lng: 32.592, accuracyMeters: 120 },
+    referenceRoute: [
+      { lat: -25.9662, lng: 32.5738 },
+      { lat: -25.968, lng: 32.575 },
+    ],
+  });
+  assert.strictEqual(poorAccEval.evaluated, false, 'Precisão > 50m nunca deve disparar falso desvio');
+
+  const realDeviationEval = evaluateRouteDeviation({
+    point: { lat: -25.9501, lng: 32.592, accuracyMeters: 15 },
+    referenceRoute: [
+      { lat: -25.9662, lng: 32.5738 },
+      { lat: -25.968, lng: 32.575 },
+    ],
+  });
+  assert.strictEqual(realDeviationEval.evaluated, true);
+  assert.strictEqual(realDeviationEval.deviated, true);
+  assert((realDeviationEval.distanceMeters || 0) > 800);
+
+  // 31.3 GPS real em MotoSeguroTrip: autorização, negação/perda de sinal, deduplicação de alertas
+  const startedMotoTrip = startMotoSeguroTrip({
+    trip: pinConfirm.trip,
+    actorDriverUserId: 'drv_1',
+    driverVisualConfirmed: true,
+    helmetConfirmed: true,
+    passengerVisualConfirmed: true,
+    gpsEnabled: false,
+    nowMs: t0 + 8000,
+  });
+  assert(startedMotoTrip.ok);
+
+  const realReading1 = recordActiveTripGpsReading({
+    trip: startedMotoTrip.trip,
+    lat: -25.9662,
+    lng: 32.5738,
+    accuracyMeters: 14,
+    source: 'MOTOCICLISTA_GPS',
+    batteryLevelPct: 12,
+    nowMs: t0 + 9000,
+  });
+  assert(realReading1.ok);
+  assert.strictEqual(realReading1.trip.lastGpsCoords?.accuracyMeters, 14);
+  assert.strictEqual(realReading1.trip.lastGpsCoords?.source, 'MOTOCICLISTA_GPS');
+  assert.strictEqual(
+    (realReading1.trip.alerts || []).filter((a) => a.type === 'BATERIA_FRACA').length,
+    1
+  );
+
+  // Segunda leitura com bateria fraca contínua NÃO deve duplicar alerta BATERIA_FRACA
+  const realReading2 = recordActiveTripGpsReading({
+    trip: realReading1.trip,
+    lat: -25.9665,
+    lng: 32.5741,
+    accuracyMeters: 16,
+    source: 'MOTOCICLISTA_GPS',
+    batteryLevelPct: 10,
+    nowMs: t0 + 19000,
+  });
+  assert(realReading2.ok);
+  assert.strictEqual(
+    (realReading2.trip.alerts || []).filter((a) => a.type === 'BATERIA_FRACA').length,
+    1,
+    'Alertas repetidos de bateria fraca devem ser deduplicados'
+  );
+
+  // Permissão negada no watchPosition preserva verdade sem inventar coordenadas
+  const deniedEval = evaluateMotoSeguroGpsState({
+    ...startedMotoTrip.trip,
+    gpsWatchStatus: 'permission_denied',
+  });
+  assert.strictEqual(deniedEval.isLiveAndFresh, false);
+  assert.strictEqual(deniedEval.statusLabel, MOTO_SEGURO_GPS_STALE_MESSAGE);
+  assert(deniedEval.warningMessage?.includes('recusada'));
+
+  // 31.4 Confirmação de PIN no servidor (`/api/moto-seguro-pin`)
+  assert.strictEqual(
+    timingSafeHexEquals(
+      hashTripPinServer(draft.trip.id, draft.plaintextPinForPassengerSmsOnly, draft.pinSecret.pinSalt),
+      draft.pinSecret.pinHash
+    ),
+    true,
+    'Hash do PIN no servidor deve coincidir exactamente com hashTripPin do cliente'
+  );
+
+  const serverWrongActor = evaluateServerPinVerification({
+    trip: draft.trip,
+    pinSecret: draft.pinSecret,
+    roundExists: false,
+    actorDriverUserId: 'outro_uid',
+    enteredPin: draft.plaintextPinForPassengerSmsOnly,
+    nowMs: t0 + 1000,
+  });
+  assert.strictEqual(serverWrongActor.ok, false);
+  assert.strictEqual(serverWrongActor.httpStatus, 403);
+
+  const serverWrongPin = evaluateServerPinVerification({
+    trip: draft.trip,
+    pinSecret: draft.pinSecret,
+    roundExists: false,
+    actorDriverUserId: 'drv_1',
+    enteredPin: wrongPin,
+    nowMs: t0 + 1500,
+  });
+  assert.strictEqual(serverWrongPin.ok, false);
+  assert.strictEqual(serverWrongPin.httpStatus, 400);
+  assert.strictEqual(serverWrongPin.shouldPersistAttempt, true);
+  assert.strictEqual(serverWrongPin.nextPinFields?.attempts, 1);
+
+  const serverValidPin = evaluateServerPinVerification({
+    trip: draft.trip,
+    pinSecret: draft.pinSecret,
+    roundExists: false,
+    actorDriverUserId: 'drv_1',
+    enteredPin: draft.plaintextPinForPassengerSmsOnly,
+    nowMs: t0 + 2000,
+  });
+  assert.strictEqual(serverValidPin.ok, true);
+  assert.strictEqual(serverValidPin.httpStatus, 200);
+  assert.strictEqual(serverValidPin.updatedTrip?.state, 'Aguardando confirmação de segurança');
+  assert.strictEqual(serverValidPin.nextPinFields?.used, true);
+  assert.strictEqual(serverValidPin.roundEntry?.delta, 1);
+
+  // Concorrência / reutilização no servidor: PIN marcado como usado rejeita segunda chamada (HTTP 409)
+  const serverPinReuse = evaluateServerPinVerification({
+    trip: draft.trip,
+    pinSecret: { ...draft.pinSecret, ...serverValidPin.nextPinFields },
+    roundExists: true,
+    actorDriverUserId: 'drv_1',
+    enteredPin: draft.plaintextPinForPassengerSmsOnly,
+    nowMs: t0 + 2100,
+  });
+  assert.strictEqual(serverPinReuse.ok, false);
+  assert.strictEqual(serverPinReuse.httpStatus, 409);
+
+  // 31.5 Link Familiar no servidor + projeção mínima autorizada (sem BI, créditos nem token)
+  const famTokenA = generateServerFamilyToken();
+  const famTokenB = generateServerFamilyToken();
+  assert(famTokenA.rawToken.startsWith('mftrk_'));
+  assert.strictEqual(famTokenA.tokenHash.length, 64);
+  assert.notStrictEqual(famTokenA.rawToken, famTokenB.rawToken);
+  assert.strictEqual(hashFamilyTrackingToken(famTokenA.rawToken), famTokenA.tokenHash);
+
+  const portalSanitized = sanitizeFamilyPortalView({
+    tripId: 'vst_1',
+    tripCode: 'VS-100001',
+    state: 'Viagem iniciada',
+    origin: 'Baixa',
+    destination: 'Polana',
+    driverName: 'Mateus Bila',
+    driverVehicleType: 'Moto Táxi',
+    driverVehicleBrand: 'Bajaj',
+    driverVehicleModel: 'Boxer 150',
+    driverPlateNumber: 'AKZ-412-MC',
+    driverOperationalPhone: '+258 84 620 4410',
+    passengerName: 'Ana Mondlane',
+    gpsStatus: 'GPS em tempo real activo',
+    lastKnownGps: null,
+    startedAtIso: '2026-12-14T10:00:00.000Z',
+    completedAtIso: null,
+    expiresAtMs: t0 + 3600000,
+    updatedAtMs: t0,
+    biNumber: '110100849201M',
+    trustedContactPhone: '+258 84 901 3344',
+    creditsBalance: 999,
+    rawToken: famTokenA.rawToken,
+  }) as unknown as Record<string, unknown>;
+  assert(!('biNumber' in portalSanitized));
+  assert(!('trustedContactPhone' in portalSanitized));
+  assert(!('creditsBalance' in portalSanitized));
+  assert(!('rawToken' in portalSanitized));
+  assert.strictEqual(portalSanitized.driverPlateNumber, 'AKZ-412-MC');
+
+  // 31.6 SMS Gateway sem simulação falsa + chave de deduplicação
+  const prevWebhook = process.env.SMS_GATEWAY_WEBHOOK_URL;
+  const prevTwilioSid = process.env.TWILIO_ACCOUNT_SID;
+  delete process.env.SMS_GATEWAY_WEBHOOK_URL;
+  delete process.env.TWILIO_ACCOUNT_SID;
+  const smsUnconfigured = await sendSmsViaGateway('+258841234567', 'Teste', 'trip_1', 'VS-1', 'SOS_ALERT');
+  assert.strictEqual(smsUnconfigured.sent, false);
+  assert.strictEqual(smsUnconfigured.status, 'unavailable');
+  if (prevWebhook !== undefined) process.env.SMS_GATEWAY_WEBHOOK_URL = prevWebhook;
+  if (prevTwilioSid !== undefined) process.env.TWILIO_ACCOUNT_SID = prevTwilioSid;
+  assert.strictEqual(
+    buildDeduplicationKey('trip_1', '+258841234567', 'SOS_ALERT'),
+    'sms_trip_1__258841234567_SOS_ALERT'
+  );
+
+  // 31.7 Auditoria estática zero-simulações nos ficheiros Txopela
+  const consoleSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/TxopelaProtectedTripConsole.tsx'),
+    'utf-8'
+  );
+  const safetySrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/utils/txopelaSafetySystem.ts'),
+    'utf-8'
+  );
+  const bannedTxopelaSimulations = [
+    'Simular Sem Permissão',
+    'Amina Mussá',
+    'Carlos Mussá',
+    'simulatePrimarySmsFailure',
+    'accuracyMeters: 12',
+    'batteryLevelPct: 88',
+    'Enviar OTP ao Familiar',
+    '(-25.9662, 32.5738)',
+  ];
+  for (const term of bannedTxopelaSimulations) {
+    assert(!consoleSrc.includes(term), `Simulação proibida em TxopelaProtectedTripConsole.tsx: ${term}`);
+    assert(!safetySrc.includes(term), `Simulação proibida em txopelaSafetySystem.ts: ${term}`);
+    assert(!txopelaModuleSrc.includes(term), `Simulação proibida em TxopelaMotoTaxiModule.tsx: ${term}`);
+  }
+  assert(
+    consoleSrc.includes('navigator.geolocation.watchPosition') &&
+      consoleSrc.includes('Copiar link') &&
+      consoleSrc.includes('Partilhar link') &&
+      consoleSrc.includes('Revogar acesso') &&
+      serverContent.includes('/api/moto-seguro-pin') &&
+      serverContent.includes('/api/moto-seguro-family-tracking') &&
+      rulesContent.includes('match /moto_seguro_family_links/{linkHash}') &&
+      rulesContent.includes('allow list: if false;'),
+    'Txopela deve usar watchPosition real, links familiares geridos no servidor e regras Firestore restritivas'
+  );
+
+  console.log('✓ SECÇÃO 31 (TXOPELA ZERO-SIMULAÇÕES & SERVIDOR REAL) VALIDADA COM SUCESSO!');
 
   console.log(
     '\n✓ FASE 5 CONCLUÍDA: TODOS OS CENÁRIOS OBRIGATÓRIOS E TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO!'

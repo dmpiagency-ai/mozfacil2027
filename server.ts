@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
@@ -5,6 +6,8 @@ import meetingAssistantHandler from './api/meeting-assistant.js';
 import turnIceServersHandler from './api/turn-ice-servers.js';
 import turnCredentialsHandler from './api/turn-credentials.js';
 import motoSeguroSmsHandler from './api/moto-seguro-sms.js';
+import motoSeguroPinHandler from './api/moto-seguro-pin.js';
+import motoSeguroFamilyTrackingHandler from './api/moto-seguro-family-tracking.js';
 
 async function startServer() {
   const app = express();
@@ -29,11 +32,20 @@ async function startServer() {
     await motoSeguroSmsHandler(req, res);
   });
 
+  app.all('/api/moto-seguro-pin', async (req, res) => {
+    await motoSeguroPinHandler(req, res);
+  });
+
+  app.all('/api/moto-seguro-family-tracking', async (req, res) => {
+    await motoSeguroFamilyTrackingHandler(req, res);
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
         hmr: false,
+        ws: false,
         watch: process.env.DISABLE_HMR === 'true' ? null : {},
       },
       appType: 'spa',

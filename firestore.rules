@@ -3826,6 +3826,68 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /moto_seguro_family_links/{linkHash} {
+      allow list: if false;
+
+      allow get: if linkHash.matches('^[a-f0-9]{64}$') && (
+        (
+          resource != null &&
+          resource.data.revoked == false &&
+          request.time.toMillis() <= resource.data.expiresAtMs
+        ) ||
+        (
+          isSignedIn() && (
+            (resource != null && (
+              resource.data.driverUserId == request.auth.uid ||
+              resource.data.passengerUserId == request.auth.uid
+            )) ||
+            isAdmin()
+          )
+        )
+      );
+
+      allow create: if isVerifiedUser() &&
+        linkHash.matches('^[a-f0-9]{64}$') &&
+        !exists(/databases/$(database)/documents/moto_seguro_family_links/$(linkHash)) &&
+        incoming().id == linkHash &&
+        incoming().tripId is string &&
+        incoming().tripId.size() >= 1 &&
+        incoming().revoked == false &&
+        incoming().expiresAtMs is number &&
+        incoming().expiresAtMs > request.time.toMillis() &&
+        !('biNumber' in incoming()) &&
+        !('rawToken' in incoming()) &&
+        exists(/databases/$(database)/documents/moto_seguro_trips/$(incoming().tripId)) &&
+        (
+          (
+            get(/databases/$(database)/documents/moto_seguro_trips/$(incoming().tripId)).data.driverUserId == request.auth.uid &&
+            incoming().driverUserId == request.auth.uid
+          ) ||
+          (
+            get(/databases/$(database)/documents/moto_seguro_trips/$(incoming().tripId)).data.passengerUserId == request.auth.uid &&
+            incoming().passengerUserId == request.auth.uid
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isVerifiedUser() &&
+        linkHash.matches('^[a-f0-9]{64}$') &&
+        (
+          existing().driverUserId == request.auth.uid ||
+          existing().passengerUserId == request.auth.uid ||
+          isAdmin()
+        ) &&
+        incoming().id == existing().id &&
+        incoming().tripId == existing().tripId &&
+        incoming().driverUserId == existing().driverUserId &&
+        incoming().passengerUserId == existing().passengerUserId &&
+        (existing().revoked == false || incoming().revoked == true || isAdmin()) &&
+        !('biNumber' in incoming()) &&
+        !('rawToken' in incoming());
+
+      allow delete: if false;
+    }
+
     // =========================================================================
     // MÓDULO ONDE DORMIR MOÇAMBIQUE (Guias de Alojamento, Alvarás Isolados,
     // Pedidos de Informação Não Vinculativos, Favoritos, Planos e Moderação)

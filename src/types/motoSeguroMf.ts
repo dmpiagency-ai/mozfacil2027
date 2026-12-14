@@ -92,6 +92,7 @@ export type SecurityShareDispatchStatus =
   | 'pending'
   | 'sent'
   | 'failed'
+  | 'unavailable'
   | 'skipped_no_contact'
   | 'revoked';
 
@@ -105,12 +106,118 @@ export interface ParticipantSharingConsentRecord {
   lastError?: string;
 }
 
+export type MotoSeguroGpsSource = 'MOTOCICLISTA_GPS' | 'PASSAGEIRO_APOIO';
+
+export type MotoSeguroGpsWatchStatus =
+  | 'idle'
+  | 'acquiring'
+  | 'active'
+  | 'permission_denied'
+  | 'signal_lost'
+  | 'unavailable'
+  | 'stale';
+
 export interface MotoSeguroGpsReading {
   lat: number;
   lng: number;
   accuracyMeters?: number;
+  source?: MotoSeguroGpsSource;
+  batteryLevelPct?: number | null;
   recordedAtMs: number;
   recordedAtIso: string;
+}
+
+export interface MotoSeguroReferencePoint {
+  lat: number;
+  lng: number;
+  label?: string;
+}
+
+export type MotoSeguroTripAlertType =
+  | 'BATERIA_FRACA'
+  | 'GPS_SEM_ACTUALIZACAO'
+  | 'DESVIO_DE_PERCURSO'
+  | 'SOS_ACTIVADO'
+  | 'CANCELAMENTO_POS_CONFIRMACAO';
+
+export interface MotoSeguroTripAlert {
+  id: string;
+  dedupKey: string;
+  type: MotoSeguroTripAlertType;
+  severity: 'info' | 'warning' | 'critical';
+  title: string;
+  description: string;
+  createdAtMs: number;
+  createdAtIso: string;
+  requiresUserConfirmation: boolean;
+  userConfirmedSafe?: boolean;
+  resolved: boolean;
+}
+
+export type MotoSeguroNotificationChannel = 'SMS' | 'WHATSAPP' | 'PORTAL_FAMILIAR' | 'FIRESTORE_IN_APP';
+
+export type MotoSeguroNotificationDeliveryStatus =
+  | 'pending'
+  | 'sent'
+  | 'failed'
+  | 'unavailable'
+  | 'skipped_no_contact';
+
+export interface MotoSeguroNotificationDeliveryLog {
+  id: string;
+  dedupKey: string;
+  recipientRole: string;
+  channel: MotoSeguroNotificationChannel;
+  status: MotoSeguroNotificationDeliveryStatus;
+  provider?: string;
+  errorMessage?: string;
+  recordedAtIso: string;
+}
+
+export interface MotoSeguroPassengerGpsBackupConsent {
+  authorized: boolean;
+  authorizedAtIso?: string | null;
+  permissionState: 'prompt' | 'granted' | 'denied' | 'unavailable';
+}
+
+export interface MotoSeguroFamilyTrackingLinkMeta {
+  linkId: string;
+  status: 'active' | 'revoked' | 'expired';
+  createdAtMs: number;
+  expiresAtMs: number;
+  createdByUid?: string;
+  revokedAtIso?: string | null;
+  revokedByUid?: string | null;
+  revokedReason?: string | null;
+}
+
+export interface MotoSeguroFamilyPortalView {
+  tripId: string;
+  tripCode: string;
+  state: MotoSeguroTripState;
+  origin: string;
+  destination: string;
+  driverName: string;
+  driverVehicleType: 'Moto Táxi' | 'Txopela (Tuk-Tuk)';
+  driverVehicleBrand: string;
+  driverVehicleModel: string;
+  driverPlateNumber: string;
+  driverOperationalPhone: string;
+  passengerName: string;
+  gpsStatus: string;
+  lastKnownGps: MotoSeguroGpsReading | null;
+  startedAtIso: string | null;
+  completedAtIso: string | null;
+  expiresAtMs: number;
+  updatedAtMs: number;
+  alerts: Array<{
+    id: string;
+    type: MotoSeguroTripAlertType;
+    severity: 'info' | 'warning' | 'critical';
+    title: string;
+    createdAtIso: string;
+    resolved: boolean;
+  }>;
 }
 
 export interface MotoSeguroGpsEvaluation {
@@ -171,9 +278,17 @@ export interface MotoSeguroTrip {
   driverSharingConsent: ParticipantSharingConsentRecord;
   gpsAuthorizedByDriver: boolean;
   gpsEnabled: boolean;
+  gpsWatchStatus?: MotoSeguroGpsWatchStatus;
+  lastGpsErrorCode?: string | null;
+  lastBatteryPct?: number | null;
+  referenceRoute?: MotoSeguroReferencePoint[];
+  passengerGpsBackupConsent?: MotoSeguroPassengerGpsBackupConsent;
   initialGpsCoords: MotoSeguroGpsReading | null;
   lastGpsCoords: MotoSeguroGpsReading | null;
   lastGpsUpdatedAtMs: number | null;
+  alerts?: MotoSeguroTripAlert[];
+  deliveryLogs?: MotoSeguroNotificationDeliveryLog[];
+  familyTrackingLink?: MotoSeguroFamilyTrackingLinkMeta | null;
   sosActive: boolean;
   sosTriggeredByRole: MotoSeguroParticipantRole | null;
   roundAwarded: boolean;

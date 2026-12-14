@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
   onSnapshot,
@@ -175,10 +175,13 @@ export const EntityRatingAndReviews: React.FC<EntityRatingAndReviewsProps> = ({
     [allReviews, targetEntityType, targetEntityId]
   );
 
+  const lastEmittedSummaryKeyRef = useRef<string>('');
   useEffect(() => {
-    if (onSummaryChange) {
-      onSummaryChange(ratingSummary);
-    }
+    if (!onSummaryChange) return;
+    const summaryKey = JSON.stringify(ratingSummary);
+    if (lastEmittedSummaryKeyRef.current === summaryKey) return;
+    lastEmittedSummaryKeyRef.current = summaryKey;
+    onSummaryChange(ratingSummary);
   }, [onSummaryChange, ratingSummary]);
 
   const publishedReviews = useMemo(
