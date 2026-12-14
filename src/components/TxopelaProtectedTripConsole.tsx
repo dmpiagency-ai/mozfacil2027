@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ShieldCheck,
   ShieldAlert,
@@ -10,7 +10,6 @@ import {
   Lock,
   KeyRound,
   Users,
-  Eye,
   Radio,
   Star,
   Camera,
@@ -26,6 +25,7 @@ import {
   Wifi,
   X,
   Info,
+  Pause,
 } from 'lucide-react';
 import {
   compressImageDataUrl,
@@ -46,7 +46,6 @@ import {
   createProtectedTripRequest,
   evaluateGpsFreshness,
   recordTripGpsUpdate,
-  resolveFamilyTrackingView,
   triggerBilateralSos,
   updateTrustedFamilyContact,
 } from '../utils/txopelaSafetySystem';
@@ -134,9 +133,9 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
   const [isNetworkOnline, setIsNetworkOnline] = useState(true);
   const [showIntroBanner, setShowIntroBanner] = useState(false);
 
-  // Portal do Link Seguro Familiar (Pré-visualização somente leitura)
-  const [showFamilyPortalModal, setShowFamilyPortalModal] = useState(false);
-  const [familyTokenTestInput, setFamilyTokenTestInput] = useState('');
+  // Telemetria GPS em tempo real (watchPosition do navegador) — activa apenas durante viagem em curso
+  const [gpsWatchId, setGpsWatchId] = useState<number | null>(null);
+  const [gpsPermissionDenied, setGpsPermissionDenied] = useState(false);
 
   // Avaliação pós-viagem e reporte de incidente
   const [passengerStars, setPassengerStars] = useState<number>(5);
@@ -420,7 +419,6 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
     setActiveTrip(res.trip);
     setVisualMatchConfirmed(false);
     setEnteredPin('');
-    setFamilyTokenTestInput(res.trip.trackingLink.token);
     setTripNotice(
       `Viagem ${res.trip.tripCode} associada com ${selectedProvider.fullName}. O motociclista gerou um PIN temporário de 4 dígitos. Verifique os dados abaixo e introduza o PIN.`
     );
@@ -445,7 +443,6 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
       return;
     }
 
-    setFamilyTokenTestInput(res.trip.trackingLink.token);
     setTripNotice(
       'PIN validado com sucesso! Estado alterado para CONFIRMADA / EM CURSO. A Rede de Confiança Familiar enviou notificações simultâneas aos familiares do passageiro e do motociclista.'
     );
@@ -455,76 +452,74 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
     );
   };
 
-  // Actualizar GPS do Telefone do Motociclista
-  const handleDriverGpsPulse = (options?: {
-    source?: 'MOTOCICLISTA_GPS' | 'PASSAGEIRO_APOIO';
-    batteryLevelPct?: number;
-    routeDeviationMeters?: number;
-  }) => {
+  // Telemetria GPS em tempo real via watchPosition do navegador (activa apenas durante viagem em curso)
+  const handleStartGpsWatch = () => {
     if (!activeTrip) return;
-    setTripError(null);
-
-    if (typeof navigator !== 'undefined' && navigator.geolocation && !options) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const updated = recordTripGpsUpdate({
-            trip: activeTrip,
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            source: 'MOTOCICLISTA_GPS',
-          });
-          setActiveTrip(updated);
-          setTripNotice('Posição GPS do telefone do motociclista actualizada em tempo real.');
-        },
-        () => {
-          const nextLat = activeTrip.lastKnownGps.lat + 0.0014;
-          const nextLng = activeTrip.lastKnownGps.lng + 0.0012;
-          const updated = recordTripGpsUpdate({
-            trip: activeTrip,
-            lat: nextLat,
-            lng: nextLng,
-            source: 'MOTOCICLISTA_GPS',
-          });
-          setActiveTrip(updated);
-          setTripNotice('Telemetria GPS do motociclista actualizada no percurso.');
-        },
-        { enableHighAccuracy: true, timeout: 4000 }
-      );
+    if (!navigator.geolocation) {
+      setTripError('O navegador não suporta geolocalização.');
       return;
     }
+    setGpsPermissionDenied(false);
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const updated = recordTripGpsUpdate({
+          trip: activeTrip,
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          source: 'MOTOCICLISTA_GPS',
+          batteryLevelPct: pos.coords.accuracy !== undefined ? undefined : undefined,
+        });
+        setActiveTrip(updated);
+        setTripNotice('Posição GPS do motociclista actualizada em tempo real.');
+      },
+      (err) => {
+        setGpsPermissionDenied(true);
+        setTripError('Permissão de localização negada ou indisponível. GPS em tempo real desactivado.');
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+    );
+    setGpsWatchId(watchId);
+    recordAdminAudit(`Telemetria GPS activada para viagem ${activeTrip.tripCode}`, activeTrip.id);
+  };
 
-    const nextLat = activeTrip.lastKnownGps.lat + 0.0018;
-    const nextLng = activeTrip.lastKnownGps.lng + 0.0015;
-    const updated = recordTripGpsUpdate({
-      trip: activeTrip,
-      lat: nextLat,
-      lng: nextLng,
-      source: options?.source || 'MOTOCICLISTA_GPS',
-      batteryLevelPct: options?.batteryLevelPct,
-      routeDeviationMeters: options?.routeDeviationMeters,
-    });
-    setActiveTrip(updated);
-    setTripNotice(
-      options?.routeDeviationMeters
-        ? 'Desvio de percurso detectado: Foi solicitado ao passageiro confirmar se o trajecto está seguro.'
-        : 'Telemetria GPS actualizada.'
+  const handleStopGpsWatch = () => {
+    if (gpsWatchId !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.clearWatch(gpsWatchId);
+      setGpsWatchId(null);
+    }
+  };
+
+  // Actualizar GPS do Motorista (pulso único sob demanda, usa watchPosition se disponível)
+  const handleDriverGpsPulse = () => {
+    if (!activeTrip) return;
+    setTripError(null);
+    if (!navigator.geolocation) {
+      setTripError('O navegador não suporta geolocalização.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const updated = recordTripGpsUpdate({
+          trip: activeTrip,
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          source: 'MOTOCICLISTA_GPS',
+        });
+        setActiveTrip(updated);
+        setTripNotice('Posição GPS do telefone do motociclista actualizada em tempo real.');
+      },
+      () => {
+        setTripError('Não foi possível obter a localização GPS do dispositivo.');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
     );
   };
 
-  // Simular / Verificar atraso de actualização GPS (Stale GPS detection)
+  // Verificar actualização do GPS (detecção automática de perda de sinal via watchPosition)
   const handleCheckStaleGps = () => {
     if (!activeTrip) return;
-    const staleTimestamp = Date.now() - 180 * 1000; // 3 minutos atrás
-    const tripWithOldGps: ProtectedTxopelaTrip = {
-      ...activeTrip,
-      lastKnownGps: {
-        ...activeTrip.lastKnownGps,
-        timestampMs: staleTimestamp,
-        isoTime: new Date(staleTimestamp).toISOString(),
-      },
-    };
     const check = evaluateGpsFreshness({
-      trip: tripWithOldGps,
+      trip: activeTrip,
       nowMs: Date.now(),
     });
     setActiveTrip(check.updatedTrip);
@@ -546,6 +541,20 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
       res.trip.id
     );
   };
+
+  // Ciclo de vida da telemetria GPS: activa watchPosition apenas durante EM_CURSO, pára em conclusão/cancelamento/desmontagem
+  useEffect(() => {
+    if (!activeTrip) return;
+    if (activeTrip.state === 'EM_CURSO' && gpsWatchId === null) {
+      handleStartGpsWatch();
+    }
+    if (activeTrip.state !== 'EM_CURSO' && gpsWatchId !== null) {
+      handleStopGpsWatch();
+    }
+    return () => {
+      handleStopGpsWatch();
+    };
+  }, [activeTrip, gpsWatchId]);
 
   // Reenviar SOS guardado localmente quando a internet volta
   const handleFlushOfflineSos = () => {
@@ -930,13 +939,6 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
   const gpsFreshness = activeTrip
     ? evaluateGpsFreshness({ trip: activeTrip })
     : null;
-  const familyPortalView =
-    activeTrip && familyTokenTestInput
-      ? resolveFamilyTrackingView({
-          trip: activeTrip,
-          requestedToken: familyTokenTestInput,
-        })
-      : null;
 
   return (
     <div className="w-full max-w-full space-y-3 text-slate-800 overflow-x-hidden">
@@ -1589,37 +1591,41 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
                   <span>Actualizar GPS Motociclista</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleDriverGpsPulse({
-                      source: 'PASSAGEIRO_APOIO',
-                      batteryLevelPct: 10,
-                    })
-                  }
-                  className="h-8 px-2.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-[11px] cursor-pointer"
-                >
-                  Simular Bateria Fraca (GPS Apoio)
-                </button>
+                {gpsWatchId === null && activeTrip.state === 'EM_CURSO' && (
+                  <button
+                    type="button"
+                    onClick={handleStartGpsWatch}
+                    className="h-8 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer"
+                  >
+                    <Radio className="w-3 h-3" />
+                    <span>Iniciar Telemetria GPS</span>
+                  </button>
+                )}
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleDriverGpsPulse({
-                      routeDeviationMeters: 950,
-                    })
-                  }
-                  className="h-8 px-2.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-[11px] cursor-pointer"
-                >
-                  Simular Desvio de Rota
-                </button>
+                {gpsWatchId !== null && (
+                  <button
+                    type="button"
+                    onClick={handleStopGpsWatch}
+                    className="h-8 px-2.5 rounded-lg bg-slate-600 hover:bg-slate-700 text-white font-bold text-[11px] cursor-pointer"
+                  >
+                    <Pause className="w-3 h-3" />
+                    <span>Parar Telemetria</span>
+                  </button>
+                )}
+
+                {gpsPermissionDenied && (
+                  <span className="px-2 py-0.5 rounded bg-red-100 text-red-800 text-[10px] font-bold">
+                    Permissão GPS negada
+                  </span>
+                )}
 
                 <button
                   type="button"
                   onClick={handleCheckStaleGps}
                   className="h-8 px-2.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-[11px] cursor-pointer"
                 >
-                  Simular GPS Sem Sinal
+                  <WifiOff className="w-3 h-3" />
+                  <span>Verificar Sinal GPS</span>
                 </button>
               </div>
             </div>
@@ -1642,23 +1648,12 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
                 </span>
               </div>
 
-              <p className="font-mono text-[10.5px] bg-white px-2.5 py-1.5 rounded-lg border border-blue-200 truncate text-slate-700">
-                Token: {activeTrip.trackingLink.token}
+              <p className="text-[10.5px] text-slate-600">
+                Link de acompanhamento gerado e gerido pelo servidor. Token não exposto no painel.
+                Familiares acedem via convite seguro enviado por SMS/WhatsApp após confirmação do PIN.
               </p>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFamilyTokenTestInput(activeTrip.trackingLink.token);
-                    setShowFamilyPortalModal(true);
-                  }}
-                  className="h-8 px-2.5 rounded-lg bg-[#092452] text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer"
-                >
-                  <Eye className="w-3 h-3 text-[#FB923C]" />
-                  <span>Abrir Portal do Familiar</span>
-                </button>
-
                 {!activeTrip.trackingLink.revoked && (
                   <button
                     type="button"
@@ -1874,91 +1869,6 @@ export const TxopelaProtectedTripConsole: React.FC<TxopelaProtectedTripConsolePr
         </div>
       )}
 
-      {/* MODAL DO PORTAL DO LINK SEGURO PARA FAMILIARES (SOMENTE LEITURA) */}
-      {showFamilyPortalModal && activeTrip && (
-        <div
-          onClick={() => setShowFamilyPortalModal(false)}
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-3.5 text-slate-800"
-          >
-            <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-100">
-              <div>
-                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-blue-100 text-[#092452]">
-                  Portal Somente-Leitura do Familiar
-                </span>
-                <h3 className="text-sm font-black text-[#092452] mt-1">
-                  MOZFÁCIL — Acompanhamento de Viagem Protegida
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowFamilyPortalModal(false)}
-                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-bold text-slate-600">
-                Token Exclusivo do Link (teste também um token inválido para validar protecção):
-              </label>
-              <input
-                type="text"
-                value={familyTokenTestInput}
-                onChange={(e) => setFamilyTokenTestInput(e.target.value)}
-                className="w-full h-9 px-2.5 rounded-lg border border-slate-300 font-mono text-xs"
-              />
-            </div>
-
-            {familyPortalView && !familyPortalView.authorized ? (
-              <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-800">
-                🔒 {familyPortalView.error}
-              </div>
-            ) : (
-              familyPortalView?.readOnlyView && (
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-black text-[#092452]">
-                      Viagem {familyPortalView.readOnlyView.tripCode}
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10.5px]">
-                      {familyPortalView.readOnlyView.state}
-                    </span>
-                  </div>
-                  <p>
-                    <strong>Passageiro:</strong>{' '}
-                    {familyPortalView.readOnlyView.passengerName}
-                  </p>
-                  <p>
-                    <strong>Motociclista:</strong>{' '}
-                    {familyPortalView.readOnlyView.driverName} (
-                    {familyPortalView.readOnlyView.driverPhone})
-                  </p>
-                  <p>
-                    <strong>Motorizada &amp; Matrícula:</strong>{' '}
-                    {familyPortalView.readOnlyView.motorcyclePlate} ·{' '}
-                    {familyPortalView.readOnlyView.motorcycleBrand}
-                  </p>
-                  <p>
-                    <strong>Trajecto:</strong> {familyPortalView.readOnlyView.origin} →{' '}
-                    {familyPortalView.readOnlyView.destination}
-                  </p>
-                  <p>
-                    <strong>Estado GPS:</strong>{' '}
-                    {familyPortalView.readOnlyView.gpsStatus} (
-                    {familyPortalView.readOnlyView.lastKnownGps.lat.toFixed(4)},{' '}
-                    {familyPortalView.readOnlyView.lastKnownGps.lng.toFixed(4)})
-                  </p>
-                </div>
-              )
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 };
