@@ -516,18 +516,11 @@ export function sanitizePublicMfLookupResult(params: {
         ? 'pending'
         : 'active';
 
-  const cleanMasked = (params.maskedPhone ?? '').trim();
-
   return {
     found: true,
     mfCode: cleanCode,
     displayName: (params.displayName ?? '').trim() || 'Utilizador MOZFÁCIL',
     accountStatus: status,
-    ...(params.userId ? { userId: params.userId } : {}),
-    ...(cleanMasked ? { maskedPhone: cleanMasked } : {}),
-    ...(typeof params.safetySharingAutoEnabled === 'boolean'
-      ? { safetySharingAutoEnabled: params.safetySharingAutoEnabled }
-      : {}),
   };
 }
 

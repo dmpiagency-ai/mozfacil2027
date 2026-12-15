@@ -64,7 +64,7 @@ export interface DriverPublicProjection {
 }
 
 export interface PassengerSafeOperationalSummary {
-  userId: string;
+  userId?: string;
   mfCode: string;
   displayName: string;
   photoUrl?: string;

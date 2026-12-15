@@ -297,6 +297,32 @@ import {
   SafetyAlertDriverParams,
   TripLocationForAlert,
 } from '../src/utils/motoSeguroMfLogic.ts';
+import {
+  applyTrustedContactUpdateRules,
+  computePhoneHmacHex,
+  sanitizePublicMfCodeRecord,
+} from '../api/mf-identity.js';
+import {
+  buildAuthorizedProfileProjection,
+  DEFAULT_SHARE_ALLOWED_FIELDS,
+  generateCsprngShareToken,
+  hashShareTokenServer,
+  normalizeAllowedShareFields,
+  sanitizeShareLinkView,
+  validateShareRecordState,
+} from '../api/mf-profile-share.js';
+import {
+  isValidMotoSeguroTransitionServer,
+  validateServerConsentUpdate,
+  validateServerGpsUpdate,
+} from '../api/moto-seguro-trip.js';
+import {
+  buildPilotMonitoringSummary,
+  calculateTestWalletTransition,
+  PILOT_TEST_CREDIT_NOTICE,
+  resolveServerPilotConfig,
+  sanitizeTelemetryEvent,
+} from '../api/pilot.js';
 
 async function runAuditAndLogicTests() {
   console.log('=== 1. TESTE DE NORMALIZAÇÃO E ANTI-DUPLICAÇÃO DE CATEGORIAS DINÂMICAS ===');
@@ -7597,8 +7623,8 @@ async function runAuditAndLogicTests() {
   assert(
     rulesContent.includes('match /custom_bairros/{bairroId}') &&
       rulesContent.includes("'safetySharingAutoEnabled'") &&
-      rulesContent.includes("'maskedPhone'"),
-    'firestore.rules deve conter custom_bairros, safetySharingAutoEnabled e maskedPhone'
+      rulesContent.includes('match /mf_profile_share_links/{tokenHash}'),
+    'firestore.rules deve conter custom_bairros, safetySharingAutoEnabled e mf_profile_share_links'
   );
 
   console.log('✓ SECÇÃO 29 (PESQUISA PADRONIZADA + FLUXO MOTOTÁXI) VALIDADA COM SUCESSO!');
@@ -7973,6 +7999,316 @@ async function runAuditAndLogicTests() {
   );
 
   console.log('✓ SECÇÃO 31 (TXOPELA ZERO-SIMULAÇÕES & SERVIDOR REAL) VALIDADA COM SUCESSO!');
+
+  // =========================================================================
+  // 32. IDENTIDADE MF NO BACKEND, LINKS DE PARTILHA SEGUROS, MOTO SEGURO
+  //     NO SERVIDOR, MODO PILOTO E REGRAS FIRESTORE RESTRITIVAS
+  // =========================================================================
+  console.log(
+    '\n=== 32. IDENTIDADE MF, LINKS PARTILHA, MOTO SEGURO SERVIDOR & MODO PILOTO ==='
+  );
+
+  // 32.1 Privacidade HMAC de telefone e projeção pública mínima de mf_codes
+  const hmacA = computePhoneHmacHex('+258841234567', 'secret_alpha');
+  const hmacB = computePhoneHmacHex('+258841234567', 'secret_beta');
+  assert.strictEqual(hmacA.length, 64);
+  assert.notStrictEqual(
+    hmacA,
+    hmacB,
+    'HMAC do índice telefónico deve depender do segredo privado do servidor'
+  );
+
+  const sanitizedMfPublic = sanitizePublicMfCodeRecord(
+    {
+      mfCode: 'MF-42',
+      displayName: 'Joana Mondlane',
+      accountStatus: 'active',
+      userId: 'uid_secret_42',
+      maskedPhone: '+258 84 *** 4567',
+      safetySharingAutoEnabled: true,
+    },
+    'MF-42'
+  ) as Record<string, unknown>;
+  assert.strictEqual(sanitizedMfPublic.found, true);
+  assert.strictEqual(sanitizedMfPublic.mfCode, 'MF-42');
+  assert(!('userId' in sanitizedMfPublic), 'Consulta pública MF não pode expor UID');
+  assert(!('maskedPhone' in sanitizedMfPublic), 'Consulta pública MF não pode expor telefone mascarado');
+  assert(
+    !('safetySharingAutoEnabled' in sanitizedMfPublic),
+    'Consulta pública MF não pode expor preferências privadas'
+  );
+
+  // 32.2 Pessoa de Confiança: alteração de número reinicia confirmação; cliente não pode auto-confirmar
+  const updatedContactDiffPhone = applyTrustedContactUpdateRules(
+    {
+      name: 'Carlos',
+      phoneE164: '+258841112222',
+      phoneCountryCode: '+258',
+      relationship: 'Irmão',
+      status: 'confirmed',
+      confirmedAtIso: '2026-12-01T10:00:00.000Z',
+    },
+    {
+      name: 'Carlos',
+      phoneE164: '+258843334444',
+      phoneCountryCode: '+258',
+      relationship: 'Irmão',
+      status: 'confirmed',
+      confirmedAtIso: '2026-12-10T10:00:00.000Z',
+    }
+  );
+  assert(updatedContactDiffPhone);
+  assert.strictEqual(
+    updatedContactDiffPhone.status,
+    'pending',
+    'Alterar o número do contacto de confiança deve reiniciar o estado para pending'
+  );
+  assert.strictEqual(updatedContactDiffPhone.confirmedAtIso, '');
+
+  const spoofedInitialContact = applyTrustedContactUpdateRules(null, {
+    name: 'Maria',
+    phoneE164: '+258829998888',
+    phoneCountryCode: '+258',
+    relationship: 'Mãe',
+    status: 'confirmed',
+    confirmedAtIso: '2026-12-15T00:00:00.000Z',
+  });
+  assert(spoofedInitialContact);
+  assert.strictEqual(
+    spoofedInitialContact.status,
+    'pending',
+    'Cliente não pode definir trustedContact.status=confirmed sem validação OTP no servidor'
+  );
+
+  // 32.3 Links de partilha MF: CSPRNG, hash SHA-256, permissões por omissão e expiração/revogação/uso único
+  const shareTokenData = generateCsprngShareToken();
+  const rawShareToken = shareTokenData.rawToken;
+  assert(rawShareToken.startsWith('mfshr_') && rawShareToken.length >= 30);
+  assert.strictEqual(hashShareTokenServer(rawShareToken).length, 64);
+
+  const defaultShareFields = normalizeAllowedShareFields(undefined);
+  assert.strictEqual(defaultShareFields.displayName, true);
+  assert.strictEqual(defaultShareFields.mfCode, true);
+  assert.strictEqual(defaultShareFields.maskedPhone, false);
+  assert.strictEqual(defaultShareFields.province, false);
+  assert.deepStrictEqual(DEFAULT_SHARE_ALLOWED_FIELDS.maskedPhone, false);
+
+  const projectedMinimal = buildAuthorizedProfileProjection({
+    userRecord: {
+      mfCode: 'MF-9',
+      displayName: 'Sérgio Sitoe',
+      accountStatus: 'active',
+      whatsapp: '+258847776655',
+      province: 'Maputo Cidade',
+      streetOrAvenue: 'Av. Eduardo Mondlane 100',
+    },
+    allowedFields: defaultShareFields,
+  }) as Record<string, unknown>;
+  assert.strictEqual(projectedMinimal.displayName, 'Sérgio Sitoe');
+  assert(!('maskedPhone' in projectedMinimal));
+  assert(!('province' in projectedMinimal));
+  assert(!('streetOrAvenue' in projectedMinimal));
+  assert(!('trustedContact' in projectedMinimal));
+
+  const expiredLinkCheck = validateShareRecordState(
+    { used: false, revoked: false, expiresAtMs: 1000 },
+    2000
+  );
+  assert.strictEqual(expiredLinkCheck.valid, false);
+  assert.strictEqual(expiredLinkCheck.errorCode, 'LINK_EXPIRED');
+
+  const revokedLinkCheck = validateShareRecordState(
+    { used: false, revoked: true, expiresAtMs: 9999999999999 },
+    2000
+  );
+  assert.strictEqual(revokedLinkCheck.valid, false);
+  assert.strictEqual(revokedLinkCheck.errorCode, 'LINK_REVOKED');
+
+  const usedLinkCheck = validateShareRecordState(
+    { used: true, revoked: false, expiresAtMs: 9999999999999 },
+    2000
+  );
+  assert.strictEqual(usedLinkCheck.valid, false);
+  assert.strictEqual(usedLinkCheck.errorCode, 'ALREADY_USED');
+
+  const sanitizedView = sanitizeShareLinkView({
+    id: 'a'.repeat(64),
+    ownerUid: 'secret_owner_uid',
+    ownerMfCode: 'MF-9',
+    allowedFields: defaultShareFields,
+    authorizedProfile: { mfCode: 'MF-9', displayName: 'Sérgio Sitoe', accountStatus: 'active' },
+    expiresAtMs: 9999999999999,
+    used: false,
+    revoked: false,
+  }) as unknown as Record<string, unknown>;
+  assert(!('ownerUid' in sanitizedView), 'Vista pública de partilha não deve expor ownerUid');
+
+  // 32.4 Moto Seguro validações no servidor (transição de estado, GPS e consentimento)
+  assert.strictEqual(
+    isValidMotoSeguroTransitionServer('Viagem iniciada', 'Viagem concluída'),
+    true
+  );
+  assert.strictEqual(
+    isValidMotoSeguroTransitionServer('Viagem concluída', 'Viagem iniciada'),
+    false
+  );
+  assert.strictEqual(
+    validateServerGpsUpdate({
+      trip: { state: 'Viagem iniciada', driverUserId: 'drv_a', passengerUserId: 'pas_b' },
+      actorUid: 'intruder_c',
+      lat: -25.96,
+      lng: 32.57,
+      accuracyMeters: 15,
+    }).ok,
+    false
+  );
+  assert.strictEqual(
+    validateServerConsentUpdate({
+      trip: { driverUserId: 'drv_a', passengerUserId: 'pas_b' },
+      actorUid: 'drv_a',
+      actorRole: 'PASSAGEIRO',
+    }).ok,
+    false
+  );
+
+  // 32.5 Modo Piloto: phoneVerificationStatus pending sem OTP, carteira de teste isolada e ambiente
+  const unverifiedPilotUserComp = evaluateUserProfileCompleteness(
+    {
+      id: 'pilot_u_1',
+      displayName: 'Utente Piloto',
+      email: 'piloto@mozfacil.mz',
+      phone: '+258841234567',
+      whatsapp: '+258841234567',
+      province: 'Maputo Cidade',
+      district: 'KaMpfumo',
+      neighborhood: 'Central',
+      termsAccepted: true,
+      privacyPolicyAccepted: true,
+      creditsBalance: 0,
+      consultationsCount: 0,
+      role: 'visitor',
+      phoneVerified: false,
+      phoneVerificationStatus: 'pending',
+      emailVerified: false,
+      createdAt: {} as never,
+      updatedAt: {} as never,
+    },
+    { uid: 'pilot_u_1', phoneNumber: null }
+  );
+  assert.strictEqual(
+    unverifiedPilotUserComp.phoneVerified,
+    false,
+    'Modo Piloto nunca pode marcar telefone como verificado sem OTP real'
+  );
+
+  const prevAppEnv = process.env.APP_ENV;
+  process.env.APP_ENV = 'pilot';
+  const pilotCfg = resolveServerPilotConfig();
+  assert.strictEqual(pilotCfg.pilotModeEnabled, true);
+  assert.strictEqual(pilotCfg.realPaymentsEnabled, false);
+  assert.strictEqual(pilotCfg.smsOtpEnabled, false);
+
+  process.env.APP_ENV = 'production';
+  const prodCfg = resolveServerPilotConfig();
+  assert.strictEqual(prodCfg.isProduction, true);
+  assert.strictEqual(prodCfg.pilotModeEnabled, false);
+  const prodBlockedGrant = calculateTestWalletTransition({
+    currentWallet: { balance: 0 },
+    delta: 100,
+    actorIsAdmin: true,
+    idempotencyExists: false,
+    environmentConfig: prodCfg,
+  });
+  assert.strictEqual(
+    prodBlockedGrant.ok,
+    false,
+    'Créditos de teste devem ser estritamente bloqueados em ambiente de produção'
+  );
+
+  if (prevAppEnv === undefined) {
+    delete process.env.APP_ENV;
+  } else {
+    process.env.APP_ENV = prevAppEnv;
+  }
+
+  assert.strictEqual(PILOT_TEST_CREDIT_NOTICE, 'Créditos de teste — sem valor monetário');
+
+  const negWalletDebit = calculateTestWalletTransition({
+    currentWallet: { balance: 10 },
+    delta: -50,
+    actorIsAdmin: false,
+    idempotencyExists: false,
+    environmentConfig: pilotCfg,
+  });
+  assert.strictEqual(negWalletDebit.ok, false, 'Saldo de teste negativo deve ser bloqueado');
+
+  const dupGrant = calculateTestWalletTransition({
+    currentWallet: { balance: 10 },
+    delta: 50,
+    actorIsAdmin: true,
+    idempotencyExists: true,
+    environmentConfig: pilotCfg,
+  });
+  assert.strictEqual(dupGrant.ok, false, 'Operações duplicadas na carteira de teste devem ser bloqueadas');
+
+  const nonAdminGrant = calculateTestWalletTransition({
+    currentWallet: { balance: 10 },
+    delta: 50,
+    actorIsAdmin: false,
+    idempotencyExists: false,
+    environmentConfig: pilotCfg,
+  });
+  assert.strictEqual(nonAdminGrant.ok, false, 'Apenas administradores podem atribuir créditos de teste');
+
+  const validAdminGrant = calculateTestWalletTransition({
+    currentWallet: { balance: 10 },
+    delta: 50,
+    actorIsAdmin: true,
+    idempotencyExists: false,
+    environmentConfig: pilotCfg,
+  });
+  assert.strictEqual(validAdminGrant.ok, true);
+  assert.strictEqual(validAdminGrant.nextBalance, 60);
+
+  // Monitorização minimizada em PII
+  const cleanEvent = sanitizeTelemetryEvent({
+    eventType: 'module_use',
+    moduleKey: 'onde_dormir',
+    errorCode: '',
+  }) as Record<string, unknown>;
+  assert.strictEqual(cleanEvent.eventType, 'module_use');
+  assert(!('email' in cleanEvent) && !('phone' in cleanEvent));
+
+  const monitoringAgg = buildPilotMonitoringSummary({
+    users: [
+      { id: 'u1', lastLoginAt: '2026-12-15T01:00:00.000Z', createdAt: '2026-12-15T00:00:00.000Z' },
+      { id: 'u2', lastLoginAt: '2026-12-10T01:00:00.000Z', createdAt: '2026-12-01T00:00:00.000Z' },
+    ],
+    events: [
+      { eventType: 'module_use', moduleKey: 'imoveis', dayKey: '2026-12-15', createdAtIso: '2026-12-15T01:00:00.000Z' },
+      { eventType: 'error', errorCode: 'OTP_GATEWAY_DOWN', dayKey: '2026-12-15', createdAtIso: '2026-12-15T01:05:00.000Z' },
+    ],
+    nowMs: Date.parse('2026-12-15T02:00:00.000Z'),
+  });
+  assert.strictEqual(monitoringAgg.totalUsers, 2);
+  assert.strictEqual(monitoringAgg.newRegistrations24h, 1);
+  assert.strictEqual(monitoringAgg.dailyActiveUsers, 1);
+  assert.strictEqual(monitoringAgg.moduleUsage[0].moduleKey, 'imoveis');
+  assert.strictEqual(monitoringAgg.topErrors[0].errorCode, 'OTP_GATEWAY_DOWN');
+
+  // 32.6 Regras Firestore bloqueiam leitura pública de mf_phone_index / mf_codes e escrita cliente em pilot_wallets
+  assert(
+    rulesContent.includes('match /mf_phone_index/{phoneHashId}') &&
+      rulesContent.includes('allow get, list, write: if isAdmin();') &&
+      rulesContent.includes('match /pilot_wallets/{uid}') &&
+      rulesContent.includes('match /pilot_credit_ledger/{entryId}') &&
+      rulesContent.includes('match /pilot_invites/{inviteId}') &&
+      rulesContent.includes('match /pilot_monitoring_events/{eventId}') &&
+      !rulesContent.includes('allow read, write: if true'),
+    'firestore.rules deve proteger mf_phone_index, mf_codes, partilhas MF e coleções do Modo Piloto'
+  );
+
+  console.log('✓ SECÇÃO 32 (IDENTIDADE MF, PARTILHA SEGURA, MOTO SEGURO & MODO PILOTO) VALIDADA COM SUCESSO!');
 
   console.log(
     '\n✓ FASE 5 CONCLUÍDA: TODOS OS CENÁRIOS OBRIGATÓRIOS E TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO!'

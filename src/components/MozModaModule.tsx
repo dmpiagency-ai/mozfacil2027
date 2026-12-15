@@ -73,7 +73,6 @@ import {
   verifyRealAssetPhoto,
 } from '../utils/moduleSecurityVerification';
 import { StandardModuleSearchBar } from './StandardModuleSearchBar';
-import { lookupPublicMfCode } from '../services/mfIdentityService';
 import {
   findDirectMatchByMfCode,
   matchesHierarchicalLocation,
@@ -1316,19 +1315,10 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({
     if (!cleanCode) {
       return { ok: false, message: 'Introduza um código MF válido (ex.: MF-12).' };
     }
-    let resolvedUserId: string | null = null;
-    try {
-      const pub = await lookupPublicMfCode(cleanCode);
-      if (pub.found && pub.userId) {
-        resolvedUserId = pub.userId;
-      }
-    } catch {
-      // Ignore network fallback error
-    }
     const matched = findDirectMatchByMfCode({
       items: stores,
       rawMfCode: cleanCode,
-      resolvedUserId,
+      resolvedUserId: null,
     });
     if (!matched) {
       return {

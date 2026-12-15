@@ -172,18 +172,18 @@ export const TxopelaProfileModal: React.FC<TxopelaProfileModalProps> = ({
   const [driverPrivateDetails, setDriverPrivateDetails] = useState<MfPrivateIdentityDetails | null>(null);
   const [loadingDriverDetails, setLoadingDriverDetails] = useState(false);
 
-  // Load driver private details when modal opens
+  // Load private details ONLY if viewing own profile (never cross-user)
   useEffect(() => {
-    if (provider.ownerId) {
+    if (provider.ownerId && viewer?.userId && provider.ownerId === viewer.userId) {
       setLoadingDriverDetails(true);
-      loadPrivateIdentityDetails(provider.ownerId)
+      loadPrivateIdentityDetails(viewer.userId)
         .then((details) => setDriverPrivateDetails(details))
         .catch(() => setDriverPrivateDetails(null))
         .finally(() => setLoadingDriverDetails(false));
     } else {
       setDriverPrivateDetails(null);
     }
-  }, [provider.ownerId]);
+  }, [provider.ownerId, viewer?.userId]);
 
   const handleShareDriver = async (channel: 'whatsapp' | 'native' | 'clipboard' | 'sms') => {
     const message = getDriverShareAlertMessage(

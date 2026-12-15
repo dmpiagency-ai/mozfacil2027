@@ -35,7 +35,6 @@ import {
 import { StandardModuleSearchBar } from '../StandardModuleSearchBar';
 import { useStandardModuleSearch } from '../../hooks/useStandardModuleSearch';
 import { normalizeMfQueryCode } from '../../utils/standardizedSearchLogic';
-import { lookupPublicMfCode } from '../../services/mfIdentityService';
 import {
   subscribeActiveTrips,
   subscribeAllCarriersAdmin,

@@ -26,7 +26,22 @@ import {
   Car,
   Bus,
   BedDouble,
+  Activity,
+  Coins,
+  Ticket,
 } from 'lucide-react';
+import {
+  APP_ENVIRONMENT,
+  IS_PILOT_MODE,
+  PILOT_TEST_CREDITS_LABEL,
+  RUNTIME_ENVIRONMENT,
+} from '../config/environment';
+import {
+  adminCreatePilotInvite,
+  adminGrantPilotTestCredits,
+  adminRevokePilotInvite,
+  fetchAdminPilotMonitoring,
+} from '../services/pilotService';
 import { RentACarAdminPanel } from './rentacar/RentACarAdminPanel';
 import { ViagensAdminPanel } from './viagens/ViagensAdminPanel';
 import { OndeDormirAdminPanel } from './onde_dormir/OndeDormirAdminPanel';
@@ -74,6 +89,9 @@ import {
   PublicPlacePublicationStatus,
   PublicationStatus,
   ReviewTargetEntityType,
+  PilotCreditLedgerEntry,
+  PilotInviteRecord,
+  PilotMonitoringSummary,
 } from '../types/mozfacil';
 import {
   adminConfigureCategoryFields,
@@ -212,7 +230,48 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     | 'custom_fields'
     | 'module_links'
     | 'audit_logs'
+    | 'pilot_monitoring'
   >('profiles');
+
+  // Pilot Mode Admin Monitoring + Test Credits Wallet + Invites
+  const [pilotSummary, setPilotSummary] = useState<PilotMonitoringSummary | null>(null);
+  const [pilotInvites, setPilotInvites] = useState<PilotInviteRecord[]>([]);
+  const [pilotLedger, setPilotLedger] = useState<PilotCreditLedgerEntry[]>([]);
+  const [pilotLoading, setPilotLoading] = useState(false);
+  const [pilotError, setPilotError] = useState<string | null>(null);
+  const [pilotFeedback, setPilotFeedback] = useState<string | null>(null);
+  const [grantTargetUid, setGrantTargetUid] = useState('');
+  const [grantAmount, setGrantAmount] = useState('50');
+  const [grantReason, setGrantReason] = useState('Atribuição de teste Piloto');
+  const [grantBusy, setGrantBusy] = useState(false);
+  const [inviteCodeDraft, setInviteCodeDraft] = useState('');
+  const [inviteEmailDraft, setInviteEmailDraft] = useState('');
+  const [inviteBusy, setInviteBusy] = useState(false);
+
+  const loadPilotMonitoring = async () => {
+    setPilotLoading(true);
+    setPilotError(null);
+    try {
+      const res = await fetchAdminPilotMonitoring();
+      if (!res.ok || !res.summary) {
+        setPilotError(res.message || 'Não foi possível carregar os dados de monitorização.');
+      } else {
+        setPilotSummary(res.summary);
+        setPilotInvites(res.invites || []);
+        setPilotLedger(res.recentLedger || []);
+      }
+    } catch (err) {
+      setPilotError(toUserFriendlyError(err, 'Erro ao consultar monitorização do Piloto.'));
+    } finally {
+      setPilotLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'pilot_monitoring') {
+      void loadPilotMonitoring();
+    }
+  }, [activeTab]);
 
   const [viagensConfig, setViagensConfig] = useState<ViagensAdminConfig>(
     VIAGENS_DEFAULT_ADMIN_CONFIG
@@ -1051,6 +1110,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             >
               <History className="w-3.5 h-3.5" />
               <span>Histórico ({auditLogs.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('pilot_monitoring')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'pilot_monitoring'
+                  ? 'bg-[#F97316] text-white'
+                  : 'text-blue-100 hover:text-white'
+              }`}
+            >
+              <Activity className="w-3.5 h-3.5" />
+              <span>Piloto &amp; Monitorização</span>
             </button>
           </div>
         </div>
@@ -3161,6 +3232,326 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             transactions={viagensTransactions}
             auditLogs={viagensAuditLogs}
           />
+        )}
+
+        {activeTab === 'pilot_monitoring' && (
+          <div className="p-4 sm:p-5 space-y-5">
+            <div className="rounded-2xl bg-[#0D316E] text-white p-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-[#F97316]" />
+                  <h3 className="text-sm font-extrabold">
+                    Monitorização &amp; Carteira de Testes ({APP_ENVIRONMENT.toUpperCase()})
+                  </h3>
+                </div>
+                <p className="text-[11px] text-blue-100 mt-1">
+                  Modo Piloto: {IS_PILOT_MODE ? 'Ativo' : 'Desativado'} · Pagamentos reais:{' '}
+                  {RUNTIME_ENVIRONMENT.realPaymentsEnabled ? 'Ativos' : 'Bloqueados'} · SMS OTP:{' '}
+                  {RUNTIME_ENVIRONMENT.smsOtpEnabled ? 'Ativo' : 'Desativado'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadPilotMonitoring()}
+                disabled={pilotLoading}
+                className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{pilotLoading ? 'A actualizar...' : 'Actualizar'}</span>
+              </button>
+            </div>
+
+            {pilotError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-800">
+                {pilotError}
+              </div>
+            )}
+            {pilotFeedback && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+                {pilotFeedback}
+              </div>
+            )}
+
+            {/* KPI Summary Cards */}
+            {pilotSummary && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <span className="text-slate-500 font-semibold block">Total de Utilizadores</span>
+                    <span className="text-xl font-black text-[#0D316E] tabular-nums">
+                      {pilotSummary.totalUsers}
+                    </span>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <span className="text-slate-500 font-semibold block">Novos Registos (24h / 7d)</span>
+                    <span className="text-xl font-black text-emerald-700 tabular-nums">
+                      {pilotSummary.newRegistrations24h} / {pilotSummary.newRegistrations7d}
+                    </span>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <span className="text-slate-500 font-semibold block">Utilizadores Activos / Dia</span>
+                    <span className="text-xl font-black text-[#EA580C] tabular-nums">
+                      {pilotSummary.dailyActiveUsers}
+                    </span>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <span className="text-slate-500 font-semibold block">Último Acesso Registado</span>
+                    <span className="text-xs font-bold text-[#0D316E] block mt-1">
+                      {pilotSummary.lastAccessAtIso
+                        ? new Date(pilotSummary.lastAccessAtIso).toLocaleString('pt-MZ')
+                        : 'Sem registos'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+                  <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-2">
+                    <h4 className="font-extrabold text-[#0D316E]">Utilização por Módulo</h4>
+                    {pilotSummary.moduleUsage.length === 0 ? (
+                      <p className="text-slate-500">Sem eventos de módulo registados ainda.</p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {pilotSummary.moduleUsage.map((m) => (
+                          <div
+                            key={m.moduleKey}
+                            className="flex items-center justify-between py-1 border-b border-slate-100 last:border-b-0"
+                          >
+                            <span className="font-semibold text-slate-700">{m.moduleKey}</span>
+                            <span className="font-extrabold text-[#0D316E] tabular-nums">
+                              {m.count}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-2">
+                    <h4 className="font-extrabold text-[#0D316E]">Erros Principais</h4>
+                    {pilotSummary.topErrors.length === 0 ? (
+                      <p className="text-slate-500">Sem erros registados no período analisado.</p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {pilotSummary.topErrors.map((e) => (
+                          <div
+                            key={e.errorCode}
+                            className="flex items-center justify-between py-1 border-b border-slate-100 last:border-b-0"
+                          >
+                            <span className="font-mono text-[11px] text-red-700">{e.errorCode}</span>
+                            <span className="font-extrabold text-red-800 tabular-nums">
+                              {e.count}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Admin Test Credits Attribution */}
+            <div className="rounded-2xl border border-amber-300 bg-amber-50/50 p-4 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Coins className="w-4 h-4 text-[#EA580C]" />
+                  <h4 className="font-extrabold text-[#0D316E]">
+                    Atribuir Créditos de Teste ({PILOT_TEST_CREDITS_LABEL})
+                  </h4>
+                </div>
+                <span className="text-[11px] font-bold text-amber-900">
+                  Operação persistida em ledger imutável
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    UID do Utilizador Alvo *
+                  </label>
+                  <input
+                    type="text"
+                    value={grantTargetUid}
+                    onChange={(e) => setGrantTargetUid(e.target.value)}
+                    placeholder="Firebase UID do utente"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Quantidade de Teste *
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={5000}
+                    value={grantAmount}
+                    onChange={(e) => setGrantAmount(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Motivo *</label>
+                  <input
+                    type="text"
+                    value={grantReason}
+                    onChange={(e) => setGrantReason(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={grantBusy}
+                onClick={async () => {
+                  setGrantBusy(true);
+                  setPilotError(null);
+                  setPilotFeedback(null);
+                  try {
+                    const amountNum = Number(grantAmount);
+                    const res = await adminGrantPilotTestCredits({
+                      targetUserId: grantTargetUid,
+                      amount: amountNum,
+                      reason: grantReason,
+                    });
+                    if (!res.ok) {
+                      setPilotError(res.message);
+                    } else {
+                      setPilotFeedback(
+                        `${res.message} Saldo de teste actualizado: ${res.balance ?? 'OK'}.`
+                      );
+                      setGrantTargetUid('');
+                      await loadPilotMonitoring();
+                    }
+                  } finally {
+                    setGrantBusy(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-[#0D316E] hover:bg-[#092452] text-white font-extrabold text-xs disabled:opacity-50"
+              >
+                {grantBusy ? 'A atribuir...' : 'Atribuir Créditos de Teste'}
+              </button>
+
+              {pilotLedger.length > 0 && (
+                <div className="bg-white rounded-xl border border-amber-200 p-3 space-y-1.5 max-h-48 overflow-y-auto">
+                  <div className="text-[11px] font-extrabold text-slate-600">
+                    Movimentos recentes ({PILOT_TEST_CREDITS_LABEL})
+                  </div>
+                  {pilotLedger.map((entry) => (
+                    <div
+                      key={entry.id}
+                      className="flex items-center justify-between gap-2 text-[11px] border-b border-slate-100 pb-1 last:border-b-0 last:pb-0"
+                    >
+                      <span className="font-mono text-slate-600 truncate max-w-[140px]">
+                        {entry.userId}
+                      </span>
+                      <span className="text-slate-700 truncate flex-1">{entry.reason}</span>
+                      {(() => {
+                        const delta =
+                          entry.delta ?? (entry.type === 'grant' ? entry.amount : -entry.amount);
+                        return (
+                          <span
+                            className={`font-extrabold tabular-nums ${
+                              delta >= 0 ? 'text-emerald-700' : 'text-red-700'
+                            }`}
+                          >
+                            {delta >= 0 ? `+${delta}` : delta} (saldo: {entry.balanceAfter})
+                          </span>
+                        );
+                      })()}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Pilot Invites */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 text-xs">
+              <div className="flex items-center gap-2">
+                <Ticket className="w-4 h-4 text-[#0D316E]" />
+                <h4 className="font-extrabold text-[#0D316E]">Convites Individuais do Piloto</h4>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <input
+                  type="text"
+                  value={inviteCodeDraft}
+                  onChange={(e) => setInviteCodeDraft(e.target.value.toUpperCase())}
+                  placeholder="Código opcional (ex.: PLT-001)"
+                  className="px-3 py-2 rounded-xl border border-slate-300 font-mono uppercase text-xs"
+                />
+                <input
+                  type="email"
+                  value={inviteEmailDraft}
+                  onChange={(e) => setInviteEmailDraft(e.target.value)}
+                  placeholder="E-mail autorizado (opcional)"
+                  className="px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={inviteBusy}
+                  onClick={async () => {
+                    setInviteBusy(true);
+                    setPilotError(null);
+                    setPilotFeedback(null);
+                    try {
+                      const res = await adminCreatePilotInvite({
+                        inviteCode: inviteCodeDraft || undefined,
+                        targetEmail: inviteEmailDraft || undefined,
+                      });
+                      if (!res.ok) {
+                        setPilotError(res.message);
+                      } else {
+                        setPilotFeedback(`Convite ${res.invite?.code || ''} criado.`);
+                        setInviteCodeDraft('');
+                        setInviteEmailDraft('');
+                        await loadPilotMonitoring();
+                      }
+                    } finally {
+                      setInviteBusy(false);
+                    }
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-extrabold text-xs disabled:opacity-50"
+                >
+                  {inviteBusy ? 'A criar...' : 'Gerar Convite Piloto'}
+                </button>
+              </div>
+
+              {pilotInvites.length > 0 && (
+                <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                  {pilotInvites.map((inv) => (
+                    <div
+                      key={inv.code}
+                      className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px]"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-mono font-extrabold text-[#0D316E]">
+                          {inv.code}
+                        </span>
+                        <span className="text-slate-500">
+                          {inv.targetEmail || 'Qualquer e-mail'} · {inv.status}
+                        </span>
+                      </div>
+                      {inv.status === 'active' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const inviteCodeToRevoke = inv.code || inv.inviteCode || '';
+                            const r = await adminRevokePilotInvite(inviteCodeToRevoke);
+                            if (!r.ok) setPilotError(r.message);
+                            else await loadPilotMonitoring();
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 font-bold border border-red-200"
+                        >
+                          Revogar
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         )}
       </div>
     </div>

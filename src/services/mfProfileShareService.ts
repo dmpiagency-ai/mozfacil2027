@@ -1,55 +1,86 @@
-import { collection, doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { auth } from '../firebase';
+import type {
+  MfProfileShareAllowedFields,
+  MfProfileShareAuthorizedView,
+} from '../types/mfIdentity';
 
-const COL = 'mf_profile_share_links';
+export const DEFAULT_MF_SHARE_ALLOWED_FIELDS: MfProfileShareAllowedFields = {
+  displayName: true,
+  mfCode: true,
+  accountStatus: true,
+  maskedPhone: false,
+  province: false,
+};
 
-function randomToken(): string {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  let out = '';
-  for (let i = 0; i < 32; i++) out += chars[Math.floor(Math.random() * chars.length)];
-  return out;
-}
-
-export interface ProfileShareLink {
-  id: string;
-  ownerUid: string;
-  ownerMfCode: string;
-  createdAt: string;
-  expiresAt: string;
-  used: boolean;
-  usedByUid: string | null;
-  usedAt: string | null;
-  revoked: boolean;
-  securityConfirmed: boolean;
+async function getBearerHeaders(): Promise<Record<string, string>> {
+  const token = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+  if (!token) {
+    throw new Error('Autenticação obrigatória para gerir links de partilha MF.');
+  }
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`,
+  };
 }
 
 export async function createProfileShareLink(params: {
   ownerUid: string;
   ownerMfCode: string;
+  ttlMinutes?: number;
   ttlHours?: number;
-}): Promise<{ token: string; url: string }> {
-  const token = randomToken();
-  const ttl = (params.ttlHours || 24) * 60 * 60 * 1000;
-  const now = Date.now();
-  const payload: ProfileShareLink = {
-    id: token,
-    ownerUid: params.ownerUid,
-    ownerMfCode: params.ownerMfCode,
-    createdAt: new Date(now).toISOString(),
-    expiresAt: new Date(now + ttl).toISOString(),
-    used: false,
-    usedByUid: null,
-    usedAt: null,
-    revoked: false,
-    securityConfirmed: false,
+  allowedFields?: Partial<MfProfileShareAllowedFields>;
+}): Promise<{
+  token: string;
+  shareId: string;
+  url: string;
+  expiresAtMs: number;
+  allowedFields: MfProfileShareAllowedFields;
+}> {
+  const headers = await getBearerHeaders();
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  const ttlMinutes =
+    typeof params.ttlMinutes === 'number'
+      ? params.ttlMinutes
+      : typeof params.ttlHours === 'number'
+        ? Math.min(30, Math.max(1, Math.round(params.ttlHours * 60)))
+        : 10;
+
+  const resp = await fetch('/api/mf-profile-share', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      action: 'create',
+      ttlMinutes,
+      origin,
+      allowedFields: {
+        ...DEFAULT_MF_SHARE_ALLOWED_FIELDS,
+        ...(params.allowedFields || {}),
+      },
+    }),
+  });
+
+  const data = (await resp.json().catch(() => ({}))) as {
+    ok?: boolean;
+    token?: string;
+    shareId?: string;
+    url?: string;
+    expiresAtMs?: number;
+    allowedFields?: MfProfileShareAllowedFields;
+    message?: string;
   };
-  try {
-    await setDoc(doc(db, COL, token), { ...payload, serverCreatedAt: serverTimestamp() });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `${COL}/${token}`);
+
+  if (!resp.ok || !data.ok || !data.token || !data.shareId) {
+    throw new Error(data.message || 'Não foi possível gerar o link seguro de partilha MF.');
   }
-  const base = typeof window !== 'undefined' ? window.location.origin : '';
-  return { token, url: `${base}/?mf_share=${token}` };
+
+  return {
+    token: data.token,
+    shareId: data.shareId,
+    url: data.url || `${origin}/?share_mf=${encodeURIComponent(data.token)}`,
+    expiresAtMs: Number(data.expiresAtMs || Date.now() + 10 * 60 * 1000),
+    allowedFields: data.allowedFields || DEFAULT_MF_SHARE_ALLOWED_FIELDS,
+  };
 }
 
 export async function resolveProfileShareLink(token: string): Promise<{
@@ -57,47 +88,144 @@ export async function resolveProfileShareLink(token: string): Promise<{
   expired: boolean;
   used: boolean;
   revoked: boolean;
-  ownerMfCode: string;
-  ownerUid: string;
+  errorCode?: string;
+  message?: string;
+  view?: MfProfileShareAuthorizedView;
 }> {
+  const cleanToken = (token || '').trim();
+  if (!cleanToken) {
+    return {
+      valid: false,
+      expired: false,
+      used: false,
+      revoked: false,
+      errorCode: 'INVALID_TOKEN',
+      message: 'Token de partilha inválido.',
+    };
+  }
+
   try {
-    const snap = await getDoc(doc(db, COL, token));
-    if (!snap.exists()) return { valid: false, expired: true, used: false, revoked: false, ownerMfCode: '', ownerUid: '' };
-    const data = snap.data() as ProfileShareLink;
-    const expired = new Date(data.expiresAt).getTime() < Date.now();
-    if (data.revoked || data.used || expired) {
-      return { valid: false, expired, used: data.used, revoked: data.revoked, ownerMfCode: data.ownerMfCode, ownerUid: data.ownerUid };
+    const resp = await fetch(
+      `/api/mf-profile-share?token=${encodeURIComponent(cleanToken)}`,
+      { method: 'GET' }
+    );
+    const data = (await resp.json().catch(() => ({}))) as Partial<MfProfileShareAuthorizedView> & {
+      ok?: boolean;
+      errorCode?: string;
+      message?: string;
+    };
+
+    if (!resp.ok || !data.ok) {
+      return {
+        valid: false,
+        expired: data.errorCode === 'LINK_EXPIRED' || data.errorCode === 'NOT_FOUND',
+        used: data.errorCode === 'ALREADY_USED',
+        revoked: data.errorCode === 'LINK_REVOKED',
+        errorCode: data.errorCode,
+        message: data.message,
+      };
     }
-    return { valid: true, expired: false, used: false, revoked: false, ownerMfCode: data.ownerMfCode, ownerUid: data.ownerUid };
+
+    return {
+      valid: true,
+      expired: false,
+      used: Boolean(data.used),
+      revoked: Boolean(data.revoked),
+      view: {
+        shareId: String(data.shareId || ''),
+        mfCode: String(data.mfCode || ''),
+        allowedFields: data.allowedFields || DEFAULT_MF_SHARE_ALLOWED_FIELDS,
+        profile: data.profile || {},
+        expiresAtMs: Number(data.expiresAtMs || 0),
+        used: Boolean(data.used),
+        revoked: Boolean(data.revoked),
+      },
+    };
   } catch {
-    return { valid: false, expired: true, used: false, revoked: false, ownerMfCode: '', ownerUid: '' };
+    return {
+      valid: false,
+      expired: true,
+      used: false,
+      revoked: false,
+      errorCode: 'NETWORK_ERROR',
+      message: 'Falha ao validar o link de partilha no servidor.',
+    };
   }
 }
 
-export async function confirmProfileShareAccess(token: string, viewerUid: string): Promise<boolean> {
+export async function confirmProfileShareAccess(
+  token: string,
+  _viewerUid?: string
+): Promise<{
+  ok: boolean;
+  message?: string;
+  view?: MfProfileShareAuthorizedView;
+}> {
+  const cleanToken = (token || '').trim();
+  if (!cleanToken) {
+    return { ok: false, message: 'Token de partilha inválido.' };
+  }
+
   try {
-    const ref = doc(db, COL, token);
-    const snap = await getDoc(ref);
-    if (!snap.exists()) return false;
-    const data = snap.data() as ProfileShareLink;
-    if (data.used || data.revoked || new Date(data.expiresAt).getTime() < Date.now()) return false;
-    await updateDoc(ref, {
-      used: true,
-      usedByUid: viewerUid || auth.currentUser?.uid || '',
-      usedAt: new Date().toISOString(),
-      securityConfirmed: true,
+    const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+    const resp = await fetch('/api/mf-profile-share', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+      },
+      body: JSON.stringify({
+        action: 'consume',
+        token: cleanToken,
+      }),
     });
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `${COL}/${token}`);
-    return false;
+
+    const data = (await resp.json().catch(() => ({}))) as Partial<MfProfileShareAuthorizedView> & {
+      ok?: boolean;
+      message?: string;
+    };
+
+    if (!resp.ok || !data.ok) {
+      return {
+        ok: false,
+        message: data.message || 'Este link já foi utilizado, expirou ou foi revogado.',
+      };
+    }
+
+    return {
+      ok: true,
+      view: {
+        shareId: String(data.shareId || ''),
+        mfCode: String(data.mfCode || ''),
+        allowedFields: data.allowedFields || DEFAULT_MF_SHARE_ALLOWED_FIELDS,
+        profile: data.profile || {},
+        expiresAtMs: Number(data.expiresAtMs || 0),
+        used: true,
+        revoked: false,
+      },
+    };
+  } catch {
+    return { ok: false, message: 'Erro de rede ao confirmar acesso ao perfil MF.' };
   }
 }
 
-export async function revokeProfileShareLink(token: string): Promise<void> {
-  try {
-    await updateDoc(doc(db, COL, token), { revoked: true });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `${COL}/${token}`);
+export async function revokeProfileShareLink(shareIdOrToken: string): Promise<void> {
+  const clean = (shareIdOrToken || '').trim();
+  if (!clean) {
+    throw new Error('Identificador de partilha inválido.');
+  }
+  const headers = await getBearerHeaders();
+  const isShaHash = /^[a-f0-9]{64}$/.test(clean);
+  const resp = await fetch('/api/mf-profile-share', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      action: 'revoke',
+      ...(isShaHash ? { shareId: clean } : { token: clean }),
+    }),
+  });
+  const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; message?: string };
+  if (!resp.ok || !data.ok) {
+    throw new Error(data.message || 'Não foi possível revogar o link de partilha.');
   }
 }

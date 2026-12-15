@@ -113,18 +113,18 @@ export const PassengerTripWorkspace: React.FC<PassengerTripWorkspaceProps> = ({
   const [driverPrivateDetails, setDriverPrivateDetails] = useState<MfPrivateIdentityDetails | null>(null);
   const [loadingDriverDetails, setLoadingDriverDetails] = useState(false);
 
-  // Load driver private details when active trip changes
+  // Never read another user's private identity details cross-user; load only signed-in user's own private details
   useEffect(() => {
-    if (activeTrip?.driverUserId) {
+    if (currentUserId && activeTrip) {
       setLoadingDriverDetails(true);
-      loadPrivateIdentityDetails(activeTrip.driverUserId)
+      loadPrivateIdentityDetails(currentUserId)
         .then((details) => setDriverPrivateDetails(details))
         .catch(() => setDriverPrivateDetails(null))
         .finally(() => setLoadingDriverDetails(false));
     } else {
       setDriverPrivateDetails(null);
     }
-  }, [activeTrip?.driverUserId]);
+  }, [currentUserId, activeTrip]);
 
   const handleShareDriver = async (channel: 'whatsapp' | 'native' | 'clipboard' | 'sms') => {
     if (!activeTrip || !currentUserId) return;

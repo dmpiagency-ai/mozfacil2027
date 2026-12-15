@@ -40,10 +40,17 @@ import {
   ProfessionalProfile,
   CREDIT_PACKAGES,
   CreditPackageId,
+  PilotTestWallet,
   buildUserReferralLink,
   formatUserCreditBalance,
   getConsultationCreditCostFormatted,
 } from '../types/mozfacil';
+import {
+  IS_PILOT_MODE,
+  PILOT_TEST_CREDITS_LABEL,
+  RUNTIME_ENVIRONMENT,
+} from '../config/environment';
+import { fetchMyPilotWallet } from '../services/pilotService';
 import { toUserFriendlyError } from '../firebase';
 
 interface HomeAdSlideItem {
@@ -1515,10 +1522,25 @@ export const MozfacilActionModals: React.FC<MozfacilActionModalsProps> = ({
   const [isActivatingPack, setIsActivatingPack] = useState(false);
   const [packFeedback, setPackFeedback] = useState<string | null>(null);
   const [packError, setPackError] = useState<string | null>(null);
+  const [pilotWallet, setPilotWallet] = useState<PilotTestWallet | null>(null);
+
+  const isRegisteredUtente = Boolean(mozUser && mozUser.termsAccepted);
+
+  useEffect(() => {
+    if (activeModal !== 'user_info' || !IS_PILOT_MODE || !isRegisteredUtente) return;
+    let active = true;
+    fetchMyPilotWallet()
+      .then((res) => {
+        if (active && res.ok) setPilotWallet(res.wallet);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activeModal, isRegisteredUtente]);
 
   if (!activeModal) return null;
 
-  const isRegisteredUtente = Boolean(mozUser && mozUser.termsAccepted);
   const personalReferralUrl = buildUserReferralLink(mozUser?.id || firebaseUserUid);
 
   const host =
@@ -1567,6 +1589,12 @@ export const MozfacilActionModals: React.FC<MozfacilActionModalsProps> = ({
   const handleActivateSelectedPackage = async () => {
     setPackFeedback(null);
     setPackError(null);
+    if (!RUNTIME_ENVIRONMENT.realPaymentsEnabled) {
+      setPackError(
+        'Pagamentos reais (M-Pesa / e-Mola) desactivados no Modo Piloto. Peça créditos de teste ao administrador.'
+      );
+      return;
+    }
     if (!isRegisteredUtente) {
       onClose();
       onNavigateUtenteRegistration();
@@ -1915,6 +1943,22 @@ export const MozfacilActionModals: React.FC<MozfacilActionModalsProps> = ({
                 </p>
               </div>
 
+              {IS_PILOT_MODE && (
+                <div className="rounded-xl bg-amber-50 border border-amber-300 p-3 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2 font-extrabold text-[#0B2545]">
+                    <span>{PILOT_TEST_CREDITS_LABEL}</span>
+                    {isRegisteredUtente && (
+                      <span className="tabular-nums text-[#EA580C]">
+                        Saldo teste: {pilotWallet?.balance ?? 0}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-amber-900">
+                    Pagamentos M-Pesa/e-Mola estão desactivados durante o Modo Piloto. Os pacotes abaixo são meramente informativos.
+                  </p>
+                </div>
+              )}
+
               {/* 4 Interactive Package Rows */}
               <div className="space-y-2" role="radiogroup" aria-label="Pacotes de acesso">
                 {CREDIT_PACKAGES.map((pack) => {
@@ -1976,15 +2020,17 @@ export const MozfacilActionModals: React.FC<MozfacilActionModalsProps> = ({
 
                 <button
                   type="button"
-                  disabled={isActivatingPack}
+                  disabled={isActivatingPack || !RUNTIME_ENVIRONMENT.realPaymentsEnabled}
                   onClick={handleActivateSelectedPackage}
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs sm:text-[13px] font-extrabold transition-colors disabled:opacity-60 shadow-2xs"
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs sm:text-[13px] font-extrabold transition-colors disabled:opacity-50 shadow-2xs"
                 >
-                  {isActivatingPack
-                    ? 'A ativar pacote...'
-                    : isRegisteredUtente
-                      ? `Ativar Pacote (${selectedPackageObj.priceMzn} MT)`
-                      : 'Concluir Registo para Ativar Pacote'}
+                  {!RUNTIME_ENVIRONMENT.realPaymentsEnabled
+                    ? 'Pagamentos indisponíveis no Modo Piloto'
+                    : isActivatingPack
+                      ? 'A ativar pacote...'
+                      : isRegisteredUtente
+                        ? `Ativar Pacote (${selectedPackageObj.priceMzn} MT)`
+                        : 'Concluir Registo para Ativar Pacote'}
                 </button>
               </div>
 

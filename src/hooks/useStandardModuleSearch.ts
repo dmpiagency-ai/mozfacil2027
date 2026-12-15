@@ -2,7 +2,6 @@ import { useState, useMemo, useCallback } from 'react';
 import { StandardizedSearchFilterState, INITIAL_STANDARDIZED_SEARCH_FILTERS } from '../utils/standardizedSearchLogic';
 import { findDirectMatchByMfCode, matchesHierarchicalLocation, computeNearbyDistanceKm } from '../utils/standardizedSearchLogic';
 import { getDefaultProvinceCoordinates } from '../utils/moduleSecurityVerification';
-import { lookupPublicMfCode } from '../services/mfIdentityService';
 import { normalizeMfQueryCode } from '../utils/standardizedSearchLogic';
 
 export interface SearchableItem {
@@ -154,20 +153,10 @@ export function useStandardModuleSearch<T extends SearchableItem>({
       return { ok: false, message: 'Introduza um código MF válido (ex.: MF-12).' };
     }
 
-    let resolvedUserId: string | null = null;
-    try {
-      const pub = await lookupPublicMfCode(cleanCode);
-      if (pub.found && pub.userId) {
-        resolvedUserId = pub.userId;
-      }
-    } catch {
-      // Ignore network fallback error
-    }
-
     const matched = findDirectMatchByMfCode({
       items: items as any,
       rawMfCode: cleanCode,
-      resolvedUserId,
+      resolvedUserId: null,
     });
 
     if (!matched) {

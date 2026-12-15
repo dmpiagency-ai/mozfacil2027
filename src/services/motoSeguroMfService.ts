@@ -75,9 +75,28 @@ function stripUndefined<T extends object>(obj: T): Record<string, unknown> {
   return next;
 }
 
+async function postMotoSeguroTripApi<T extends Record<string, unknown>>(
+  body: Record<string, unknown>
+): Promise<{ httpOk: boolean; status: number; data: T }> {
+  const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+  if (!idToken) {
+    throw new Error('Sessão autenticada obrigatória para operar no Moto Seguro.');
+  }
+  const resp = await fetch('/api/moto-seguro-trip', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify(body),
+  });
+  const data = (await resp.json().catch(() => ({}))) as T;
+  return { httpOk: resp.ok, status: resp.status, data };
+}
+
 /**
- * Public-safe MF lookup for the Driver Workspace ("REGISTAR NOVA VIAGEM").
- * Reads ONLY `/mf_codes/{mfCode}` (zero residential address, zero trusted contact, zero private phone leak).
+ * Participant-authenticated MF lookup for the Driver Workspace ("REGISTAR NOVA VIAGEM").
+ * Calls `/api/moto-seguro-trip` (`action: 'lookup_passenger'`), receiving ONLY `{ mfCode, displayName, accountStatus }`.
  */
 export async function lookupPassengerByMfCodeForDriver(rawMfCode: string): Promise<{
   found: boolean;
@@ -85,8 +104,8 @@ export async function lookupPassengerByMfCodeForDriver(rawMfCode: string): Promi
   passenger: PassengerSafeOperationalSummary | null;
   errorMessage?: string;
 }> {
-  const pub = await lookupPublicMfCode(rawMfCode);
-  if (!pub.found || !pub.userId || pub.accountStatus !== 'active') {
+  const cleanCode = (rawMfCode || '').trim().toUpperCase();
+  if (!cleanCode) {
     return {
       found: false,
       eligible: false,
@@ -95,18 +114,68 @@ export async function lookupPassengerByMfCodeForDriver(rawMfCode: string): Promi
     };
   }
 
-  return {
-    found: true,
-    eligible: true,
-    passenger: buildPassengerOperationalSummaryForDriver({
-      userId: pub.userId,
-      mfCode: pub.mfCode,
-      displayName: pub.displayName,
-      maskedPhone: pub.maskedPhone,
-      safetySharingAutoEnabled: pub.safetySharingAutoEnabled,
-      accountStatus: pub.accountStatus,
-    }),
-  };
+  try {
+    if (auth.currentUser) {
+      const res = await postMotoSeguroTripApi<{
+        ok?: boolean;
+        found?: boolean;
+        message?: string;
+        passenger?: {
+          mfCode?: string;
+          displayName?: string;
+          accountStatus?: string;
+        };
+      }>({
+        action: 'lookup_passenger',
+        passengerMfCode: cleanCode,
+      });
+
+      if (!res.httpOk || !res.data.found || !res.data.passenger) {
+        return {
+          found: false,
+          eligible: false,
+          passenger: null,
+          errorMessage: res.data.message || MOTO_SEGURO_LOOKUP_ERROR_MESSAGE,
+        };
+      }
+
+      return {
+        found: true,
+        eligible: true,
+        passenger: buildPassengerOperationalSummaryForDriver({
+          mfCode: res.data.passenger.mfCode,
+          displayName: res.data.passenger.displayName,
+          accountStatus: res.data.passenger.accountStatus || 'active',
+        }),
+      };
+    }
+
+    const pub = await lookupPublicMfCode(cleanCode);
+    if (!pub.found || pub.accountStatus !== 'active') {
+      return {
+        found: false,
+        eligible: false,
+        passenger: null,
+        errorMessage: MOTO_SEGURO_LOOKUP_ERROR_MESSAGE,
+      };
+    }
+    return {
+      found: true,
+      eligible: true,
+      passenger: buildPassengerOperationalSummaryForDriver({
+        mfCode: pub.mfCode,
+        displayName: pub.displayName,
+        accountStatus: pub.accountStatus,
+      }),
+    };
+  } catch {
+    return {
+      found: false,
+      eligible: false,
+      passenger: null,
+      errorMessage: MOTO_SEGURO_LOOKUP_ERROR_MESSAGE,
+    };
+  }
 }
 
 /**
@@ -221,26 +290,25 @@ export async function createMotoSeguroTripInDb(params: {
   requiresCreditTopUp?: boolean;
 }> {
   const currentUid = auth.currentUser?.uid || params.driver.ownerId || '';
-  const eligibility = validateTripParticipantsAndEligibility({
-    driverUserId: currentUid,
-    driverMfCode: params.driver.mfCode,
-    driverVerification: params.driver.verification,
-    passengerUserId: params.passenger.userId,
-    passengerMfCode: params.passenger.mfCode,
-    passengerAccountStatus: params.passenger.accountStatus,
-    passengerCreditsBalance: params.passengerCreditsBalance,
-    requiredCreditsPerTrip: params.requiredCreditsPerTrip,
-    existingActiveTrips: params.existingActiveTrips,
-  });
-
-  if (!eligibility.eligible) {
+  if (!params.driver.mfCode || params.driver.verification?.overallTier !== 'verified_full') {
     return {
       ok: false,
-      errorMessage: eligibility.userMessage,
-      requiresCreditTopUp: eligibility.requiresCreditTopUp,
+      errorMessage:
+        'Apenas motociclistas com verificação completa e Código MF ativo podem registar viagens.',
     };
   }
-
+  if (!params.passenger.mfCode || params.passenger.accountStatus !== 'active') {
+    return {
+      ok: false,
+      errorMessage: MOTO_SEGURO_LOOKUP_ERROR_MESSAGE,
+    };
+  }
+  if (params.driver.mfCode.toUpperCase() === params.passenger.mfCode.toUpperCase()) {
+    return {
+      ok: false,
+      errorMessage: 'O passageiro e o motociclista têm de ser contas distintas.',
+    };
+  }
   if (params.origin.trim().length < 2 || params.destination.trim().length < 2) {
     return {
       ok: false,
@@ -248,82 +316,61 @@ export async function createMotoSeguroTripInDb(params: {
     };
   }
 
-  const draft = createMotoSeguroTripDraft({
-    driver: { ...params.driver, ownerId: currentUid },
-    passenger: params.passenger,
-    origin: params.origin,
-    destination: params.destination,
-    scheduledDepartureDate: params.scheduledDepartureDate,
-    scheduledDepartureTime: params.scheduledDepartureTime || 'Imediata',
-    passengerAutoShareEnabled: params.passenger.safetySharingAutoEnabled,
-    driverAutoShareEnabled: Boolean(params.driverAutoShareEnabled),
-    creditsRequired: params.requiredCreditsPerTrip ?? 0,
-  });
-
-  const { passengerPinDisplay: _omitted, ...safePinHashRecord } = draft.pinSecret;
-
-  const batch = writeBatch(db);
-  batch.set(doc(db, TRIPS_COL, draft.trip.id), stripUndefined(draft.trip));
-  batch.set(doc(db, PINS_COL, draft.trip.id), stripUndefined(safePinHashRecord));
-  batch.set(doc(db, PASSENGER_PINS_COL, draft.trip.id), {
-    id: draft.trip.id,
-    tripId: draft.trip.id,
-    tripCode: draft.trip.tripCode,
-    passengerUserId: draft.trip.passengerUserId,
-    pinCode: draft.plaintextPinForPassengerSmsOnly,
-    expiresAtMs: draft.pinSecret.expiresAtMs,
-  });
-
-  await batch.commit();
-
-  // Best-effort real SMS dispatch (does not block trip creation if external gateway is unconfigured/down)
-  const smsOutcome = await dispatchRealSmsAndLog({
-    tripId: draft.trip.id,
-    tripCode: draft.trip.tripCode,
-    recipientRole: 'PASSAGEIRO_PIN',
-    ownerUid: currentUid,
-    message: draft.smsMessage,
-  });
-
-  let finalTrip: MotoSeguroTrip = {
-    ...draft.trip,
-    pinSmsStatus: smsOutcome.status,
-    ...(smsOutcome.errorMessage ? { pinSmsLastError: smsOutcome.errorMessage } : {}),
-  };
-
   try {
-    await updateDoc(doc(db, TRIPS_COL, draft.trip.id), {
-      pinSmsStatus: smsOutcome.status,
-      ...(smsOutcome.errorMessage ? { pinSmsLastError: smsOutcome.errorMessage } : {}),
+    const res = await postMotoSeguroTripApi<{
+      ok?: boolean;
+      trip?: MotoSeguroTrip;
+      message?: string;
+    }>({
+      action: 'create_trip',
+      driverProfileId: params.driver.id,
+      passengerMfCode: params.passenger.mfCode,
+      origin: params.origin.trim(),
+      destination: params.destination.trim(),
+      scheduledDepartureDate: params.scheduledDepartureDate || '',
+      scheduledDepartureTime: params.scheduledDepartureTime || 'Imediata',
     });
-  } catch {
-    // Non-blocking status update
-  }
 
-  // Selective auto-share ONLY for driver's own trusted contact if driver enabled it in profile
-  if (params.driverAutoShareEnabled === true) {
-    try {
-      const shareRes = await toggleSharingConsentAndNotifyOwnTrustedContact({
-        tripId: draft.trip.id,
-        actorUid: currentUid,
-        actorRole: 'MOTOCICLISTA',
-        authorized: true,
-      });
-      if (shareRes.trip) {
-        finalTrip = {
-          ...finalTrip,
-          driverSharingConsent: shareRes.trip.driverSharingConsent,
-        };
-      }
-    } catch {
-      // Non-blocking auto-share dispatch
+    if (!res.httpOk || !res.data.ok || !res.data.trip) {
+      return {
+        ok: false,
+        errorMessage: res.data.message || 'Não foi possível registar a viagem no servidor.',
+      };
     }
-  }
 
-  return {
-    ok: true,
-    trip: finalTrip,
-  };
+    let finalTrip = res.data.trip;
+
+    // Selective auto-share ONLY for driver's own trusted contact if driver enabled it in profile
+    if (params.driverAutoShareEnabled === true) {
+      try {
+        const shareRes = await toggleSharingConsentAndNotifyOwnTrustedContact({
+          tripId: finalTrip.id,
+          actorUid: currentUid,
+          actorRole: 'MOTOCICLISTA',
+          authorized: true,
+        });
+        if (shareRes.trip) {
+          finalTrip = {
+            ...finalTrip,
+            driverSharingConsent: shareRes.trip.driverSharingConsent,
+          };
+        }
+      } catch {
+        // Non-blocking auto-share dispatch
+      }
+    }
+
+    return {
+      ok: true,
+      trip: finalTrip,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      errorMessage:
+        err instanceof Error ? err.message : 'Erro de rede ao registar viagem no servidor.',
+    };
+  }
 }
 
 /**
@@ -400,71 +447,32 @@ export async function resendTripPinInDb(params: {
   actorDriverUserId: string;
 }): Promise<{ ok: boolean; message: string; trip?: MotoSeguroTrip }> {
   const tripId = sanitizeId(params.tripId);
-  const tripRef = doc(db, TRIPS_COL, tripId);
-  const pinRef = doc(db, PINS_COL, tripId);
-  const passPinRef = doc(db, PASSENGER_PINS_COL, tripId);
-
-  let nextResult: {
-    ok: boolean;
-    message: string;
-    trip?: MotoSeguroTrip;
-    smsMessage?: string;
-  } = {
-    ok: false,
-    message: 'Não foi possível reenviar o PIN.',
-  };
-
-  await runTransaction(db, async (tx) => {
-    const [tripSnap, pinSnap] = await Promise.all([tx.get(tripRef), tx.get(pinRef)]);
-    if (!tripSnap.exists() || !pinSnap.exists()) {
-      nextResult = { ok: false, message: 'Viagem não encontrada.' };
-      return;
-    }
-    const trip = tripSnap.data() as MotoSeguroTrip;
-    if (trip.driverUserId !== params.actorDriverUserId) {
-      nextResult = { ok: false, message: 'Não autorizado para reenviar o PIN desta viagem.' };
-      return;
-    }
-    const pinSecret = pinSnap.data() as MotoSeguroTripPinSecretRecord;
-    const regen = regenerateTripPinSecret({ trip, pinSecret });
-    if (!regen.ok) {
-      nextResult = { ok: false, message: regen.message };
-      return;
-    }
-
-    const { passengerPinDisplay: _omitted, ...safePin } = regen.pinSecret;
-    tx.update(pinRef, stripUndefined(safePin));
-    tx.set(passPinRef, {
-      id: trip.id,
-      tripId: trip.id,
-      tripCode: trip.tripCode,
-      passengerUserId: trip.passengerUserId,
-      pinCode: regen.plaintextPinForPassengerSmsOnly || '',
-      expiresAtMs: regen.pinSecret.expiresAtMs,
+  try {
+    const res = await postMotoSeguroTripApi<{
+      ok?: boolean;
+      message?: string;
+    }>({
+      action: 'resend_pin',
+      tripId,
     });
-    tx.update(tripRef, stripUndefined(regen.trip));
-
-    nextResult = {
+    if (!res.httpOk || !res.data.ok) {
+      return {
+        ok: false,
+        message: res.data.message || 'Não foi possível reenviar o PIN no servidor.',
+      };
+    }
+    const freshSnap = await getDoc(doc(db, TRIPS_COL, tripId));
+    return {
       ok: true,
-      message: regen.message,
-      trip: regen.trip,
-      smsMessage: regen.smsMessage,
+      message: res.data.message || 'Novo PIN gerado no servidor.',
+      trip: freshSnap.exists() ? (freshSnap.data() as MotoSeguroTrip) : undefined,
     };
-  });
-
-  if (nextResult.ok && nextResult.trip && nextResult.smsMessage) {
-    const smsRes = await dispatchRealSmsAndLog({
-      tripId: nextResult.trip.id,
-      tripCode: nextResult.trip.tripCode,
-      recipientRole: 'PASSAGEIRO_PIN',
-      ownerUid: params.actorDriverUserId,
-      message: nextResult.smsMessage,
-    });
-    await updateDoc(tripRef, { pinSmsStatus: smsRes.status });
-    nextResult.trip = { ...nextResult.trip, pinSmsStatus: smsRes.status };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : 'Erro ao reenviar PIN no servidor.',
+    };
   }
-
-  return nextResult;
 }
 
 export async function confirmPassengerVisualIdentityInDb(params: {
@@ -498,91 +506,39 @@ export async function toggleSharingConsentAndNotifyOwnTrustedContact(params: {
   authorized: boolean;
 }): Promise<{ ok: boolean; message: string; trip?: MotoSeguroTrip }> {
   const tripId = sanitizeId(params.tripId);
-  const tripRef = doc(db, TRIPS_COL, tripId);
-
-  let updatedTrip: MotoSeguroTrip | undefined;
-  let errorMsg = '';
-
-  await runTransaction(db, async (tx) => {
-    const snap = await tx.get(tripRef);
-    if (!snap.exists()) {
-      errorMsg = 'Viagem não encontrada.';
-      return;
-    }
-    const trip = snap.data() as MotoSeguroTrip;
-    const res = updateParticipantSharingConsent({
-      trip,
-      actorUid: params.actorUid,
+  try {
+    const res = await postMotoSeguroTripApi<{
+      ok?: boolean;
+      message?: string;
+    }>({
+      action: 'toggle_consent',
+      tripId,
       actorRole: params.actorRole,
       authorized: params.authorized,
     });
-    if (!res.ok) {
-      errorMsg = res.message;
-      return;
+    if (!res.httpOk || !res.data.ok) {
+      return {
+        ok: false,
+        message: res.data.message || 'Não foi possível actualizar a autorização de partilha.',
+      };
     }
-    tx.update(tripRef, stripUndefined(res.trip));
-    updatedTrip = res.trip;
-  });
-
-  if (!updatedTrip) {
-    return { ok: false, message: errorMsg || 'Não foi possível actualizar a autorização.' };
+    const freshSnap = await getDoc(doc(db, TRIPS_COL, tripId));
+    return {
+      ok: true,
+      message:
+        res.data.message ||
+        (params.authorized
+          ? 'Autorização de partilha registada no servidor.'
+          : 'Autorização revogada.'),
+      trip: freshSnap.exists() ? (freshSnap.data() as MotoSeguroTrip) : undefined,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error ? err.message : 'Erro ao actualizar autorização no servidor.',
+    };
   }
-
-  // If the titular authorized sharing and the trip is already confirmed/started, read ONLY their own private trusted contact
-  if (params.authorized) {
-    const privateDetails = await loadPrivateIdentityDetails(params.actorUid);
-    const trustedPhone = privateDetails?.trustedContact?.phoneE164 || '';
-    const recipientRole =
-      params.actorRole === 'PASSAGEIRO'
-        ? 'CONTACTO_CONFIANCA_PASSAGEIRO'
-        : 'CONTACTO_CONFIANCA_MOTOCICLISTA';
-    const consentField =
-      params.actorRole === 'PASSAGEIRO'
-        ? 'passengerSharingConsent'
-        : 'driverSharingConsent';
-
-    if (!trustedPhone) {
-      await updateDoc(tripRef, {
-        [`${consentField}.dispatchStatus`]: 'skipped_no_contact',
-        [`${consentField}.lastError`]:
-          'Nenhum contacto de confiança configurado no Cadastro Geral.',
-      });
-    } else {
-      const msg = buildSafetyTrustedContactSmsMessage({
-        passengerMfCode: updatedTrip.passengerMfCode,
-        driverMfCode: updatedTrip.driverMfCode,
-        origin: updatedTrip.origin,
-        destination: updatedTrip.destination,
-        plateNumber: updatedTrip.driverPlateNumber,
-        tripCode: updatedTrip.tripCode,
-        startTimeLabel: updatedTrip.startedAtIso || updatedTrip.scheduledDepartureTime,
-      });
-      const smsRes = await dispatchRealSmsAndLog({
-        tripId: updatedTrip.id,
-        tripCode: updatedTrip.tripCode,
-        recipientRole,
-        ownerUid: params.actorUid,
-        message: msg,
-        targetPhoneE164: trustedPhone,
-      });
-      await updateDoc(tripRef, {
-        [`${consentField}.dispatchStatus`]: smsRes.status,
-        [`${consentField}.dispatchedAtIso`]:
-          smsRes.status === 'sent' ? new Date().toISOString() : null,
-        ...(smsRes.errorMessage
-          ? { [`${consentField}.lastError`]: smsRes.errorMessage }
-          : {}),
-      });
-    }
-  }
-
-  return {
-    ok: true,
-    message: params.authorized
-      ? 'Autorização de partilha registada com data e hora.'
-      : 'Autorização revogada.',
-    trip: updatedTrip,
-  };
 }
 
 export async function startMotoSeguroTripInDb(params: {
@@ -678,52 +634,42 @@ export async function pushTripGpsUpdateInDb(params: {
   source?: MotoSeguroGpsSource;
   batteryLevelPct?: number | null;
 }): Promise<{ ok: boolean; message: string; trip?: MotoSeguroTrip }> {
-  const tripRef = doc(db, TRIPS_COL, sanitizeId(params.tripId));
-  let resMsg = '';
-  let ok = false;
-  let updatedTrip: MotoSeguroTrip | undefined;
-
-  await runTransaction(db, async (tx) => {
-    const snap = await tx.get(tripRef);
-    if (!snap.exists()) {
-      resMsg = 'Viagem não encontrada.';
-      return;
-    }
-    const trip = snap.data() as MotoSeguroTrip;
-    const upd = recordActiveTripGpsReading({
-      trip,
+  const tripId = sanitizeId(params.tripId);
+  try {
+    const res = await postMotoSeguroTripApi<{
+      ok?: boolean;
+      message?: string;
+    }>({
+      action: 'push_gps',
+      tripId,
       lat: params.lat,
       lng: params.lng,
       accuracyMeters: params.accuracyMeters,
-      source: params.source,
-      batteryLevelPct: params.batteryLevelPct,
+      source: params.source || 'MOTOCICLISTA_GPS',
+      batteryLevelPct: params.batteryLevelPct ?? null,
     });
-    if (!upd.ok) {
-      resMsg = upd.message;
-      return;
+    if (!res.httpOk || !res.data.ok) {
+      return {
+        ok: false,
+        message: res.data.message || 'Não foi possível validar e guardar a localização GPS.',
+      };
     }
-    tx.update(tripRef, stripUndefined({
-      gpsEnabled: true,
-      gpsWatchStatus: upd.trip.gpsWatchStatus,
-      lastGpsErrorCode: null,
-      lastBatteryPct: upd.trip.lastBatteryPct,
-      initialGpsCoords: upd.trip.initialGpsCoords,
-      lastGpsCoords: upd.trip.lastGpsCoords,
-      lastGpsUpdatedAtMs: upd.trip.lastGpsUpdatedAtMs,
-      alerts: upd.trip.alerts,
-      updatedAtMs: upd.trip.updatedAtMs,
-      updatedAtIso: upd.trip.updatedAtIso,
-    }));
-    ok = true;
-    resMsg = upd.message;
-    updatedTrip = upd.trip;
-  });
-
-  if (ok && updatedTrip) {
-    await syncActiveFamilyLinkSnapshot(updatedTrip);
+    const freshSnap = await getDoc(doc(db, TRIPS_COL, tripId));
+    const updatedTrip = freshSnap.exists() ? (freshSnap.data() as MotoSeguroTrip) : undefined;
+    if (updatedTrip) {
+      await syncActiveFamilyLinkSnapshot(updatedTrip);
+    }
+    return {
+      ok: true,
+      message: res.data.message || 'Localização GPS validada no servidor.',
+      trip: updatedTrip,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : 'Erro de rede ao enviar localização GPS.',
+    };
   }
-
-  return { ok, message: resMsg, trip: updatedTrip };
 }
 
 export async function updateTripGpsWatchStatusInDb(params: {

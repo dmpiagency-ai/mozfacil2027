@@ -160,7 +160,11 @@ import { MozFacilMeetingRoom } from './components/meeting/MozFacilMeetingRoom';
 import { HeartLinkModule } from './components/HeartLinkModule';
 import { OndeDormirModule } from './components/OndeDormirModule';
 import { StandardModuleSearchBar } from './components/StandardModuleSearchBar';
-import { lookupPublicMfCode } from './services/mfIdentityService';
+import {
+  IS_PILOT_MODE,
+  APP_ENVIRONMENT,
+} from './config/environment';
+import { trackPilotMonitoringEvent } from './services/pilotService';
 import {
   computeNearbyDistanceKm,
   matchesHierarchicalLocation,
@@ -261,7 +265,7 @@ function resolveInitialNavigationFromUrl(): NavigationStateSnapshot {
     return { view: 'home', moduleId: null, profileId: null, editingProfileId: null };
   }
   const searchParams = new URLSearchParams(window.location.search);
-  const mfShareToken = searchParams.get('mf_share');
+  const mfShareToken = searchParams.get('share_mf') || searchParams.get('mf_share');
   const viagemProtegidaToken = searchParams.get('viagem_protegida');
   const roomInvite = parseInteractiveRoomInviteFromUrl(window.location.search);
   if (viagemProtegidaToken) {
@@ -557,7 +561,7 @@ function resolvePathForNavigation(snap: NavigationStateSnapshot): string {
     case 'admin':
       return '/admin';
     case 'mf_share':
-      return snap.profileId ? `/?mf_share=${snap.profileId}` : '/';
+      return snap.profileId ? `/?share_mf=${encodeURIComponent(snap.profileId)}` : '/';
   }
 }
 
@@ -1222,6 +1226,12 @@ export default function App() {
 
   const handleSelectExploreModule = useCallback(
     (module: MozfacilModuleDefinition) => {
+      if (IS_PILOT_MODE && auth.currentUser) {
+        void trackPilotMonitoringEvent({
+          eventType: 'module_use',
+          moduleKey: module.id,
+        });
+      }
       if (module.id === 'companies_institutions') {
         navigateTo('companies_directory', { moduleId: 'companies_institutions' });
       } else if (module.id === 'professionals_services') {
@@ -1304,6 +1314,9 @@ export default function App() {
           await user.getIdToken();
           const userDoc = await ensureUserDocument(user);
           setMozUser(userDoc);
+          if (IS_PILOT_MODE) {
+            void trackPilotMonitoringEvent({ eventType: 'login' });
+          }
         } catch (err: unknown) {
           console.error('Error ensuring user doc:', err);
           if (isTokenServiceDisabledError(err)) {
@@ -2363,23 +2376,14 @@ export default function App() {
     if (!cleanCode) {
       return { ok: false, message: 'Introduza um código MF válido (ex.: MF-12).' };
     }
-    let resolvedUserId: string | null = null;
-    try {
-      const pub = await lookupPublicMfCode(cleanCode);
-      if (pub.found && pub.userId) {
-        resolvedUserId = pub.userId;
-      }
-    } catch {
-      // Ignore network fallback error
-    }
     const candidates = allKnownProfiles.filter(
       (p) => p.publicationStatus === 'published' || p.ownerId === firebaseUser?.uid
     );
-    const matched =
-      (resolvedUserId
-        ? candidates.find((p) => p.ownerId === resolvedUserId)
-        : undefined) ||
-      candidates.find((p) => normalizeMfQueryCode(p.id) === cleanCode);
+    const matched = candidates.find(
+      (p) =>
+        normalizeMfQueryCode(p.id) === cleanCode ||
+        normalizeMfQueryCode((p as { mfCode?: string }).mfCode || '') === cleanCode
+    );
     if (!matched) {
       return {
         ok: false,
@@ -2811,8 +2815,16 @@ export default function App() {
                 </div>
               </button>
 
-              {/* Right: MF Code Badge + Orange Eye Counter + Divider + UserPlus Register Icon + Divider + Orange Menu Button */}
+              {/* Right: Pilot Badge + MF Code Badge + Orange Eye Counter + Divider + UserPlus Register Icon + Divider + Orange Menu Button */}
               <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+                {IS_PILOT_MODE && (
+                  <span
+                    className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black uppercase tracking-wider shrink-0"
+                    title={`Ambiente ${APP_ENVIRONMENT}`}
+                  >
+                    Piloto
+                  </span>
+                )}
                 {mozUser?.mfCode && (
                   <button
                     type="button"

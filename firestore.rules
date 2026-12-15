@@ -82,7 +82,8 @@ service cloud.firestore {
         'role', 'phoneVerified', 'emailVerified', 'createdAt', 'updatedAt',
         'blockOrQuarter', 'streetOrAvenue', 'mfCode', 'mfSequenceNumber',
         'accountStatus', 'primaryPhoneStatus', 'primaryPhoneCountryCode',
-        'referredByMfCode', 'mfIssuedAt', 'safetySharingAutoEnabled'
+        'referredByMfCode', 'mfIssuedAt', 'safetySharingAutoEnabled',
+        'phoneVerificationStatus', 'lastLoginAt', 'pilotInviteCode'
       ]) &&
       isValidId(data.id) &&
       (data.id == request.auth.uid || isAdmin()) &&
@@ -103,6 +104,9 @@ service cloud.firestore {
       (!('referredByMfCode' in data) || (data.referredByMfCode is string && data.referredByMfCode.size() <= 40)) &&
       (!('mfIssuedAt' in data) || data.mfIssuedAt is timestamp) &&
       (!('safetySharingAutoEnabled' in data) || data.safetySharingAutoEnabled is bool) &&
+      (!('phoneVerificationStatus' in data) || (data.phoneVerificationStatus is string && data.phoneVerificationStatus in ['pending', 'verified'])) &&
+      (!('lastLoginAt' in data) || data.lastLoginAt is timestamp) &&
+      (!('pilotInviteCode' in data) || (data.pilotInviteCode is string && data.pilotInviteCode.size() <= 40)) &&
       data.termsAccepted is bool &&
       (!('privacyPolicyAccepted' in data) || data.privacyPolicyAccepted is bool) &&
       (!('termsVersion' in data) || (data.termsVersion is string && data.termsVersion.size() <= 40)) &&
@@ -400,7 +404,7 @@ service cloud.firestore {
             'category_approved', 'category_rejected',
             'category_renamed', 'category_merged', 'category_fields_configured',
             'company_status_changed', 'company_verified', 'company_category_approved',
-            'public_place_updated'
+            'public_place_updated', 'pilot_test_credits_granted'
           ]
         )
       ) &&
@@ -601,6 +605,10 @@ service cloud.firestore {
             !('mfCode' in incoming()) &&
             !('mfSequenceNumber' in incoming()) &&
             incoming().phoneVerified == (request.auth.token.phone_number != null) &&
+            (
+              !('phoneVerificationStatus' in incoming()) ||
+              incoming().phoneVerificationStatus == (request.auth.token.phone_number != null ? 'verified' : 'pending')
+            ) &&
             incoming().emailVerified == (request.auth.token.email_verified == true) &&
             (
               // Background login initialization (ensureUserDocument) sets termsAccepted == false (NOT a consent event)
@@ -634,6 +642,12 @@ service cloud.firestore {
               incoming().phoneVerified == (request.auth.token.phone_number != null)
             ) &&
             (
+              !('phoneVerificationStatus' in incoming()) ||
+              incoming().phoneVerificationStatus == 'pending' ||
+              existing().phoneVerified == true ||
+              request.auth.token.phone_number != null
+            ) &&
+            (
               incoming().emailVerified == existing().emailVerified ||
               incoming().emailVerified == (request.auth.token.email_verified == true)
             ) &&
@@ -642,10 +656,10 @@ service cloud.firestore {
               'province', 'district', 'neighborhood', 'termsAccepted',
               'privacyPolicyAccepted', 'termsVersion', 'privacyPolicyVersion',
               'marketingConsentAccepted', 'latestConsentRecordId', 'consentAcceptedAt',
-              'phoneVerified', 'emailVerified', 'safetySharingAutoEnabled', 'updatedAt'
+              'phoneVerified', 'phoneVerificationStatus', 'emailVerified', 'safetySharingAutoEnabled', 'updatedAt'
             ])
           ) ||
-          // Action 1B: Atomic MF Digital Identity assignment & Minha Identidade MF profile updates (immutable mfCode & mfSequenceNumber once assigned)
+          // Action 1B: Profile updates keeping immutable mfCode/mfSequenceNumber (backend Admin SDK issues mfCode)
           (
             request.auth.uid == userId &&
             incoming().role == existing().role &&
@@ -657,16 +671,7 @@ service cloud.firestore {
             (!('referredByMfCode' in existing()) || existing().referredByMfCode == '' || incoming().referredByMfCode == existing().referredByMfCode) &&
             (
               (!('mfCode' in existing()) || existing().mfCode == '')
-                ? (
-                    !('mfCode' in incoming()) ||
-                    incoming().mfCode == '' ||
-                    (
-                      isValidSequentialMfCode(incoming().mfCode) &&
-                      getAfter(/databases/$(database)/documents/mf_codes/$(incoming().mfCode)).data.userId == userId &&
-                      incoming().mfSequenceNumber == getAfter(/databases/$(database)/documents/mf_codes/$(incoming().mfCode)).data.sequenceNumber &&
-                      (existing().phoneVerified == true || request.auth.token.phone_number != null)
-                    )
-                  )
+                ? (!('mfCode' in incoming()) || incoming().mfCode == '')
                 : (
                     incoming().mfCode == existing().mfCode &&
                     (!('mfSequenceNumber' in existing()) || incoming().mfSequenceNumber == existing().mfSequenceNumber)
@@ -677,6 +682,12 @@ service cloud.firestore {
               incoming().phoneVerified == (request.auth.token.phone_number != null)
             ) &&
             (
+              !('phoneVerificationStatus' in incoming()) ||
+              incoming().phoneVerificationStatus == 'pending' ||
+              existing().phoneVerified == true ||
+              request.auth.token.phone_number != null
+            ) &&
+            (
               !('primaryPhoneStatus' in incoming()) ||
               incoming().primaryPhoneStatus != 'confirmed' ||
               existing().phoneVerified == true ||
@@ -684,9 +695,32 @@ service cloud.firestore {
             ) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'phone', 'whatsapp', 'province', 'district', 'neighborhood',
-              'blockOrQuarter', 'streetOrAvenue', 'mfCode', 'mfSequenceNumber',
+              'blockOrQuarter', 'streetOrAvenue',
               'accountStatus', 'primaryPhoneStatus', 'primaryPhoneCountryCode',
-              'referredByMfCode', 'mfIssuedAt', 'phoneVerified', 'safetySharingAutoEnabled', 'updatedAt'
+              'referredByMfCode', 'phoneVerified', 'phoneVerificationStatus',
+              'safetySharingAutoEnabled', 'updatedAt'
+            ])
+          ) ||
+          // Action 1C: Background login timestamp & auth status sync via ensureUserDocument
+          (
+            request.auth.uid == userId &&
+            incoming().role == existing().role &&
+            incoming().creditsBalance == existing().creditsBalance &&
+            incoming().consultationsCount == existing().consultationsCount &&
+            (
+              incoming().phoneVerified == existing().phoneVerified ||
+              incoming().phoneVerified == (request.auth.token.phone_number != null)
+            ) &&
+            (
+              !('phoneVerificationStatus' in incoming()) ||
+              incoming().phoneVerificationStatus == (incoming().phoneVerified ? 'verified' : 'pending')
+            ) &&
+            (
+              incoming().emailVerified == existing().emailVerified ||
+              incoming().emailVerified == (request.auth.token.email_verified == true)
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastLoginAt', 'phoneVerified', 'phoneVerificationStatus', 'emailVerified', 'updatedAt'
             ])
           ) ||
           // Action 2: Direct Consultation Debit (debits exactly 1 credit = 1 MT; requires termsAccepted == true)
@@ -703,8 +737,6 @@ service cloud.firestore {
             ])
           ) ||
           // Action 3: Emergency Direct Contact Call Debit (debits 50 credits = 50 MT)
-          // NOTE: Client-initiated credit additions are STRICTLY FORBIDDEN. All credit increases
-          // (verified payments, referral rewards, promotional credits) require trusted Admin / backend authorization.
           (
             request.auth.uid == userId &&
             incoming().role == existing().role &&
@@ -746,7 +778,14 @@ service cloud.firestore {
           incoming().id == 'details' &&
           incoming().userId == userId &&
           incoming().trustedContact is map &&
-          incoming().residentialAddress is map;
+          incoming().residentialAddress is map &&
+          (
+            isAdmin() ||
+            (
+              incoming().trustedContact.status == 'pending' &&
+              (!('confirmedAtIso' in incoming().trustedContact) || incoming().trustedContact.confirmedAtIso == '')
+            )
+          );
 
         allow update: if isVerifiedUser() &&
           isValidId(userId) &&
@@ -755,7 +794,17 @@ service cloud.firestore {
           incoming().id == 'details' &&
           incoming().userId == existing().userId &&
           incoming().trustedContact is map &&
-          incoming().residentialAddress is map;
+          incoming().residentialAddress is map &&
+          (
+            isAdmin() ||
+            incoming().trustedContact.status == 'pending' ||
+            (
+              existing().trustedContact.status == 'confirmed' &&
+              incoming().trustedContact.status == 'confirmed' &&
+              incoming().trustedContact.phoneE164 == existing().trustedContact.phoneE164 &&
+              incoming().trustedContact.confirmedAtIso == existing().trustedContact.confirmedAtIso
+            )
+          );
 
         allow delete: if isAdmin();
       }
@@ -3442,112 +3491,36 @@ service cloud.firestore {
     // 14. CADASTRO GERAL & IDENTIDADE DIGITAL MF (ATOMIC SEQUENTIAL REGISTRY)
     // =========================================================================
 
-    // Sequential atomic counter for permanent MF-1, MF-2, ... issuance
+    // Sequential atomic counter for permanent MF-1, MF-2, ... issuance (server/Admin SDK only)
     match /mf_identity_meta/{docId} {
-      allow get: if isSignedIn() && docId == 'counter';
-      allow list, delete: if false;
-
-      allow create: if isVerifiedUser() &&
-        docId == 'counter' &&
-        incoming().keys().hasAll(['id', 'lastSequenceNumber', 'updatedAt']) &&
-        incoming().keys().hasOnly(['id', 'lastSequenceNumber', 'updatedAt']) &&
-        incoming().id == 'counter' &&
-        incoming().lastSequenceNumber == 1 &&
-        incoming().updatedAt == request.time;
-
-      allow update: if isVerifiedUser() &&
-        docId == 'counter' &&
-        incoming().keys().hasAll(['id', 'lastSequenceNumber', 'updatedAt']) &&
-        incoming().keys().hasOnly(['id', 'lastSequenceNumber', 'updatedAt']) &&
-        incoming().id == 'counter' &&
-        incoming().lastSequenceNumber is int &&
-        incoming().lastSequenceNumber == existing().lastSequenceNumber + 1 &&
-        incoming().updatedAt == request.time;
+      allow read, write: if isAdmin();
     }
 
-    // Immutable public-safe MF code lookup registry (zero PII: never phone, address, or trusted contact)
+    // MF code registry: owner/admin get only; public lookup runs exclusively via /api/mf-identity minimal projection
     match /mf_codes/{mfCode} {
-      allow get: if isValidSequentialMfCode(mfCode);
+      allow get: if isAdmin() || (
+        isSignedIn() &&
+        resource != null &&
+        resource.data.userId == request.auth.uid
+      );
       allow list: if isAdmin();
-
-      allow create: if isVerifiedUser() &&
-        isValidSequentialMfCode(mfCode) &&
-        !exists(/databases/$(database)/documents/mf_codes/$(mfCode)) &&
-        incoming().keys().hasAll([
-          'id', 'mfCode', 'sequenceNumber', 'userId', 'accountStatus',
-          'displayName', 'createdAt', 'updatedAt'
-        ]) &&
-        incoming().keys().hasOnly([
-          'id', 'mfCode', 'sequenceNumber', 'userId', 'accountStatus',
-          'referralCode', 'displayName', 'maskedPhone', 'safetySharingAutoEnabled',
-          'createdAt', 'updatedAt'
-        ]) &&
-        incoming().id == mfCode &&
-        incoming().mfCode == mfCode &&
-        incoming().userId == request.auth.uid &&
-        incoming().accountStatus == 'active' &&
-        incoming().sequenceNumber is int &&
-        incoming().sequenceNumber == getAfter(/databases/$(database)/documents/mf_identity_meta/counter).data.lastSequenceNumber &&
-        mfCode == ('MF-' + string(incoming().sequenceNumber)) &&
-        (!('maskedPhone' in incoming()) || (incoming().maskedPhone is string && incoming().maskedPhone.size() <= 40)) &&
-        (!('safetySharingAutoEnabled' in incoming()) || incoming().safetySharingAutoEnabled is bool) &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
-
-      allow update: if isVerifiedUser() &&
-        isValidSequentialMfCode(mfCode) &&
-        (existing().userId == request.auth.uid || isAdmin()) &&
-        incoming().keys().hasOnly([
-          'id', 'mfCode', 'sequenceNumber', 'userId', 'accountStatus',
-          'referralCode', 'displayName', 'maskedPhone', 'safetySharingAutoEnabled',
-          'createdAt', 'updatedAt'
-        ]) &&
-        incoming().id == existing().id &&
-        incoming().mfCode == existing().mfCode &&
-        incoming().sequenceNumber == existing().sequenceNumber &&
-        incoming().userId == existing().userId &&
-        incoming().createdAt == existing().createdAt &&
-        (!('maskedPhone' in incoming()) || (incoming().maskedPhone is string && incoming().maskedPhone.size() <= 40)) &&
-        (!('safetySharingAutoEnabled' in incoming()) || incoming().safetySharingAutoEnabled is bool) &&
-        incoming().updatedAt == request.time &&
-        (isAdmin() || incoming().accountStatus == existing().accountStatus);
-
-      allow delete: if false;
+      allow write: if isAdmin();
     }
 
-    // SHA-256 primary phone deduplication index (stores zero raw phone numbers)
+    // Server-HMAC primary phone deduplication index: blocked from public reads & client writes
     match /mf_phone_index/{phoneHashId} {
-      allow get: if isValidId(phoneHashId);
-      allow list: if isAdmin();
+      allow get, list, write: if isAdmin();
+    }
 
-      allow create: if isVerifiedUser() &&
-        isValidId(phoneHashId) &&
-        !exists(/databases/$(database)/documents/mf_phone_index/$(phoneHashId)) &&
-        incoming().keys().hasAll([
-          'id', 'userId', 'mfCode', 'accountStatus', 'hasMfCode', 'createdAt', 'updatedAt'
-        ]) &&
-        incoming().keys().hasOnly([
-          'id', 'userId', 'mfCode', 'accountStatus', 'hasMfCode', 'createdAt', 'updatedAt'
-        ]) &&
-        incoming().id == phoneHashId &&
-        incoming().userId == request.auth.uid &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
-
-      allow update: if isVerifiedUser() &&
-        isValidId(phoneHashId) &&
-        (existing().userId == request.auth.uid || isAdmin()) &&
-        incoming().keys().hasOnly([
-          'id', 'userId', 'mfCode', 'accountStatus', 'hasMfCode', 'createdAt', 'updatedAt'
-        ]) &&
-        incoming().id == existing().id &&
-        incoming().userId == existing().userId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time;
-
-      allow delete: if isVerifiedUser() &&
-        isValidId(phoneHashId) &&
-        (existing().userId == request.auth.uid || isAdmin());
+    // Single-use CSPRNG hashed MF Profile Share links (managed & consumed via /api/mf-profile-share)
+    match /mf_profile_share_links/{tokenHash} {
+      allow get: if isAdmin() || (
+        isSignedIn() &&
+        resource != null &&
+        resource.data.ownerUid == request.auth.uid
+      );
+      allow list: if false;
+      allow write: if isAdmin();
     }
 
     // =========================================================================
@@ -3822,7 +3795,13 @@ service cloud.firestore {
       );
       allow create, update: if isVerifiedUser() &&
         isValidId(logId) &&
-        (incoming().ownerUid == request.auth.uid || isAdmin());
+        (
+          isAdmin() ||
+          (
+            incoming().ownerUid == request.auth.uid &&
+            incoming().status != 'sent'
+          )
+        );
       allow delete: if false;
     }
 
@@ -4035,6 +4014,36 @@ service cloud.firestore {
         incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 100 &&
         incoming().normalizedName is string && incoming().normalizedName.size() >= 2 && incoming().normalizedName.size() <= 100;
       allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // MODO PILOTO — CARTEIRA DE TESTES ISOLADA, CONVITES E MONITORIZAÇÃO
+    // (Todas as mutações executadas exclusivamente via Admin SDK no backend)
+    // =========================================================================
+    match /pilot_wallets/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    match /pilot_credit_ledger/{entryId} {
+      allow get: if isSignedIn() && (
+        (resource != null && resource.data.userId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && resource.data.userId == request.auth.uid
+      );
+      allow write: if false;
+    }
+
+    match /pilot_invites/{inviteId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /pilot_monitoring_events/{eventId} {
+      allow read: if isAdmin();
+      allow write: if false;
     }
   }
 }

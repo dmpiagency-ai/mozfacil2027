@@ -97,7 +97,8 @@ export type AuditOperation =
   | 'mf_identity_issued'
   | 'mf_primary_phone_updated'
   | 'mf_trusted_contact_updated'
-  | 'mf_trusted_contact_confirmed';
+  | 'mf_trusted_contact_confirmed'
+  | 'pilot_test_credits_granted';
 
 export type PublicPlaceCategory =
   | 'escola_publica'
@@ -524,10 +525,73 @@ export interface MozUser {
   consultationsCount: number;
   role: UserRole;
   phoneVerified: boolean;
+  phoneVerificationStatus?: 'pending' | 'verified';
   emailVerified: boolean;
   safetySharingAutoEnabled?: boolean;
+  lastLoginAt?: string;
+  pilotInviteCode?: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
+}
+
+export interface PilotTestWallet {
+  id: string;
+  userId: string;
+  environment: 'pilot' | 'preview' | 'development';
+  balance: number;
+  totalGranted: number;
+  totalDebited: number;
+  isTestCreditsOnly: true;
+  monetaryValueMzn: 0;
+  notice: string;
+  updatedAt?: string;
+}
+
+export interface PilotCreditLedgerEntry {
+  id: string;
+  userId: string;
+  type: 'grant' | 'debit';
+  amount: number;
+  delta?: number;
+  balanceBefore: number;
+  balanceAfter: number;
+  reason: string;
+  moduleKey?: string;
+  grantedByAdminUid?: string;
+  environment: 'pilot' | 'preview' | 'development';
+  isTestCreditsOnly: true;
+  createdAtIso: string;
+}
+
+export interface PilotInviteRecord {
+  id: string;
+  inviteCode: string;
+  code?: string;
+  status: 'active' | 'used' | 'revoked';
+  targetEmail?: string;
+  claimedByUid?: string;
+  claimedAtIso?: string;
+  createdAtIso: string;
+}
+
+export interface PilotMonitoringSummary {
+  environment: string;
+  pilotModeEnabled: boolean;
+  inviteRequired: boolean;
+  realPaymentsEnabled: boolean;
+  smsOtpEnabled: boolean;
+  totalUsers: number;
+  newRegistrations24h: number;
+  newRegistrations7d: number;
+  dailyActiveUsers: number;
+  lastAccessAtIso?: string;
+  lastAccessFeed: Array<{
+    uidPrefix: string;
+    mfCode: string;
+    lastAccessIso: string;
+  }>;
+  moduleUsage: Array<{ moduleKey: string; events?: number; count?: number }>;
+  topErrors: Array<{ errorCode: string; count: number; lastSeenIso?: string }>;
 }
 
 export interface UserConsultation {

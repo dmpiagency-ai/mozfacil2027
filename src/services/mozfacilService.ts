@@ -21,6 +21,7 @@ import {
   OperationType,
   validateMozambiquePhone,
 } from '../firebase';
+import { RUNTIME_ENVIRONMENT } from '../config/environment';
 import {
   AuditOperation,
   AvailabilityStatus,
@@ -182,22 +183,44 @@ export async function ensureUserDocument(firebaseUser: FirebaseUser): Promise<Mo
 
     try {
       const snap = await getDoc(userRef);
+      const nowIso = new Date().toISOString();
       if (snap.exists()) {
         const raw = snap.data() as Partial<MozUser>;
+        const patch: Record<string, unknown> = {
+          lastLoginAt: nowIso,
+          updatedAt: serverTimestamp(),
+        };
         if (isBootstrappedAdmin && raw.role !== 'admin') {
-          try {
-            await updateDoc(userRef, {
-              role: 'admin',
-              updatedAt: serverTimestamp(),
-            });
-            raw.role = 'admin';
-          } catch {
-            // Proceed if offline
-          }
+          patch.role = 'admin';
+          raw.role = 'admin';
         }
-        return snap.data() as MozUser;
+        if (firebaseUser.emailVerified && !raw.emailVerified) {
+          patch.emailVerified = true;
+        }
+        if (firebaseUser.phoneNumber && !raw.phoneVerified) {
+          patch.phoneVerified = true;
+          patch.phoneVerificationStatus = 'verified';
+        } else if (!raw.phoneVerificationStatus) {
+          patch.phoneVerificationStatus = raw.phoneVerified ? 'verified' : 'pending';
+        }
+        try {
+          await updateDoc(userRef, patch);
+        } catch {
+          // Proceed if offline
+        }
+        return {
+          ...(snap.data() as MozUser),
+          ...(patch.role ? { role: 'admin' } : {}),
+          ...(patch.phoneVerified !== undefined ? { phoneVerified: Boolean(patch.phoneVerified) } : {}),
+          phoneVerificationStatus:
+            (patch.phoneVerificationStatus as 'pending' | 'verified' | undefined) ||
+            raw.phoneVerificationStatus ||
+            (raw.phoneVerified ? 'verified' : 'pending'),
+          lastLoginAt: nowIso,
+        };
       }
 
+      const hasVerifiedPhone = Boolean(firebaseUser.phoneNumber);
       const newUser = {
         id: uid,
         displayName: clampStr(
@@ -215,8 +238,10 @@ export async function ensureUserDocument(firebaseUser: FirebaseUser): Promise<Mo
         creditsBalance: VALIDATION_LIMITS.INITIAL_PACKAGE_CREDITS,
         consultationsCount: 0,
         role: isBootstrappedAdmin ? ('admin' as const) : ('visitor' as const),
-        phoneVerified: Boolean(firebaseUser.phoneNumber),
+        phoneVerified: hasVerifiedPhone,
+        phoneVerificationStatus: hasVerifiedPhone ? ('verified' as const) : ('pending' as const),
         emailVerified: Boolean(firebaseUser.emailVerified),
+        lastLoginAt: nowIso,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
@@ -470,7 +495,9 @@ export async function saveUtenteRegistration(payload: SaveUtentePayload): Promis
           consultationsCount: 0,
           role: 'visitor',
           phoneVerified: Boolean(hasTokenVerifiedPhone),
+          phoneVerificationStatus: hasTokenVerifiedPhone ? 'verified' : 'pending',
           emailVerified: hasTokenVerifiedEmail,
+          lastLoginAt: new Date().toISOString(),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -502,7 +529,9 @@ export async function saveUtenteRegistration(payload: SaveUtentePayload): Promis
           marketingConsentAccepted: consentDraft.marketingConsentAccepted,
           latestConsentRecordId: consentDraft.id,
           consentAcceptedAt: serverTimestamp(),
-          phoneVerified: Boolean(existing.phoneVerified || hasTokenVerifiedPhone),
+          phoneVerified: Boolean(existing.phoneVerified && hasTokenVerifiedPhone) || Boolean(hasTokenVerifiedPhone),
+          phoneVerificationStatus: hasTokenVerifiedPhone ? 'verified' : (existing.phoneVerificationStatus || 'pending'),
+          lastLoginAt: new Date().toISOString(),
           updatedAt: serverTimestamp(),
         });
       }
@@ -842,6 +871,12 @@ export async function activateCreditPackage(params: {
   durationLabel: string;
   pendingPayment: PaymentRecord;
 }> {
+  if (!RUNTIME_ENVIRONMENT.realPaymentsEnabled) {
+    throw new Error(
+      'Pagamentos reais (M-Pesa / e-Mola) estão indisponíveis no Modo Piloto. Utilize créditos de teste.'
+    );
+  }
+
   const uid = sanitizeId(params.userId);
   const selectedPack = CREDIT_PACKAGES.find((p) => p.id === params.packageId);
 

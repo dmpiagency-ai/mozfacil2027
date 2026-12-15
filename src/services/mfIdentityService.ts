@@ -85,14 +85,41 @@ export interface PhoneRegistrationCheckResult {
   error?: string;
 }
 
+async function postMfIdentityApi<T extends Record<string, unknown>>(
+  body: Record<string, unknown>
+): Promise<T> {
+  const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+  if (!idToken) {
+    throw new Error('Sessão autenticada obrigatória para operar na Identidade Digital MF.');
+  }
+  const resp = await fetch('/api/mf-identity', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify(body),
+  });
+  const data = (await resp.json().catch(() => ({}))) as T & {
+    ok?: boolean;
+    message?: string;
+  };
+  if (!resp.ok || data.ok === false) {
+    throw new Error(
+      data.message || `Falha na operação de Identidade MF (HTTP ${resp.status}).`
+    );
+  }
+  return data;
+}
+
 /**
- * Checks whether a normalized phone number is already registered in `/mf_phone_index/{phoneHashId}`.
- * Returns only existence status and whether it has an MF code — NEVER leaks raw PII.
+ * Checks whether a normalized phone number is already registered via backend HMAC index (`/api/mf-identity`).
+ * Fails closed when unauthenticated or server HMAC unavailable — never leaks PII.
  */
 export async function checkPhoneAlreadyRegistered(
   rawPhone: string,
   countryCode = '+258',
-  currentUid?: string | null
+  _currentUid?: string | null
 ): Promise<PhoneRegistrationCheckResult> {
   const check = normalizePhoneFlexible(rawPhone, countryCode);
   if (!check.valid) {
@@ -108,12 +135,11 @@ export async function checkPhoneAlreadyRegistered(
     };
   }
 
-  const phoneHashId = buildPhoneIndexDocId(check.e164);
   try {
-    const snap = await getDoc(doc(db, 'mf_phone_index', phoneHashId));
-    if (!snap.exists()) {
+    const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+    if (!idToken) {
       return {
-        checked: true,
+        checked: false,
         validFormat: true,
         phoneE164: check.e164,
         formattedDisplay: check.formattedDisplay,
@@ -122,19 +148,49 @@ export async function checkPhoneAlreadyRegistered(
         hasMfCode: false,
       };
     }
-    const data = snap.data() as Partial<MfPhoneIndexRecord>;
-    const belongsToDifferentUser = Boolean(
-      data.userId && (!currentUid || data.userId !== currentUid)
-    );
+
+    const resp = await fetch('/api/mf-identity', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        action: 'check_phone',
+        phoneE164: check.e164,
+        countryCode: check.countryCode,
+      }),
+    });
+
+    if (!resp.ok) {
+      return {
+        checked: false,
+        validFormat: true,
+        phoneE164: check.e164,
+        formattedDisplay: check.formattedDisplay,
+        exists: false,
+        belongsToDifferentUser: false,
+        hasMfCode: false,
+      };
+    }
+
+    const data = (await resp.json()) as {
+      ok?: boolean;
+      exists?: boolean;
+      belongsToDifferentUser?: boolean;
+      hasMfCode?: boolean;
+      accountStatus?: MfAccountStatus;
+    };
+
     return {
-      checked: true,
+      checked: Boolean(data.ok),
       validFormat: true,
       phoneE164: check.e164,
       formattedDisplay: check.formattedDisplay,
-      exists: true,
-      belongsToDifferentUser,
-      hasMfCode: Boolean(data.hasMfCode || data.mfCode),
-      accountStatus: (data.accountStatus as MfAccountStatus) || 'active',
+      exists: Boolean(data.exists),
+      belongsToDifferentUser: Boolean(data.belongsToDifferentUser),
+      hasMfCode: Boolean(data.hasMfCode),
+      ...(data.accountStatus ? { accountStatus: data.accountStatus } : {}),
     };
   } catch {
     return {
@@ -150,8 +206,8 @@ export async function checkPhoneAlreadyRegistered(
 }
 
 /**
- * Public-safe MF lookup by sequential Código MF (e.g. "MF-12").
- * Never returns phone numbers, trusted contact, or residential address.
+ * Public-safe MF lookup by sequential Código MF via `/api/mf-identity?mfCode=...`.
+ * Returns strictly `{ found, mfCode, displayName, accountStatus }` — never UIDs, phones, or preferences.
  */
 export async function lookupPublicMfCode(
   rawMfCode: string
@@ -167,8 +223,11 @@ export async function lookupPublicMfCode(
   }
 
   try {
-    const snap = await getDoc(doc(db, 'mf_codes', cleanCode));
-    if (!snap.exists()) {
+    const resp = await fetch(
+      `/api/mf-identity?mfCode=${encodeURIComponent(cleanCode)}`,
+      { method: 'GET' }
+    );
+    if (!resp.ok) {
       return {
         found: false,
         mfCode: cleanCode,
@@ -176,14 +235,19 @@ export async function lookupPublicMfCode(
         accountStatus: 'unknown',
       };
     }
-    const record = snap.data() as Partial<MfCodeRegistryRecord>;
+    const payload = (await resp.json()) as Partial<PublicMfLookupProjection>;
+    if (!payload.found) {
+      return {
+        found: false,
+        mfCode: cleanCode,
+        displayName: '',
+        accountStatus: 'unknown',
+      };
+    }
     return sanitizePublicMfLookupResult({
-      mfCode: record.mfCode || cleanCode,
-      displayName: record.displayName,
-      maskedPhone: record.maskedPhone,
-      safetySharingAutoEnabled: Boolean(record.safetySharingAutoEnabled),
-      accountStatus: record.accountStatus || 'active',
-      userId: record.userId,
+      mfCode: payload.mfCode || cleanCode,
+      displayName: payload.displayName,
+      accountStatus: payload.accountStatus || 'active',
     });
   } catch {
     return {
@@ -220,49 +284,28 @@ export async function resolveOptionalMfReferralCode(params: {
     };
   }
 
-  // 1. Try sequential MF registry first (e.g., MF-12)
+  // 1. Try sequential MF registry via backend public lookup first (e.g., MF-12)
   if (isValidSequentialMfCode(clean)) {
-    const mfSnap = await getDoc(doc(db, 'mf_codes', clean));
-    if (mfSnap.exists()) {
-      const reg = mfSnap.data() as MfCodeRegistryRecord;
-      if (params.currentUid && reg.userId === params.currentUid) {
-        return {
-          valid: false,
-          error: 'Auto-indicação não permitida: o código MF pertence à sua própria conta.',
-        };
-      }
-      if (reg.accountStatus === 'inactive') {
+    const pub = await lookupPublicMfCode(clean);
+    if (pub.found) {
+      if (pub.accountStatus === 'inactive') {
         return {
           valid: false,
           error: `O código de indicação ${clean} pertence a uma conta inativa.`,
         };
       }
-      let link = await resolveReferralLinkByIdOrCode({
-        referralLinkId: `rlink_${reg.userId}_general`,
-        code: reg.referralCode || clean,
-      });
-      if (!link) {
-        // Fallback: query referrerUserId general referral link
-        try {
-          const q = query(
-            collection(db, 'referral_links'),
-            where('referrerUserId', '==', reg.userId),
-            where('status', '==', 'active'),
-            limit(1)
-          );
-          const lSnap = await getDocs(q);
-          if (!lSnap.empty) {
-            link = lSnap.docs[0].data() as ReferralLink;
-          }
-        } catch {
-          // Ignore optional link lookup error
-        }
+      const link = await resolveReferralLinkByIdOrCode({ code: clean });
+      if (link && params.currentUid && link.referrerUserId === params.currentUid) {
+        return {
+          valid: false,
+          error: 'Auto-indicação não permitida: o código MF pertence à sua própria conta.',
+        };
       }
       return {
         valid: true,
-        referrerUserId: reg.userId,
-        referrerDisplayName: reg.displayName,
-        mfCode: reg.mfCode,
+        ...(link?.referrerUserId ? { referrerUserId: link.referrerUserId } : {}),
+        referrerDisplayName: pub.displayName,
+        mfCode: pub.mfCode,
         link,
       };
     }
@@ -332,9 +375,9 @@ export interface SaveCadastroGeralResult {
 }
 
 /**
- * Atomically allocates a unique sequential permanent Código MF (`MF-1`, `MF-2`, ...)
- * if the user does not yet have one and their primary contact is confirmed,
- * OR preserves their existing permanent Código MF without ever mutating it.
+ * Authoritatively allocates a sequential permanent Código MF (`MF-1`, `MF-2`, ...)
+ * or syncs identity details strictly via `/api/mf-identity` (`action: 'issue_or_sync'`).
+ * Never writes directly to `mf_identity_meta`, `mf_phone_index`, or `mf_codes` from the client.
  */
 export async function allocateOrSyncUserMfIdentity(params: {
   uid: string;
@@ -362,231 +405,40 @@ export async function allocateOrSyncUserMfIdentity(params: {
   updatedUser: MozUser;
   privateDetails: MfPrivateIdentityDetails;
 }> {
-  const uid = sanitizeDocId(params.uid);
-  const userRef = doc(db, 'users', uid);
-  const counterRef = doc(db, 'mf_identity_meta', 'counter');
-  const phoneIndexId = buildPhoneIndexDocId(params.primaryPhoneE164);
-  const phoneIndexRef = doc(db, 'mf_phone_index', phoneIndexId);
-  const privateRef = doc(db, 'users', uid, 'private_identity', 'details');
-
-  let issuedCode = '';
-  let issuedSeq: number | null = null;
-  let wasNewlyIssued = false;
-
-  await runTransaction(db, async (tx) => {
-    const [userSnap, counterSnap, phoneIdxSnap, privateSnap] = await Promise.all([
-      tx.get(userRef),
-      tx.get(counterRef),
-      tx.get(phoneIndexRef),
-      tx.get(privateRef),
-    ]);
-
-    if (!userSnap.exists()) {
-      throw new Error('Registo base do utilizador não encontrado.');
-    }
-
-    const existingUser = userSnap.data() as MozUser;
-
-    // Anti-duplicate account check by normalized primary phone hash
-    if (phoneIdxSnap.exists()) {
-      const idxData = phoneIdxSnap.data() as MfPhoneIndexRecord;
-      if (idxData.userId && idxData.userId !== uid) {
-        throw new Error(
-          'Este número de telefone já está associado a outra conta MOZFÁCIL. Inicie sessão com a sua conta existente.'
-        );
-      }
-    }
-
-    // Check existing permanent MF code
-    const existingMfCode = (existingUser.mfCode || '').trim().toUpperCase();
-    if (isValidSequentialMfCode(existingMfCode)) {
-      issuedCode = existingMfCode;
-      issuedSeq =
-        typeof existingUser.mfSequenceNumber === 'number'
-          ? existingUser.mfSequenceNumber
-          : Number(existingMfCode.slice(3));
-      const immutability = validateMfImmutabilityTransition({
-        existingUser,
-        nextMfCode: issuedCode,
-        nextSequenceNumber: issuedSeq,
-      });
-      if (!immutability.valid) {
-        throw new Error(immutability.error);
-      }
-      const existingMfRef = doc(db, 'mf_codes', issuedCode);
-      const existingMfSnap = await tx.get(existingMfRef);
-      if (existingMfSnap.exists()) {
-        tx.update(existingMfRef, {
-          displayName: clampStr(params.displayName, VALIDATION_LIMITS.DISPLAY_NAME_MAX, 'Utente MozFácil'),
-          maskedPhone: maskPhoneForPrivacy(params.primaryPhoneE164),
-          ...(typeof params.safetySharingAutoEnabled === 'boolean'
-            ? { safetySharingAutoEnabled: params.safetySharingAutoEnabled }
-            : {}),
-          updatedAt: serverTimestamp(),
-        });
-      }
-    } else if (params.primaryPhoneConfirmed) {
-      // Allocate next atomic sequential number
-      const currentLastSeq = counterSnap.exists()
-        ? Number((counterSnap.data() as MfIdentityMetaCounter).lastSequenceNumber || 0)
-        : 0;
-      const nextSeq = currentLastSeq + 1;
-      const candidateCode = formatSequentialMfCode(nextSeq);
-      const mfCodeRef = doc(db, 'mf_codes', candidateCode);
-      const mfCodeSnap = await tx.get(mfCodeRef);
-      if (mfCodeSnap.exists()) {
-        throw new Error(
-          'Conflito concorrente na emissão do Código MF. Por favor tente novamente.'
-        );
-      }
-
-      if (!counterSnap.exists()) {
-        tx.set(counterRef, {
-          id: 'counter',
-          lastSequenceNumber: nextSeq,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        tx.update(counterRef, {
-          lastSequenceNumber: nextSeq,
-          updatedAt: serverTimestamp(),
-        });
-      }
-
-      tx.set(mfCodeRef, {
-        id: candidateCode,
-        mfCode: candidateCode,
-        sequenceNumber: nextSeq,
-        userId: uid,
-        accountStatus: 'active',
-        referralCode: candidateCode,
-        displayName: clampStr(params.displayName, VALIDATION_LIMITS.DISPLAY_NAME_MAX, 'Utente MozFácil'),
-        maskedPhone: maskPhoneForPrivacy(params.primaryPhoneE164),
-        safetySharingAutoEnabled: Boolean(params.safetySharingAutoEnabled),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
-      issuedCode = candidateCode;
-      issuedSeq = nextSeq;
-      wasNewlyIssued = true;
-    } else {
-      issuedCode = '';
-      issuedSeq = null;
-    }
-
-    const accountStatus: MfAccountStatus = params.primaryPhoneConfirmed ? 'active' : 'pending';
-    const primaryPhoneStatus: ContactConfirmationStatus = params.primaryPhoneConfirmed
-      ? 'confirmed'
-      : 'pending';
-
-    // Update phone deduplication index (stores zero raw phone digits)
-    if (!phoneIdxSnap.exists()) {
-      tx.set(phoneIndexRef, {
-        id: phoneIndexId,
-        userId: uid,
-        mfCode: issuedCode,
-        accountStatus,
-        hasMfCode: Boolean(issuedCode),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      tx.update(phoneIndexRef, {
-        userId: uid,
-        mfCode: issuedCode,
-        accountStatus,
-        hasMfCode: Boolean(issuedCode),
-        updatedAt: serverTimestamp(),
-      });
-    }
-
-    // Update `/users/{uid}` with centralized non-trusted-contact MF fields (keeping consent/balance untouched)
-    const userUpdates: Record<string, unknown> = {
-      displayName: clampStr(params.displayName, VALIDATION_LIMITS.DISPLAY_NAME_MAX, 'Utente MozFácil'),
-      phone: clampStr(params.primaryPhoneE164, VALIDATION_LIMITS.PHONE_MAX, ''),
-      whatsapp: clampStr(params.primaryPhoneE164, VALIDATION_LIMITS.PHONE_MAX, ''),
-      province: clampStr(params.province, VALIDATION_LIMITS.PROVINCE_MAX, ''),
-      district: clampStr(params.district, VALIDATION_LIMITS.DISTRICT_MAX, ''),
-      neighborhood: clampStr(params.neighborhood, VALIDATION_LIMITS.NEIGHBORHOOD_MAX, ''),
+  const uid = sanitizeDocId(auth.currentUser?.uid || params.uid);
+  const res = await postMfIdentityApi<{
+    ok: boolean;
+    mfCode: string;
+    sequenceNumber: number | null;
+    alreadyIssued: boolean;
+  }>({
+    action: 'issue_or_sync',
+    displayName: clampStr(params.displayName, VALIDATION_LIMITS.DISPLAY_NAME_MAX, 'Utente MozFácil'),
+    primaryPhoneE164: params.primaryPhoneE164,
+    primaryPhoneCountryCode: params.primaryPhoneCountryCode,
+    trustedContact: {
+      name: clampStr(params.trustedContactName, 120, ''),
+      phoneE164: clampStr(params.trustedContactPhoneE164, 40, ''),
+      phoneCountryCode: clampStr(params.trustedContactCountryCode, 10, '+258'),
+      relationship: clampStr(params.trustedContactRelationship, 60, ''),
+    },
+    residentialAddress: {
+      province: clampStr(params.province, 80, ''),
+      district: clampStr(params.district, 80, ''),
+      neighborhood: clampStr(params.neighborhood, 100, ''),
       blockOrQuarter: clampStr(params.blockOrQuarter, 80, ''),
       streetOrAvenue: clampStr(params.streetOrAvenue, 200, ''),
-      accountStatus,
-      primaryPhoneStatus,
-      primaryPhoneCountryCode: clampStr(params.primaryPhoneCountryCode, 10, '+258'),
-      ...(typeof params.safetySharingAutoEnabled === 'boolean'
-        ? { safetySharingAutoEnabled: params.safetySharingAutoEnabled }
-        : {}),
-      updatedAt: serverTimestamp(),
-    };
-
-    if (issuedCode && issuedSeq !== null) {
-      userUpdates.mfCode = issuedCode;
-      userUpdates.mfSequenceNumber = issuedSeq;
-      if (wasNewlyIssued || !existingUser.mfIssuedAt) {
-        userUpdates.mfIssuedAt = serverTimestamp();
-      }
-    }
-
-    if (params.referredByMfCode && !existingUser.referredByMfCode) {
-      userUpdates.referredByMfCode = clampStr(params.referredByMfCode.toUpperCase(), 40, '');
-    }
-
-    tx.update(userRef, userUpdates);
-
-    // Preserve trusted contact confirmation timestamp if phone did not change
-    const existingPrivate = privateSnap.exists()
-      ? (privateSnap.data() as Partial<MfPrivateIdentityDetails>)
-      : null;
-    const sameTrustedPhone =
-      existingPrivate?.trustedContact?.phoneE164 === params.trustedContactPhoneE164;
-    const resolvedTrustedStatus: ContactConfirmationStatus =
-      params.trustedContactStatus === 'confirmed' ||
-      (sameTrustedPhone && existingPrivate?.trustedContact?.status === 'confirmed')
-        ? 'confirmed'
-        : 'pending';
-    const resolvedConfirmedAt =
-      resolvedTrustedStatus === 'confirmed'
-        ? params.trustedContactConfirmedAtIso ||
-          existingPrivate?.trustedContact?.confirmedAtIso ||
-          new Date().toISOString()
-        : '';
-
-    const privatePayload = {
-      id: 'details' as const,
-      userId: uid,
-      mfCode: issuedCode,
-      primaryPhoneE164: clampStr(params.primaryPhoneE164, 40, ''),
-      primaryPhoneCountryCode: clampStr(params.primaryPhoneCountryCode, 10, '+258'),
-      primaryPhoneStatus,
-      trustedContact: {
-        name: clampStr(params.trustedContactName, 120, ''),
-        phoneE164: clampStr(params.trustedContactPhoneE164, 40, ''),
-        phoneCountryCode: clampStr(params.trustedContactCountryCode, 10, '+258'),
-        relationship: clampStr(params.trustedContactRelationship, 60, ''),
-        status: resolvedTrustedStatus,
-        confirmedAtIso: resolvedConfirmedAt,
-        lastOtpSentAtIso: existingPrivate?.trustedContact?.lastOtpSentAtIso || '',
-      },
-      residentialAddress: {
-        province: clampStr(params.province, 80, ''),
-        district: clampStr(params.district, 80, ''),
-        neighborhood: clampStr(params.neighborhood, 100, ''),
-        blockOrQuarter: clampStr(params.blockOrQuarter, 80, ''),
-        streetOrAvenue: clampStr(params.streetOrAvenue, 200, ''),
-      },
-      updatedByUid: uid,
-      updatedAt: serverTimestamp(),
-      ...(privateSnap.exists() ? {} : { createdAt: serverTimestamp() }),
-    };
-
-    if (!privateSnap.exists()) {
-      tx.set(privateRef, privatePayload);
-    } else {
-      tx.update(privateRef, privatePayload);
-    }
+    },
+    referredByMfCode: params.referredByMfCode || '',
+    safetySharingAutoEnabled: Boolean(params.safetySharingAutoEnabled),
+    termsAccepted: true,
+    privacyPolicyAccepted: true,
+    termsVersion: CURRENT_TERMS_VERSION,
+    privacyPolicyVersion: CURRENT_PRIVACY_POLICY_VERSION,
   });
 
+  const userRef = doc(db, 'users', uid);
+  const privateRef = doc(db, 'users', uid, 'private_identity', 'details');
   const [freshUserSnap, freshPrivateSnap] = await Promise.all([
     getDoc(userRef),
     getDoc(privateRef),
@@ -595,25 +447,15 @@ export async function allocateOrSyncUserMfIdentity(params: {
   const updatedUser = freshUserSnap.data() as MozUser;
   const privateDetails = freshPrivateSnap.data() as MfPrivateIdentityDetails;
 
-  if (wasNewlyIssued && issuedCode) {
-    try {
-      await recordAuditLog({
-        actorId: uid,
-        actorName: updatedUser.displayName,
-        operation: 'mf_identity_issued',
-        targetCollection: 'mf_codes',
-        targetRecordId: issuedCode,
-        details: `Identidade Digital MOZFÁCIL emitida com sucesso: ${issuedCode} (sequência #${issuedSeq}).`,
-      });
-    } catch {
-      // Non-blocking audit log
-    }
-  }
-
   return {
-    mfCode: issuedCode,
-    mfSequenceNumber: issuedSeq,
-    newlyIssuedMfCode: wasNewlyIssued,
+    mfCode: res.mfCode || updatedUser?.mfCode || '',
+    mfSequenceNumber:
+      typeof res.sequenceNumber === 'number'
+        ? res.sequenceNumber
+        : typeof updatedUser?.mfSequenceNumber === 'number'
+          ? updatedUser.mfSequenceNumber
+          : null,
+    newlyIssuedMfCode: Boolean(res.mfCode && !res.alreadyIssued),
     updatedUser,
     privateDetails,
   };
@@ -801,14 +643,18 @@ export async function saveCadastroGeralWithMfIdentity(
 }
 
 /**
- * Loads private identity details (`/users/{uid}/private_identity/details`) for the authenticated owner.
+ * Loads private identity details (`/users/{uid}/private_identity/details`) strictly for the authenticated owner.
  */
 export async function loadPrivateIdentityDetails(
   uid: string
 ): Promise<MfPrivateIdentityDetails | null> {
   if (!uid) return null;
+  const cleanUid = sanitizeDocId(uid);
+  if (!auth.currentUser || auth.currentUser.uid !== cleanUid) {
+    return null;
+  }
   try {
-    const snap = await getDoc(doc(db, 'users', sanitizeDocId(uid), 'private_identity', 'details'));
+    const snap = await getDoc(doc(db, 'users', cleanUid, 'private_identity', 'details'));
     if (!snap.exists()) return null;
     return snap.data() as MfPrivateIdentityDetails;
   } catch {
@@ -942,8 +788,9 @@ export async function confirmTrustedContactOtpExplicit(params: {
   try {
     const cred = await params.confirmationResult.confirm(cleanCode);
     const verifiedPhone = cred.user?.phoneNumber || '';
+    const secondaryIdToken = cred.user ? await cred.user.getIdToken() : '';
 
-    // Cleanly sign out secondary isolated auth session immediately
+    // Cleanly sign out secondary isolated auth session immediately after obtaining proof token
     const existingSecondary = getApps().find(
       (a) => a.name === TRUSTED_CONTACT_SECONDARY_APP_NAME
     );
@@ -963,54 +810,36 @@ export async function confirmTrustedContactOtpExplicit(params: {
       };
     }
 
-    const confirmedAtIso = new Date().toISOString();
-    const uid = sanitizeDocId(params.uid);
-    const privateRef = doc(db, 'users', uid, 'private_identity', 'details');
-    const snap = await getDoc(privateRef);
-    if (snap.exists()) {
-      const prev = snap.data() as MfPrivateIdentityDetails;
-      await updateDoc(privateRef, {
-        trustedContact: {
-          ...prev.trustedContact,
-          ...(params.trustedContactName ? { name: clampStr(params.trustedContactName, 120, '') } : {}),
-          ...(params.trustedContactRelationship
-            ? { relationship: clampStr(params.trustedContactRelationship, 60, '') }
-            : {}),
-          ...(params.trustedContactCountryCode
-            ? { phoneCountryCode: clampStr(params.trustedContactCountryCode, 10, '+258') }
-            : {}),
-          phoneE164: params.expectedPhoneE164,
-          status: 'confirmed',
-          confirmedAtIso,
-        },
-        updatedByUid: uid,
-        updatedAt: serverTimestamp(),
-      });
+    if (!secondaryIdToken) {
+      return {
+        success: false,
+        message: 'Prova criptográfica OTP indisponível. Solicite novo código SMS.',
+      };
     }
 
-    try {
-      await recordAuditLog({
-        actorId: uid,
-        actorName: params.trustedContactName || 'Utente MozFácil',
-        operation: 'mf_trusted_contact_confirmed',
-        targetCollection: 'users',
-        targetRecordId: uid,
-        details: 'Pessoa de Confiança confirmada explicitamente via OTP.',
-      });
-    } catch {
-      // Non-blocking audit log
-    }
+    const serverConfirm = await postMfIdentityApi<{
+      ok: boolean;
+      confirmedAtIso?: string;
+      status?: string;
+    }>({
+      action: 'confirm_trusted_contact',
+      trustedPhoneE164: params.expectedPhoneE164,
+      countryCode: params.trustedContactCountryCode || '+258',
+      secondaryIdToken,
+      trustedName: params.trustedContactName || '',
+      trustedRelationship: params.trustedContactRelationship || 'Outro',
+    });
 
     return {
-      success: true,
-      confirmedAtIso,
-      message: 'Pessoa de Confiança confirmada com sucesso!',
+      success: Boolean(serverConfirm.ok),
+      confirmedAtIso: serverConfirm.confirmedAtIso || new Date().toISOString(),
+      message: 'Pessoa de Confiança confirmada no servidor com sucesso!',
     };
   } catch (err) {
     const formatted = formatFirebasePhoneAuthError(err);
     return {
       success: false,
-      message: formatted.userMessage,
+      message: err instanceof Error && err.message ? err.message : formatted.userMessage,
     };
   }
 }
@@ -1115,21 +944,6 @@ export async function updateMinhaIdentidadeProfile(params: {
     } else {
       tx.update(privateRef, nextPrivate);
     }
-
-    if (existingUser.mfCode && isValidSequentialMfCode(existingUser.mfCode)) {
-      const mfRef = doc(db, 'mf_codes', existingUser.mfCode);
-      const mfSnap = await tx.get(mfRef);
-      if (mfSnap.exists()) {
-        tx.update(mfRef, {
-          displayName: clampStr(params.fullName, 120, existingUser.displayName),
-          ...(primaryPhone ? { maskedPhone: maskPhoneForPrivacy(primaryPhone) } : {}),
-          ...(typeof params.safetySharingAutoEnabled === 'boolean'
-            ? { safetySharingAutoEnabled: params.safetySharingAutoEnabled }
-            : {}),
-          updatedAt: serverTimestamp(),
-        });
-      }
-    }
   });
 
   const [freshUser, freshPrivate] = await Promise.all([
@@ -1144,25 +958,18 @@ export async function updateMinhaIdentidadeProfile(params: {
 }
 
 /**
- * Changes the user's primary phone AFTER a verified OTP confirmation on Firebase Auth,
- * updating the phone deduplication index while strictly preserving the same immutable Código MF.
+ * Changes the user's primary phone AFTER verified OTP confirmation on Firebase Auth,
+ * strictly via backend `/api/mf-identity` (`change_primary_phone`), preserving the immutable Código MF.
  */
 export async function changePrimaryPhonePreservingMf(params: {
   uid: string;
   newPhoneRaw: string;
   newCountryCode: string;
 }): Promise<{ user: MozUser; privateDetails: MfPrivateIdentityDetails | null }> {
-  const uid = sanitizeDocId(params.uid);
+  const uid = sanitizeDocId(auth.currentUser?.uid || params.uid);
   const check = normalizePhoneFlexible(params.newPhoneRaw, params.newCountryCode);
   if (!check.valid) {
     throw new Error(check.error || 'Novo número inválido.');
-  }
-
-  const dup = await checkPhoneAlreadyRegistered(check.e164, check.countryCode, uid);
-  if (dup.belongsToDifferentUser) {
-    throw new Error(
-      'O novo número indicado já pertence a outra conta MOZFÁCIL e não pode ser duplicado.'
-    );
   }
 
   const authPhone = auth.currentUser?.phoneNumber || '';
@@ -1172,109 +979,18 @@ export async function changePrimaryPhonePreservingMf(params: {
     );
   }
 
-  const userRef = doc(db, 'users', uid);
-  const privateRef = doc(db, 'users', uid, 'private_identity', 'details');
-  const newIndexId = buildPhoneIndexDocId(check.e164);
-  const newIndexRef = doc(db, 'mf_phone_index', newIndexId);
-
-  await runTransaction(db, async (tx) => {
-    const [uSnap, pSnap, newIdxSnap] = await Promise.all([
-      tx.get(userRef),
-      tx.get(privateRef),
-      tx.get(newIndexRef),
-    ]);
-
-    if (!uSnap.exists()) throw new Error('Conta não encontrada.');
-    const existingUser = uSnap.data() as MozUser;
-
-    if (newIdxSnap.exists()) {
-      const idxData = newIdxSnap.data() as MfPhoneIndexRecord;
-      if (idxData.userId && idxData.userId !== uid) {
-        throw new Error('Este número já está associado a outro utilizador.');
-      }
-    }
-
-    const oldPhone = existingUser.whatsapp || existingUser.phone || '';
-    if (oldPhone && oldPhone !== check.e164) {
-      const oldIdxId = buildPhoneIndexDocId(oldPhone);
-      if (oldIdxId !== newIndexId) {
-        const oldIdxRef = doc(db, 'mf_phone_index', oldIdxId);
-        const oldIdxSnap = await tx.get(oldIdxRef);
-        if (oldIdxSnap.exists() && (oldIdxSnap.data() as MfPhoneIndexRecord).userId === uid) {
-          tx.delete(oldIdxRef);
-        }
-      }
-    }
-
-    if (!newIdxSnap.exists()) {
-      tx.set(newIndexRef, {
-        id: newIndexId,
-        userId: uid,
-        mfCode: existingUser.mfCode || '',
-        accountStatus: existingUser.accountStatus || 'active',
-        hasMfCode: Boolean(existingUser.mfCode),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      tx.update(newIndexRef, {
-        userId: uid,
-        mfCode: existingUser.mfCode || '',
-        accountStatus: existingUser.accountStatus || 'active',
-        hasMfCode: Boolean(existingUser.mfCode),
-        updatedAt: serverTimestamp(),
-      });
-    }
-
-    // Preserves existingUser.mfCode and existingUser.mfSequenceNumber untouched!
-    tx.update(userRef, {
-      phone: check.e164,
-      whatsapp: check.e164,
-      phoneVerified: true,
-      primaryPhoneStatus: 'confirmed',
-      primaryPhoneCountryCode: check.countryCode,
-      updatedAt: serverTimestamp(),
-    });
-
-    if (pSnap.exists()) {
-      tx.update(privateRef, {
-        primaryPhoneE164: check.e164,
-        primaryPhoneCountryCode: check.countryCode,
-        primaryPhoneStatus: 'confirmed',
-        updatedByUid: uid,
-        updatedAt: serverTimestamp(),
-      });
-    }
-
-    if (existingUser.mfCode && isValidSequentialMfCode(existingUser.mfCode)) {
-      const mfRef = doc(db, 'mf_codes', existingUser.mfCode);
-      const mfSnap = await tx.get(mfRef);
-      if (mfSnap.exists()) {
-        tx.update(mfRef, {
-          maskedPhone: maskPhoneForPrivacy(check.e164),
-          updatedAt: serverTimestamp(),
-        });
-      }
-    }
+  await postMfIdentityApi<{ ok: boolean }>({
+    action: 'change_primary_phone',
+    newPhoneE164: check.e164,
+    newCountryCode: check.countryCode,
   });
 
+  const userRef = doc(db, 'users', uid);
+  const privateRef = doc(db, 'users', uid, 'private_identity', 'details');
   const [freshUserSnap, freshPrivateSnap] = await Promise.all([
     getDoc(userRef),
     getDoc(privateRef),
   ]);
-
-  try {
-    await recordAuditLog({
-      actorId: uid,
-      actorName: (freshUserSnap.data() as MozUser)?.displayName || 'Utente',
-      operation: 'mf_primary_phone_updated',
-      targetCollection: 'users',
-      targetRecordId: uid,
-      details: `Contacto principal atualizado para ${check.e164} mantendo o Código MF ${(freshUserSnap.data() as MozUser)?.mfCode || 'atual'}.`,
-    });
-  } catch {
-    // Non-blocking audit log
-  }
 
   return {
     user: freshUserSnap.data() as MozUser,
@@ -1285,13 +1001,14 @@ export async function changePrimaryPhonePreservingMf(params: {
 }
 
 /**
- * Toggles automatic safety sharing preference in the user's profile and public MF projection.
+ * Toggles automatic safety sharing preference strictly inside the owner's private `/users/{uid}` document.
+ * Never exposes `safetySharingAutoEnabled` to public `/mf_codes`.
  */
 export async function toggleSafetySharingAutoPreferenceInDb(
   uid: string,
   enabled: boolean
 ): Promise<MozUser | null> {
-  const cleanUid = sanitizeDocId(uid);
+  const cleanUid = sanitizeDocId(auth.currentUser?.uid || uid);
   const userRef = doc(db, 'users', cleanUid);
 
   await runTransaction(db, async (tx) => {
@@ -1299,21 +1016,10 @@ export async function toggleSafetySharingAutoPreferenceInDb(
     if (!uSnap.exists()) {
       throw new Error('Conta não encontrada.');
     }
-    const existingUser = uSnap.data() as MozUser;
     tx.update(userRef, {
       safetySharingAutoEnabled: Boolean(enabled),
       updatedAt: serverTimestamp(),
     });
-    if (existingUser.mfCode && isValidSequentialMfCode(existingUser.mfCode)) {
-      const mfRef = doc(db, 'mf_codes', existingUser.mfCode);
-      const mfSnap = await tx.get(mfRef);
-      if (mfSnap.exists()) {
-        tx.update(mfRef, {
-          safetySharingAutoEnabled: Boolean(enabled),
-          updatedAt: serverTimestamp(),
-        });
-      }
-    }
   });
 
   const fresh = await getDoc(userRef);

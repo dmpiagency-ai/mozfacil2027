@@ -69,7 +69,6 @@ import { OndeDormirMapExplorer } from './onde_dormir/OndeDormirMapExplorer';
 import { OndeDormirEstablishmentDetail } from './onde_dormir/OndeDormirEstablishmentDetail';
 import { OndeDormirOwnerWorkspace } from './onde_dormir/OndeDormirOwnerWorkspace';
 import { StandardModuleSearchBar } from './StandardModuleSearchBar';
-import { lookupPublicMfCode } from '../services/mfIdentityService';
 import {
   findDirectMatchByMfCode,
   normalizeMfQueryCode,
@@ -315,19 +314,10 @@ export const OndeDormirModule: React.FC<OndeDormirModuleProps> = ({
     if (!cleanCode) {
       return { ok: false, message: 'Introduza um código MF válido (ex.: MF-12).' };
     }
-    let resolvedUserId: string | null = null;
-    try {
-      const pub = await lookupPublicMfCode(cleanCode);
-      if (pub.found && pub.userId) {
-        resolvedUserId = pub.userId;
-      }
-    } catch {
-      // Ignore network fallback error
-    }
     const matched = findDirectMatchByMfCode({
       items: establishments,
       rawMfCode: cleanCode,
-      resolvedUserId,
+      resolvedUserId: null,
     });
     if (!matched) {
       return {

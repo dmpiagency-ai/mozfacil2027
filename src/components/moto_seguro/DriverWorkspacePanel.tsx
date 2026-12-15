@@ -203,17 +203,10 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
     );
   }, [driverTrips, selectedTripId]);
 
-  // Load passenger private details when active trip changes
+  // Never read another user's private identity details cross-user
   useEffect(() => {
-    if (activeTrip?.passengerUserId) {
-      setLoadingPassengerDetails(true);
-      loadPrivateIdentityDetails(activeTrip.passengerUserId)
-        .then((details) => setPassengerPrivateDetails(details))
-        .catch(() => setPassengerPrivateDetails(null))
-        .finally(() => setLoadingPassengerDetails(false));
-    } else {
-      setPassengerPrivateDetails(null);
-    }
+    setPassengerPrivateDetails(null);
+    setLoadingPassengerDetails(false);
   }, [activeTrip?.passengerUserId]);
 
   const handleDriverAlert = async (channel: 'whatsapp' | 'native' | 'clipboard' | 'sms', includePassengerPhone: boolean) => {
@@ -967,16 +960,11 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
                       {lookedUpPassenger.displayName} ({lookedUpPassenger.mfCode})
                     </p>
                     <p className="text-[11px] font-semibold text-slate-600">
-                      Contacto: {lookedUpPassenger.maskedPhone || 'Verificado no Cadastro Geral'}
+                      Identidade MF confirmada para viagem segura
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {lookedUpPassenger.safetySharingAutoEnabled && (
-                    <span className="px-2 py-0.5 rounded-md bg-white border border-emerald-300 text-[10px] font-extrabold text-emerald-800">
-                      Partilha auto activa
-                    </span>
-                  )}
                   <span className="text-[11px] font-bold text-emerald-700">
                     Identidade MF activa
                   </span>

@@ -109,12 +109,7 @@ export function evaluateUserProfileCompleteness(
 ): UserProfileCompletenessSummary {
   const isAuthenticated = Boolean(user?.id || firebaseUser?.uid);
   const phoneVerified = Boolean(
-    user?.phoneVerified ||
-      firebaseUser?.phoneNumber ||
-      (isAuthenticated &&
-        user?.termsAccepted &&
-        user?.whatsapp &&
-        user.whatsapp.trim().length >= 8)
+    user?.phoneVerified || firebaseUser?.phoneNumber
   );
   const fullNameCompleted = !isDefaultOrMissingDisplayName(
     user?.displayName || firebaseUser?.displayName
@@ -244,6 +239,7 @@ export function evaluateContextualActionGate(params: {
   fullNameCompleted: boolean;
   locationCompleted: boolean;
   isAdmin?: boolean;
+  isPilotMode?: boolean;
 }): ContextualActionGateResult {
   const {
     action,
@@ -253,6 +249,7 @@ export function evaluateContextualActionGate(params: {
     fullNameCompleted,
     locationCompleted,
     isAdmin = false,
+    isPilotMode = false,
   } = params;
 
   if (action === 'browse_public') {
@@ -272,7 +269,7 @@ export function evaluateContextualActionGate(params: {
   }
 
   if (action === 'save_favorite') {
-    if (!isAuthenticated || !isPhoneVerified) {
+    if (!isAuthenticated || (!isPhoneVerified && !isPilotMode)) {
       return {
         allowed: false,
         action,

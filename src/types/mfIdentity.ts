@@ -152,12 +152,33 @@ export interface MfAssociatedActivityItem {
   operationalCode?: string;
 }
 
+export interface MfProfileShareAllowedFields {
+  displayName: boolean;
+  mfCode: boolean;
+  accountStatus: boolean;
+  maskedPhone: boolean;
+  province: boolean;
+}
+
+export interface MfProfileShareAuthorizedView {
+  shareId: string;
+  mfCode: string;
+  allowedFields: MfProfileShareAllowedFields;
+  profile: {
+    mfCode?: string;
+    displayName?: string;
+    accountStatus?: MfAccountStatus | string;
+    maskedPhone?: string;
+    province?: string;
+  };
+  expiresAtMs: number;
+  used: boolean;
+  revoked: boolean;
+}
+
 export interface PublicMfLookupProjection {
   found: boolean;
   mfCode: string;
   displayName: string;
   accountStatus: MfAccountStatus | 'unknown';
-  userId?: string;
-  maskedPhone?: string;
-  safetySharingAutoEnabled?: boolean;
 }

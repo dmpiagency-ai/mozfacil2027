@@ -1,5 +1,14 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  sendPasswordResetEmail,
+  updateProfile,
+  EmailAuthProvider,
+  linkWithCredential,
+} from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -186,6 +195,45 @@ export function formatFirebaseAuthError(error: unknown): string {
   }
 
   return toUserFriendlyError(error, 'Não foi possível iniciar sessão com Google.');
+}
+
+export {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  sendPasswordResetEmail,
+  updateProfile,
+  EmailAuthProvider,
+  linkWithCredential,
+};
+
+export function formatFirebaseEmailAuthError(error: unknown): string {
+  const code = (error as { code?: string })?.code || '';
+  const msg = error instanceof Error ? error.message : String(error || '');
+
+  if (code === 'auth/email-already-in-use' || msg.includes('auth/email-already-in-use')) {
+    return 'Este endereço de e-mail já está registado. Utilize "Entrar com E-mail" na mesma conta para preservar o seu Código MF.';
+  }
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found' ||
+    msg.includes('auth/invalid-credential')
+  ) {
+    return 'E-mail ou palavra-passe incorretos. Verifique os dados ou recupere a palavra-passe.';
+  }
+  if (code === 'auth/invalid-email' || msg.includes('auth/invalid-email')) {
+    return 'Introduza um endereço de e-mail válido.';
+  }
+  if (code === 'auth/weak-password' || msg.includes('auth/weak-password')) {
+    return 'A palavra-passe deve ter pelo menos 6 caracteres.';
+  }
+  if (code === 'auth/operation-not-allowed' || msg.includes('auth/operation-not-allowed')) {
+    return 'O acesso por E-mail/Palavra-passe não está ativado no Firebase Console deste projeto.';
+  }
+  if (code === 'auth/too-many-requests' || msg.includes('auth/too-many-requests')) {
+    return 'Muitas tentativas seguidas. Aguarde alguns minutos e tente novamente.';
+  }
+  return formatFirebaseAuthError(error);
 }
 
 export interface MozPhoneValidationResult {

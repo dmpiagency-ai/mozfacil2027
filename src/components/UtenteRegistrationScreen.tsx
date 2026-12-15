@@ -42,10 +42,25 @@ import {
   ReferralAttribution,
   ReferralLink,
   ReferralRewardRecord,
+  PilotCreditLedgerEntry,
+  PilotTestWallet,
   buildUserReferralLink,
   getInitialWelcomeCreditsFormatted,
   getConsultationCreditCostFormatted,
 } from '../types/mozfacil';
+import {
+  IS_PILOT_INVITE_REQUIRED,
+  IS_PILOT_MODE,
+  PILOT_TEST_CREDITS_LABEL,
+  RUNTIME_ENVIRONMENT,
+} from '../config/environment';
+import {
+  fetchMyPilotWallet,
+  registerPilotWithEmailPassword,
+  sendPilotPasswordReset,
+  signInPilotWithEmailPassword,
+  trackPilotMonitoringEvent,
+} from '../services/pilotService';
 import {
   getProvinces,
   getDistrictsByProvince,
@@ -109,6 +124,8 @@ import {
   Shield,
   MapPin,
   Users,
+  Mail,
+  KeyRound,
 } from 'lucide-react';
 
 interface UtenteRegistrationScreenProps {
@@ -276,6 +293,20 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
   const [myReferralLinks, setMyReferralLinks] = useState<ReferralLink[]>([]);
   const [myReferredAttributions, setMyReferredAttributions] = useState<ReferralAttribution[]>([]);
   const [myReferralRewards, setMyReferralRewards] = useState<ReferralRewardRecord[]>([]);
+
+  // Pilot Mode: Email/Password auth + isolated Test Credits Wallet
+  const [pilotAuthMode, setPilotAuthMode] = useState<'login' | 'register' | 'reset'>('login');
+  const [pilotEmail, setPilotEmail] = useState('');
+  const [pilotPassword, setPilotPassword] = useState('');
+  const [pilotFullName, setPilotFullName] = useState('');
+  const [pilotInviteCode, setPilotInviteCode] = useState('');
+  const [pilotAuthBusy, setPilotAuthBusy] = useState(false);
+  const [pilotAuthMsg, setPilotAuthMsg] = useState<string | null>(null);
+  const [pilotAuthError, setPilotAuthError] = useState<string | null>(null);
+  const [pilotWallet, setPilotWallet] = useState<PilotTestWallet | null>(null);
+  const [pilotLedger, setPilotLedger] = useState<PilotCreditLedgerEntry[]>([]);
+  const [pilotWalletNotice, setPilotWalletNotice] = useState<string>(PILOT_TEST_CREDITS_LABEL);
+  const [pilotWalletLoading, setPilotWalletLoading] = useState(false);
 
   const isReferralOrigin = Boolean(
     activeReferralLink || userAttribution || invalidReferralTokenError
@@ -1032,9 +1063,16 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
         mozUser?.phoneVerified
     );
 
-    if (!isPrimaryConfirmed) {
+    if (!isPrimaryConfirmed && !IS_PILOT_MODE) {
       setFormError(
         'Confirme primeiro o seu contacto principal através do código de verificação para gerar o seu Código Único MF.'
+      );
+      return;
+    }
+
+    if (phoneDupCheck?.belongsToDifferentUser) {
+      setFormError(
+        'Este número já está registado noutra conta MOZFÁCIL. Utilize a conta original para evitar duplicação.'
       );
       return;
     }
@@ -1139,8 +1177,14 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
 
   // Mobile Onboarding Slide state (1: Acesso Rápido, 2: Dados & Termos, 3: O Teu Perfil & Créditos)
   const [activeSlide, setActiveSlide] = useState<1 | 2 | 3>(() => {
-    if (mozUser?.phoneVerified && mozUser?.termsAccepted) return 3;
-    if (mozUser?.phoneVerified || Boolean(firebaseUser?.phoneNumber)) return 2;
+    if (mozUser?.termsAccepted && (mozUser?.phoneVerified || IS_PILOT_MODE)) return 3;
+    if (
+      mozUser?.phoneVerified ||
+      Boolean(firebaseUser?.phoneNumber) ||
+      (IS_PILOT_MODE && Boolean(firebaseUser))
+    ) {
+      return 2;
+    }
     return 1;
   });
 
@@ -1149,7 +1193,73 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
     if (otpStep === 'verified' && activeSlide === 1) {
       setActiveSlide(mozUser?.termsAccepted ? 3 : 2);
     }
-  }, [otpStep, mozUser?.termsAccepted]);
+  }, [otpStep, mozUser?.termsAccepted, activeSlide]);
+
+  // Load isolated Pilot Test Credits Wallet when inspecting Slide 3
+  useEffect(() => {
+    if (!IS_PILOT_MODE || !firebaseUser?.uid || activeSlide !== 3) return;
+    let active = true;
+    setPilotWalletLoading(true);
+    fetchMyPilotWallet()
+      .then((res) => {
+        if (!active) return;
+        setPilotWallet(res.wallet);
+        setPilotLedger(res.ledger);
+        setPilotWalletNotice(res.notice || PILOT_TEST_CREDITS_LABEL);
+      })
+      .finally(() => {
+        if (active) setPilotWalletLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [firebaseUser?.uid, activeSlide]);
+
+  const handlePilotEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPilotAuthMsg(null);
+    setPilotAuthError(null);
+    setPilotAuthBusy(true);
+    try {
+      if (pilotAuthMode === 'reset') {
+        const msg = await sendPilotPasswordReset(pilotEmail);
+        setPilotAuthMsg(msg);
+      } else if (pilotAuthMode === 'register') {
+        await registerPilotWithEmailPassword({
+          email: pilotEmail,
+          password: pilotPassword,
+          displayName: pilotFullName,
+          inviteCode: pilotInviteCode,
+        });
+        if (pilotFullName.trim() && !displayName.trim()) {
+          setDisplayName(pilotFullName.trim());
+        }
+        await trackPilotMonitoringEvent({ eventType: 'registration' });
+        setPilotAuthMsg(
+          'Conta piloto criada. Complete os seus dados no Passo 2 (telefone permanece pendente até verificação OTP real).'
+        );
+        setActiveSlide(2);
+      } else {
+        await signInPilotWithEmailPassword({
+          email: pilotEmail,
+          password: pilotPassword,
+        });
+        await trackPilotMonitoringEvent({ eventType: 'login' });
+        setPilotAuthMsg('Sessão piloto iniciada com sucesso.');
+        setActiveSlide(mozUser?.termsAccepted ? 3 : 2);
+      }
+    } catch (err) {
+      setPilotAuthError(
+        err instanceof Error ? err.message : 'Falha na autenticação por e-mail.'
+      );
+      void trackPilotMonitoringEvent({
+        eventType: 'error',
+        errorCode: 'PILOT_EMAIL_AUTH_FAIL',
+      });
+    } finally {
+      setPilotAuthBusy(false);
+    }
+  };
 
   const personalShareUrl = ownReferralLink?.code
     ? buildReferralInvitationUrl({ code: ownReferralLink.code })
@@ -1279,6 +1389,178 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
           {/* ================================================================= */}
           {activeSlide === 1 && (
             <div className="space-y-4">
+              {IS_PILOT_MODE && (
+                <div className="rounded-2xl border-2 border-[#E85B0D]/40 bg-[#FFF8F3] p-4 space-y-3 shadow-2xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[#E85B0D] text-white text-[10px] font-black uppercase tracking-wider">
+                      Modo Piloto · Acesso Sem SMS OTP
+                    </span>
+                    <span className="text-[11px] font-bold text-[#0D316E]">
+                      E-mail / Palavra-passe ou Google
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-700 leading-relaxed">
+                    Durante o Modo Piloto não é exigido SMS OTP para entrar e testar. O seu número de telefone permanece com estado{' '}
+                    <strong>Pendente</strong> até verificação OTP real e as operações com pagamentos reais continuam bloqueadas.
+                  </p>
+
+                  {!firebaseUser ? (
+                    <div className="space-y-3 pt-1">
+                      <div className="grid grid-cols-3 gap-1.5 bg-white p-1 rounded-xl border border-slate-200">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPilotAuthMode('login');
+                            setPilotAuthError(null);
+                            setPilotAuthMsg(null);
+                          }}
+                          className={`py-2 px-2 rounded-lg text-xs font-extrabold transition-colors ${
+                            pilotAuthMode === 'login'
+                              ? 'bg-[#0D316E] text-white'
+                              : 'text-slate-600 hover:text-[#0D316E]'
+                          }`}
+                        >
+                          Entrar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPilotAuthMode('register');
+                            setPilotAuthError(null);
+                            setPilotAuthMsg(null);
+                          }}
+                          className={`py-2 px-2 rounded-lg text-xs font-extrabold transition-colors ${
+                            pilotAuthMode === 'register'
+                              ? 'bg-[#0D316E] text-white'
+                              : 'text-slate-600 hover:text-[#0D316E]'
+                          }`}
+                        >
+                          Criar Conta
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPilotAuthMode('reset');
+                            setPilotAuthError(null);
+                            setPilotAuthMsg(null);
+                          }}
+                          className={`py-2 px-2 rounded-lg text-xs font-extrabold transition-colors ${
+                            pilotAuthMode === 'reset'
+                              ? 'bg-[#0D316E] text-white'
+                              : 'text-slate-600 hover:text-[#0D316E]'
+                          }`}
+                        >
+                          Recuperar
+                        </button>
+                      </div>
+
+                      <form onSubmit={handlePilotEmailSubmit} className="space-y-2.5">
+                        {pilotAuthMode === 'register' && (
+                          <div>
+                            <label className="block text-xs font-bold text-[#0D316E] mb-1">
+                              Nome completo
+                            </label>
+                            <input
+                              type="text"
+                              value={pilotFullName}
+                              onChange={(e) => setPilotFullName(e.target.value)}
+                              placeholder="O seu nome"
+                              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                            />
+                          </div>
+                        )}
+
+                        <div>
+                          <label className="block text-xs font-bold text-[#0D316E] mb-1">
+                            Endereço de E-mail *
+                          </label>
+                          <div className="relative">
+                            <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
+                            <input
+                              type="email"
+                              required
+                              autoComplete="email"
+                              value={pilotEmail}
+                              onChange={(e) => setPilotEmail(e.target.value)}
+                              placeholder="utente@exemplo.com"
+                              className="w-full min-h-[44px] pl-9 pr-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                            />
+                          </div>
+                        </div>
+
+                        {pilotAuthMode !== 'reset' && (
+                          <div>
+                            <label className="block text-xs font-bold text-[#0D316E] mb-1">
+                              Palavra-passe *
+                            </label>
+                            <div className="relative">
+                              <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
+                              <input
+                                type="password"
+                                required
+                                autoComplete={
+                                  pilotAuthMode === 'register' ? 'new-password' : 'current-password'
+                                }
+                                minLength={6}
+                                value={pilotPassword}
+                                onChange={(e) => setPilotPassword(e.target.value)}
+                                placeholder="Mínimo 6 caracteres"
+                                className="w-full min-h-[44px] pl-9 pr-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        {pilotAuthMode === 'register' && (
+                          <div>
+                            <label className="block text-xs font-bold text-[#0D316E] mb-1">
+                              Código de Convite Piloto{' '}
+                              {IS_PILOT_INVITE_REQUIRED ? '(Obrigatório *)' : '(Opcional)'}
+                            </label>
+                            <input
+                              type="text"
+                              required={IS_PILOT_INVITE_REQUIRED}
+                              value={pilotInviteCode}
+                              onChange={(e) => setPilotInviteCode(e.target.value.toUpperCase())}
+                              placeholder="PLT-XXXXXX"
+                              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm font-mono uppercase"
+                            />
+                          </div>
+                        )}
+
+                        <button
+                          type="submit"
+                          disabled={pilotAuthBusy}
+                          className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0D316E] hover:bg-[#092452] text-white text-xs sm:text-sm font-extrabold disabled:opacity-50"
+                        >
+                          {pilotAuthBusy
+                            ? 'A processar...'
+                            : pilotAuthMode === 'login'
+                              ? 'Entrar com E-mail (Modo Piloto)'
+                              : pilotAuthMode === 'register'
+                                ? 'Criar Conta Piloto com E-mail'
+                                : 'Enviar link de recuperação'}
+                        </button>
+                      </form>
+                    </div>
+                  ) : null}
+
+                  {pilotAuthMsg && (
+                    <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                      <span>{pilotAuthMsg}</span>
+                    </div>
+                  )}
+
+                  {pilotAuthError && (
+                    <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-800 flex items-center gap-1.5">
+                      <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+                      <span>{pilotAuthError}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="rounded-2xl border-2 border-[#0D316E]/20 bg-gradient-to-br from-[#F8FAFC] to-[#EEF5FC] p-4 sm:p-5 space-y-3.5 shadow-2xs">
                 {otpStep !== 'code_sent' && otpStep !== 'verifying' ? (
                   <>
@@ -1290,7 +1572,9 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                         Bem-vindo à MozFácil
                       </h2>
                       <p className="text-xs sm:text-sm text-slate-700 font-medium">
-                        Entra ou cria a tua conta com o teu número de telefone.
+                        {IS_PILOT_MODE
+                          ? 'Verificação por SMS OTP (opcional durante o Modo Piloto).'
+                          : 'Entra ou cria a tua conta com o teu número de telefone.'}
                       </p>
                     </div>
 
@@ -1715,7 +1999,9 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
 
                 {otpStep !== 'verified' && (
                   <p className="text-[11px] text-slate-600">
-                    Confirme o número através do código de verificação.
+                    {IS_PILOT_MODE
+                      ? 'Modo Piloto: pode concluir o cadastro com este contacto em estado Pendente (sem SMS OTP). Operações sensíveis exigem OTP real.'
+                      : 'Confirme o número através do código de verificação.'}
                   </p>
                 )}
 
@@ -2500,6 +2786,58 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                 )}
               </div>
 
+              {/* Carteira de Testes (Modo Piloto) */}
+              {IS_PILOT_MODE && firebaseUser && (
+                <div className="rounded-2xl border-2 border-amber-300 bg-amber-50/70 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-600 text-white text-[10px] font-black uppercase">
+                        Modo Piloto
+                      </span>
+                      <div className="text-xs font-extrabold text-[#0D316E] mt-1">
+                        {pilotWalletNotice || PILOT_TEST_CREDITS_LABEL}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-xl font-black text-[#0D316E] tabular-nums">
+                        {pilotWalletLoading ? '...' : pilotWallet?.balance ?? 0}
+                      </div>
+                      <div className="text-[10px] font-bold text-amber-800">
+                        créditos de teste
+                      </div>
+                    </div>
+                  </div>
+                  {pilotLedger.length > 0 && (
+                    <div className="bg-white rounded-xl border border-amber-200 p-2.5 space-y-1.5 max-h-36 overflow-y-auto">
+                      <div className="text-[10px] font-extrabold uppercase text-slate-500">
+                        Movimentos da carteira de teste
+                      </div>
+                      {pilotLedger.slice(0, 5).map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="flex items-center justify-between text-[11px] border-b border-slate-100 pb-1 last:border-b-0 last:pb-0"
+                        >
+                          <span className="text-slate-700 truncate pr-2">{entry.reason}</span>
+                          {(() => {
+                            const delta =
+                              entry.delta ?? (entry.type === 'grant' ? entry.amount : -entry.amount);
+                            return (
+                              <span
+                                className={`font-extrabold tabular-nums shrink-0 ${
+                                  delta >= 0 ? 'text-emerald-700' : 'text-red-700'
+                                }`}
+                              >
+                                {delta >= 0 ? `+${delta}` : delta}
+                              </span>
+                            );
+                          })()}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Saldo de consultas & Pacotes */}
               {mozUser && (
                 <div className="space-y-3">
@@ -2539,86 +2877,95 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2">
-                        {CREDIT_PACKAGES.map((pkg) => {
-                          const isSelected = selectedPkgId === pkg.id;
-                          return (
-                            <button
-                              key={pkg.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedPkgId(pkg.id);
-                                setPkgFeedback(null);
-                              }}
-                              className={`rounded-xl px-3 py-2 text-left transition-all border ${
-                                isSelected
-                                  ? 'bg-[#FFF5EC] border-[#E85B0D] ring-1 ring-[#E85B0D]/30'
-                                  : 'bg-white border-slate-200 hover:border-slate-300'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-1">
-                                <span className="text-xs font-extrabold text-[#0D316E]">
-                                  {pkg.creditsLabel}
-                                </span>
-                                {pkg.badge && (
-                                  <span className="px-1.5 py-0.5 rounded bg-[#E85B0D] text-white text-[9px] font-extrabold uppercase">
-                                    {pkg.badge}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[11px] font-extrabold text-[#E85B0D] mt-0.5">
-                                {pkg.durationLabel} • {pkg.priceMzn} MT
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {pkgFeedback && (
-                        <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                          <span>{pkgFeedback}</span>
+                      {!RUNTIME_ENVIRONMENT.realPaymentsEnabled ? (
+                        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-950">
+                          Pagamentos reais (M-Pesa / e-Mola) desactivados no Modo Piloto. Para testes, peça atribuição de{' '}
+                          <strong>{PILOT_TEST_CREDITS_LABEL}</strong> ao administrador.
                         </div>
-                      )}
+                      ) : (
+                        <>
+                          <div className="grid grid-cols-2 gap-2">
+                            {CREDIT_PACKAGES.map((pkg) => {
+                              const isSelected = selectedPkgId === pkg.id;
+                              return (
+                                <button
+                                  key={pkg.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedPkgId(pkg.id);
+                                    setPkgFeedback(null);
+                                  }}
+                                  className={`rounded-xl px-3 py-2 text-left transition-all border ${
+                                    isSelected
+                                      ? 'bg-[#FFF5EC] border-[#E85B0D] ring-1 ring-[#E85B0D]/30'
+                                      : 'bg-white border-slate-200 hover:border-slate-300'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className="text-xs font-extrabold text-[#0D316E]">
+                                      {pkg.creditsLabel}
+                                    </span>
+                                    {pkg.badge && (
+                                      <span className="px-1.5 py-0.5 rounded bg-[#E85B0D] text-white text-[9px] font-extrabold uppercase">
+                                        {pkg.badge}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] font-extrabold text-[#E85B0D] mt-0.5">
+                                    {pkg.durationLabel} • {pkg.priceMzn} MT
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
 
-                      <button
-                        type="button"
-                        disabled={isActivatingPkg}
-                        onClick={async () => {
-                          if (!firebaseUser) return;
-                          setIsActivatingPkg(true);
-                          setPkgFeedback(null);
-                          setFormError(null);
-                          try {
-                            const res = await activateCreditPackage({
-                              userId: firebaseUser.uid,
-                              userName: mozUser.displayName || firebaseUser.displayName || 'Utente',
-                              packageId: selectedPkgId,
-                            });
-                            if (res.pendingPayment?.paymentState === 'pending' || res.addedCredits === 0) {
-                              setPkgFeedback(
-                                `Pedido (${res.durationLabel}) registado (#${res.pendingPayment.id.slice(-6)}).`
-                              );
-                            } else {
-                              setPkgFeedback(
-                                `Pacote +${res.addedCredits} créditos ativado! Saldo: ${res.newBalance}.`
-                              );
-                            }
-                          } catch (err) {
-                            setFormError(
-                              toUserFriendlyError(err, 'Não foi possível ativar o pacote.')
-                            );
-                          } finally {
-                            setIsActivatingPkg(false);
-                          }
-                        }}
-                        className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-[#E85B0D] hover:bg-[#d34f07] disabled:opacity-60 text-white font-extrabold text-xs transition-colors flex items-center justify-center gap-1.5 shadow-sm"
-                      >
-                        <Coins className="w-3.5 h-3.5" />
-                        {isActivatingPkg
-                          ? 'A registar pedido...'
-                          : `Solicitar pacote (${CREDIT_PACKAGES.find((p) => p.id === selectedPkgId)?.creditsLabel})`}
-                      </button>
+                          {pkgFeedback && (
+                            <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-1.5">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                              <span>{pkgFeedback}</span>
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={isActivatingPkg}
+                            onClick={async () => {
+                              if (!firebaseUser) return;
+                              setIsActivatingPkg(true);
+                              setPkgFeedback(null);
+                              setFormError(null);
+                              try {
+                                const res = await activateCreditPackage({
+                                  userId: firebaseUser.uid,
+                                  userName: mozUser.displayName || firebaseUser.displayName || 'Utente',
+                                  packageId: selectedPkgId,
+                                });
+                                if (res.pendingPayment?.paymentState === 'pending' || res.addedCredits === 0) {
+                                  setPkgFeedback(
+                                    `Pedido (${res.durationLabel}) registado (#${res.pendingPayment.id.slice(-6)}).`
+                                  );
+                                } else {
+                                  setPkgFeedback(
+                                    `Pacote +${res.addedCredits} créditos ativado! Saldo: ${res.newBalance}.`
+                                  );
+                                }
+                              } catch (err) {
+                                setFormError(
+                                  toUserFriendlyError(err, 'Não foi possível ativar o pacote.')
+                                );
+                              } finally {
+                                setIsActivatingPkg(false);
+                              }
+                            }}
+                            className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-[#E85B0D] hover:bg-[#d34f07] disabled:opacity-60 text-white font-extrabold text-xs transition-colors flex items-center justify-center gap-1.5 shadow-sm"
+                          >
+                            <Coins className="w-3.5 h-3.5" />
+                            {isActivatingPkg
+                              ? 'A registar pedido...'
+                              : `Solicitar pacote (${CREDIT_PACKAGES.find((p) => p.id === selectedPkgId)?.creditsLabel})`}
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>

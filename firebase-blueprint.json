@@ -136,6 +136,21 @@
           "type": "string",
           "format": "date-time",
           "description": "Server timestamp when permanent mfCode was issued."
+        },
+        "phoneVerificationStatus": {
+          "type": "string",
+          "enum": ["pending", "verified"],
+          "description": "Explicit phone OTP verification status (pending until real OTP verification)."
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest authenticated login."
+        },
+        "pilotInviteCode": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional individual Pilot invitation code claimed by this account."
         }
       },
       "required": [
@@ -2534,6 +2549,76 @@
       },
       "required": ["id", "userId", "mfCode", "accountStatus", "hasMfCode", "createdAt", "updatedAt"]
     },
+    "MfProfileShareLink": {
+      "title": "MfProfileShareLink",
+      "description": "Hashed single-use CSPRNG MF profile share link with owner-authorized field projection and audit metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "tokenHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerMfCode": { "type": "string", "pattern": "^MF-[1-9][0-9]*$" },
+        "allowedFields": { "type": "object" },
+        "expiresAtMs": { "type": "number" },
+        "used": { "type": "boolean" },
+        "revoked": { "type": "boolean" }
+      },
+      "required": ["id", "tokenHash", "ownerUid", "ownerMfCode", "allowedFields", "expiresAtMs", "used", "revoked"]
+    },
+    "PilotTestWallet": {
+      "title": "PilotTestWallet",
+      "description": "Isolated non-monetary Pilot test credits wallet managed exclusively via backend Admin SDK.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "balance": { "type": "number", "minimum": 0 },
+        "environment": { "type": "string" },
+        "isTestCurrency": { "type": "boolean" },
+        "updatedAtIso": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "balance", "environment", "isTestCurrency", "updatedAtIso"]
+    },
+    "PilotCreditLedgerEntry": {
+      "title": "PilotCreditLedgerEntry",
+      "description": "Immutable append-only ledger entry for Pilot test credit grants and debits.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "delta": { "type": "number" },
+        "balanceAfter": { "type": "number", "minimum": 0 },
+        "reason": { "type": "string" },
+        "environment": { "type": "string" },
+        "createdAtIso": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "delta", "balanceAfter", "reason", "environment", "createdAtIso"]
+    },
+    "PilotInviteRecord": {
+      "title": "PilotInviteRecord",
+      "description": "Individual Pilot invite token record managed by administrators.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["active", "claimed", "revoked"] },
+        "targetEmail": { "type": "string" }
+      },
+      "required": ["code", "status"]
+    },
+    "PilotMonitoringEvent": {
+      "title": "PilotMonitoringEvent",
+      "description": "PII-minimized Pilot telemetry event for module usage, logins, registrations, and errors.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["registration", "login", "module_use", "error"] },
+        "moduleKey": { "type": "string" },
+        "errorCode": { "type": "string" },
+        "environment": { "type": "string" },
+        "dayKey": { "type": "string" },
+        "createdAtIso": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "eventType", "environment", "dayKey", "createdAtIso"]
+    },
     "MfPrivateIdentityDetails": {
       "title": "MfPrivateIdentityDetails",
       "description": "Strictly owner-and-admin-only subcollection storing Pessoa de Confiança and exact residential address.",
@@ -3069,7 +3154,27 @@
     },
     "/mf_phone_index/{phoneHashId}": {
       "schema": "MfPhoneIndex",
-      "description": "Hashed primary phone deduplication index preventing duplicate accounts."
+      "description": "Server-HMAC primary phone deduplication index preventing duplicate accounts."
+    },
+    "/mf_profile_share_links/{tokenHash}": {
+      "schema": "MfProfileShareLink",
+      "description": "Hashed single-use MF Profile Share links with owner-selected field permissions."
+    },
+    "/pilot_wallets/{uid}": {
+      "schema": "PilotTestWallet",
+      "description": "Isolated Pilot test credits wallet (Créditos de teste — sem valor monetário)."
+    },
+    "/pilot_credit_ledger/{entryId}": {
+      "schema": "PilotCreditLedgerEntry",
+      "description": "Immutable append-only Pilot test credits ledger."
+    },
+    "/pilot_invites/{inviteId}": {
+      "schema": "PilotInviteRecord",
+      "description": "Individual Pilot invite codes managed by admins."
+    },
+    "/pilot_monitoring_events/{eventId}": {
+      "schema": "PilotMonitoringEvent",
+      "description": "PII-minimized Pilot monitoring event log."
     },
     "/users/{userId}/private_identity/{docId}": {
       "schema": "MfPrivateIdentityDetails",
