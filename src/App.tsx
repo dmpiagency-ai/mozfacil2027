@@ -2815,16 +2815,8 @@ export default function App() {
                 </div>
               </button>
 
-              {/* Right: Pilot Badge + MF Code Badge + Orange Eye Counter + Divider + UserPlus Register Icon + Divider + Orange Menu Button */}
+              {/* Right: MF Code Badge + Orange Eye Counter + Divider + UserPlus Register Icon + Divider + Orange Menu Button */}
               <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-                {IS_PILOT_MODE && (
-                  <span
-                    className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black uppercase tracking-wider shrink-0"
-                    title={`Ambiente ${APP_ENVIRONMENT}`}
-                  >
-                    Piloto
-                  </span>
-                )}
                 {mozUser?.mfCode && (
                   <button
                     type="button"

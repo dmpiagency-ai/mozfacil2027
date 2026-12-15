@@ -1390,19 +1390,12 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
           {activeSlide === 1 && (
             <div className="space-y-4">
               {IS_PILOT_MODE && (
-                <div className="rounded-2xl border-2 border-[#E85B0D]/40 bg-[#FFF8F3] p-4 space-y-3 shadow-2xs">
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[#E85B0D] text-white text-[10px] font-black uppercase tracking-wider">
-                      Modo Piloto · Acesso Sem SMS OTP
-                    </span>
-                    <span className="text-[11px] font-bold text-[#0D316E]">
-                      E-mail / Palavra-passe ou Google
+                    <span className="text-xs font-extrabold text-[#0D316E]">
+                      Acesso com E-mail ou Google
                     </span>
                   </div>
-                  <p className="text-xs text-slate-700 leading-relaxed">
-                    Durante o Modo Piloto não é exigido SMS OTP para entrar e testar. O seu número de telefone permanece com estado{' '}
-                    <strong>Pendente</strong> até verificação OTP real e as operações com pagamentos reais continuam bloqueadas.
-                  </p>
 
                   {!firebaseUser ? (
                     <div className="space-y-3 pt-1">
@@ -1514,7 +1507,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                         {pilotAuthMode === 'register' && (
                           <div>
                             <label className="block text-xs font-bold text-[#0D316E] mb-1">
-                              Código de Convite Piloto{' '}
+                              Código de Convite{' '}
                               {IS_PILOT_INVITE_REQUIRED ? '(Obrigatório *)' : '(Opcional)'}
                             </label>
                             <input
@@ -1536,9 +1529,9 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                           {pilotAuthBusy
                             ? 'A processar...'
                             : pilotAuthMode === 'login'
-                              ? 'Entrar com E-mail (Modo Piloto)'
+                              ? 'Entrar com E-mail'
                               : pilotAuthMode === 'register'
-                                ? 'Criar Conta Piloto com E-mail'
+                                ? 'Criar Conta com E-mail'
                                 : 'Enviar link de recuperação'}
                         </button>
                       </form>
@@ -1572,9 +1565,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                         Bem-vindo à MozFácil
                       </h2>
                       <p className="text-xs sm:text-sm text-slate-700 font-medium">
-                        {IS_PILOT_MODE
-                          ? 'Verificação por SMS OTP (opcional durante o Modo Piloto).'
-                          : 'Entra ou cria a tua conta com o teu número de telefone.'}
+                        Entra ou cria a tua conta com o teu número de telefone.
                       </p>
                     </div>
 
@@ -1999,9 +1990,7 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
 
                 {otpStep !== 'verified' && (
                   <p className="text-[11px] text-slate-600">
-                    {IS_PILOT_MODE
-                      ? 'Modo Piloto: pode concluir o cadastro com este contacto em estado Pendente (sem SMS OTP). Operações sensíveis exigem OTP real.'
-                      : 'Confirme o número através do código de verificação.'}
+                    Confirme o número através do código de verificação.
                   </p>
                 )}
 
@@ -2786,31 +2775,28 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                 )}
               </div>
 
-              {/* Carteira de Testes (Modo Piloto) */}
+              {/* Carteira de Testes */}
               {IS_PILOT_MODE && firebaseUser && (
-                <div className="rounded-2xl border-2 border-amber-300 bg-amber-50/70 p-3.5 space-y-2.5">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-600 text-white text-[10px] font-black uppercase">
-                        Modo Piloto
-                      </span>
-                      <div className="text-xs font-extrabold text-[#0D316E] mt-1">
-                        {pilotWalletNotice || PILOT_TEST_CREDITS_LABEL}
+                      <div className="text-xs font-extrabold text-[#0D316E]">
+                        Créditos da Conta
                       </div>
                     </div>
                     <div className="text-right shrink-0">
                       <div className="text-xl font-black text-[#0D316E] tabular-nums">
                         {pilotWalletLoading ? '...' : pilotWallet?.balance ?? 0}
                       </div>
-                      <div className="text-[10px] font-bold text-amber-800">
-                        créditos de teste
+                      <div className="text-[10px] font-semibold text-slate-500">
+                        créditos disponíveis
                       </div>
                     </div>
                   </div>
                   {pilotLedger.length > 0 && (
-                    <div className="bg-white rounded-xl border border-amber-200 p-2.5 space-y-1.5 max-h-36 overflow-y-auto">
+                    <div className="bg-white rounded-xl border border-slate-200 p-2.5 space-y-1.5 max-h-36 overflow-y-auto">
                       <div className="text-[10px] font-extrabold uppercase text-slate-500">
-                        Movimentos da carteira de teste
+                        Histórico de movimentos
                       </div>
                       {pilotLedger.slice(0, 5).map((entry) => (
                         <div
@@ -2878,9 +2864,8 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                       </div>
 
                       {!RUNTIME_ENVIRONMENT.realPaymentsEnabled ? (
-                        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-950">
-                          Pagamentos reais (M-Pesa / e-Mola) desactivados no Modo Piloto. Para testes, peça atribuição de{' '}
-                          <strong>{PILOT_TEST_CREDITS_LABEL}</strong> ao administrador.
+                        <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700">
+                          A adesão automática por M-Pesa / e-Mola estará disponível brevemente.
                         </div>
                       ) : (
                         <>

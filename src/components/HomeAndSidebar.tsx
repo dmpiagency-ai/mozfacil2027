@@ -1591,7 +1591,7 @@ export const MozfacilActionModals: React.FC<MozfacilActionModalsProps> = ({
     setPackError(null);
     if (!RUNTIME_ENVIRONMENT.realPaymentsEnabled) {
       setPackError(
-        'Pagamentos reais (M-Pesa / e-Mola) desactivados no Modo Piloto. Peça créditos de teste ao administrador.'
+        'A ativação de pacotes por M-Pesa / e-Mola está temporariamente indisponível.'
       );
       return;
     }
@@ -1943,19 +1943,14 @@ export const MozfacilActionModals: React.FC<MozfacilActionModalsProps> = ({
                 </p>
               </div>
 
-              {IS_PILOT_MODE && (
-                <div className="rounded-xl bg-amber-50 border border-amber-300 p-3 text-xs space-y-1">
+              {IS_PILOT_MODE && isRegisteredUtente && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs space-y-1">
                   <div className="flex items-center justify-between gap-2 font-extrabold text-[#0B2545]">
-                    <span>{PILOT_TEST_CREDITS_LABEL}</span>
-                    {isRegisteredUtente && (
-                      <span className="tabular-nums text-[#EA580C]">
-                        Saldo teste: {pilotWallet?.balance ?? 0}
-                      </span>
-                    )}
+                    <span>Créditos da Conta</span>
+                    <span className="tabular-nums text-[#EA580C]">
+                      {pilotWallet?.balance ?? 0}
+                    </span>
                   </div>
-                  <p className="text-[11px] text-amber-900">
-                    Pagamentos M-Pesa/e-Mola estão desactivados durante o Modo Piloto. Os pacotes abaixo são meramente informativos.
-                  </p>
                 </div>
               )}
 
@@ -2025,7 +2020,7 @@ export const MozfacilActionModals: React.FC<MozfacilActionModalsProps> = ({
                   className="w-full py-2.5 px-4 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs sm:text-[13px] font-extrabold transition-colors disabled:opacity-50 shadow-2xs"
                 >
                   {!RUNTIME_ENVIRONMENT.realPaymentsEnabled
-                    ? 'Pagamentos indisponíveis no Modo Piloto'
+                    ? 'Pacotes temporariamente indisponíveis'
                     : isActivatingPack
                       ? 'A ativar pacote...'
                       : isRegisteredUtente
