@@ -2,15 +2,19 @@ import {
   collection,
   deleteDoc,
   doc,
+  type DocumentSnapshot,
   getDoc,
   getDocs,
   increment,
   limit,
   onSnapshot,
+  orderBy,
   query,
   setDoc,
+  startAfter,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
@@ -32,7 +36,7 @@ import {
 } from '../types/ondeDormir';
 import { computeEstablishmentMinPriceMt, isValidGeoPoint } from '../utils/ondeDormirLogic';
 
-export const ONDE_DORMIR_PAGE_SIZE = 150;
+export const ONDE_DORMIR_PAGE_SIZE = 24;
 
 function sanitizeId(raw: string, prefix = 'od'): string {
   const cleaned = String(raw || '')
@@ -277,10 +281,11 @@ export function subscribePublishedOndeDormirEstablishments(
   }
 ): () => void {
   const path = 'onde_dormir_establishments';
-  const pageLimit = Math.max(20, options?.limitCount ?? ONDE_DORMIR_PAGE_SIZE);
+  const pageLimit = Math.max(12, options?.limitCount ?? ONDE_DORMIR_PAGE_SIZE);
   const q = query(
     collection(db, path),
     where('publicationStatus', '==', 'published'),
+    orderBy('createdAtMs', 'desc'),
     limit(pageLimit + 1)
   );
   return onSnapshot(
@@ -298,7 +303,6 @@ export function subscribePublishedOndeDormirEstablishments(
       });
       const hasMore = list.length > pageLimit;
       const sliced = hasMore ? list.slice(0, pageLimit) : list;
-      sliced.sort((a, b) => b.createdAtMs - a.createdAtMs);
       options?.onMeta?.({ hasMore, loadedCount: sliced.length });
       onUpdate(sliced);
     },
@@ -313,6 +317,35 @@ export function subscribePublishedOndeDormirEstablishments(
   );
 }
 
+export async function fetchPublishedOndeDormirPage(options?: {
+  pageSize?: number;
+  cursorDoc?: DocumentSnapshot | null;
+}): Promise<{
+  items: OndeDormirEstablishment[];
+  lastDoc: DocumentSnapshot | null;
+  hasMore: boolean;
+}> {
+  const path = 'onde_dormir_establishments';
+  const pageSize = Math.max(1, Math.min(50, options?.pageSize ?? ONDE_DORMIR_PAGE_SIZE));
+  const constraints = [
+    where('publicationStatus', '==', 'published'),
+    orderBy('createdAtMs', 'desc'),
+    ...(options?.cursorDoc ? [startAfter(options.cursorDoc)] : []),
+    limit(pageSize + 1),
+  ];
+  const snap = await getDocs(query(collection(db, path), ...constraints));
+  const hasMore = snap.docs.length > pageSize;
+  const pageDocs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+  const items = pageDocs.map((docSnap) =>
+    hydrateEstablishment(docSnap.id, docSnap.data() as Record<string, unknown>)
+  );
+  return {
+    items,
+    lastDoc: pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null,
+    hasMore,
+  };
+}
+
 export function subscribeOwnerOndeDormirEstablishments(
   ownerId: string,
   onUpdate: (items: OndeDormirEstablishment[]) => void
@@ -324,7 +357,8 @@ export function subscribeOwnerOndeDormirEstablishments(
   const q = query(
     collection(db, 'onde_dormir_establishments'),
     where('ownerId', '==', ownerId),
-    limit(60)
+    orderBy('createdAtMs', 'desc'),
+    limit(30)
   );
   return onSnapshot(
     q,
@@ -343,27 +377,36 @@ export function subscribeOwnerOndeDormirEstablishments(
 export function subscribeAdminOndeDormirEstablishments(
   onUpdate: (items: OndeDormirEstablishment[]) => void
 ): () => void {
-  const q = query(collection(db, 'onde_dormir_establishments'), limit(250));
-  return onSnapshot(
-    q,
-    (snap) => {
+  let cancelled = false;
+  const q = query(
+    collection(db, 'onde_dormir_establishments'),
+    orderBy('createdAtMs', 'desc'),
+    limit(40)
+  );
+  getDocs(q)
+    .then((snap) => {
+      if (cancelled) return;
       const list: OndeDormirEstablishment[] = [];
       snap.forEach((docSnap) => {
         list.push(hydrateEstablishment(docSnap.id, docSnap.data() as Record<string, unknown>));
       });
-      list.sort((a, b) => b.createdAtMs - a.createdAtMs);
       onUpdate(list);
-    },
-    () => {}
-  );
+    })
+    .catch(() => {
+      if (!cancelled) onUpdate([]);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function subscribeOndeDormirCatalogConfig(
   onUpdate: (config: OndeDormirCatalogConfig) => void
 ): () => void {
-  return onSnapshot(
-    doc(db, 'onde_dormir_config', 'catalog'),
-    (snap) => {
+  let cancelled = false;
+  getDoc(doc(db, 'onde_dormir_config', 'catalog'))
+    .then((snap) => {
+      if (cancelled) return;
       if (!snap.exists()) {
         onUpdate(DEFAULT_ONDE_DORMIR_CATALOG_CONFIG);
         return;
@@ -389,9 +432,13 @@ export function subscribeOndeDormirCatalogConfig(
           DEFAULT_ONDE_DORMIR_CATALOG_CONFIG.presencialVerification,
         updatedAtMs: typeof d.updatedAtMs === 'number' ? d.updatedAtMs : 0,
       });
-    },
-    () => onUpdate(DEFAULT_ONDE_DORMIR_CATALOG_CONFIG)
-  );
+    })
+    .catch(() => {
+      if (!cancelled) onUpdate(DEFAULT_ONDE_DORMIR_CATALOG_CONFIG);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 export async function saveOndeDormirEstablishmentInDb(params: {
@@ -526,7 +573,8 @@ export async function saveOndeDormirEstablishmentInDb(params: {
   };
 
   try {
-    await setDoc(doc(db, 'onde_dormir_establishments', safeId), payload, { merge: true });
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'onde_dormir_establishments', safeId), payload, { merge: true });
 
     if (params.alvaraDoc && params.alvaraDoc.fileDataUrl) {
       const docPayload: OndeDormirOwnerDocument = {
@@ -547,19 +595,25 @@ export async function saveOndeDormirEstablishmentInDb(params: {
         submittedAtMs: nowMs,
         updatedAtMs: nowMs,
       };
-      await setDoc(doc(db, 'onde_dormir_owner_docs', safeId), docPayload);
+      batch.set(doc(db, 'onde_dormir_owner_docs', safeId), docPayload);
     }
 
-    await recordOndeDormirAuditLog({
-      actorId: est.ownerId,
-      actorName: params.actorName || est.ownerName,
-      actorRole: 'owner',
-      action: existingData ? 'establishment_updated' : 'establishment_created',
-      targetType: 'establishment',
-      targetId: safeId,
-      summary: `${existingData ? 'Atualizou' : 'Registou'} estabelecimento "${est.name}" em ${est.province}.`,
-    });
+    if (est.ownerId) {
+      const logId = sanitizeId(`odaud_${nowMs}_${Math.random().toString(36).slice(2, 6)}`);
+      batch.set(doc(db, 'onde_dormir_audit_logs', logId), {
+        id: logId,
+        actorId: est.ownerId,
+        actorName: (params.actorName || est.ownerName).slice(0, 120),
+        actorRole: 'owner',
+        action: existingData ? 'establishment_updated' : 'establishment_created',
+        targetType: 'establishment',
+        targetId: safeId,
+        summary: `${existingData ? 'Atualizou' : 'Registou'} estabelecimento "${est.name}" em ${est.province}.`.slice(0, 500),
+        createdAtMs: nowMs,
+      });
+    }
 
+    await batch.commit();
     return hydrateEstablishment(safeId, payload);
   } catch (err) {
     try {
@@ -592,20 +646,28 @@ export async function setEstablishmentPublicationStatusOwner(params: {
   reason?: string;
 }): Promise<void> {
   const safeId = sanitizeId(params.estId, 'od_est');
-  await updateDoc(doc(db, 'onde_dormir_establishments', safeId), {
+  const nowMs = Date.now();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'onde_dormir_establishments', safeId), {
     publicationStatus: params.nextStatus,
     statusNote: (params.reason || '').slice(0, 240),
-    updatedAtMs: Date.now(),
+    updatedAtMs: nowMs,
   });
-  await recordOndeDormirAuditLog({
-    actorId: params.ownerId,
-    actorName: params.ownerName,
-    actorRole: 'owner',
-    action: `owner_status_${params.nextStatus}`,
-    targetType: 'establishment',
-    targetId: safeId,
-    summary: `Proprietário alterou estado do estabelecimento para ${params.nextStatus}.`,
-  });
+  if (params.ownerId) {
+    const logId = sanitizeId(`odaud_${nowMs}_${Math.random().toString(36).slice(2, 6)}`);
+    batch.set(doc(db, 'onde_dormir_audit_logs', logId), {
+      id: logId,
+      actorId: params.ownerId,
+      actorName: params.ownerName.slice(0, 120),
+      actorRole: 'owner',
+      action: `owner_status_${params.nextStatus}`,
+      targetType: 'establishment',
+      targetId: safeId,
+      summary: `Proprietário alterou estado do estabelecimento para ${params.nextStatus}.`,
+      createdAtMs: nowMs,
+    });
+  }
+  await batch.commit();
 }
 
 export async function incrementEstablishmentViewCount(estId: string): Promise<void> {
@@ -630,7 +692,7 @@ export function subscribeUserOndeDormirFavorites(
   const q = query(
     collection(db, 'onde_dormir_favorites'),
     where('userId', '==', userId),
-    limit(150)
+    limit(50)
   );
   return onSnapshot(
     q,
@@ -686,14 +748,14 @@ export function subscribeUserOndeDormirInquiries(
   const q = query(
     collection(db, 'onde_dormir_inquiries'),
     where('requesterId', '==', requesterId),
-    limit(100)
+    orderBy('createdAtMs', 'desc'),
+    limit(30)
   );
   return onSnapshot(
     q,
     (snap) => {
       const rows: OndeDormirInquiry[] = [];
       snap.forEach((d) => rows.push({ ...(d.data() as OndeDormirInquiry), id: d.id }));
-      rows.sort((a, b) => b.createdAtMs - a.createdAtMs);
       onUpdate(rows);
     },
     () => {}
@@ -711,14 +773,14 @@ export function subscribeOwnerOndeDormirInquiries(
   const q = query(
     collection(db, 'onde_dormir_inquiries'),
     where('ownerId', '==', ownerId),
-    limit(120)
+    orderBy('createdAtMs', 'desc'),
+    limit(30)
   );
   return onSnapshot(
     q,
     (snap) => {
       const rows: OndeDormirInquiry[] = [];
       snap.forEach((d) => rows.push({ ...(d.data() as OndeDormirInquiry), id: d.id }));
-      rows.sort((a, b) => b.createdAtMs - a.createdAtMs);
       onUpdate(rows);
     },
     () => {}
@@ -728,17 +790,25 @@ export function subscribeOwnerOndeDormirInquiries(
 export function subscribeAdminOndeDormirInquiries(
   onUpdate: (inquiries: OndeDormirInquiry[]) => void
 ): () => void {
-  const q = query(collection(db, 'onde_dormir_inquiries'), limit(150));
-  return onSnapshot(
-    q,
-    (snap) => {
+  let cancelled = false;
+  const q = query(
+    collection(db, 'onde_dormir_inquiries'),
+    orderBy('createdAtMs', 'desc'),
+    limit(40)
+  );
+  getDocs(q)
+    .then((snap) => {
+      if (cancelled) return;
       const rows: OndeDormirInquiry[] = [];
       snap.forEach((d) => rows.push({ ...(d.data() as OndeDormirInquiry), id: d.id }));
-      rows.sort((a, b) => b.createdAtMs - a.createdAtMs);
       onUpdate(rows);
-    },
-    () => {}
-  );
+    })
+    .catch(() => {
+      if (!cancelled) onUpdate([]);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 export async function createOndeDormirInquiryInDb(
@@ -756,19 +826,26 @@ export async function createOndeDormirInquiryInDb(
     createdAtMs: nowMs,
     updatedAtMs: nowMs,
   };
-  await setDoc(doc(db, 'onde_dormir_inquiries', safeId), payload);
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'onde_dormir_inquiries', safeId), payload);
+  if (inquiry.requesterId) {
+    const logId = sanitizeId(`odaud_${nowMs}_${Math.random().toString(36).slice(2, 6)}`);
+    batch.set(doc(db, 'onde_dormir_audit_logs', logId), {
+      id: logId,
+      actorId: inquiry.requesterId,
+      actorName: inquiry.requesterName.slice(0, 120),
+      actorRole: 'visitor',
+      action: 'inquiry_created',
+      targetType: 'inquiry',
+      targetId: safeId,
+      summary: `Pedido de informação enviado para "${inquiry.establishmentName}".`.slice(0, 500),
+      createdAtMs: nowMs,
+    });
+  }
+  await batch.commit();
   await updateDoc(doc(db, 'onde_dormir_establishments', inquiry.establishmentId), {
     inquiriesCount: increment(1),
   }).catch(() => {});
-  await recordOndeDormirAuditLog({
-    actorId: inquiry.requesterId,
-    actorName: inquiry.requesterName,
-    actorRole: 'visitor',
-    action: 'inquiry_created',
-    targetType: 'inquiry',
-    targetId: safeId,
-    summary: `Pedido de informação enviado para "${inquiry.establishmentName}".`,
-  });
   return payload;
 }
 
@@ -804,19 +881,17 @@ export function subscribeOndeDormirReviews(
   const q = query(
     collection(db, 'onde_dormir_reviews'),
     where('establishmentId', '==', establishmentId),
-    limit(60)
+    where('moderationStatus', '==', 'clean'),
+    orderBy('createdAtMs', 'desc'),
+    limit(20)
   );
   return onSnapshot(
     q,
     (snap) => {
       const list: OndeDormirReview[] = [];
       snap.forEach((docSnap) => {
-        const rev = { ...(docSnap.data() as OndeDormirReview), id: docSnap.id };
-        if (rev.moderationStatus === 'clean') {
-          list.push(rev);
-        }
+        list.push({ ...(docSnap.data() as OndeDormirReview), id: docSnap.id });
       });
-      list.sort((a, b) => b.createdAtMs - a.createdAtMs);
       onUpdate(list);
     },
     () => {}
@@ -848,12 +923,14 @@ export async function submitOndeDormirReviewInDb(params: {
     createdAtMs: Date.now(),
   });
 
-  // Recalculate authentic aggregate from real reviews
+  // Recalculate authentic aggregate from real clean reviews
   const revSnap = await getDocs(
     query(
       collection(db, 'onde_dormir_reviews'),
       where('establishmentId', '==', params.establishmentId),
-      limit(80)
+      where('moderationStatus', '==', 'clean'),
+      orderBy('createdAtMs', 'desc'),
+      limit(50)
     )
   ).catch(() => null);
   if (revSnap) {
@@ -907,7 +984,8 @@ export async function submitOndeDormirPlanOrVerificationRequestInDb(params: {
     `odplan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
   );
   const nowMs = Date.now();
-  await setDoc(doc(db, 'onde_dormir_plan_requests', safeId), {
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'onde_dormir_plan_requests', safeId), {
     ...params,
     id: safeId,
     status: 'pending_payment_review',
@@ -915,6 +993,30 @@ export async function submitOndeDormirPlanOrVerificationRequestInDb(params: {
     createdAtMs: nowMs,
     updatedAtMs: nowMs,
   });
+
+  if (params.ownerId) {
+    const logId = sanitizeId(`odaud_${nowMs}_${Math.random().toString(36).slice(2, 6)}`);
+    batch.set(doc(db, 'onde_dormir_audit_logs', logId), {
+      id: logId,
+      actorId: params.ownerId,
+      actorName: params.ownerName.slice(0, 120),
+      actorRole: 'owner',
+      action:
+        params.requestKind === 'presencial_verification'
+          ? 'presencial_verification_requested'
+          : 'commercial_plan_requested',
+      targetType: 'plan_request',
+      targetId: safeId,
+      summary: `Solicitação de ${
+        params.requestKind === 'presencial_verification'
+          ? 'Verificação Presencial'
+          : `Plano ${params.requestedPlanTier}`
+      } (${params.amountMt} MT).`.slice(0, 500),
+      createdAtMs: nowMs,
+    });
+  }
+
+  await batch.commit();
 
   if (params.requestKind === 'presencial_verification') {
     await updateDoc(doc(db, 'onde_dormir_establishments', params.establishmentId), {
@@ -927,23 +1029,6 @@ export async function submitOndeDormirPlanOrVerificationRequestInDb(params: {
       updatedAtMs: nowMs,
     }).catch(() => {});
   }
-
-  await recordOndeDormirAuditLog({
-    actorId: params.ownerId,
-    actorName: params.ownerName,
-    actorRole: 'owner',
-    action:
-      params.requestKind === 'presencial_verification'
-        ? 'presencial_verification_requested'
-        : 'commercial_plan_requested',
-    targetType: 'plan_request',
-    targetId: safeId,
-    summary: `Solicitação de ${
-      params.requestKind === 'presencial_verification'
-        ? 'Verificação Presencial'
-        : `Plano ${params.requestedPlanTier}`
-    } (${params.amountMt} MT).`,
-  });
 }
 
 export function subscribeOwnerOndeDormirPlanRequests(
@@ -957,7 +1042,7 @@ export function subscribeOwnerOndeDormirPlanRequests(
   const q = query(
     collection(db, 'onde_dormir_plan_requests'),
     where('ownerId', '==', ownerId),
-    limit(50)
+    limit(30)
   );
   return onSnapshot(
     q,
@@ -976,51 +1061,75 @@ export function subscribeOwnerOndeDormirPlanRequests(
 export function subscribeAdminOndeDormirReports(
   onUpdate: (items: OndeDormirReport[]) => void
 ): () => void {
-  const q = query(collection(db, 'onde_dormir_reports'), limit(120));
-  return onSnapshot(
-    q,
-    (snap) => {
+  let cancelled = false;
+  const q = query(
+    collection(db, 'onde_dormir_reports'),
+    orderBy('createdAtMs', 'desc'),
+    limit(40)
+  );
+  getDocs(q)
+    .then((snap) => {
+      if (cancelled) return;
       const list: OndeDormirReport[] = [];
       snap.forEach((d) => list.push({ ...(d.data() as OndeDormirReport), id: d.id }));
-      list.sort((a, b) => b.createdAtMs - a.createdAtMs);
       onUpdate(list);
-    },
-    () => {}
-  );
+    })
+    .catch(() => {
+      if (!cancelled) onUpdate([]);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function subscribeAdminOndeDormirPlanRequests(
   onUpdate: (items: OndeDormirPlanRequest[]) => void
 ): () => void {
-  const q = query(collection(db, 'onde_dormir_plan_requests'), limit(120));
-  return onSnapshot(
-    q,
-    (snap) => {
+  let cancelled = false;
+  const q = query(
+    collection(db, 'onde_dormir_plan_requests'),
+    orderBy('createdAtMs', 'desc'),
+    limit(40)
+  );
+  getDocs(q)
+    .then((snap) => {
+      if (cancelled) return;
       const list: OndeDormirPlanRequest[] = [];
       snap.forEach((d) =>
         list.push({ ...(d.data() as OndeDormirPlanRequest), id: d.id })
       );
-      list.sort((a, b) => b.createdAtMs - a.createdAtMs);
       onUpdate(list);
-    },
-    () => {}
-  );
+    })
+    .catch(() => {
+      if (!cancelled) onUpdate([]);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function subscribeAdminOndeDormirAuditLogs(
   onUpdate: (items: OndeDormirAuditLog[]) => void
 ): () => void {
-  const q = query(collection(db, 'onde_dormir_audit_logs'), limit(150));
-  return onSnapshot(
-    q,
-    (snap) => {
+  let cancelled = false;
+  const q = query(
+    collection(db, 'onde_dormir_audit_logs'),
+    orderBy('createdAtMs', 'desc'),
+    limit(50)
+  );
+  getDocs(q)
+    .then((snap) => {
+      if (cancelled) return;
       const list: OndeDormirAuditLog[] = [];
       snap.forEach((d) => list.push({ ...(d.data() as OndeDormirAuditLog), id: d.id }));
-      list.sort((a, b) => b.createdAtMs - a.createdAtMs);
       onUpdate(list);
-    },
-    () => {}
-  );
+    })
+    .catch(() => {
+      if (!cancelled) onUpdate([]);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 // ======================= ADMIN MUTATIONS =======================
@@ -1033,20 +1142,28 @@ export async function adminReviewEstablishmentStatus(params: {
   note?: string;
 }): Promise<void> {
   const safeId = sanitizeId(params.estId, 'od_est');
-  await updateDoc(doc(db, 'onde_dormir_establishments', safeId), {
+  const nowMs = Date.now();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'onde_dormir_establishments', safeId), {
     publicationStatus: params.publicationStatus,
     statusNote: (params.note || '').slice(0, 300),
-    updatedAtMs: Date.now(),
+    updatedAtMs: nowMs,
   });
-  await recordOndeDormirAuditLog({
-    actorId: params.adminUid,
-    actorName: params.adminName,
-    actorRole: 'admin',
-    action: `admin_publication_${params.publicationStatus}`,
-    targetType: 'establishment',
-    targetId: safeId,
-    summary: `Admin definiu publicação como ${params.publicationStatus}. ${params.note || ''}`,
-  });
+  if (params.adminUid) {
+    const logId = sanitizeId(`odaud_${nowMs}_${Math.random().toString(36).slice(2, 6)}`);
+    batch.set(doc(db, 'onde_dormir_audit_logs', logId), {
+      id: logId,
+      actorId: params.adminUid,
+      actorName: params.adminName.slice(0, 120),
+      actorRole: 'admin',
+      action: `admin_publication_${params.publicationStatus}`,
+      targetType: 'establishment',
+      targetId: safeId,
+      summary: `Admin definiu publicação como ${params.publicationStatus}. ${params.note || ''}`.slice(0, 500),
+      createdAtMs: nowMs,
+    });
+  }
+  await batch.commit();
 }
 
 export async function adminReviewOwnerAlvaraDoc(params: {
@@ -1058,30 +1175,41 @@ export async function adminReviewOwnerAlvaraDoc(params: {
 }): Promise<void> {
   const safeId = sanitizeId(params.estId, 'od_est');
   const nowMs = Date.now();
-  await updateDoc(doc(db, 'onde_dormir_owner_docs', safeId), {
-    status: params.status,
-    rejectionReason: params.status === 'rejected' ? (params.reason || '').slice(0, 400) : '',
-    adminNotes: (params.reason || '').slice(0, 400),
-    reviewedByUid: params.adminUid,
-    updatedAtMs: nowMs,
-  }).catch(() => {});
+  const docSnap = await getDoc(doc(db, 'onde_dormir_owner_docs', safeId)).catch(() => null);
+  const batch = writeBatch(db);
 
-  const estUpdate: Record<string, unknown> = {
+  if (docSnap?.exists()) {
+    batch.update(doc(db, 'onde_dormir_owner_docs', safeId), {
+      status: params.status,
+      rejectionReason: params.status === 'rejected' ? (params.reason || '').slice(0, 400) : '',
+      adminNotes: (params.reason || '').slice(0, 400),
+      reviewedByUid: params.adminUid,
+      updatedAtMs: nowMs,
+    });
+  }
+
+  batch.update(doc(db, 'onde_dormir_establishments', safeId), {
     docValidationStatus: params.status,
     docRejectionReason: params.status === 'rejected' ? (params.reason || '').slice(0, 400) : '',
     updatedAtMs: nowMs,
-  };
-  await updateDoc(doc(db, 'onde_dormir_establishments', safeId), estUpdate);
-
-  await recordOndeDormirAuditLog({
-    actorId: params.adminUid,
-    actorName: params.adminName,
-    actorRole: 'admin',
-    action: `admin_doc_${params.status}`,
-    targetType: 'owner_doc',
-    targetId: safeId,
-    summary: `Alvará/Licença marcado como ${params.status}. ${params.reason || ''}`,
   });
+
+  if (params.adminUid) {
+    const logId = sanitizeId(`odaud_${nowMs}_${Math.random().toString(36).slice(2, 6)}`);
+    batch.set(doc(db, 'onde_dormir_audit_logs', logId), {
+      id: logId,
+      actorId: params.adminUid,
+      actorName: params.adminName.slice(0, 120),
+      actorRole: 'admin',
+      action: `admin_doc_${params.status}`,
+      targetType: 'owner_doc',
+      targetId: safeId,
+      summary: `Alvará/Licença marcado como ${params.status}. ${params.reason || ''}`.slice(0, 500),
+      createdAtMs: nowMs,
+    });
+  }
+
+  await batch.commit();
 }
 
 export async function adminTogglePresencialVerificationBadge(params: {
@@ -1092,20 +1220,28 @@ export async function adminTogglePresencialVerificationBadge(params: {
   note?: string;
 }): Promise<void> {
   const safeId = sanitizeId(params.estId, 'od_est');
-  await updateDoc(doc(db, 'onde_dormir_establishments', safeId), {
+  const nowMs = Date.now();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'onde_dormir_establishments', safeId), {
     verifiedBadge: params.verified,
     presencialVerificationStatus: params.verified ? 'verified' : 'rejected',
-    updatedAtMs: Date.now(),
+    updatedAtMs: nowMs,
   });
-  await recordOndeDormirAuditLog({
-    actorId: params.adminUid,
-    actorName: params.adminName,
-    actorRole: 'admin',
-    action: params.verified ? 'admin_verified_presencial' : 'admin_revoked_verified',
-    targetType: 'establishment',
-    targetId: safeId,
-    summary: `Selo de Verificação Presencial ${params.verified ? 'atribuído' : 'removido'}. ${params.note || ''}`,
-  });
+  if (params.adminUid) {
+    const logId = sanitizeId(`odaud_${nowMs}_${Math.random().toString(36).slice(2, 6)}`);
+    batch.set(doc(db, 'onde_dormir_audit_logs', logId), {
+      id: logId,
+      actorId: params.adminUid,
+      actorName: params.adminName.slice(0, 120),
+      actorRole: 'admin',
+      action: params.verified ? 'admin_verified_presencial' : 'admin_revoked_verified',
+      targetType: 'establishment',
+      targetId: safeId,
+      summary: `Selo de Verificação Presencial ${params.verified ? 'atribuído' : 'removido'}. ${params.note || ''}`.slice(0, 500),
+      createdAtMs: nowMs,
+    });
+  }
+  await batch.commit();
 }
 
 export async function adminReviewPlanOrVerificationRequest(params: {
@@ -1116,14 +1252,15 @@ export async function adminReviewPlanOrVerificationRequest(params: {
   adminNotes: string;
 }): Promise<void> {
   const nowMs = Date.now();
-  await updateDoc(doc(db, 'onde_dormir_plan_requests', params.request.id), {
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'onde_dormir_plan_requests', params.request.id), {
     status: params.decision,
     adminNotes: params.adminNotes.slice(0, 500),
     updatedAtMs: nowMs,
   });
 
   if (params.request.requestKind === 'presencial_verification') {
-    await updateDoc(
+    batch.update(
       doc(db, 'onde_dormir_establishments', params.request.establishmentId),
       {
         presencialVerificationStatus:
@@ -1134,7 +1271,7 @@ export async function adminReviewPlanOrVerificationRequest(params: {
     );
   } else if (params.request.requestedPlanTier) {
     const isApproved = params.decision === 'approved';
-    await updateDoc(
+    batch.update(
       doc(db, 'onde_dormir_establishments', params.request.establishmentId),
       {
         planTier: isApproved ? params.request.requestedPlanTier : 'gratuito',
@@ -1146,15 +1283,22 @@ export async function adminReviewPlanOrVerificationRequest(params: {
     );
   }
 
-  await recordOndeDormirAuditLog({
-    actorId: params.adminUid,
-    actorName: params.adminName,
-    actorRole: 'admin',
-    action: `admin_plan_req_${params.decision}`,
-    targetType: 'plan_request',
-    targetId: params.request.id,
-    summary: `Pedido de ${params.request.requestKind} (${params.request.establishmentName}) ${params.decision}.`,
-  });
+  if (params.adminUid) {
+    const logId = sanitizeId(`odaud_${nowMs}_${Math.random().toString(36).slice(2, 6)}`);
+    batch.set(doc(db, 'onde_dormir_audit_logs', logId), {
+      id: logId,
+      actorId: params.adminUid,
+      actorName: params.adminName.slice(0, 120),
+      actorRole: 'admin',
+      action: `admin_plan_req_${params.decision}`,
+      targetType: 'plan_request',
+      targetId: params.request.id,
+      summary: `Pedido de ${params.request.requestKind} (${params.request.establishmentName}) ${params.decision}.`.slice(0, 500),
+      createdAtMs: nowMs,
+    });
+  }
+
+  await batch.commit();
 }
 
 export async function adminModeratePhotoInEstablishment(params: {
@@ -1164,6 +1308,7 @@ export async function adminModeratePhotoInEstablishment(params: {
   adminUid: string;
   adminName: string;
 }): Promise<void> {
+  const nowMs = Date.now();
   const updatedPhotos = params.est.photos.map((p) =>
     p.id === params.photoId ? { ...p, moderatedHidden: params.hide } : p
   );
@@ -1171,20 +1316,27 @@ export async function adminModeratePhotoInEstablishment(params: {
     updatedPhotos.find((p) => p.isMain && !p.moderatedHidden)?.url ||
     updatedPhotos.find((p) => !p.moderatedHidden)?.url ||
     '';
-  await updateDoc(doc(db, 'onde_dormir_establishments', params.est.id), {
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'onde_dormir_establishments', params.est.id), {
     photos: updatedPhotos,
     mainPhotoUrl: newMain,
-    updatedAtMs: Date.now(),
+    updatedAtMs: nowMs,
   });
-  await recordOndeDormirAuditLog({
-    actorId: params.adminUid,
-    actorName: params.adminName,
-    actorRole: 'admin',
-    action: params.hide ? 'admin_photo_hidden' : 'admin_photo_restored',
-    targetType: 'establishment',
-    targetId: params.est.id,
-    summary: `${params.hide ? 'Ocultou' : 'Restaurou'} fotografia ${params.photoId} em "${params.est.name}".`,
-  });
+  if (params.adminUid) {
+    const logId = sanitizeId(`odaud_${nowMs}_${Math.random().toString(36).slice(2, 6)}`);
+    batch.set(doc(db, 'onde_dormir_audit_logs', logId), {
+      id: logId,
+      actorId: params.adminUid,
+      actorName: params.adminName.slice(0, 120),
+      actorRole: 'admin',
+      action: params.hide ? 'admin_photo_hidden' : 'admin_photo_restored',
+      targetType: 'establishment',
+      targetId: params.est.id,
+      summary: `${params.hide ? 'Ocultou' : 'Restaurou'} fotografia ${params.photoId} em "${params.est.name}".`.slice(0, 500),
+      createdAtMs: nowMs,
+    });
+  }
+  await batch.commit();
 }
 
 export async function adminSaveOndeDormirCatalogConfig(params: {
@@ -1193,20 +1345,27 @@ export async function adminSaveOndeDormirCatalogConfig(params: {
   adminName: string;
 }): Promise<void> {
   const nowMs = Date.now();
-  await setDoc(doc(db, 'onde_dormir_config', 'catalog'), {
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'onde_dormir_config', 'catalog'), {
     ...params.config,
     id: 'catalog',
     updatedAtMs: nowMs,
   });
-  await recordOndeDormirAuditLog({
-    actorId: params.adminUid,
-    actorName: params.adminName,
-    actorRole: 'admin',
-    action: 'admin_config_updated',
-    targetType: 'config',
-    targetId: 'catalog',
-    summary: 'Admin atualizou categorias, localizações ou planos comerciais do módulo Onde Dormir.',
-  });
+  if (params.adminUid) {
+    const logId = sanitizeId(`odaud_${nowMs}_${Math.random().toString(36).slice(2, 6)}`);
+    batch.set(doc(db, 'onde_dormir_audit_logs', logId), {
+      id: logId,
+      actorId: params.adminUid,
+      actorName: params.adminName.slice(0, 120),
+      actorRole: 'admin',
+      action: 'admin_config_updated',
+      targetType: 'config',
+      targetId: 'catalog',
+      summary: 'Admin atualizou categorias, localizações ou planos comerciais do módulo Onde Dormir.',
+      createdAtMs: nowMs,
+    });
+  }
+  await batch.commit();
 }
 
 export async function adminResolveOndeDormirReport(params: {
@@ -1216,18 +1375,26 @@ export async function adminResolveOndeDormirReport(params: {
   adminUid: string;
   adminName: string;
 }): Promise<void> {
-  await updateDoc(doc(db, 'onde_dormir_reports', params.reportId), {
+  const nowMs = Date.now();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'onde_dormir_reports', params.reportId), {
     status: params.status,
     adminNotes: params.adminNotes.slice(0, 500),
-    updatedAtMs: Date.now(),
+    updatedAtMs: nowMs,
   });
-  await recordOndeDormirAuditLog({
-    actorId: params.adminUid,
-    actorName: params.adminName,
-    actorRole: 'admin',
-    action: `admin_report_${params.status}`,
-    targetType: 'report',
-    targetId: params.reportId,
-    summary: `Denúncia marcada como ${params.status}.`,
-  });
+  if (params.adminUid) {
+    const logId = sanitizeId(`odaud_${nowMs}_${Math.random().toString(36).slice(2, 6)}`);
+    batch.set(doc(db, 'onde_dormir_audit_logs', logId), {
+      id: logId,
+      actorId: params.adminUid,
+      actorName: params.adminName.slice(0, 120),
+      actorRole: 'admin',
+      action: `admin_report_${params.status}`,
+      targetType: 'report',
+      targetId: params.reportId,
+      summary: `Denúncia marcada como ${params.status}.`,
+      createdAtMs: nowMs,
+    });
+  }
+  await batch.commit();
 }

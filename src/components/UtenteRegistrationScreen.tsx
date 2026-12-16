@@ -12,6 +12,7 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  limit,
   onSnapshot,
   query,
   where,
@@ -470,15 +471,18 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
     const uid = firebaseUser.uid;
     const linksQ = query(
       collection(db, 'referral_links'),
-      where('referrerUserId', '==', uid)
+      where('referrerUserId', '==', uid),
+      limit(30)
     );
     const attrQ = query(
       collection(db, 'referral_attributions'),
-      where('referrerUserId', '==', uid)
+      where('referrerUserId', '==', uid),
+      limit(30)
     );
     const rewQ = query(
       collection(db, 'referral_rewards'),
-      where('referrerUserId', '==', uid)
+      where('referrerUserId', '==', uid),
+      limit(30)
     );
 
     const unsubLinks = onSnapshot(

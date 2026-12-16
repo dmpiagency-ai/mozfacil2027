@@ -1,8 +1,8 @@
 import {
   collection,
   doc,
+  getDocs,
   limit,
-  onSnapshot,
   query,
   runTransaction,
   serverTimestamp,
@@ -32,14 +32,15 @@ import {
 export function subscribeAllTxopelaRecommendations(
   onUpdate: (entries: TxopelaRecommendationEntry[]) => void
 ): () => void {
+  let active = true;
   const q = query(
     collection(db, 'txopela_recommendations'),
     where('status', '==', 'valid'),
-    limit(200)
+    limit(40)
   );
-  return onSnapshot(
-    q,
-    (snap) => {
+  void getDocs(q)
+    .then((snap) => {
+      if (!active) return;
       const list: TxopelaRecommendationEntry[] = [];
       snap.forEach((docSnap) => {
         const d = docSnap.data() as Record<string, unknown>;
@@ -55,9 +56,13 @@ export function subscribeAllTxopelaRecommendations(
         });
       });
       onUpdate(list);
-    },
-    () => onUpdate([])
-  );
+    })
+    .catch(() => {
+      if (active) onUpdate([]);
+    });
+  return () => {
+    active = false;
+  };
 }
 
 export async function submitTxopelaRecommendationInDb(params: {
@@ -221,49 +226,35 @@ export function subscribeDriverPlatformReferralMetrics(
     return () => {};
   }
 
-  let latestAttrs: ReferralAttribution[] = [];
-  let latestRewards: ReferralRewardRecord[] = [];
+  let active = true;
 
-  const emit = () => {
+  const attrQ = query(
+    collection(db, 'referral_attributions'),
+    where('referrerUserId', '==', uid),
+    limit(30)
+  );
+  const rewardQ = query(
+    collection(db, 'referral_rewards'),
+    where('referrerUserId', '==', uid),
+    limit(30)
+  );
+
+  void Promise.all([
+    getDocs(attrQ).catch(() => null),
+    getDocs(rewardQ).catch(() => null),
+  ]).then(([attrSnap, rewardSnap]) => {
+    if (!active) return;
+    const latestAttrs = attrSnap ? attrSnap.docs.map((d) => d.data() as ReferralAttribution) : [];
+    const latestRewards = rewardSnap ? rewardSnap.docs.map((d) => d.data() as ReferralRewardRecord) : [];
     onUpdate(
       computePlatformReferralStats({
         attributions: latestAttrs,
         rewards: latestRewards,
       })
     );
-  };
-
-  const attrQ = query(
-    collection(db, 'referral_attributions'),
-    where('referrerUserId', '==', uid),
-    limit(200)
-  );
-  const rewardQ = query(
-    collection(db, 'referral_rewards'),
-    where('referrerUserId', '==', uid),
-    limit(200)
-  );
-
-  const unsubAttr = onSnapshot(
-    attrQ,
-    (snap) => {
-      latestAttrs = snap.docs.map((d) => d.data() as ReferralAttribution);
-      emit();
-    },
-    () => {}
-  );
-
-  const unsubRewards = onSnapshot(
-    rewardQ,
-    (snap) => {
-      latestRewards = snap.docs.map((d) => d.data() as ReferralRewardRecord);
-      emit();
-    },
-    () => {}
-  );
+  });
 
   return () => {
-    unsubAttr();
-    unsubRewards();
+    active = false;
   };
 }

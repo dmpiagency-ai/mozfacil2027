@@ -48,9 +48,15 @@ import type {
 import {
   collection,
   doc,
-  onSnapshot,
+  DocumentData,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  QueryDocumentSnapshot,
   setDoc,
   serverTimestamp,
+  startAfter,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { PRICING_CONFIG } from '../types/mozfacil';
@@ -644,159 +650,207 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({
     ? getNeighborhoodsByDistrict(storeProvinceInput, storeCityInput)
     : [];
 
-  // Synchronize with Firestore collection moz_moda_items without losing existing records
-  useEffect(() => {
-    const unsub = onSnapshot(
-      collection(db, 'moz_moda_items'),
-      (snap) => {
-        if (snap.empty) return;
-        const remoteProducts: MozModaItem[] = [];
-        const remoteStoresMap = new Map<string, MozStoreProfile>();
+  const MOZ_MODA_PAGE_SIZE = 24;
+  const [lastMozModaDoc, setLastMozModaDoc] =
+    useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMoreMozModa, setHasMoreMozModa] = useState(false);
+  const [loadingMoreMozModa, setLoadingMoreMozModa] = useState(false);
 
-        snap.forEach((docSnap) => {
-          const data = docSnap.data() as Record<string, unknown>;
-          if (!data || (!data.title && !data.boutiqueName)) return;
+  const applyMozModaDocs = (docs: QueryDocumentSnapshot<DocumentData>[]) => {
+    if (docs.length === 0) return;
+    const remoteProducts: MozModaItem[] = [];
+    const remoteStoresMap = new Map<string, MozStoreProfile>();
 
-          const numericPrice = Number(data.priceMzn) || 2500;
-          const bName = String(data.boutiqueName || 'Loja MozFácil');
-          const sId = String(
-            data.storeId ||
-              `store-${bName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
-          );
-          const cat = normalizeStoreCategory(
-            String(data.category || data.activityType || 'Moda e Vestuário')
-          );
-          const prov = String(data.province || 'Maputo Cidade');
-          const city = String(data.district || 'Centro');
-          const neigh = String(data.neighborhood || 'Centro');
-          const addr = String(data.address || `${neigh}, ${city}`);
-          const parsedCoords = parseGpsCoordinates(
-            data.gpsLocation ? String(data.gpsLocation) : undefined,
-            prov,
-            city,
-            neigh
-          );
-          const lat =
-            typeof data.latitude === 'number' && Number.isFinite(data.latitude)
-              ? data.latitude
-              : parsedCoords.lat;
-          const lng =
-            typeof data.longitude === 'number' && Number.isFinite(data.longitude)
-              ? data.longitude
-              : parsedCoords.lng;
+    docs.forEach((docSnap) => {
+      const data = docSnap.data() as Record<string, unknown>;
+      if (!data || (!data.title && !data.boutiqueName)) return;
 
-          const rawPhoto = String(
-            data.photo || '/assets/aistudio/explore_mod7_moz_moda.jpg'
-          ).replace('/src/assets/images/', '/assets/images/');
-          const safePhoto =
-            rawPhoto.includes('images.unsplash.com') ||
-            rawPhoto.includes('IMG-2026') ||
-            rawPhoto.includes('image_1f70a9d9')
+      const numericPrice = Number(data.priceMzn) || 2500;
+      const bName = String(data.boutiqueName || 'Loja MozFácil');
+      const sId = String(
+        data.storeId ||
+          `store-${bName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+      );
+      const cat = normalizeStoreCategory(
+        String(data.category || data.activityType || 'Moda e Vestuário')
+      );
+      const prov = String(data.province || 'Maputo Cidade');
+      const city = String(data.district || 'Centro');
+      const neigh = String(data.neighborhood || 'Centro');
+      const addr = String(data.address || `${neigh}, ${city}`);
+      const parsedCoords = parseGpsCoordinates(
+        data.gpsLocation ? String(data.gpsLocation) : undefined,
+        prov,
+        city,
+        neigh
+      );
+      const lat =
+        typeof data.latitude === 'number' && Number.isFinite(data.latitude)
+          ? data.latitude
+          : parsedCoords.lat;
+      const lng =
+        typeof data.longitude === 'number' && Number.isFinite(data.longitude)
+          ? data.longitude
+          : parsedCoords.lng;
+
+      const rawPhoto = String(
+        data.photo || '/assets/aistudio/explore_mod7_moz_moda.jpg'
+      ).replace('/src/assets/images/', '/assets/images/');
+      const safePhoto =
+        rawPhoto.includes('images.unsplash.com') ||
+        rawPhoto.includes('IMG-2026') ||
+        rawPhoto.includes('image_1f70a9d9')
+          ? '/assets/aistudio/explore_mod7_moz_moda.jpg'
+          : rawPhoto;
+      const rawPhotos = Array.isArray(data.photos)
+        ? (data.photos as string[]).map((url) => {
+            const u = String(url).replace('/src/assets/images/', '/assets/images/');
+            return u.includes('images.unsplash.com') ||
+              u.includes('IMG-2026') ||
+              u.includes('image_1f70a9d9')
               ? '/assets/aistudio/explore_mod7_moz_moda.jpg'
-              : rawPhoto;
-          const rawPhotos = Array.isArray(data.photos)
-            ? (data.photos as string[]).map((url) => {
-                const u = String(url).replace('/src/assets/images/', '/assets/images/');
-                return u.includes('images.unsplash.com') ||
-                  u.includes('IMG-2026') ||
-                  u.includes('image_1f70a9d9')
-                  ? '/assets/aistudio/explore_mod7_moz_moda.jpg'
-                  : u;
-              })
-            : [safePhoto];
+              : u;
+          })
+        : [safePhoto];
 
-          const item: MozModaItem = {
-            id: String(data.id || docSnap.id),
-            sku: String(data.sku || `REF-${String(data.id || docSnap.id).slice(-5).toUpperCase()}`),
-            storeId: sId,
-            ownerId: data.ownerId ? String(data.ownerId) : undefined,
-            mfCode: data.mfCode ? String(data.mfCode) : undefined,
-            title: String(data.title || bName),
-            priceMzn: numericPrice,
-            formattedPrice:
-              typeof data.formattedPrice === 'string'
-                ? data.formattedPrice
-                : formatPriceMznLabel(numericPrice),
-            boutiqueName: bName,
-            category: cat,
-            province: prov,
-            district: city,
-            neighborhood: neigh,
-            address: addr,
-            latitude: lat,
-            longitude: lng,
-            gpsLocation: `${lat}, ${lng}`,
-            phone: String(data.phone || ''),
-            whatsapp: String(data.whatsapp || ''),
-            photo: safePhoto,
-            photos: rawPhotos.length > 0 ? rawPhotos : [safePhoto],
-            videoUrl: data.videoUrl ? String(data.videoUrl) : undefined,
-            description: String(data.description || ''),
-            availability:
-              (data.availability as ProductAvailability) || 'Disponível',
-            variants: Array.isArray(data.variants)
-              ? (data.variants as string[])
-              : undefined,
-            photoLimit: Number(data.photoLimit) || 50,
-            viewsCount: Number(data.viewsCount) || 18,
-            verified: Boolean(data.verified ?? true),
-            verificationCode: data.verificationCode
-              ? String(data.verificationCode)
-              : undefined,
-          };
+      const item: MozModaItem = {
+        id: String(data.id || docSnap.id),
+        sku: String(data.sku || `REF-${String(data.id || docSnap.id).slice(-5).toUpperCase()}`),
+        storeId: sId,
+        ownerId: data.ownerId ? String(data.ownerId) : undefined,
+        mfCode: data.mfCode ? String(data.mfCode) : undefined,
+        title: String(data.title || bName),
+        priceMzn: numericPrice,
+        formattedPrice:
+          typeof data.formattedPrice === 'string'
+            ? data.formattedPrice
+            : formatPriceMznLabel(numericPrice),
+        boutiqueName: bName,
+        category: cat,
+        province: prov,
+        district: city,
+        neighborhood: neigh,
+        address: addr,
+        latitude: lat,
+        longitude: lng,
+        gpsLocation: `${lat}, ${lng}`,
+        phone: String(data.phone || ''),
+        whatsapp: String(data.whatsapp || ''),
+        photo: safePhoto,
+        photos: rawPhotos.length > 0 ? rawPhotos : [safePhoto],
+        videoUrl: data.videoUrl ? String(data.videoUrl) : undefined,
+        description: String(data.description || ''),
+        availability:
+          (data.availability as ProductAvailability) || 'Disponível',
+        variants: Array.isArray(data.variants)
+          ? (data.variants as string[])
+          : undefined,
+        photoLimit: Number(data.photoLimit) || 50,
+        viewsCount: Number(data.viewsCount) || 18,
+        verified: Boolean(data.verified ?? true),
+        verificationCode: data.verificationCode
+          ? String(data.verificationCode)
+          : undefined,
+      };
 
-          remoteProducts.push(item);
+      remoteProducts.push(item);
 
-          if (!remoteStoresMap.has(sId)) {
-            const rawStoreLogo = String(data.profilePhoto || safePhoto);
-            const safeStoreLogo =
-              rawStoreLogo.includes('images.unsplash.com') ||
-              rawStoreLogo.includes('IMG-2026')
-                ? safePhoto
-                : rawStoreLogo;
-            remoteStoresMap.set(sId, {
-              id: sId,
-              ownerId: data.ownerId ? String(data.ownerId) : undefined,
-              mfCode: data.mfCode ? String(data.mfCode) : undefined,
-              name: bName,
-              category: cat,
-              logo: safeStoreLogo,
-              province: prov,
-              city,
-              neighborhood: neigh,
-              address: addr,
-              latitude: lat,
-              longitude: lng,
-              phone: item.phone,
-              whatsapp: item.whatsapp,
-              verified: Boolean(data.verified ?? true),
-              verificationCode: item.verificationCode,
-            });
-          }
+      if (!remoteStoresMap.has(sId)) {
+        const rawStoreLogo = String(data.profilePhoto || safePhoto);
+        const safeStoreLogo =
+          rawStoreLogo.includes('images.unsplash.com') ||
+          rawStoreLogo.includes('IMG-2026')
+            ? safePhoto
+            : rawStoreLogo;
+        remoteStoresMap.set(sId, {
+          id: sId,
+          ownerId: data.ownerId ? String(data.ownerId) : undefined,
+          mfCode: data.mfCode ? String(data.mfCode) : undefined,
+          name: bName,
+          category: cat,
+          logo: safeStoreLogo,
+          province: prov,
+          city,
+          neighborhood: neigh,
+          address: addr,
+          latitude: lat,
+          longitude: lng,
+          phone: item.phone,
+          whatsapp: item.whatsapp,
+          verified: Boolean(data.verified ?? true),
+          verificationCode: item.verificationCode,
         });
+      }
+    });
 
-        if (remoteProducts.length > 0) {
-          setProducts((prev) => {
-            const byId = new Map<string, MozModaItem>();
-            INITIAL_PRODUCTS.forEach((p) => byId.set(p.id, p));
-            prev.forEach((p) => byId.set(p.id, p));
-            remoteProducts.forEach((p) => byId.set(p.id, p));
-            return Array.from(byId.values());
-          });
+    if (remoteProducts.length > 0) {
+      setProducts((prev) => {
+        const byId = new Map<string, MozModaItem>();
+        INITIAL_PRODUCTS.forEach((p) => byId.set(p.id, p));
+        prev.forEach((p) => byId.set(p.id, p));
+        remoteProducts.forEach((p) => byId.set(p.id, p));
+        return Array.from(byId.values());
+      });
 
-          setStores((prev) => {
-            const byId = new Map<string, MozStoreProfile>();
-            INITIAL_STORES.forEach((s) => byId.set(s.id, s));
-            prev.forEach((s) => byId.set(s.id, s));
-            remoteStoresMap.forEach((s) => byId.set(s.id, s));
-            return Array.from(byId.values());
-          });
-        }
-      },
-      () => {}
-    );
-    return () => unsub();
+      setStores((prev) => {
+        const byId = new Map<string, MozStoreProfile>();
+        INITIAL_STORES.forEach((s) => byId.set(s.id, s));
+        prev.forEach((s) => byId.set(s.id, s));
+        remoteStoresMap.forEach((s) => byId.set(s.id, s));
+        return Array.from(byId.values());
+      });
+    }
+  };
+
+  // Load bounded paginated batch from Firestore collection moz_moda_items
+  useEffect(() => {
+    let active = true;
+    const loadInitialItems = async () => {
+      try {
+        const snap = await getDocs(
+          query(
+            collection(db, 'moz_moda_items'),
+            orderBy('createdAt', 'desc'),
+            limit(MOZ_MODA_PAGE_SIZE)
+          )
+        );
+        if (!active) return;
+        applyMozModaDocs(snap.docs);
+        setLastMozModaDoc(snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null);
+        setHasMoreMozModa(snap.docs.length === MOZ_MODA_PAGE_SIZE);
+      } catch {
+        // Non-blocking fallback
+      }
+    };
+    void loadInitialItems();
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const loadMoreMozModaItems = async () => {
+    if (!lastMozModaDoc || loadingMoreMozModa) return;
+    setLoadingMoreMozModa(true);
+    try {
+      const nextSnap = await getDocs(
+        query(
+          collection(db, 'moz_moda_items'),
+          orderBy('createdAt', 'desc'),
+          startAfter(lastMozModaDoc),
+          limit(MOZ_MODA_PAGE_SIZE)
+        )
+      );
+      applyMozModaDocs(nextSnap.docs);
+      setLastMozModaDoc(
+        nextSnap.docs.length > 0 ? nextSnap.docs[nextSnap.docs.length - 1] : null
+      );
+      setHasMoreMozModa(nextSnap.docs.length === MOZ_MODA_PAGE_SIZE);
+    } catch {
+      // Non-blocking fallback
+    } finally {
+      setLoadingMoreMozModa(false);
+    }
+  };
 
   // Load managed store fields into merchant form when switching managedStoreId
   useEffect(() => {
@@ -2930,6 +2984,18 @@ export const MozModaModule: React.FC<MozModaModuleProps> = ({
                 </div>
               ))}
             </div>
+            {hasMoreMozModa && (
+              <div className="pt-3 flex justify-center">
+                <button
+                  type="button"
+                  disabled={loadingMoreMozModa}
+                  onClick={() => void loadMoreMozModaItems()}
+                  className="px-5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 font-extrabold text-xs shadow-xs cursor-pointer disabled:opacity-60"
+                >
+                  {loadingMoreMozModa ? 'A carregar...' : 'Carregar mais peças'}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -50,6 +50,7 @@ import {
 import { toUserFriendlyError } from '../../firebase';
 import {
   createPropertyInquiryInDb,
+  IMOVEIS_PAGE_SIZE,
   incrementPropertyViewCountInDb,
   replyToPropertyInquiryInDb,
   subscribeImoveisPlansConfig,
@@ -139,6 +140,8 @@ export const ImoveisModule: React.FC<ImoveisModuleProps> = ({
 
   // Data state
   const [dbListings, setDbListings] = useState<PropertyListing[]>([]);
+  const [publicLimit, setPublicLimit] = useState<number>(IMOVEIS_PAGE_SIZE);
+  const [hasMoreListings, setHasMoreListings] = useState<boolean>(false);
   const [ownerListings, setOwnerListings] = useState<PropertyListing[]>([]);
   const [favorites, setFavorites] = useState<PropertyFavoriteRecord[]>([]);
   const [userInquiries, setUserInquiries] = useState<PropertyInquiry[]>([]);
@@ -185,9 +188,16 @@ export const ImoveisModule: React.FC<ImoveisModuleProps> = ({
   }, [currentUserName, currentUserPhone, inquiryName, inquiryPhone]);
 
   useEffect(() => {
-    const unsubPublic = subscribePublicPropertyListings((items) => {
-      setDbListings(items);
-    });
+    const unsubPublic = subscribePublicPropertyListings(
+      (items) => {
+        setDbListings(items);
+      },
+      undefined,
+      {
+        limitCount: publicLimit,
+        onMeta: (meta) => setHasMoreListings(meta.hasMore),
+      }
+    );
     const unsubPlans = subscribeImoveisPlansConfig((cfg) => {
       setPlansConfig(cfg);
     });
@@ -195,7 +205,7 @@ export const ImoveisModule: React.FC<ImoveisModuleProps> = ({
       unsubPublic();
       unsubPlans();
     };
-  }, []);
+  }, [publicLimit]);
 
   useEffect(() => {
     if (!currentUserId) {
@@ -1534,8 +1544,21 @@ export const ImoveisModule: React.FC<ImoveisModuleProps> = ({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredListResults.map(renderPropertyCard)}
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {filteredListResults.map(renderPropertyCard)}
+              </div>
+              {hasMoreListings && (
+                <div className="flex justify-center pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setPublicLimit((prev) => prev + IMOVEIS_PAGE_SIZE)}
+                    className="h-11 px-6 rounded-2xl bg-[#0A2F5A] hover:bg-[#0d3b70] text-white text-xs font-black cursor-pointer transition shadow-xs"
+                  >
+                    Carregar mais imóveis ({dbListings.length}+)
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

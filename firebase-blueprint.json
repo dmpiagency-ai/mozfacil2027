@@ -2917,6 +2917,79 @@
         "createdAtIso": { "type": "string", "maxLength": 40 }
       },
       "required": ["id", "province", "district", "name", "normalizedName"]
+    },
+    "ReferralPublicMetric": {
+      "title": "ReferralPublicMetric",
+      "description": "Non-PII aggregate recommendation counter for public professional and company profiles.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "entityType": { "type": "string", "enum": ["professional", "company"] },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recommendationsCount": { "type": "integer", "minimum": 0 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "entityType", "entityId", "recommendationsCount", "updatedAt"]
+    },
+    "CargoCompany": {
+      "title": "CargoCompany",
+      "description": "Registered cargo transport company in Transporte de Mercadorias.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "mf": { "type": "string" },
+        "companyName": { "type": "string" },
+        "province": { "type": "string" }
+      },
+      "required": ["id", "mf", "companyName"]
+    },
+    "CargoVehicle": {
+      "title": "CargoVehicle",
+      "description": "Registered cargo vehicle linked to a carrier MF.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "companyId": { "type": "string" },
+        "companyMf": { "type": "string" },
+        "plateNumber": { "type": "string" }
+      },
+      "required": ["id", "companyId", "companyMf"]
+    },
+    "CargoRequest": {
+      "title": "CargoRequest",
+      "description": "Client cargo shipment request.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "clientMf": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["id", "clientMf", "status"]
+    },
+    "CargoProposal": {
+      "title": "CargoProposal",
+      "description": "Carrier proposal submitted to a cargo request.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "requestId": { "type": "string" },
+        "companyMf": { "type": "string" },
+        "state": { "type": "string" }
+      },
+      "required": ["id", "requestId", "companyMf", "state"]
+    },
+    "CargoService": {
+      "title": "CargoService",
+      "description": "Active or completed cargo transport service contract.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "requestId": { "type": "string" },
+        "clientMf": { "type": "string" },
+        "companyMf": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["id", "requestId", "clientMf", "companyMf", "status"]
     }
   },
   "firestore": {
@@ -3251,6 +3324,30 @@
     "/custom_bairros/{bairroId}": {
       "schema": "CustomBairro",
       "description": "Firestore-persisted custom neighborhoods added by users during hierarchical location searches."
+    },
+    "/referral_public_metrics/{entityKey}": {
+      "schema": "ReferralPublicMetric",
+      "description": "Non-PII recommendation counts per professional or company entity."
+    },
+    "/cargo_companies/{companyId}": {
+      "schema": "CargoCompany",
+      "description": "Cargo transport companies."
+    },
+    "/cargo_vehicles/{vehicleId}": {
+      "schema": "CargoVehicle",
+      "description": "Cargo transport fleet vehicles."
+    },
+    "/cargo_requests/{requestId}": {
+      "schema": "CargoRequest",
+      "description": "Cargo shipment requests."
+    },
+    "/cargo_proposals/{proposalId}": {
+      "schema": "CargoProposal",
+      "description": "Carrier proposals on cargo requests."
+    },
+    "/cargo_services/{serviceId}": {
+      "schema": "CargoService",
+      "description": "Accepted cargo transport services."
     }
   }
 }

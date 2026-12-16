@@ -2,16 +2,20 @@ import {
   collection,
   deleteDoc,
   doc,
+  type DocumentSnapshot,
   getDoc,
   getDocs,
   increment,
   limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
@@ -42,6 +46,8 @@ function cleanId(raw: string, prefix = 'car'): string {
   return cleaned || `${prefix}_${Date.now()}`;
 }
 
+export const RENTACAR_PAGE_SIZE = 30;
+
 export interface BookedAvailabilitySlot {
   id: string;
   vehicleId: string;
@@ -53,18 +59,25 @@ export interface BookedAvailabilitySlot {
 
 export function subscribeRentACarVehicles(
   onData: (vehicles: RentACarVehicle[]) => void,
-  onError?: (err: unknown) => void
+  onError?: (err: unknown) => void,
+  options?: {
+    limitCount?: number;
+    onMeta?: (meta: { hasMore: boolean; loadedCount: number }) => void;
+  }
 ): () => void {
+  const pageLimit = Math.max(12, options?.limitCount ?? RENTACAR_PAGE_SIZE);
   return onSnapshot(
-    query(collection(db, 'rentacar_vehicles'), limit(200)),
+    query(collection(db, 'rentacar_vehicles'), limit(pageLimit + 1)),
     (snap) => {
-      const list = snap.docs
-        .map((d) =>
-          normalizeVehicleRecord({
-            ...(d.data() as Partial<RentACarVehicle>),
-            id: d.id,
-          })
-        );
+      const hasMore = snap.docs.length > pageLimit;
+      const pageDocs = hasMore ? snap.docs.slice(0, pageLimit) : snap.docs;
+      const list = pageDocs.map((d) =>
+        normalizeVehicleRecord({
+          ...(d.data() as Partial<RentACarVehicle>),
+          id: d.id,
+        })
+      );
+      options?.onMeta?.({ hasMore, loadedCount: list.length });
       onData(list);
     },
     (err) => {
@@ -73,11 +86,41 @@ export function subscribeRentACarVehicles(
   );
 }
 
+export async function fetchRentACarVehiclesPage(options?: {
+  pageSize?: number;
+  cursorDoc?: DocumentSnapshot | null;
+}): Promise<{
+  items: RentACarVehicle[];
+  lastDoc: DocumentSnapshot | null;
+  hasMore: boolean;
+}> {
+  const pageSize = Math.max(1, Math.min(50, options?.pageSize ?? RENTACAR_PAGE_SIZE));
+  const constraints = [
+    orderBy('createdAt', 'desc'),
+    ...(options?.cursorDoc ? [startAfter(options.cursorDoc)] : []),
+    limit(pageSize + 1),
+  ];
+  const snap = await getDocs(query(collection(db, 'rentacar_vehicles'), ...constraints));
+  const hasMore = snap.docs.length > pageSize;
+  const pageDocs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+  const items = pageDocs.map((d) =>
+    normalizeVehicleRecord({
+      ...(d.data() as Partial<RentACarVehicle>),
+      id: d.id,
+    })
+  );
+  return {
+    items,
+    lastDoc: pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null,
+    hasMore,
+  };
+}
+
 export function subscribeRentACarAvailabilitySlots(
   onData: (slots: BookedAvailabilitySlot[]) => void
 ): () => void {
   return onSnapshot(
-    query(collection(db, 'rentacar_availability'), limit(300)),
+    query(collection(db, 'rentacar_availability'), limit(50)),
     (snap) => {
       const list = snap.docs.map((d) => {
         const data = d.data() as Record<string, unknown>;
@@ -120,7 +163,7 @@ export function subscribeUserRentACarBookings(
     query(
       collection(db, 'rentacar_bookings'),
       where('requesterId', '==', userId),
-      limit(120)
+      limit(30)
     ),
     (snap) => {
       clientList = snap.docs.map((d) => d.data() as RentACarBooking);
@@ -133,7 +176,7 @@ export function subscribeUserRentACarBookings(
     query(
       collection(db, 'rentacar_bookings'),
       where('ownerId', '==', userId),
-      limit(120)
+      limit(30)
     ),
     (snap) => {
       ownerList = snap.docs.map((d) => d.data() as RentACarBooking);
@@ -151,26 +194,32 @@ export function subscribeUserRentACarBookings(
 export function subscribeAllRentACarBookingsAdmin(
   onData: (bookings: RentACarBooking[]) => void
 ): () => void {
-  return onSnapshot(
-    query(collection(db, 'rentacar_bookings'), limit(200)),
-    (snap) => {
+  let cancelled = false;
+  getDocs(query(collection(db, 'rentacar_bookings'), limit(40)))
+    .then((snap) => {
+      if (cancelled) return;
       const list = snap.docs
         .map((d) => d.data() as RentACarBooking)
         .sort(
           (a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '')
         );
       onData(list);
-    },
-    () => {}
-  );
+    })
+    .catch(() => {
+      if (!cancelled) onData([]);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function subscribeRentACarCategories(
   onData: (cats: RentACarCategoryConfig[]) => void
 ): () => void {
-  return onSnapshot(
-    query(collection(db, 'rentacar_categories'), limit(80)),
-    (snap) => {
+  let cancelled = false;
+  getDocs(query(collection(db, 'rentacar_categories'), limit(40)))
+    .then((snap) => {
+      if (cancelled) return;
       if (snap.empty) {
         onData(DEFAULT_ADMIN_CATEGORIES);
         return;
@@ -179,11 +228,13 @@ export function subscribeRentACarCategories(
         .map((d) => d.data() as RentACarCategoryConfig)
         .sort((a, b) => (a.sortOrder ?? 99) - (b.sortOrder ?? 99));
       onData(list);
-    },
-    () => {
-      onData(DEFAULT_ADMIN_CATEGORIES);
-    }
-  );
+    })
+    .catch(() => {
+      if (!cancelled) onData(DEFAULT_ADMIN_CATEGORIES);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function subscribeRentACarReviews(
@@ -194,13 +245,16 @@ export function subscribeRentACarReviews(
     onData([]);
     return () => {};
   }
-  return onSnapshot(
+  let cancelled = false;
+  getDocs(
     query(
       collection(db, 'rentacar_reviews'),
       where('vehicleId', '==', vehicleId),
-      limit(60)
-    ),
-    (snap) => {
+      limit(20)
+    )
+  )
+    .then((snap) => {
+      if (cancelled) return;
       const list = snap.docs
         .map((d) => d.data() as RentACarReview)
         .filter((r) => r.status !== 'hidden')
@@ -208,26 +262,35 @@ export function subscribeRentACarReviews(
           (a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '')
         );
       onData(list);
-    },
-    () => {}
-  );
+    })
+    .catch(() => {
+      if (!cancelled) onData([]);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function subscribeRentACarReportsAdmin(
   onData: (reports: RentACarReport[]) => void
 ): () => void {
-  return onSnapshot(
-    query(collection(db, 'rentacar_reports'), limit(150)),
-    (snap) => {
+  let cancelled = false;
+  getDocs(query(collection(db, 'rentacar_reports'), limit(40)))
+    .then((snap) => {
+      if (cancelled) return;
       const list = snap.docs
         .map((d) => d.data() as RentACarReport)
         .sort(
           (a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '')
         );
       onData(list);
-    },
-    () => {}
-  );
+    })
+    .catch(() => {
+      if (!cancelled) onData([]);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function subscribeUserWeddingQuotes(
@@ -240,13 +303,15 @@ export function subscribeUserWeddingQuotes(
     return () => {};
   }
   if (isAdmin) {
-    return onSnapshot(
-      query(collection(db, 'rentacar_wedding_quotes'), limit(150)),
-      (snap) => {
-        onData(snap.docs.map((d) => d.data() as WeddingQuoteRequest));
-      },
-      () => {}
-    );
+    let cancelled = false;
+    getDocs(query(collection(db, 'rentacar_wedding_quotes'), limit(40)))
+      .then((snap) => {
+        if (!cancelled) onData(snap.docs.map((d) => d.data() as WeddingQuoteRequest));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }
   let mine: WeddingQuoteRequest[] = [];
   let forOwner: WeddingQuoteRequest[] = [];
@@ -263,7 +328,7 @@ export function subscribeUserWeddingQuotes(
     query(
       collection(db, 'rentacar_wedding_quotes'),
       where('requesterId', '==', userId),
-      limit(60)
+      limit(25)
     ),
     (snap) => {
       mine = snap.docs.map((d) => d.data() as WeddingQuoteRequest);
@@ -275,7 +340,7 @@ export function subscribeUserWeddingQuotes(
     query(
       collection(db, 'rentacar_wedding_quotes'),
       where('ownerId', '==', userId),
-      limit(60)
+      limit(25)
     ),
     (snap) => {
       forOwner = snap.docs.map((d) => d.data() as WeddingQuoteRequest);
@@ -318,12 +383,13 @@ export async function saveRentACarVehicleInDb(params: {
   }
 
   try {
-    await setDoc(doc(db, 'rentacar_vehicles', safeId), publicPayload, {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'rentacar_vehicles', safeId), publicPayload, {
       merge: true,
     });
 
     if ((ownerBiFileName || livreteFileName) && currentUid) {
-      await setDoc(
+      batch.set(
         doc(db, 'rentacar_vehicles', safeId, 'private_docs', 'owner_docs'),
         {
           vehicleId: safeId,
@@ -335,6 +401,8 @@ export async function saveRentACarVehicleInDb(params: {
         { merge: true }
       );
     }
+
+    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `rentacar_vehicles/${safeId}`);
   }
@@ -512,8 +580,9 @@ export async function createRentACarBookingInDb(params: {
   };
 
   try {
-    await setDoc(doc(db, 'rentacar_bookings', bookingId), fullBooking);
-    await setDoc(doc(db, 'rentacar_availability', bookingId), {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'rentacar_bookings', bookingId), fullBooking);
+    batch.set(doc(db, 'rentacar_availability', bookingId), {
       id: bookingId,
       vehicleId: booking.vehicleId,
       bookingId,
@@ -521,6 +590,7 @@ export async function createRentACarBookingInDb(params: {
       endDateTime: booking.endDateTime,
       status: 'PENDENTE',
     });
+    await batch.commit();
     await updateDoc(doc(db, 'rentacar_vehicles', cleanId(booking.vehicleId)), {
       bookingsCount: increment(1),
     }).catch(() => {});
@@ -546,10 +616,17 @@ export async function updateBookingStatusInDb(params: {
     if (ownerDecisionNote !== undefined) {
       patch.ownerDecisionNote = ownerDecisionNote;
     }
-    await updateDoc(doc(db, 'rentacar_bookings', booking.id), patch);
-    await updateDoc(doc(db, 'rentacar_availability', booking.id), {
-      status: nextStatus,
-    }).catch(() => {});
+    const availSnap = await getDoc(doc(db, 'rentacar_availability', booking.id)).catch(
+      () => null
+    );
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'rentacar_bookings', booking.id), patch);
+    if (availSnap?.exists()) {
+      batch.update(doc(db, 'rentacar_availability', booking.id), {
+        status: nextStatus,
+      });
+    }
+    await batch.commit();
 
     if (nextStatus === 'CONFIRMADA' || nextStatus === 'EM_UTILIZACAO') {
       await updateVehicleAvailabilityInDb({

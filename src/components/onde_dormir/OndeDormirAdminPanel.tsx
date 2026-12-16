@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
@@ -111,7 +111,7 @@ export const OndeDormirAdminPanel: React.FC<OndeDormirAdminPanelProps> = ({
   const [newLocMunicipality, setNewLocMunicipality] = useState('');
   const [newLocNeighborhood, setNewLocNeighborhood] = useState('');
 
-  useEffect(() => {
+  const reloadAdminData = useCallback(() => {
     const unsubs = [
       subscribeAdminOndeDormirEstablishments(setEstablishments),
       subscribeOndeDormirCatalogConfig((cfg) => {
@@ -125,6 +125,8 @@ export const OndeDormirAdminPanel: React.FC<OndeDormirAdminPanelProps> = ({
     ];
     return () => unsubs.forEach((u) => u());
   }, []);
+
+  useEffect(() => reloadAdminData(), [reloadAdminData]);
 
   const filteredEstablishments = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -192,6 +194,7 @@ export const OndeDormirAdminPanel: React.FC<OndeDormirAdminPanelProps> = ({
         `Documento de "${inspectingEst.name}" atualizado para: ${getDocValidationLabel(nextStatus)}.`
       );
       setInspectingDoc((prev) => (prev ? { ...prev, status: nextStatus } : null));
+      reloadAdminData();
     } catch (err: unknown) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Erro ao atualizar estado do documento.'
@@ -215,6 +218,7 @@ export const OndeDormirAdminPanel: React.FC<OndeDormirAdminPanelProps> = ({
         adminName,
       });
       setFeedback(`Estabelecimento "${est.name}" atualizado para ${nextStatus}.`);
+      reloadAdminData();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao atualizar publicação.');
     } finally {
@@ -238,6 +242,7 @@ export const OndeDormirAdminPanel: React.FC<OndeDormirAdminPanelProps> = ({
       setFeedback(
         `Verificação presencial ${verified ? 'concedida' : 'revogada'} para "${est.name}".`
       );
+      reloadAdminData();
     } catch (err: unknown) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Erro ao atualizar verificação presencial.'
@@ -259,6 +264,7 @@ export const OndeDormirAdminPanel: React.FC<OndeDormirAdminPanelProps> = ({
       setFeedback(
         'Configuração de categorias, localizações e planos comerciais guardada.'
       );
+      reloadAdminData();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao guardar configuração.');
     } finally {
@@ -606,15 +612,21 @@ export const OndeDormirAdminPanel: React.FC<OndeDormirAdminPanelProps> = ({
                             />
                             <button
                               type="button"
-                              onClick={() =>
-                                adminModeratePhotoInEstablishment({
-                                  est,
-                                  photoId: photo.id,
-                                  hide: !photo.moderatedHidden,
-                                  adminUid,
-                                  adminName,
-                                })
-                              }
+                              onClick={async () => {
+                                setBusyId(est.id);
+                                try {
+                                  await adminModeratePhotoInEstablishment({
+                                    est,
+                                    photoId: photo.id,
+                                    hide: !photo.moderatedHidden,
+                                    adminUid,
+                                    adminName,
+                                  });
+                                  reloadAdminData();
+                                } finally {
+                                  setBusyId(null);
+                                }
+                              }}
                               title={
                                 photo.moderatedHidden
                                   ? 'Restaurar fotografia'
@@ -893,6 +905,7 @@ export const OndeDormirAdminPanel: React.FC<OndeDormirAdminPanelProps> = ({
                             setFeedback(
                               `Pedido de "${req.establishmentName}" aprovado.`
                             );
+                            reloadAdminData();
                           }}
                           className="h-9 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer"
                         >
@@ -914,6 +927,7 @@ export const OndeDormirAdminPanel: React.FC<OndeDormirAdminPanelProps> = ({
                             setFeedback(
                               `Pedido de "${req.establishmentName}" rejeitado.`
                             );
+                            reloadAdminData();
                           }}
                           className="h-9 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold cursor-pointer"
                         >
@@ -1167,30 +1181,42 @@ export const OndeDormirAdminPanel: React.FC<OndeDormirAdminPanelProps> = ({
                       <div className="flex gap-2 pt-1">
                         <button
                           type="button"
-                          onClick={() =>
-                            adminResolveOndeDormirReport({
-                              reportId: rep.id,
-                              status: 'resolvido',
-                              adminNotes: 'Verificado pela administração.',
-                              adminUid,
-                              adminName,
-                            })
-                          }
+                          onClick={async () => {
+                            setBusyId(rep.id);
+                            try {
+                              await adminResolveOndeDormirReport({
+                                reportId: rep.id,
+                                status: 'resolvido',
+                                adminNotes: 'Verificado pela administração.',
+                                adminUid,
+                                adminName,
+                              });
+                              reloadAdminData();
+                            } finally {
+                              setBusyId(null);
+                            }
+                          }}
                           className="h-8 px-2.5 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer"
                         >
                           Marcar Resolvido
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            adminResolveOndeDormirReport({
-                              reportId: rep.id,
-                              status: 'descartado',
-                              adminNotes: 'Sem evidência de irregularidade.',
-                              adminUid,
-                              adminName,
-                            })
-                          }
+                          onClick={async () => {
+                            setBusyId(rep.id);
+                            try {
+                              await adminResolveOndeDormirReport({
+                                reportId: rep.id,
+                                status: 'descartado',
+                                adminNotes: 'Sem evidência de irregularidade.',
+                                adminUid,
+                                adminName,
+                              });
+                              reloadAdminData();
+                            } finally {
+                              setBusyId(null);
+                            }
+                          }}
                           className="h-8 px-2.5 rounded-lg bg-slate-200 text-slate-700 font-bold cursor-pointer"
                         >
                           Descartar

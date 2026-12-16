@@ -34,6 +34,7 @@ import {
   MF_IDENTITY_SECURITY_TESTS,
   MOTO_SEGURO_MF_SECURITY_TESTS,
   ONDE_DORMIR_SECURITY_TESTS,
+  FIRESTORE_OPTIMIZATION_SECURITY_TESTS,
   PHASE3_TO_5_SECURITY_TESTS,
   REFERRAL_AND_PAYMENT_SECURITY_TESTS,
   VIAGENS_SECURITY_TESTS,
@@ -584,8 +585,11 @@ async function runAuditAndLogicTests() {
     'Area 7: AdminDashboard não deve expor campos internos brutos como normalizedName na interface'
   );
   assert(
-    appContent.includes('limit(100)') && appContent.includes('limit(200)'),
-    'Area 8: Queries em App.tsx devem ter cláusulas limit() explícitas para evitar transferências ilimitadas'
+    appContent.includes('limit(PUBLIC_PROFILES_PAGE_SIZE)') &&
+      appContent.includes('limit(50)') &&
+      appContent.includes('limit(80)') &&
+      appContent.includes('startAfter('),
+    'Area 8: Queries em App.tsx devem ter cláusulas limit() restritas e paginação por cursor startAfter()'
   );
 
   // Area 9: Identity preservation on phone linking & authentic phoneVerified status
@@ -8309,6 +8313,50 @@ async function runAuditAndLogicTests() {
   );
 
   console.log('✓ SECÇÃO 32 (IDENTIDADE MF, PARTILHA SEGURA, MOTO SEGURO & MODO PILOTO) VALIDADA COM SUCESSO!');
+
+  console.log('\n=== 33. OTIMIZAÇÃO FIRESTORE: ÍNDICES COMPOSTOS, PAGINAÇÃO POR CURSOR, BATCHES E ISOLAMENTO DE REGRAS ===');
+  assert.strictEqual(
+    FIRESTORE_OPTIMIZATION_SECURITY_TESTS.length,
+    5,
+    'FIRESTORE_OPTIMIZATION_SECURITY_TESTS deve conter 5 casos adversariais (IDs 58-62)'
+  );
+  const indexesJson = JSON.parse(
+    fs.readFileSync(path.resolve(process.cwd(), 'firestore.indexes.json'), 'utf-8')
+  ) as { indexes: Array<{ collectionGroup: string }> };
+  const firebaseJson = JSON.parse(
+    fs.readFileSync(path.resolve(process.cwd(), 'firebase.json'), 'utf-8')
+  ) as { firestore?: { indexes?: string } };
+  assert.strictEqual(
+    firebaseJson.firestore?.indexes,
+    'firestore.indexes.json',
+    'firebase.json deve referenciar firestore.indexes.json'
+  );
+  assert(
+    indexesJson.indexes.length >= 25 &&
+      indexesJson.indexes.some((i) => i.collectionGroup === 'onde_dormir_establishments') &&
+      indexesJson.indexes.some((i) => i.collectionGroup === 'imoveis_listings') &&
+      indexesJson.indexes.some((i) => i.collectionGroup === 'rentacar_bookings') &&
+      indexesJson.indexes.some((i) => i.collectionGroup === 'cargo_services'),
+    'firestore.indexes.json deve declarar índices compostos para módulos e consultas ordenadas'
+  );
+  const imoveisSvcSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/services/imoveisService.ts'), 'utf-8');
+  const ondeDormirSvcSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/services/ondeDormirService.ts'), 'utf-8');
+  const rentACarSvcSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/services/rentACarService.ts'), 'utf-8');
+  assert(
+    imoveisSvcSrc.includes('startAfter(') &&
+      ondeDormirSvcSrc.includes('startAfter(') &&
+      rentACarSvcSrc.includes('startAfter(') &&
+      imoveisSvcSrc.includes('writeBatch(db)') &&
+      ondeDormirSvcSrc.includes('writeBatch(db)') &&
+      rentACarSvcSrc.includes('writeBatch(db)'),
+    'Serviços principais devem utilizar paginação por cursor startAfter() e escritas atómicas em lote writeBatch(db)'
+  );
+  assert(
+    rulesContent.includes('match /referral_public_metrics/{entityKey}') &&
+      rulesContent.includes('existing().referredUserId == request.auth.uid'),
+    'firestore.rules deve isolar referral_attributions PII e expor apenas métricas agregadas em referral_public_metrics'
+  );
+  console.log('✓ SECÇÃO 33 (OTIMIZAÇÃO FIRESTORE) VALIDADA COM SUCESSO!');
 
   console.log(
     '\n✓ FASE 5 CONCLUÍDA: TODOS OS CENÁRIOS OBRIGATÓRIOS E TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO!'

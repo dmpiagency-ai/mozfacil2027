@@ -56,12 +56,17 @@ import {
 import {
   collection,
   doc,
+  DocumentData,
   getDocs,
-  onSnapshot,
+  limit,
+  orderBy,
   query,
+  QueryDocumentSnapshot,
   setDoc,
   serverTimestamp,
+  startAfter,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 import {
@@ -827,43 +832,94 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [currentChatMessages.length, activeChatContext]);
 
+  const HEARTLINK_PROFILES_PAGE_SIZE = 24;
+  const [lastHeartLinkProfileDoc, setLastHeartLinkProfileDoc] =
+    useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMoreHeartLinkProfiles, setHasMoreHeartLinkProfiles] = useState(false);
+  const [loadingMoreHeartLinkProfiles, setLoadingMoreHeartLinkProfiles] = useState(false);
+
+  const mapHeartLinkProfileDocs = (docs: QueryDocumentSnapshot<DocumentData>[]) => {
+    const remoteProfiles: HeartLinkProfile[] = [];
+    docs.forEach((docSnap) => {
+      const data = docSnap.data() as Partial<HeartLinkProfile>;
+      if (data && data.name) {
+        remoteProfiles.push({
+          id: data.id || docSnap.id,
+          name: String(data.name),
+          age: Number(data.age) || 25,
+          gender: data.gender === 'masculino' ? 'masculino' : 'feminino',
+          city: String(data.city || 'Maputo'),
+          province: String(data.province || 'Maputo Cidade'),
+          memberSince: String(data.memberSince || 'Membro verificado'),
+          intentions:
+            Array.isArray(data.intentions) && data.intentions.length > 0
+              ? (data.intentions as HeartLinkIntention[])
+              : ['amizade', 'namoro', 'matrimonio'],
+          verified: data.verified !== false,
+          isVipHighlight: Boolean(data.isVipHighlight),
+          isOnline: data.isOnline !== false,
+          profession: String(data.profession || 'Profissional'),
+          bio: String(data.bio || ''),
+          availability: String(data.availability || 'Disponível'),
+          photo: String(
+            data.photo ||
+              'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=600&q=80'
+          ),
+        });
+      }
+    });
+    return remoteProfiles;
+  };
+
+  const loadMoreHeartLinkProfiles = async () => {
+    if (!lastHeartLinkProfileDoc || loadingMoreHeartLinkProfiles) return;
+    setLoadingMoreHeartLinkProfiles(true);
+    try {
+      const nextSnap = await getDocs(
+        query(
+          collection(db, 'heartlink_profiles'),
+          orderBy('createdAt', 'desc'),
+          startAfter(lastHeartLinkProfileDoc),
+          limit(HEARTLINK_PROFILES_PAGE_SIZE)
+        )
+      );
+      const nextProfiles = mapHeartLinkProfileDocs(nextSnap.docs);
+      if (nextProfiles.length > 0) {
+        setProfiles((prev) => {
+          const byId = new Map<string, HeartLinkProfile>();
+          prev.forEach((p) => byId.set(p.id, p));
+          nextProfiles.forEach((p) => byId.set(p.id, p));
+          return Array.from(byId.values());
+        });
+      }
+      setLastHeartLinkProfileDoc(
+        nextSnap.docs.length > 0 ? nextSnap.docs[nextSnap.docs.length - 1] : null
+      );
+      setHasMoreHeartLinkProfiles(nextSnap.docs.length === HEARTLINK_PROFILES_PAGE_SIZE);
+    } catch {
+      // Non-blocking fallback
+    } finally {
+      setLoadingMoreHeartLinkProfiles(false);
+    }
+  };
+
   // =========================================================================
-  // PERSISTÊNCIA REAL EM TEMPO REAL (FIRESTORE) — PERFIS, CONEXÕES E CHAT
+  // PERSISTÊNCIA PAGINADA (FIRESTORE) — PERFIS, CONEXÕES E NOTIFICAÇÕES
   // =========================================================================
   useEffect(() => {
-    const unsubProfiles = onSnapshot(
-      collection(db, 'heartlink_profiles'),
-      (snap) => {
-        if (snap.empty) return;
-        const remoteProfiles: HeartLinkProfile[] = [];
-        snap.forEach((docSnap) => {
-          const data = docSnap.data() as Partial<HeartLinkProfile>;
-          if (data && data.name) {
-            remoteProfiles.push({
-              id: data.id || docSnap.id,
-              name: String(data.name),
-              age: Number(data.age) || 25,
-              gender: data.gender === 'masculino' ? 'masculino' : 'feminino',
-              city: String(data.city || 'Maputo'),
-              province: String(data.province || 'Maputo Cidade'),
-              memberSince: String(data.memberSince || 'Membro verificado'),
-              intentions:
-                Array.isArray(data.intentions) && data.intentions.length > 0
-                  ? (data.intentions as HeartLinkIntention[])
-                  : ['amizade', 'namoro', 'matrimonio'],
-              verified: data.verified !== false,
-              isVipHighlight: Boolean(data.isVipHighlight),
-              isOnline: data.isOnline !== false,
-              profession: String(data.profession || 'Profissional'),
-              bio: String(data.bio || ''),
-              availability: String(data.availability || 'Disponível'),
-              photo: String(
-                data.photo ||
-                  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=600&q=80'
-              ),
-            });
-          }
-        });
+    let active = true;
+    const loadHeartLinkInitialData = async () => {
+      try {
+        const profilesSnap = await getDocs(
+          query(
+            collection(db, 'heartlink_profiles'),
+            orderBy('createdAt', 'desc'),
+            limit(HEARTLINK_PROFILES_PAGE_SIZE)
+          )
+        );
+        if (!active) return;
+
+        const remoteProfiles = mapHeartLinkProfileDocs(profilesSnap.docs);
         if (remoteProfiles.length > 0) {
           setProfiles((prev) => {
             const byId = new Map<string, HeartLinkProfile>();
@@ -877,89 +933,106 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
             return Array.from(byId.values());
           });
         }
-      },
-      () => {
-        // Mantém perfis verificados caso leitura anónima esteja restrita
+        setLastHeartLinkProfileDoc(
+          profilesSnap.docs.length > 0 ? profilesSnap.docs[profilesSnap.docs.length - 1] : null
+        );
+        setHasMoreHeartLinkProfiles(profilesSnap.docs.length === HEARTLINK_PROFILES_PAGE_SIZE);
+      } catch {
+        // Mantém perfis verificados caso leitura esteja restrita
       }
-    );
 
-    const unsubBonds = onSnapshot(
-      collection(db, 'heartlink_bonds'),
-      (snap) => {
-        if (snap.empty) return;
-        const remoteBonds: ConfirmedBond[] = [];
-        snap.forEach((docSnap) => {
-          const data = docSnap.data() as Partial<ConfirmedBond>;
-          if (data && data.user1 && data.user2) {
-            remoteBonds.push({
-              id: data.id || docSnap.id,
-              category:
-                data.category === 'casamento' || data.category === 'namoro'
-                  ? data.category
-                  : 'amizade',
-              type: String(data.type || 'Amizade Confirmada 🤝'),
-              user1: String(data.user1),
-              user2: String(data.user2),
-              city: String(data.city || 'Maputo'),
-              date: String(data.date || new Date().toLocaleDateString('pt-MZ')),
+      const uid = auth.currentUser?.uid;
+      if (!uid) return;
+
+      try {
+        const [bondsSnap, notifsSnap] = await Promise.all([
+          getDocs(
+            query(
+              collection(db, 'heartlink_bonds'),
+              where('ownerId', '==', uid),
+              limit(30)
+            )
+          ).catch(() => null),
+          getDocs(
+            query(
+              collection(db, 'heartlink_notifications'),
+              where('ownerId', '==', uid),
+              limit(30)
+            )
+          ).catch(() => null),
+        ]);
+        if (!active) return;
+
+        if (bondsSnap && !bondsSnap.empty) {
+          const remoteBonds: ConfirmedBond[] = [];
+          bondsSnap.forEach((docSnap) => {
+            const data = docSnap.data() as Partial<ConfirmedBond>;
+            if (data && data.user1 && data.user2) {
+              remoteBonds.push({
+                id: data.id || docSnap.id,
+                category:
+                  data.category === 'casamento' || data.category === 'namoro'
+                    ? data.category
+                    : 'amizade',
+                type: String(data.type || 'Amizade Confirmada 🤝'),
+                user1: String(data.user1),
+                user2: String(data.user2),
+                city: String(data.city || 'Maputo'),
+                date: String(data.date || new Date().toLocaleDateString('pt-MZ')),
+              });
+            }
+          });
+          if (remoteBonds.length > 0) {
+            setConfirmedBonds((prev) => {
+              const byId = new Map<string, ConfirmedBond>();
+              remoteBonds.forEach((b) => byId.set(b.id, b));
+              prev.forEach((b) => {
+                if (!byId.has(b.id)) byId.set(b.id, b);
+              });
+              INITIAL_BONDS.forEach((b) => {
+                if (!byId.has(b.id)) byId.set(b.id, b);
+              });
+              return Array.from(byId.values());
             });
           }
-        });
-        if (remoteBonds.length > 0) {
-          setConfirmedBonds((prev) => {
-            const byId = new Map<string, ConfirmedBond>();
-            remoteBonds.forEach((b) => byId.set(b.id, b));
-            prev.forEach((b) => {
-              if (!byId.has(b.id)) byId.set(b.id, b);
-            });
-            INITIAL_BONDS.forEach((b) => {
-              if (!byId.has(b.id)) byId.set(b.id, b);
-            });
-            return Array.from(byId.values());
-          });
         }
-      },
-      () => {}
-    );
 
-    const unsubNotifications = onSnapshot(
-      collection(db, 'heartlink_notifications'),
-      (snap) => {
-        if (snap.empty) return;
-        const remoteNotifs: ContactNotification[] = [];
-        snap.forEach((docSnap) => {
-          const data = docSnap.data() as Partial<ContactNotification>;
-          if (data && data.profileId && data.senderName) {
-            remoteNotifs.push({
-              id: data.id || docSnap.id,
-              profileId: String(data.profileId),
-              senderName: String(data.senderName),
-              senderCity: String(data.senderCity || 'Maputo'),
-              senderPhoto: String(data.senderPhoto || ''),
-              previewText: String(data.previewText || 'Nova mensagem no chat.'),
-              time: String(data.time || 'Agora'),
-              read: Boolean(data.read),
+        if (notifsSnap && !notifsSnap.empty) {
+          const remoteNotifs: ContactNotification[] = [];
+          notifsSnap.forEach((docSnap) => {
+            const data = docSnap.data() as Partial<ContactNotification>;
+            if (data && data.profileId && data.senderName) {
+              remoteNotifs.push({
+                id: data.id || docSnap.id,
+                profileId: String(data.profileId),
+                senderName: String(data.senderName),
+                senderCity: String(data.senderCity || 'Maputo'),
+                senderPhoto: String(data.senderPhoto || ''),
+                previewText: String(data.previewText || 'Nova mensagem no chat.'),
+                time: String(data.time || 'Agora'),
+                read: Boolean(data.read),
+              });
+            }
+          });
+          if (remoteNotifs.length > 0) {
+            setContactNotifications((prev) => {
+              const byId = new Map<string, ContactNotification>();
+              remoteNotifs.forEach((n) => byId.set(n.id, n));
+              prev.forEach((n) => {
+                if (!byId.has(n.id)) byId.set(n.id, n);
+              });
+              return Array.from(byId.values());
             });
           }
-        });
-        if (remoteNotifs.length > 0) {
-          setContactNotifications((prev) => {
-            const byId = new Map<string, ContactNotification>();
-            remoteNotifs.forEach((n) => byId.set(n.id, n));
-            prev.forEach((n) => {
-              if (!byId.has(n.id)) byId.set(n.id, n);
-            });
-            return Array.from(byId.values());
-          });
         }
-      },
-      () => {}
-    );
+      } catch {
+        // Non-blocking fallback
+      }
+    };
 
+    void loadHeartLinkInitialData();
     return () => {
-      unsubProfiles();
-      unsubBonds();
-      unsubNotifications();
+      active = false;
     };
   }, []);
 
@@ -1658,7 +1731,9 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     try {
       const q = query(
         collection(db, 'heartlink_messages'),
-        where('conversationKey', '==', conversationKey)
+        where('conversationKey', '==', conversationKey),
+        where('ownerId', '==', uid),
+        limit(50)
       );
       const snap = await getDocs(q);
       const nowMs = Date.now();
@@ -2693,14 +2768,17 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     });
 
     const uid = auth.currentUser?.uid;
-    if (uid) {
-      messages.forEach((msg) => {
+    if (uid && messages.length > 0) {
+      const batch = writeBatch(db);
+      messages.slice(0, 200).forEach((msg) => {
         const safeId = `del_${uid}_${msg.id}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
-        setDoc(doc(db, 'heartlink_messages', safeId), {
+        batch.set(doc(db, 'heartlink_messages', safeId), {
           id: safeId,
           originalMessageId: msg.id,
           conversationKey,
+          ownerId: uid,
           ownerUid: uid,
+          senderUid: uid,
           sender: msg.sender,
           senderName: msg.senderName || '',
           text: (msg.text || msg.media?.title || 'Mensagem').slice(0, 2000),
@@ -2711,8 +2789,9 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
           deletedAtMs,
           expiresAtMs: deletedAtMs + DELETED_MESSAGE_RECOVERY_MS,
           updatedAt: serverTimestamp(),
-        }).catch(() => {});
+        });
       });
+      batch.commit().catch(() => {});
     }
   };
 
@@ -2869,18 +2948,23 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     }));
 
     const uid = auth.currentUser?.uid;
-    if (uid) {
-      recoverable.forEach(({ message }) => {
+    if (uid && recoverable.length > 0) {
+      const batch = writeBatch(db);
+      recoverable.slice(0, 200).forEach(({ message }) => {
         const safeId = `del_${uid}_${message.id}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
-        setDoc(doc(db, 'heartlink_messages', safeId), {
+        batch.set(doc(db, 'heartlink_messages', safeId), {
           id: safeId,
           conversationKey: key,
+          ownerId: uid,
+          ownerUid: uid,
+          senderUid: uid,
           text: (message.text || message.media?.title || 'Mensagem').slice(0, 2000),
           isDeleted: false,
           recoveredAtMs: nowMs,
           updatedAt: serverTimestamp(),
-        }).catch(() => {});
+        });
       });
+      batch.commit().catch(() => {});
     }
 
     if (remainingCount === 0) {
@@ -3677,6 +3761,18 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer"
               >
                 Limpar Filtros
+              </button>
+            </div>
+          )}
+          {hasMoreHeartLinkProfiles && (
+            <div className="col-span-full pt-2 flex justify-center">
+              <button
+                type="button"
+                disabled={loadingMoreHeartLinkProfiles}
+                onClick={() => void loadMoreHeartLinkProfiles()}
+                className="px-5 py-2 rounded-xl bg-white border border-rose-200 hover:bg-rose-50 text-rose-700 font-extrabold text-xs shadow-xs cursor-pointer disabled:opacity-60"
+              >
+                {loadingMoreHeartLinkProfiles ? 'A carregar...' : 'Carregar mais perfis'}
               </button>
             </div>
           )}

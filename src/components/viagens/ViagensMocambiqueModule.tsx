@@ -199,8 +199,8 @@ export const ViagensMocambiqueModule: React.FC<ViagensMocambiqueModuleProps> = (
     return () => unsubs.forEach((u) => u());
   }, [currentUserId]);
 
-  useEffect(() => {
-    if (!isAdmin) return;
+  const reloadViagensAdminData = React.useCallback(() => {
+    if (!isAdmin) return () => {};
     const unsubs = [
       subscribeAllCarriersAdmin(setAdminCarriers),
       subscribeAllTripsAdmin(setAdminTrips),
@@ -211,6 +211,8 @@ export const ViagensMocambiqueModule: React.FC<ViagensMocambiqueModuleProps> = (
     ];
     return () => unsubs.forEach((u) => u());
   }, [isAdmin]);
+
+  useEffect(() => reloadViagensAdminData(), [reloadViagensAdminData]);
 
   const carriersById = useMemo(() => {
     const map: Record<string, ViagensCarrier> = {};
@@ -574,6 +576,7 @@ export const ViagensMocambiqueModule: React.FC<ViagensMocambiqueModuleProps> = (
             tickets={adminTickets}
             transactions={adminTransactions}
             auditLogs={adminAuditLogs}
+            onRefresh={reloadViagensAdminData}
           />
         )}
       </main>

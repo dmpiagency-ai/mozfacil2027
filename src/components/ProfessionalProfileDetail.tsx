@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { User as FirebaseUser } from 'firebase/auth';
-import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, orderBy, query, where } from 'firebase/firestore';
 import {
   ArrowLeft,
   Phone,
@@ -152,84 +152,105 @@ export const ProfessionalProfileDetail: React.FC<ProfessionalProfileDetailProps>
     }
   }, [openReviewSectionInitially]);
 
-  useEffect(() => {
-    const revQuery = query(
-      collection(db, 'professional_reviews'),
-      where('targetProfessionalId', '==', profile.id),
-      where('status', '==', 'published'),
-      limit(100)
-    );
-    const unsub = onSnapshot(
-      revQuery,
-      (snap) => {
-        const list = snap.docs.map((d) => d.data() as ProfessionalReview);
-        list.sort((a, b) => {
-          const tA = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
-          const tB = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
-          return tB - tA;
-        });
-        setPublishedReviews(list);
-      },
-      () => {}
-    );
-    return () => unsub();
-  }, [profile.id]);
+  const [publicRecommendationsCount, setPublicRecommendationsCount] = useState<number>(0);
 
-  // Phase 4: Real-time persisted recommendation metrics for this professional/employee profile
-  useEffect(() => {
-    const attrQuery = query(
-      collection(db, 'referral_attributions'),
-      where('targetProfessionalId', '==', profile.id),
-      limit(200)
-    );
-    const unsub = onSnapshot(
-      attrQuery,
-      (snap) => {
-        setProfileAttributions(snap.docs.map((d) => d.data() as ReferralAttribution));
-      },
-      () => {}
-    );
-    return () => unsub();
-  }, [profile.id]);
-
-  // Phase 4: Real-time active referral links targeting this profile (for invitation & link click activity)
-  useEffect(() => {
-    const linksQuery = query(
-      collection(db, 'referral_links'),
-      where('targetProfessionalId', '==', profile.id),
-      where('status', '==', 'active'),
-      limit(200)
-    );
-    const unsub = onSnapshot(
-      linksQuery,
-      (snap) => {
-        setProfileActiveLinks(snap.docs.map((d) => d.data() as ReferralLink));
-      },
-      () => {}
-    );
-    return () => unsub();
-  }, [profile.id]);
-
-  // Phase 4: Real-time referral rewards credited to the authenticated referrer (strictly private to referrerUserId or Admin)
-  useEffect(() => {
-    if (!effectiveViewerUid) {
-      setViewerRewards([]);
-      return;
+  const loadPublishedReviews = React.useCallback(async () => {
+    try {
+      const revQuery = query(
+        collection(db, 'professional_reviews'),
+        where('targetProfessionalId', '==', profile.id),
+        where('status', '==', 'published'),
+        orderBy('createdAt', 'desc'),
+        limit(20)
+      );
+      const snap = await getDocs(revQuery);
+      setPublishedReviews(snap.docs.map((d) => d.data() as ProfessionalReview));
+    } catch {
+      // Non-blocking fallback
     }
-    const rewardsQuery = query(
-      collection(db, 'referral_rewards'),
-      where('referrerUserId', '==', effectiveViewerUid),
-      limit(100)
-    );
-    const unsub = onSnapshot(
-      rewardsQuery,
-      (snap) => {
-        setViewerRewards(snap.docs.map((d) => d.data() as ReferralRewardRecord));
-      },
-      () => {}
-    );
-    return () => unsub();
-  }, [effectiveViewerUid]);
+  }, [profile.id]);
+
+  useEffect(() => {
+    void loadPublishedReviews();
+  }, [loadPublishedReviews]);
+
+  // Load non-PII public recommendation counter + strictly private attributions (referrer/admin only)
+  useEffect(() => {
+    let active = true;
+    const loadRecommendationData = async () => {
+      try {
+        const metricsPromise = getDoc(doc(db, 'referral_public_metrics', `prof_${profile.id}`));
+        const linksPromise = getDocs(
+          query(
+            collection(db, 'referral_links'),
+            where('targetProfessionalId', '==', profile.id),
+            where('status', '==', 'active'),
+            limit(25)
+          )
+        );
+        const attrPromise = isAdmin
+          ? getDocs(
+              query(
+                collection(db, 'referral_attributions'),
+                where('targetProfessionalId', '==', profile.id),
+                limit(25)
+              )
+            )
+          : effectiveViewerUid
+            ? getDocs(
+                query(
+                  collection(db, 'referral_attributions'),
+                  where('referrerUserId', '==', effectiveViewerUid),
+                  where('targetProfessionalId', '==', profile.id),
+                  limit(25)
+                )
+              )
+            : Promise.resolve(null);
+        const rewardsPromise = effectiveViewerUid
+          ? getDocs(
+              query(
+                collection(db, 'referral_rewards'),
+                where('referrerUserId', '==', effectiveViewerUid),
+                limit(25)
+              )
+            )
+          : Promise.resolve(null);
+
+        const [metricsSnap, linksSnap, attrSnap, rewardsSnap] = await Promise.all([
+          metricsPromise.catch(() => null),
+          linksPromise.catch(() => null),
+          attrPromise.catch(() => null),
+          rewardsPromise.catch(() => null),
+        ]);
+        if (!active) return;
+
+        if (metricsSnap?.exists()) {
+          setPublicRecommendationsCount(Number(metricsSnap.data()?.recommendationsCount || 0));
+        } else {
+          setPublicRecommendationsCount(0);
+        }
+        if (linksSnap) {
+          setProfileActiveLinks(linksSnap.docs.map((d) => d.data() as ReferralLink));
+        }
+        if (attrSnap) {
+          setProfileAttributions(attrSnap.docs.map((d) => d.data() as ReferralAttribution));
+        } else {
+          setProfileAttributions([]);
+        }
+        if (rewardsSnap) {
+          setViewerRewards(rewardsSnap.docs.map((d) => d.data() as ReferralRewardRecord));
+        } else {
+          setViewerRewards([]);
+        }
+      } catch {
+        // Non-blocking fallback
+      }
+    };
+    void loadRecommendationData();
+    return () => {
+      active = false;
+    };
+  }, [profile.id, effectiveViewerUid, isAdmin]);
 
   const directReviewUrl = buildProfessionalReviewUrl(profile.id);
 
@@ -328,6 +349,7 @@ export const ProfessionalProfileDetail: React.FC<ProfessionalProfileDetailProps>
       setReviewNotice(
         'Avaliação publicada com sucesso! Esta avaliação reflete a experiência subjetiva de atendimento e não certifica competência técnica oficial.'
       );
+      void loadPublishedReviews();
     } catch (err) {
       setReviewError(
         toUserFriendlyError(
@@ -344,7 +366,7 @@ export const ProfessionalProfileDetail: React.FC<ProfessionalProfileDetailProps>
   const averageRating = reviewAggregate.formattedAverage;
   const validReviewsCount = reviewAggregate.validReviewsCount;
 
-  const recommendationMetrics = computeProfessionalRecommendationMetrics(
+  const rawRecommendationMetrics = computeProfessionalRecommendationMetrics(
     profileAttributions,
     profile.id,
     {
@@ -352,13 +374,27 @@ export const ProfessionalProfileDetail: React.FC<ProfessionalProfileDetailProps>
       rewards: viewerRewards,
     }
   );
-  const entityRecommendationMetrics = computeEntityRecommendationMetrics({
+  const recommendationMetrics = {
+    ...rawRecommendationMetrics,
+    registeredReferralsCount: Math.max(
+      rawRecommendationMetrics.registeredReferralsCount,
+      publicRecommendationsCount
+    ),
+  };
+  const rawEntityRecommendationMetrics = computeEntityRecommendationMetrics({
     targetEntityType: resolvedProfileEntityType,
     targetEntityId: profile.id,
     attributions: profileAttributions,
     links: profileActiveLinks,
     rewards: viewerRewards,
   });
+  const entityRecommendationMetrics = {
+    ...rawEntityRecommendationMetrics,
+    referredRegistrationsCount: Math.max(
+      rawEntityRecommendationMetrics.referredRegistrationsCount,
+      publicRecommendationsCount
+    ),
+  };
   const effectiveReceipt =
     consultationReceipt ||
     (hasConsultedProfile && effectiveViewerUid

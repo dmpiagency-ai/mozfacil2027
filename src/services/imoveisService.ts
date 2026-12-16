@@ -2,14 +2,19 @@ import {
   collection,
   deleteDoc,
   doc,
+  type DocumentSnapshot,
   getDoc,
+  getDocs,
   increment,
   limit,
   onSnapshot,
+  orderBy,
   query,
   setDoc,
+  startAfter,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
@@ -24,6 +29,8 @@ import {
   type PropertyReport,
   type PropertyVerificationStatus,
 } from '../types/imoveis';
+
+export const IMOVEIS_PAGE_SIZE = 24;
 
 function sanitizeId(raw: string, prefix = 'prop'): string {
   const cleaned = String(raw || '')
@@ -149,13 +156,19 @@ function hydrateListing(id: string, d: Record<string, unknown>): PropertyListing
 
 export function subscribePublicPropertyListings(
   onUpdate: (items: PropertyListing[]) => void,
-  onError?: (err: unknown) => void
+  onError?: (err: unknown) => void,
+  options?: {
+    limitCount?: number;
+    onMeta?: (meta: { hasMore: boolean; loadedCount: number }) => void;
+  }
 ): () => void {
   const path = 'imoveis_listings';
+  const pageLimit = Math.max(12, options?.limitCount ?? IMOVEIS_PAGE_SIZE);
   const q = query(
     collection(db, path),
     where('status', 'in', ['available', 'reserved']),
-    limit(150)
+    orderBy('createdAtMs', 'desc'),
+    limit(pageLimit + 1)
   );
   return onSnapshot(
     q,
@@ -166,8 +179,10 @@ export function subscribePublicPropertyListings(
           hydrateListing(docSnap.id, docSnap.data() as Record<string, unknown>)
         );
       });
-      rows.sort((a, b) => b.createdAtMs - a.createdAtMs);
-      onUpdate(rows);
+      const hasMore = rows.length > pageLimit;
+      const sliced = hasMore ? rows.slice(0, pageLimit) : rows;
+      options?.onMeta?.({ hasMore, loadedCount: sliced.length });
+      onUpdate(sliced);
     },
     (error) => {
       if (onError) onError(error);
@@ -180,6 +195,35 @@ export function subscribePublicPropertyListings(
   );
 }
 
+export async function fetchPublicPropertyListingsPage(options?: {
+  pageSize?: number;
+  cursorDoc?: DocumentSnapshot | null;
+}): Promise<{
+  items: PropertyListing[];
+  lastDoc: DocumentSnapshot | null;
+  hasMore: boolean;
+}> {
+  const path = 'imoveis_listings';
+  const pageSize = Math.max(1, Math.min(50, options?.pageSize ?? IMOVEIS_PAGE_SIZE));
+  const constraints = [
+    where('status', 'in', ['available', 'reserved']),
+    orderBy('createdAtMs', 'desc'),
+    ...(options?.cursorDoc ? [startAfter(options.cursorDoc)] : []),
+    limit(pageSize + 1),
+  ];
+  const snap = await getDocs(query(collection(db, path), ...constraints));
+  const hasMore = snap.docs.length > pageSize;
+  const pageDocs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+  const items = pageDocs.map((docSnap) =>
+    hydrateListing(docSnap.id, docSnap.data() as Record<string, unknown>)
+  );
+  return {
+    items,
+    lastDoc: pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null,
+    hasMore,
+  };
+}
+
 export function subscribeOwnerPropertyListings(
   ownerId: string,
   onUpdate: (items: PropertyListing[]) => void
@@ -189,7 +233,12 @@ export function subscribeOwnerPropertyListings(
     return () => {};
   }
   const path = 'imoveis_listings';
-  const q = query(collection(db, path), where('ownerId', '==', ownerId), limit(100));
+  const q = query(
+    collection(db, path),
+    where('ownerId', '==', ownerId),
+    orderBy('createdAtMs', 'desc'),
+    limit(30)
+  );
   return onSnapshot(
     q,
     (snap) => {
@@ -209,21 +258,29 @@ export function subscribeOwnerPropertyListings(
 export function subscribeAllPropertyListingsAdmin(
   onUpdate: (items: PropertyListing[]) => void
 ): () => void {
-  const q = query(collection(db, 'imoveis_listings'), limit(200));
-  return onSnapshot(
-    q,
-    (snap) => {
+  let cancelled = false;
+  const q = query(
+    collection(db, 'imoveis_listings'),
+    orderBy('createdAtMs', 'desc'),
+    limit(40)
+  );
+  getDocs(q)
+    .then((snap) => {
+      if (cancelled) return;
       const rows: PropertyListing[] = [];
       snap.forEach((docSnap) => {
         rows.push(
           hydrateListing(docSnap.id, docSnap.data() as Record<string, unknown>)
         );
       });
-      rows.sort((a, b) => b.createdAtMs - a.createdAtMs);
       onUpdate(rows);
-    },
-    () => {}
-  );
+    })
+    .catch(() => {
+      if (!cancelled) onUpdate([]);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 export async function createOrUpdatePropertyListingInDb(
@@ -328,11 +385,12 @@ export async function createOrUpdatePropertyListingInDb(
   if (listing.contactEmail) cleanPayload.contactEmail = listing.contactEmail.slice(0, 120);
 
   try {
-    await setDoc(doc(db, 'imoveis_listings', safeId), cleanPayload, { merge: true });
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'imoveis_listings', safeId), cleanPayload, { merge: true });
 
     if (privateDoc && privateDoc.legitimacyDeclared) {
       const privId = 'owner_verification';
-      await setDoc(doc(db, 'imoveis_listings', safeId, 'private_docs', privId), {
+      batch.set(doc(db, 'imoveis_listings', safeId, 'private_docs', privId), {
         id: privId,
         propertyId: safeId,
         ownerId: listing.ownerId,
@@ -345,6 +403,7 @@ export async function createOrUpdatePropertyListingInDb(
       });
     }
 
+    await batch.commit();
     return hydrateListing(safeId, cleanPayload);
   } catch (error) {
     try {
@@ -399,7 +458,7 @@ export function subscribeUserFavorites(
   const q = query(
     collection(db, 'imoveis_favorites'),
     where('userId', '==', userId),
-    limit(150)
+    limit(50)
   );
   return onSnapshot(
     q,
@@ -458,7 +517,8 @@ export function subscribeUserInquiries(
   const q = query(
     collection(db, 'imoveis_inquiries'),
     where('requesterId', '==', requesterId),
-    limit(100)
+    orderBy('createdAtMs', 'desc'),
+    limit(30)
   );
   return onSnapshot(
     q,
@@ -470,7 +530,6 @@ export function subscribeUserInquiries(
           id: docSnap.id,
         });
       });
-      items.sort((a, b) => b.createdAtMs - a.createdAtMs);
       onUpdate(items);
     },
     () => {}
@@ -488,7 +547,8 @@ export function subscribeOwnerInquiries(
   const q = query(
     collection(db, 'imoveis_inquiries'),
     where('ownerId', '==', ownerId),
-    limit(120)
+    orderBy('createdAtMs', 'desc'),
+    limit(30)
   );
   return onSnapshot(
     q,
@@ -500,7 +560,6 @@ export function subscribeOwnerInquiries(
           id: docSnap.id,
         });
       });
-      items.sort((a, b) => b.createdAtMs - a.createdAtMs);
       onUpdate(items);
     },
     () => {}
@@ -583,10 +642,15 @@ export async function submitPropertyReportInDb(
 export function subscribePropertyReportsAdmin(
   onUpdate: (reports: PropertyReport[]) => void
 ): () => void {
-  const q = query(collection(db, 'imoveis_reports'), limit(100));
-  return onSnapshot(
-    q,
-    (snap) => {
+  let cancelled = false;
+  const q = query(
+    collection(db, 'imoveis_reports'),
+    orderBy('createdAtMs', 'desc'),
+    limit(40)
+  );
+  getDocs(q)
+    .then((snap) => {
+      if (cancelled) return;
       const rows: PropertyReport[] = [];
       snap.forEach((docSnap) => {
         rows.push({
@@ -594,11 +658,14 @@ export function subscribePropertyReportsAdmin(
           id: docSnap.id,
         });
       });
-      rows.sort((a, b) => b.createdAtMs - a.createdAtMs);
       onUpdate(rows);
-    },
-    () => {}
-  );
+    })
+    .catch(() => {
+      if (!cancelled) onUpdate([]);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 export async function fetchPropertyPrivateDocAdmin(
@@ -671,9 +738,10 @@ export async function adminModerateReportInDb(
 export function subscribeImoveisPlansConfig(
   onUpdate: (plans: Record<PropertyPlanTier, PropertyPlanConfig>) => void
 ): () => void {
-  return onSnapshot(
-    doc(db, 'imoveis_config', 'plans'),
-    (snap) => {
+  let cancelled = false;
+  getDoc(doc(db, 'imoveis_config', 'plans'))
+    .then((snap) => {
+      if (cancelled) return;
       if (!snap.exists()) {
         onUpdate(DEFAULT_PROPERTY_PLANS);
         return;
@@ -685,9 +753,13 @@ export function subscribeImoveisPlansConfig(
         premium: raw.premium || DEFAULT_PROPERTY_PLANS.premium,
         patrocinado: raw.patrocinado || DEFAULT_PROPERTY_PLANS.patrocinado,
       });
-    },
-    () => onUpdate(DEFAULT_PROPERTY_PLANS)
-  );
+    })
+    .catch(() => {
+      if (!cancelled) onUpdate(DEFAULT_PROPERTY_PLANS);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 export async function adminUpdatePlansConfigInDb(

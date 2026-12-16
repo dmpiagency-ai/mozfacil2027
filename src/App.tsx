@@ -15,11 +15,17 @@ import {
 import {
   collection,
   doc,
+  DocumentData,
+  getDoc,
+  getDocs,
   limit,
   onSnapshot,
+  orderBy,
   query,
+  QueryDocumentSnapshot,
   serverTimestamp,
   setDoc,
+  startAfter,
   where,
 } from 'firebase/firestore';
 import {
@@ -716,6 +722,14 @@ export default function App() {
   const [isLocatingDirGps, setIsLocatingDirGps] = useState(false);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [visibleCount, setVisibleCount] = useState(12);
+  const [lastPublishedProfDoc, setLastPublishedProfDoc] =
+    useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMorePublishedProfiles, setHasMorePublishedProfiles] = useState(false);
+  const [loadingMoreProfiles, setLoadingMoreProfiles] = useState(false);
+  const [lastPublishedCompDoc, setLastPublishedCompDoc] =
+    useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMorePublishedCompanies, setHasMorePublishedCompanies] = useState(false);
+  const [loadingMoreCompanies, setLoadingMoreCompanies] = useState(false);
 
   // Phase 2 & 4: Referral Links, Attribution, Consultation Receipts & Recommendation Metrics State
   const [activeReferralLink, setActiveReferralLink] = useState<ReferralLink | null>(null);
@@ -1356,151 +1370,179 @@ export default function App() {
     }
   }, [isAuthReady, firebaseUser, isAdmin, activeView, navigateTo]);
 
-  // 2. Public Firestore Listeners (Bounded Published Profiles, Categories, Services)
-  useEffect(() => {
+  const PUBLIC_PROFILES_PAGE_SIZE = 24;
+  const PUBLIC_COMPANIES_PAGE_SIZE = 24;
+
+  const loadInitialPublicData = useCallback(async () => {
     setIsLoadingData(true);
     setRequestError(null);
+    try {
+      const [
+        profSnap,
+        catSnap,
+        srvSnap,
+        compSnap,
+        compCatSnap,
+        compSrvSnap,
+        placesSnap,
+        moduleLinksSnap,
+      ] = await Promise.all([
+        getDocs(
+          query(
+            collection(db, 'professional_profiles'),
+            where('publicationStatus', '==', 'published'),
+            orderBy('createdAt', 'desc'),
+            limit(PUBLIC_PROFILES_PAGE_SIZE)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'professional_categories'),
+            where('reviewStatus', 'in', ['approved', 'pending', 'merged']),
+            limit(80)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'professional_services'),
+            where('publicationStatus', '==', 'published'),
+            limit(50)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'companies'),
+            where('publicationStatus', '==', 'published'),
+            orderBy('createdAt', 'desc'),
+            limit(PUBLIC_COMPANIES_PAGE_SIZE)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'company_categories'),
+            where('reviewStatus', 'in', ['approved', 'pending', 'merged']),
+            limit(80)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'company_services'),
+            where('publicationStatus', '==', 'published'),
+            limit(50)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'public_places'),
+            where('publicationStatus', '==', 'published'),
+            limit(30)
+          )
+        ),
+        getDocs(query(collection(db, 'module_external_links'), limit(24))).catch(() => null),
+      ]);
 
-    const pubProfQuery = query(
-      collection(db, 'professional_profiles'),
-      where('publicationStatus', '==', 'published'),
-      limit(100)
-    );
-    const unsubPubProf = onSnapshot(
-      pubProfQuery,
-      (snap) => {
-        const list = snap.docs.map((d) => d.data() as ProfessionalProfile);
-        setPublishedProfiles(list);
-        setIsLoadingData(false);
-      },
-      (err) => {
-        setIsLoadingData(false);
-        setRequestError('Não foi possível carregar os perfis publicados.');
-        handleFirestoreError(err, OperationType.LIST, 'professional_profiles');
-      }
-    );
+      setPublishedProfiles(profSnap.docs.map((d) => d.data() as ProfessionalProfile));
+      setLastPublishedProfDoc(
+        profSnap.docs.length > 0 ? profSnap.docs[profSnap.docs.length - 1] : null
+      );
+      setHasMorePublishedProfiles(profSnap.docs.length === PUBLIC_PROFILES_PAGE_SIZE);
 
-    const catQuery = query(
-      collection(db, 'professional_categories'),
-      where('reviewStatus', 'in', ['approved', 'pending', 'merged']),
-      limit(200)
-    );
-    const unsubCat = onSnapshot(
-      catQuery,
-      (snap) => {
-        setPublicCategories(snap.docs.map((d) => d.data() as ProfessionalCategory));
-      },
-      (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'professional_categories');
-      }
-    );
+      setPublicCategories(catSnap.docs.map((d) => d.data() as ProfessionalCategory));
+      setPublishedServices(srvSnap.docs.map((d) => d.data() as ProfessionalService));
 
-    const pubSrvQuery = query(
-      collection(db, 'professional_services'),
-      where('publicationStatus', '==', 'published'),
-      limit(200)
-    );
-    const unsubPubSrv = onSnapshot(
-      pubSrvQuery,
-      (snap) => {
-        setPublishedServices(snap.docs.map((d) => d.data() as ProfessionalService));
-      },
-      (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'professional_services');
-      }
-    );
+      setPublishedCompanies(compSnap.docs.map((d) => d.data() as CompanyProfile));
+      setLastPublishedCompDoc(
+        compSnap.docs.length > 0 ? compSnap.docs[compSnap.docs.length - 1] : null
+      );
+      setHasMorePublishedCompanies(compSnap.docs.length === PUBLIC_COMPANIES_PAGE_SIZE);
 
-    // Module 2: Published Companies & Company Categories Listeners (Hardened Zero-Trust ABAC Queries)
-    const compQuery = query(
-      collection(db, 'companies'),
-      where('publicationStatus', '==', 'published'),
-      limit(200)
-    );
-    const unsubComp = onSnapshot(
-      compQuery,
-      (snap) => {
-        setPublishedCompanies(snap.docs.map((d) => d.data() as CompanyProfile));
-      },
-      (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'companies');
-      }
-    );
+      setPublicCompanyCategories(compCatSnap.docs.map((d) => d.data() as CompanyCategory));
+      setPublishedCompanyServices(compSrvSnap.docs.map((d) => d.data() as CompanyService));
+      setPublishedPublicPlaces(placesSnap.docs.map((d) => d.data() as PublicPlace));
 
-    const compCatQuery = query(
-      collection(db, 'company_categories'),
-      where('reviewStatus', 'in', ['approved', 'pending', 'merged']),
-      limit(200)
-    );
-    const unsubCompCat = onSnapshot(
-      compCatQuery,
-      (snap) => {
-        setPublicCompanyCategories(snap.docs.map((d) => d.data() as CompanyCategory));
-      },
-      (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'company_categories');
-      }
-    );
-
-    const pubCompSrvQuery = query(
-      collection(db, 'company_services'),
-      where('publicationStatus', '==', 'published'),
-      limit(200)
-    );
-    const unsubPubCompSrv = onSnapshot(
-      pubCompSrvQuery,
-      (snap) => {
-        setPublishedCompanyServices(snap.docs.map((d) => d.data() as CompanyService));
-      },
-      (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'company_services');
-      }
-    );
-
-    const pubPlacesQuery = query(
-      collection(db, 'public_places'),
-      where('publicationStatus', '==', 'published'),
-      limit(200)
-    );
-    const unsubPubPlaces = onSnapshot(
-      pubPlacesQuery,
-      (snap) => {
-        setPublishedPublicPlaces(snap.docs.map((d) => d.data() as PublicPlace));
-      },
-      (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'public_places');
-      }
-    );
-
-    const unsubModuleLinks = onSnapshot(
-      query(collection(db, 'module_external_links'), limit(24)),
-      (snap) => {
+      if (moduleLinksSnap) {
         const nextMap: Partial<Record<MozfacilModuleId, string>> = {
           ...DEFAULT_MODULE_EXTERNAL_URLS,
         };
-        snap.docs.forEach((d) => {
+        moduleLinksSnap.docs.forEach((d) => {
           const data = d.data() as { moduleId?: MozfacilModuleId; externalUrl?: string };
           if (data?.moduleId && typeof data.externalUrl === 'string') {
             nextMap[data.moduleId] = data.externalUrl;
           }
         });
         setModuleExternalUrls(nextMap);
-      },
-      () => {
-        // Keep central code map fallback if listener is offline
       }
-    );
-
-    return () => {
-      unsubPubProf();
-      unsubCat();
-      unsubPubSrv();
-      unsubComp();
-      unsubCompCat();
-      unsubPubCompSrv();
-      unsubPubPlaces();
-      unsubModuleLinks();
-    };
+      setIsLoadingData(false);
+    } catch (err) {
+      setIsLoadingData(false);
+      setRequestError('Não foi possível carregar os perfis publicados.');
+      handleFirestoreError(err, OperationType.LIST, 'professional_profiles');
+    }
   }, []);
+
+  const loadMorePublishedProfiles = useCallback(async () => {
+    if (!lastPublishedProfDoc || loadingMoreProfiles) return;
+    setLoadingMoreProfiles(true);
+    try {
+      const nextSnap = await getDocs(
+        query(
+          collection(db, 'professional_profiles'),
+          where('publicationStatus', '==', 'published'),
+          orderBy('createdAt', 'desc'),
+          startAfter(lastPublishedProfDoc),
+          limit(PUBLIC_PROFILES_PAGE_SIZE)
+        )
+      );
+      const nextItems = nextSnap.docs.map((d) => d.data() as ProfessionalProfile);
+      setPublishedProfiles((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        return [...prev, ...nextItems.filter((p) => !seen.has(p.id))];
+      });
+      setVisibleCount((prev) => prev + nextItems.length);
+      setLastPublishedProfDoc(
+        nextSnap.docs.length > 0 ? nextSnap.docs[nextSnap.docs.length - 1] : null
+      );
+      setHasMorePublishedProfiles(nextSnap.docs.length === PUBLIC_PROFILES_PAGE_SIZE);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'professional_profiles');
+    } finally {
+      setLoadingMoreProfiles(false);
+    }
+  }, [lastPublishedProfDoc, loadingMoreProfiles]);
+
+  const loadMorePublishedCompanies = useCallback(async () => {
+    if (!lastPublishedCompDoc || loadingMoreCompanies) return;
+    setLoadingMoreCompanies(true);
+    try {
+      const nextSnap = await getDocs(
+        query(
+          collection(db, 'companies'),
+          where('publicationStatus', '==', 'published'),
+          orderBy('createdAt', 'desc'),
+          startAfter(lastPublishedCompDoc),
+          limit(PUBLIC_COMPANIES_PAGE_SIZE)
+        )
+      );
+      const nextItems = nextSnap.docs.map((d) => d.data() as CompanyProfile);
+      setPublishedCompanies((prev) => {
+        const seen = new Set(prev.map((c) => c.id));
+        return [...prev, ...nextItems.filter((c) => !seen.has(c.id))];
+      });
+      setLastPublishedCompDoc(
+        nextSnap.docs.length > 0 ? nextSnap.docs[nextSnap.docs.length - 1] : null
+      );
+      setHasMorePublishedCompanies(nextSnap.docs.length === PUBLIC_COMPANIES_PAGE_SIZE);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'companies');
+    } finally {
+      setLoadingMoreCompanies(false);
+    }
+  }, [lastPublishedCompDoc, loadingMoreCompanies]);
+
+  // 2. Public Paginated Initial Directory Load (replaces heavy startup onSnapshot subscriptions)
+  useEffect(() => {
+    void loadInitialPublicData();
+  }, [loadInitialPublicData]);
 
   const publicPlaces = useMemo(() => {
     const map = new Map<string, PublicPlace>();
@@ -1814,7 +1856,7 @@ export default function App() {
     const myProfQ = query(
       collection(db, 'professional_profiles'),
       where('ownerId', '==', uid),
-      limit(100)
+      limit(30)
     );
     const unsubMyProf = onSnapshot(
       myProfQ,
@@ -1827,7 +1869,7 @@ export default function App() {
     const mySrvQ = query(
       collection(db, 'professional_services'),
       where('ownerId', '==', uid),
-      limit(200)
+      limit(50)
     );
     const unsubMySrv = onSnapshot(
       mySrvQ,
@@ -1840,7 +1882,7 @@ export default function App() {
     const mySchedQ = query(
       collection(db, 'availability_schedules'),
       where('ownerId', '==', uid),
-      limit(200)
+      limit(50)
     );
     const unsubMySched = onSnapshot(
       mySchedQ,
@@ -1853,7 +1895,7 @@ export default function App() {
     const myMediaQ = query(
       collection(db, 'professional_media'),
       where('ownerId', '==', uid),
-      limit(200)
+      limit(50)
     );
     const unsubMyMedia = onSnapshot(
       myMediaQ,
@@ -1866,7 +1908,7 @@ export default function App() {
     const myCompQ = query(
       collection(db, 'companies'),
       where('ownerId', '==', uid),
-      limit(100)
+      limit(30)
     );
     const unsubMyComp = onSnapshot(
       myCompQ,
@@ -1919,7 +1961,7 @@ export default function App() {
     const myConsQ = query(
       collection(db, 'user_consultations'),
       where('userId', '==', uid),
-      limit(200)
+      limit(50)
     );
     const unsubMyCons = onSnapshot(
       myConsQ,
@@ -1939,7 +1981,7 @@ export default function App() {
     const myPlacesQ = query(
       collection(db, 'public_places'),
       where('contributorId', '==', uid),
-      limit(100)
+      limit(30)
     );
     const unsubMyPlaces = onSnapshot(
       myPlacesQ,
@@ -2017,40 +2059,67 @@ export default function App() {
 
   const hasConsultedSelectedProfile = Boolean(selectedProfileConsultationReceipt);
 
-  // Phase 4: Subscribe to persisted recommendation metrics for the owner's profiles in My Profiles
+  // Phase 4: Load aggregate non-PII recommendation counters for owner's profiles only when viewing My Profiles
   useEffect(() => {
-    if (!firebaseUser || myProfiles.length === 0) {
-      setMyProfilesRecommendationMetrics({});
+    if (!firebaseUser || myProfiles.length === 0 || activeView !== 'my_profiles') {
       return;
     }
 
-    const unsubs: Array<() => void> = [];
-    myProfiles.forEach((prof) => {
-      const recQ = query(
-        collection(db, 'referral_attributions'),
-        where('targetProfessionalId', '==', prof.id)
+    let cancelled = false;
+    const loadOwnerMetrics = async () => {
+      const results: Record<string, ReturnType<typeof computeProfessionalRecommendationMetrics>> = {};
+      await Promise.all(
+        myProfiles.slice(0, 10).map(async (prof) => {
+          try {
+            const metricSnap = await getDoc(doc(db, 'referral_public_metrics', `prof_${prof.id}`));
+            const count = metricSnap.exists()
+              ? Number(metricSnap.data()?.recommendationsCount || 0)
+              : 0;
+            const base = computeProfessionalRecommendationMetrics([], prof.id);
+            results[prof.id] = {
+              ...base,
+              registeredReferralsCount: count,
+            };
+          } catch {
+            // Non-blocking fallback
+          }
+        })
       );
-      const unsub = onSnapshot(
-        recQ,
-        (snap) => {
-          const attrs = snap.docs.map((d) => d.data() as ReferralAttribution);
-          const metrics = computeProfessionalRecommendationMetrics(attrs, prof.id);
-          setMyProfilesRecommendationMetrics((prev) => ({
-            ...prev,
-            [prof.id]: metrics,
-          }));
-        },
-        () => {}
-      );
-      unsubs.push(unsub);
-    });
+      if (!cancelled) {
+        setMyProfilesRecommendationMetrics(results);
+      }
+    };
+    void loadOwnerMetrics();
 
     return () => {
-      unsubs.forEach((u) => u());
+      cancelled = true;
     };
-  }, [firebaseUser, myProfiles]);
+  }, [firebaseUser, myProfiles, activeView]);
 
-  // 4. Administrator Listeners (Bounded Profiles, Categories, Companies, Audit Logs)
+  const loadAdminConsoleData = useCallback(async () => {
+    if (!isAuthReady || !firebaseUser || !isAdmin) return;
+    try {
+      const [profSnap, catSnap, compSnap, compCatSnap, logsSnap, placesSnap] = await Promise.all([
+        getDocs(query(collection(db, 'professional_profiles'), limit(40))),
+        getDocs(query(collection(db, 'professional_categories'), limit(80))),
+        getDocs(query(collection(db, 'companies'), limit(40))),
+        getDocs(query(collection(db, 'company_categories'), limit(80))),
+        getDocs(query(collection(db, 'audit_logs'), orderBy('createdAt', 'desc'), limit(30))),
+        getDocs(query(collection(db, 'public_places'), limit(40))),
+      ]);
+
+      setAdminAllProfiles(profSnap.docs.map((d) => d.data() as ProfessionalProfile));
+      setAdminCategories(catSnap.docs.map((d) => d.data() as ProfessionalCategory));
+      setAdminAllCompanies(compSnap.docs.map((d) => d.data() as CompanyProfile));
+      setAdminCompanyCategories(compCatSnap.docs.map((d) => d.data() as CompanyCategory));
+      setAuditLogs(logsSnap.docs.map((d) => d.data() as AuditLog));
+      setAdminPublicPlaces(placesSnap.docs.map((d) => d.data() as PublicPlace));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'admin_dashboard');
+    }
+  }, [isAuthReady, firebaseUser, isAdmin]);
+
+  // 4. Administrator Bounded Fetches (Loaded on-demand only when Admin view is active)
   useEffect(() => {
     if (!isAuthReady || !firebaseUser || !isAdmin) {
       setAdminAllProfiles([]);
@@ -2058,72 +2127,12 @@ export default function App() {
       setAdminCategories([]);
       setAdminCompanyCategories([]);
       setAuditLogs([]);
+      setAdminPublicPlaces([]);
       return;
     }
-
-    const unsubAllProf = onSnapshot(
-      query(collection(db, 'professional_profiles'), limit(100)),
-      (snap) => {
-        setAdminAllProfiles(snap.docs.map((d) => d.data() as ProfessionalProfile));
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'professional_profiles')
-    );
-
-    const unsubAllCat = onSnapshot(
-      query(collection(db, 'professional_categories'), limit(200)),
-      (snap) => {
-        setAdminCategories(snap.docs.map((d) => d.data() as ProfessionalCategory));
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'professional_categories')
-    );
-
-    const unsubAllComp = onSnapshot(
-      query(collection(db, 'companies'), limit(200)),
-      (snap) => {
-        setAdminAllCompanies(snap.docs.map((d) => d.data() as CompanyProfile));
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'companies')
-    );
-
-    const unsubAllCompCat = onSnapshot(
-      query(collection(db, 'company_categories'), limit(200)),
-      (snap) => {
-        setAdminCompanyCategories(snap.docs.map((d) => d.data() as CompanyCategory));
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'company_categories')
-    );
-
-    const unsubLogs = onSnapshot(
-      query(collection(db, 'audit_logs'), limit(100)),
-      (snap) => {
-        const list = snap.docs.map((d) => d.data() as AuditLog);
-        list.sort((a, b) => {
-          const tA = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
-          const tB = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
-          return tB - tA;
-        });
-        setAuditLogs(list);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'audit_logs')
-    );
-
-    const unsubAllPublicPlaces = onSnapshot(
-      query(collection(db, 'public_places'), limit(200)),
-      (snap) => {
-        setAdminPublicPlaces(snap.docs.map((d) => d.data() as PublicPlace));
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'public_places')
-    );
-
-    return () => {
-      unsubAllProf();
-      unsubAllCat();
-      unsubAllComp();
-      unsubAllCompCat();
-      unsubLogs();
-      unsubAllPublicPlaces();
-    };
-  }, [isAuthReady, firebaseUser, isAdmin]);
+    if (activeView !== 'admin') return;
+    void loadAdminConsoleData();
+  }, [isAuthReady, firebaseUser, isAdmin, activeView, loadAdminConsoleData]);
 
   // Map services by profileId for fast search and card display
   const servicesByProfileId = useMemo(() => {
@@ -3900,15 +3909,26 @@ export default function App() {
                     </div>
 
                     {/* Incremental Pagination Button */}
-                    {filteredPublishedProfiles.length > visibleCount && (
-                      <div className="text-center pt-1 pb-2">
-                        <button
-                          type="button"
-                          onClick={() => setVisibleCount((prev) => prev + 12)}
-                          className="px-5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-[#0D316E] font-extrabold text-xs shadow-xs"
-                        >
-                          Carregar mais ({filteredPublishedProfiles.length - visibleCount} restantes)
-                        </button>
+                    {(filteredPublishedProfiles.length > visibleCount || hasMorePublishedProfiles) && (
+                      <div className="text-center pt-1 pb-2 flex items-center justify-center gap-2">
+                        {filteredPublishedProfiles.length > visibleCount ? (
+                          <button
+                            type="button"
+                            onClick={() => setVisibleCount((prev) => prev + 12)}
+                            className="px-5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-[#0D316E] font-extrabold text-xs shadow-xs"
+                          >
+                            Carregar mais ({filteredPublishedProfiles.length - visibleCount} restantes)
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={loadingMoreProfiles}
+                            onClick={() => void loadMorePublishedProfiles()}
+                            className="px-5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-[#0D316E] font-extrabold text-xs shadow-xs disabled:opacity-60"
+                          >
+                            {loadingMoreProfiles ? 'A carregar...' : 'Carregar mais perfis'}
+                          </button>
+                        )}
                       </div>
                     )}
                   </>
@@ -4431,6 +4451,10 @@ export default function App() {
                 onInspectCompany={(compId) => navigateTo('company_detail', { companyId: compId })}
                 moduleExternalUrls={moduleExternalUrls}
                 onSaveModuleExternalUrl={handleSaveModuleExternalUrl}
+                onRefreshAdminData={() => {
+                  void loadAdminConsoleData();
+                  void loadInitialPublicData();
+                }}
               />
             </div>
           )}
@@ -4446,6 +4470,9 @@ export default function App() {
               onRegisterCompany={() => handleStartCreateCompany(null)}
               onEditCompany={(comp) => handleStartCreateCompany(comp.id)}
               isAdmin={isAdmin}
+              hasMoreCompanies={hasMorePublishedCompanies}
+              loadingMoreCompanies={loadingMoreCompanies}
+              onLoadMoreCompanies={() => void loadMorePublishedCompanies()}
             />
           )}
 

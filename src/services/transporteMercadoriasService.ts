@@ -10,6 +10,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType, storage, ref, uploadBytes, getDownloadURL, deleteObject } from '../firebase';
 import {
@@ -63,9 +64,17 @@ export async function saveCargoCompany(company: CargoCompany): Promise<void> {
 }
 
 export function subscribeCargoCompanies(onData: (list: CargoCompany[]) => void): () => void {
-  return onSnapshot(query(collection(db, COL.companies), limit(200)), (snap) => {
-    onData(snap.docs.map((d) => d.data() as CargoCompany));
-  }, () => onData([]));
+  let cancelled = false;
+  getDocs(query(collection(db, COL.companies), limit(40)))
+    .then((snap) => {
+      if (!cancelled) onData(snap.docs.map((d) => d.data() as CargoCompany));
+    })
+    .catch(() => {
+      if (!cancelled) onData([]);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 // ---------- Vehicles ----------
@@ -79,12 +88,20 @@ export async function saveCargoVehicle(vehicle: CargoVehicle): Promise<void> {
 }
 
 export function subscribeCargoVehicles(companyMf: string | null, onData: (list: CargoVehicle[]) => void): () => void {
+  let cancelled = false;
   const base = companyMf
-    ? query(collection(db, COL.vehicles), where('companyMf', '==', companyMf), limit(200))
-    : query(collection(db, COL.vehicles), limit(200));
-  return onSnapshot(base, (snap) => {
-    onData(snap.docs.map((d) => d.data() as CargoVehicle));
-  }, () => onData([]));
+    ? query(collection(db, COL.vehicles), where('companyMf', '==', companyMf), limit(30))
+    : query(collection(db, COL.vehicles), limit(40));
+  getDocs(base)
+    .then((snap) => {
+      if (!cancelled) onData(snap.docs.map((d) => d.data() as CargoVehicle));
+    })
+    .catch(() => {
+      if (!cancelled) onData([]);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 // ---------- Subscriptions ----------
@@ -97,10 +114,30 @@ export async function saveCargoSubscription(sub: CargoVehicleSubscription): Prom
   }
 }
 
-export function subscribeCargoSubscriptions(onData: (list: CargoVehicleSubscription[]) => void): () => void {
-  return onSnapshot(query(collection(db, COL.subscriptions), limit(200)), (snap) => {
-    onData(snap.docs.map((d) => d.data() as CargoVehicleSubscription));
-  }, () => onData([]));
+export function subscribeCargoSubscriptions(
+  onData: (list: CargoVehicleSubscription[]) => void,
+  options?: { companyMf?: string | null; isAdmin?: boolean }
+): () => void {
+  const isAdmin = Boolean(options?.isAdmin);
+  const companyMf = options?.companyMf?.trim() || '';
+  if (!isAdmin && !companyMf) {
+    onData([]);
+    return () => {};
+  }
+  const q = isAdmin
+    ? query(collection(db, COL.subscriptions), limit(40))
+    : query(collection(db, COL.subscriptions), where('companyMf', '==', companyMf), limit(30));
+  let cancelled = false;
+  getDocs(q)
+    .then((snap) => {
+      if (!cancelled) onData(snap.docs.map((d) => d.data() as CargoVehicleSubscription));
+    })
+    .catch(() => {
+      if (!cancelled) onData([]);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 // ---------- Requests ----------
@@ -124,16 +161,24 @@ export async function createCargoRequest(req: Omit<CargoRequest, 'id' | 'status'
 }
 
 export function subscribeCargoRequests(clientMf: string | null, onData: (list: CargoRequest[]) => void): () => void {
+  if (!auth.currentUser) {
+    onData([]);
+    return () => {};
+  }
   const base = clientMf
-    ? query(collection(db, COL.requests), where('clientMf', '==', clientMf), limit(100))
-    : query(collection(db, COL.requests), limit(100));
+    ? query(collection(db, COL.requests), where('clientMf', '==', clientMf), limit(30))
+    : query(collection(db, COL.requests), limit(30));
   return onSnapshot(base, (snap) => {
     onData(snap.docs.map((d) => d.data() as CargoRequest).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
   }, () => onData([]));
 }
 
 export function subscribeAllCargoRequests(onData: (list: CargoRequest[]) => void): () => void {
-  return onSnapshot(query(collection(db, COL.requests), limit(200)), (snap) => {
+  if (!auth.currentUser) {
+    onData([]);
+    return () => {};
+  }
+  return onSnapshot(query(collection(db, COL.requests), limit(30)), (snap) => {
     onData(snap.docs.map((d) => d.data() as CargoRequest).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
   }, () => onData([]));
 }
@@ -198,8 +243,20 @@ export function subscribeCargoProposals(requestId: string, onData: (list: CargoP
   }, () => onData([]));
 }
 
-export function subscribeAllCargoProposals(onData: (list: CargoProposal[]) => void): () => void {
-  return onSnapshot(query(collection(db, COL.proposals), limit(200)), (snap) => {
+export function subscribeAllCargoProposals(
+  onData: (list: CargoProposal[]) => void,
+  options?: { companyMf?: string | null; isAdmin?: boolean }
+): () => void {
+  const isAdmin = Boolean(options?.isAdmin);
+  const companyMf = options?.companyMf?.trim() || '';
+  if (!auth.currentUser || (!isAdmin && !companyMf)) {
+    onData([]);
+    return () => {};
+  }
+  const q = isAdmin
+    ? query(collection(db, COL.proposals), limit(40))
+    : query(collection(db, COL.proposals), where('companyMf', '==', companyMf), limit(30));
+  return onSnapshot(q, (snap) => {
     onData(snap.docs.map((d) => d.data() as CargoProposal).sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt)));
   }, () => onData([]));
 }
@@ -243,22 +300,23 @@ export async function advanceCargoQueue(requestId: string): Promise<void> {
 export async function acceptCargoProposal(proposal: CargoProposal): Promise<void> {
   const now = nowIso();
   try {
-    await updateDoc(doc(db, COL.proposals, proposal.id), { state: 'ACEITE', acceptedAt: now });
-    // close reception: cancel pending + active others
     const snap = await getDocs(query(collection(db, COL.proposals), where('requestId', '==', proposal.requestId), limit(20)));
+    const batch = writeBatch(db);
+    batch.update(doc(db, COL.proposals, proposal.id), { state: 'ACEITE', acceptedAt: now });
     for (const d of snap.docs) {
       const p = d.data() as CargoProposal;
       if (p.id === proposal.id) continue;
       if (p.state === 'PENDENTE' || p.state === 'ATIVA' || p.state === 'NOTIFICADA') {
-        await updateDoc(doc(db, COL.proposals, p.id), { state: 'ENCERRADA', cancelledAt: now, cancelReason: 'Recepção encerrada' });
+        batch.update(doc(db, COL.proposals, p.id), { state: 'ENCERRADA', cancelledAt: now, cancelReason: 'Recepção encerrada' });
       }
     }
-    await updateDoc(doc(db, COL.requests, proposal.requestId), {
+    batch.update(doc(db, COL.requests, proposal.requestId), {
       status: 'ACEITE',
       proposalsReceptionOpen: false,
       receptionClosedAt: now,
       updatedAt: now,
     });
+    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `${COL.proposals}/${proposal.id}`);
   }
@@ -276,8 +334,8 @@ export async function createCargoNotification(n: Omit<CargoNotification, 'id' | 
 }
 
 export function subscribeCargoNotifications(recipientMf: string, onData: (list: CargoNotification[]) => void): () => void {
-  if (!recipientMf) { onData([]); return () => {}; }
-  return onSnapshot(query(collection(db, COL.notifications), where('recipientMf', '==', recipientMf), limit(100)), (snap) => {
+  if (!recipientMf || !auth.currentUser) { onData([]); return () => {}; }
+  return onSnapshot(query(collection(db, COL.notifications), where('recipientMf', '==', recipientMf), limit(30)), (snap) => {
     onData(snap.docs.map((d) => d.data() as CargoNotification).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
   }, () => onData([]));
 }
@@ -330,8 +388,10 @@ export async function generateCargoService(params: {
     updatedAt: nowIso(),
   };
   try {
-    await setDoc(doc(db, COL.services, id), full);
-    await updateDoc(doc(db, COL.requests, params.request.id), { status: 'EM_SERVICO', updatedAt: nowIso() });
+    const batch = writeBatch(db);
+    batch.set(doc(db, COL.services, id), full);
+    batch.update(doc(db, COL.requests, params.request.id), { status: 'EM_SERVICO', updatedAt: nowIso() });
+    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, `${COL.services}/${id}`);
   }
@@ -384,14 +444,15 @@ export async function confirmCargoDelivery(serviceId: string, by: 'client' | 'tr
       patch.status = 'CONCLUIDO';
       patch.completedAt = now;
     }
-    await updateDoc(doc(db, COL.services, serviceId), patch);
+    const batch = writeBatch(db);
+    batch.update(doc(db, COL.services, serviceId), patch);
     if (patch.status === 'CONCLUIDO') {
-      // increment rounds on company
       const compSnap = await getDocs(query(collection(db, COL.companies), where('mf', '==', svc.companyMf), limit(1)));
       for (const d of compSnap.docs) {
-        await updateDoc(doc(db, COL.companies, d.id), { totalTrips: (d.data() as CargoCompany).totalTrips + 1 });
+        batch.update(doc(db, COL.companies, d.id), { totalTrips: (d.data() as CargoCompany).totalTrips + 1 });
       }
     }
+    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `${COL.services}/${serviceId}`);
   }
@@ -401,18 +462,20 @@ export async function confirmCargoDelivery(serviceId: string, by: 'client' | 'tr
 export async function submitCargoReview(review: Omit<CargoReview, 'id' | 'createdAt'>): Promise<void> {
   const id = cleanId(`rev_${review.serviceId}`, 'rev');
   try {
-    await setDoc(doc(db, COL.reviews, id), { ...review, id, createdAt: nowIso() });
-    // update company rating average (simple increment of count)
     const compSnap = await getDocs(query(collection(db, COL.companies), where('mf', '==', review.companyMf), limit(1)));
+    const batch = writeBatch(db);
+    batch.set(doc(db, COL.reviews, id), { ...review, id, createdAt: nowIso() });
     for (const d of compSnap.docs) {
       const c = d.data() as CargoCompany;
       const newCount = c.reviewsCount + 1;
       const newRating = (c.rating * c.reviewsCount + review.rating) / newCount;
-      await updateDoc(doc(db, COL.companies, d.id), { rating: newRating, reviewsCount: newCount });
-      if (review.recommendation) {
-        await updateDoc(doc(db, COL.companies, d.id), { totalRecommendations: c.totalRecommendations + 1 });
-      }
+      batch.update(doc(db, COL.companies, d.id), {
+        rating: newRating,
+        reviewsCount: newCount,
+        ...(review.recommendation ? { totalRecommendations: c.totalRecommendations + 1 } : {}),
+      });
     }
+    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, `${COL.reviews}/${id}`);
   }
@@ -420,9 +483,17 @@ export async function submitCargoReview(review: Omit<CargoReview, 'id' | 'create
 
 export function subscribeCargoReviews(companyMf: string, onData: (list: CargoReview[]) => void): () => void {
   if (!companyMf) { onData([]); return () => {}; }
-  return onSnapshot(query(collection(db, COL.reviews), where('companyMf', '==', companyMf), limit(100)), (snap) => {
-    onData(snap.docs.map((d) => d.data() as CargoReview));
-  }, () => onData([]));
+  let cancelled = false;
+  getDocs(query(collection(db, COL.reviews), where('companyMf', '==', companyMf), limit(25)))
+    .then((snap) => {
+      if (!cancelled) onData(snap.docs.map((d) => d.data() as CargoReview));
+    })
+    .catch(() => {
+      if (!cancelled) onData([]);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 // ---------- History ----------
@@ -445,9 +516,17 @@ export async function saveCargoAdminConfig(config: CargoAdminConfig): Promise<vo
 }
 
 export function subscribeCargoAdminConfig(onData: (cfg: CargoAdminConfig | null) => void): () => void {
-  return onSnapshot(doc(db, COL.config, 'official_settings'), (snap) => {
-    onData(snap.exists() ? (snap.data() as CargoAdminConfig) : null);
-  }, () => onData(null));
+  let cancelled = false;
+  getDoc(doc(db, COL.config, 'official_settings'))
+    .then((snap) => {
+      if (!cancelled) onData(snap.exists() ? (snap.data() as CargoAdminConfig) : null);
+    })
+    .catch(() => {
+      if (!cancelled) onData(null);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 // ---------- Client MF lookup ----------
@@ -472,17 +551,21 @@ export function isCargoVehicleEligible(v: CargoVehicle, sub?: CargoVehicleSubscr
 
 // ---------- Service subscriptions ----------
 export function subscribeCargoServices(companyMf: string | null, onData: (list: CargoService[]) => void): () => void {
+  if (!auth.currentUser) {
+    onData([]);
+    return () => {};
+  }
   const base = companyMf
-    ? query(collection(db, COL.services), where('companyMf', '==', companyMf), limit(100))
-    : query(collection(db, COL.services), limit(100));
+    ? query(collection(db, COL.services), where('companyMf', '==', companyMf), limit(30))
+    : query(collection(db, COL.services), limit(30));
   return onSnapshot(base, (snap) => {
     onData(snap.docs.map((d) => d.data() as CargoService).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
   }, () => onData([]));
 }
 
 export function subscribeCargoServicesByClient(clientMf: string, onData: (list: CargoService[]) => void): () => void {
-  if (!clientMf) { onData([]); return () => {}; }
-  return onSnapshot(query(collection(db, COL.services), where('clientMf', '==', clientMf), limit(100)), (snap) => {
+  if (!clientMf || !auth.currentUser) { onData([]); return () => {}; }
+  return onSnapshot(query(collection(db, COL.services), where('clientMf', '==', clientMf), limit(30)), (snap) => {
     onData(snap.docs.map((d) => d.data() as CargoService).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
   }, () => onData([]));
 }

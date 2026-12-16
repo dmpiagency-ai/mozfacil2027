@@ -1,8 +1,8 @@
 import {
   collection,
   doc,
+  getDocs,
   limit,
-  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -15,36 +15,54 @@ import {
 } from '../utils/standardizedSearchLogic';
 
 const CUSTOM_BAIRROS_COLLECTION = 'custom_bairros';
+let cachedBairros: CustomBairroEntry[] | null = null;
+let bairrosFetchPromise: Promise<CustomBairroEntry[]> | null = null;
+
+async function loadCustomBairrosCached(): Promise<CustomBairroEntry[]> {
+  if (cachedBairros) return cachedBairros;
+  if (!bairrosFetchPromise) {
+    const q = query(collection(db, CUSTOM_BAIRROS_COLLECTION), limit(150));
+    bairrosFetchPromise = getDocs(q)
+      .then((snap) => {
+        const list: CustomBairroEntry[] = [];
+        snap.forEach((docSnap) => {
+          const raw = docSnap.data() as Partial<CustomBairroEntry>;
+          if (!raw.name || !raw.province || !raw.district) return;
+          list.push({
+            id: String(raw.id || docSnap.id),
+            province: String(raw.province),
+            district: String(raw.district),
+            name: String(raw.name),
+            normalizedName: String(
+              raw.normalizedName || normalizeSearchText(raw.name)
+            ),
+            createdByUid: raw.createdByUid ? String(raw.createdByUid) : undefined,
+            createdAtIso: String(raw.createdAtIso || new Date().toISOString()),
+          });
+        });
+        cachedBairros = list;
+        return list;
+      })
+      .catch(() => [])
+      .finally(() => {
+        bairrosFetchPromise = null;
+      });
+  }
+  return bairrosFetchPromise;
+}
 
 export function subscribeCustomBairros(
   onData: (bairros: CustomBairroEntry[]) => void
 ): () => void {
-  const q = query(collection(db, CUSTOM_BAIRROS_COLLECTION), limit(300));
-  return onSnapshot(
-    q,
-    (snap) => {
-      const list: CustomBairroEntry[] = [];
-      snap.forEach((docSnap) => {
-        const raw = docSnap.data() as Partial<CustomBairroEntry>;
-        if (!raw.name || !raw.province || !raw.district) return;
-        list.push({
-          id: String(raw.id || docSnap.id),
-          province: String(raw.province),
-          district: String(raw.district),
-          name: String(raw.name),
-          normalizedName: String(
-            raw.normalizedName || normalizeSearchText(raw.name)
-          ),
-          createdByUid: raw.createdByUid ? String(raw.createdByUid) : undefined,
-          createdAtIso: String(raw.createdAtIso || new Date().toISOString()),
-        });
-      });
+  let active = true;
+  void loadCustomBairrosCached().then((list) => {
+    if (active && list.length > 0) {
       onData(list);
-    },
-    () => {
-      // Fail gracefully if offline or rules deny unauthenticated cache sync
     }
-  );
+  });
+  return () => {
+    active = false;
+  };
 }
 
 export async function saveCustomBairroInDb(params: {
@@ -103,6 +121,9 @@ export async function saveCustomBairroInDb(params: {
       },
       { merge: true }
     );
+    cachedBairros = cachedBairros
+      ? [...cachedBairros.filter((b) => b.id !== entry.id), entry]
+      : [entry];
     return { ok: true, bairro: entry };
   } catch (err) {
     return {

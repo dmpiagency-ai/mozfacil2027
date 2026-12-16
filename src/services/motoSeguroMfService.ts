@@ -5,6 +5,7 @@ import {
   getDocs,
   limit,
   onSnapshot,
+  orderBy,
   query,
   runTransaction,
   serverTimestamp,
@@ -1394,7 +1395,7 @@ export function subscribeTripsForParticipant(
   };
 
   const unsubDriver = onSnapshot(
-    query(collection(db, TRIPS_COL), where('driverUserId', '==', uid), limit(60)),
+    query(collection(db, TRIPS_COL), where('driverUserId', '==', uid), orderBy('createdAtMs', 'desc'), limit(30)),
     (snap) => {
       driverTrips = snap.docs.map((d) => d.data() as MotoSeguroTrip);
       emitMerged();
@@ -1403,7 +1404,7 @@ export function subscribeTripsForParticipant(
   );
 
   const unsubPassenger = onSnapshot(
-    query(collection(db, TRIPS_COL), where('passengerUserId', '==', uid), limit(60)),
+    query(collection(db, TRIPS_COL), where('passengerUserId', '==', uid), orderBy('createdAtMs', 'desc'), limit(30)),
     (snap) => {
       passengerTrips = snap.docs.map((d) => d.data() as MotoSeguroTrip);
       emitMerged();
@@ -1426,11 +1427,10 @@ export function subscribeDriverRounds(
     return () => {};
   }
   return onSnapshot(
-    query(collection(db, ROUNDS_COL), where('driverUserId', '==', driverUserId), limit(150)),
+    query(collection(db, ROUNDS_COL), where('driverUserId', '==', driverUserId), orderBy('createdAtMs', 'desc'), limit(40)),
     (snap) => {
       const list = snap.docs
-        .map((d) => d.data() as MotoSeguroRoundEntry)
-        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+        .map((d) => d.data() as MotoSeguroRoundEntry);
       onData(list);
     },
     () => {}
@@ -1467,17 +1467,26 @@ export function subscribePassengerPinForTrip(
 export function subscribePublicDriverStarRatings(
   onData: (ratings: MotoSeguroStarRating[]) => void
 ): () => void {
-  return onSnapshot(
-    query(collection(db, RATINGS_COL), where('targetRole', '==', 'MOTOCICLISTA'), limit(200)),
-    (snap) => {
+  let cancelled = false;
+  getDocs(
+    query(
+      collection(db, RATINGS_COL),
+      where('targetRole', '==', 'MOTOCICLISTA'),
+      orderBy('createdAtMs', 'desc'),
+      limit(40)
+    )
+  )
+    .then((snap) => {
+      if (cancelled) return;
       const list = snap.docs
         .map((d) => d.data() as MotoSeguroStarRating)
-        .filter((r) => r.moderationStatus !== 'removed_by_admin')
-        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+        .filter((r) => r.moderationStatus !== 'removed_by_admin');
       onData(list);
-    },
-    () => {}
-  );
+    })
+    .catch(() => {});
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function subscribeParticipantStarRatings(
@@ -1499,7 +1508,7 @@ export function subscribeParticipantStarRatings(
   };
 
   const u1 = onSnapshot(
-    query(collection(db, RATINGS_COL), where('raterUid', '==', uid), limit(100)),
+    query(collection(db, RATINGS_COL), where('raterUid', '==', uid), limit(30)),
     (s) => {
       asRater = s.docs.map((d) => d.data() as MotoSeguroStarRating);
       emit();
@@ -1507,7 +1516,7 @@ export function subscribeParticipantStarRatings(
     () => {}
   );
   const u2 = onSnapshot(
-    query(collection(db, RATINGS_COL), where('targetUid', '==', uid), limit(100)),
+    query(collection(db, RATINGS_COL), where('targetUid', '==', uid), limit(30)),
     (s) => {
       asTarget = s.docs.map((d) => d.data() as MotoSeguroStarRating);
       emit();
@@ -1537,7 +1546,7 @@ export function subscribeTripSosIncidents(
     onData(Array.from(map.values()).sort((a, b) => b.createdAtMs - a.createdAtMs));
   };
   const u1 = onSnapshot(
-    query(collection(db, SOS_COL), where('driverUserId', '==', uid), limit(50)),
+    query(collection(db, SOS_COL), where('driverUserId', '==', uid), orderBy('createdAtMs', 'desc'), limit(25)),
     (s) => {
       dList = s.docs.map((d) => d.data() as MotoSeguroSosIncident);
       emit();
@@ -1545,7 +1554,7 @@ export function subscribeTripSosIncidents(
     () => {}
   );
   const u2 = onSnapshot(
-    query(collection(db, SOS_COL), where('passengerUserId', '==', uid), limit(50)),
+    query(collection(db, SOS_COL), where('passengerUserId', '==', uid), orderBy('createdAtMs', 'desc'), limit(25)),
     (s) => {
       pList = s.docs.map((d) => d.data() as MotoSeguroSosIncident);
       emit();
@@ -1566,16 +1575,18 @@ export function subscribeAdminSecurityTrips(
     onData([]);
     return () => {};
   }
-  return onSnapshot(
-    query(collection(db, TRIPS_COL), limit(100)),
-    (snap) => {
-      const list = snap.docs
-        .map((d) => d.data() as MotoSeguroTrip)
-        .sort((a, b) => b.createdAtMs - a.createdAtMs);
-      onData(list);
-    },
-    () => onData([])
-  );
+  let cancelled = false;
+  getDocs(query(collection(db, TRIPS_COL), orderBy('createdAtMs', 'desc'), limit(40)))
+    .then((snap) => {
+      if (cancelled) return;
+      onData(snap.docs.map((d) => d.data() as MotoSeguroTrip));
+    })
+    .catch(() => {
+      if (!cancelled) onData([]);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function subscribeAdminSosIncidents(
@@ -1586,16 +1597,18 @@ export function subscribeAdminSosIncidents(
     onData([]);
     return () => {};
   }
-  return onSnapshot(
-    query(collection(db, SOS_COL), limit(100)),
-    (snap) => {
-      const list = snap.docs
-        .map((d) => d.data() as MotoSeguroSosIncident)
-        .sort((a, b) => b.createdAtMs - a.createdAtMs);
-      onData(list);
-    },
-    () => onData([])
-  );
+  let cancelled = false;
+  getDocs(query(collection(db, SOS_COL), orderBy('createdAtMs', 'desc'), limit(40)))
+    .then((snap) => {
+      if (cancelled) return;
+      onData(snap.docs.map((d) => d.data() as MotoSeguroSosIncident));
+    })
+    .catch(() => {
+      if (!cancelled) onData([]);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 import {

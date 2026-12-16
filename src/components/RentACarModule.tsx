@@ -16,7 +16,7 @@ import {
   Camera,
 } from 'lucide-react';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { db } from '../firebase';
+import { auth, db } from '../firebase';
 import { MOZAMBIQUE_LOCATIONS } from '../data/mozambiqueLocations';
 import { INITIAL_RENTACAR_VEHICLES } from '../data/rentACarInitialVehicles';
 import {
@@ -41,6 +41,7 @@ import {
 } from '../types/rentACar';
 import {
   BookedAvailabilitySlot,
+  RENTACAR_PAGE_SIZE,
   subscribeRentACarAvailabilitySlots,
   subscribeRentACarCategories,
   subscribeRentACarVehicles,
@@ -99,6 +100,8 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({
   const [vehicles, setVehicles] = useState<RentACarVehicle[]>(
     INITIAL_RENTACAR_VEHICLES
   );
+  const [vehicleLimit, setVehicleLimit] = useState<number>(RENTACAR_PAGE_SIZE);
+  const [hasMoreVehicles, setHasMoreVehicles] = useState<boolean>(false);
   const [availabilitySlots, setAvailabilitySlots] = useState<
     BookedAvailabilitySlot[]
   >([]);
@@ -224,18 +227,25 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({
 
   // Subscriptions em tempo real (Firestore)
   useEffect(() => {
-    const unsubVehicles = subscribeRentACarVehicles((remoteCars) => {
-      if (remoteCars.length === 0) {
-        setVehicles(INITIAL_RENTACAR_VEHICLES);
-        return;
+    const unsubVehicles = subscribeRentACarVehicles(
+      (remoteCars) => {
+        if (remoteCars.length === 0) {
+          setVehicles(INITIAL_RENTACAR_VEHICLES);
+          return;
+        }
+        const byId = new Map<string, RentACarVehicle>();
+        remoteCars.forEach((v) => byId.set(v.id, v));
+        INITIAL_RENTACAR_VEHICLES.forEach((v) => {
+          if (!byId.has(v.id)) byId.set(v.id, v);
+        });
+        setVehicles(Array.from(byId.values()));
+      },
+      undefined,
+      {
+        limitCount: vehicleLimit,
+        onMeta: (meta) => setHasMoreVehicles(meta.hasMore),
       }
-      const byId = new Map<string, RentACarVehicle>();
-      remoteCars.forEach((v) => byId.set(v.id, v));
-      INITIAL_RENTACAR_VEHICLES.forEach((v) => {
-        if (!byId.has(v.id)) byId.set(v.id, v);
-      });
-      setVehicles(Array.from(byId.values()));
-    });
+    );
 
     const unsubSlots = subscribeRentACarAvailabilitySlots(setAvailabilitySlots);
     const unsubCats = subscribeRentACarCategories(setCategories);
@@ -256,7 +266,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({
       unsubBookings();
       unsubQuotes();
     };
-  }, [currentUserId, isAdmin]);
+  }, [currentUserId, isAdmin, vehicleLimit]);
 
   // Localização em cascata dinâmica (Província -> Distrito -> Bairro)
   const provinceData = useMemo(
@@ -463,6 +473,7 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({
     try {
       await setDoc(doc(db, 'rentacar_renters', code), {
         ...profile,
+        ...(auth.currentUser?.uid ? { ownerId: auth.currentUser.uid } : {}),
         securityVerified: true,
         biFrontLoaded: true,
         biBackLoaded: true,
@@ -1112,7 +1123,8 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({
                 </button>
               </div>
             ) : (
-              <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              <>
+                <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                 {filteredList.map(({ vehicle }) => {
                   const isSaved = savedIds.includes(vehicle.id);
                   const primaryPrice = getPrimaryDisplayPrice(vehicle);
@@ -1212,7 +1224,19 @@ export const RentACarModule: React.FC<RentACarModuleProps> = ({
                   );
                 })}
               </section>
-            )}
+              {hasMoreVehicles && (
+                <div className="flex justify-center pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setVehicleLimit((prev) => prev + RENTACAR_PAGE_SIZE)}
+                    className="h-11 px-6 rounded-2xl bg-[#0A2F5A] hover:bg-[#0d3b70] text-white text-xs font-black cursor-pointer transition shadow-xs"
+                  >
+                    Carregar mais viaturas
+                  </button>
+                </div>
+              )}
+            </>
+          )}
           </>
         )}
       </main>

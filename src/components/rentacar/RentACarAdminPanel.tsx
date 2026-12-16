@@ -105,22 +105,23 @@ export const RentACarAdminPanel: React.FC = () => {
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '_');
-    await adminSaveRentACarCategoryInDb({
+    const nextCat: RentACarCategoryConfig = {
       id: `cat_${slug}_${Date.now()}`,
       name: newCategoryName.trim(),
       active: true,
       sortOrder: categories.length + 1,
       isDefault: false,
-    });
+    };
+    await adminSaveRentACarCategoryInDb(nextCat);
+    setCategories((prev) => [...prev, nextCat]);
     setNewCategoryName('');
     setFeedback('Categoria de viatura adicionada com sucesso.');
   };
 
   const handleToggleCategoryActive = async (cat: RentACarCategoryConfig) => {
-    await adminSaveRentACarCategoryInDb({
-      ...cat,
-      active: !cat.active,
-    });
+    const updated = { ...cat, active: !cat.active };
+    await adminSaveRentACarCategoryInDb(updated);
+    setCategories((prev) => prev.map((c) => (c.id === cat.id ? updated : c)));
   };
 
   return (
@@ -328,7 +329,10 @@ export const RentACarAdminPanel: React.FC = () => {
                   {!cat.isDefault && (
                     <button
                       type="button"
-                      onClick={() => adminDeleteRentACarCategoryInDb(cat.id)}
+                      onClick={async () => {
+                        await adminDeleteRentACarCategoryInDb(cat.id);
+                        setCategories((prev) => prev.filter((c) => c.id !== cat.id));
+                      }}
                       className="p-1.5 rounded-lg bg-rose-50 text-rose-600 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -366,24 +370,30 @@ export const RentACarAdminPanel: React.FC = () => {
                 <div className="flex gap-1.5">
                   <button
                     type="button"
-                    onClick={() =>
-                      adminModerateRentACarReportInDb({
+                    onClick={async () => {
+                      await adminModerateRentACarReportInDb({
                         reportId: rep.id,
                         status: 'reviewed',
-                      })
-                    }
+                      });
+                      setReports((prev) =>
+                        prev.map((r) => (r.id === rep.id ? { ...r, status: 'reviewed' } : r))
+                      );
+                    }}
                     className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer"
                   >
                     Marcar Revista
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      adminModerateRentACarReportInDb({
+                    onClick={async () => {
+                      await adminModerateRentACarReportInDb({
                         reportId: rep.id,
                         status: 'dismissed',
-                      })
-                    }
+                      });
+                      setReports((prev) =>
+                        prev.map((r) => (r.id === rep.id ? { ...r, status: 'dismissed' } : r))
+                      );
+                    }}
                     className="px-3 py-1 rounded-lg bg-slate-200 text-slate-700 font-bold cursor-pointer"
                   >
                     Arquivar

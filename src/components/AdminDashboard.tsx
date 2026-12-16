@@ -1,5 +1,5 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { collection, limit, onSnapshot, query } from 'firebase/firestore';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import {
   Shield,
   CheckCircle2,
@@ -146,6 +146,7 @@ interface AdminDashboardProps {
   onInspectCompany?: (companyId: string) => void;
   moduleExternalUrls?: Partial<Record<MozfacilModuleId, string>>;
   onSaveModuleExternalUrl?: (moduleId: MozfacilModuleId, url: string) => Promise<void>;
+  onRefreshAdminData?: () => void;
 }
 
 const PUBLICATION_STATUS_LABELS: Record<PublicationStatus, string> = {
@@ -216,6 +217,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onInspectCompany,
   moduleExternalUrls = {},
   onSaveModuleExternalUrl,
+  onRefreshAdminData,
 }) => {
   const [activeTab, setActiveTab] = useState<
     | 'profiles'
@@ -322,38 +324,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   >('all');
   const [busyModerationId, setBusyModerationId] = useState<string | null>(null);
 
-  useEffect(() => {
-    const unsubProf = onSnapshot(
-      query(collection(db, 'professional_reviews'), limit(150)),
-      (snap) => {
-        const list = snap.docs
-          .map((d) => d.data() as ProfessionalReview)
-          .sort(
-            (a, b) =>
-              (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0)
-          );
-        setAdminProfReviews(list);
-      },
-      () => {}
-    );
-    const unsubComp = onSnapshot(
-      query(collection(db, 'company_reviews'), limit(150)),
-      (snap) => {
-        const list = snap.docs
-          .map((d) => d.data() as CompanyReview)
-          .sort(
-            (a, b) =>
-              (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0)
-          );
-        setAdminCompanyReviews(list);
-      },
-      () => {}
-    );
-    return () => {
-      unsubProf();
-      unsubComp();
-    };
+  const loadAdminReviews = useCallback(async () => {
+    try {
+      const [profSnap, compSnap] = await Promise.all([
+        getDocs(query(collection(db, 'professional_reviews'), orderBy('createdAt', 'desc'), limit(25))),
+        getDocs(query(collection(db, 'company_reviews'), orderBy('createdAt', 'desc'), limit(25))),
+      ]);
+      setAdminProfReviews(profSnap.docs.map((d) => d.data() as ProfessionalReview));
+      setAdminCompanyReviews(compSnap.docs.map((d) => d.data() as CompanyReview));
+    } catch {
+      // Non-blocking fallback
+    }
   }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'reviews') return;
+    void loadAdminReviews();
+  }, [activeTab, loadAdminReviews]);
 
   // Imóveis & Terrenos Admin state
   const [adminProperties, setAdminProperties] = useState<PropertyListing[]>([]);
@@ -372,6 +359,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   } | null>(null);
 
   useEffect(() => {
+    if (activeTab !== 'imoveis') return;
     const unsubProps = subscribeAllPropertyListingsAdmin(setAdminProperties);
     const unsubReps = subscribePropertyReportsAdmin(setAdminPropertyReports);
     const unsubPlans = subscribeImoveisPlansConfig(setAdminPlansDraft);
@@ -380,10 +368,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       unsubReps();
       unsubPlans();
     };
-  }, []);
+  }, [activeTab]);
 
-  useEffect(() => {
-    if (activeTab !== 'viagens') return;
+  const reloadViagensAdminData = React.useCallback(() => {
+    if (activeTab !== 'viagens') return () => {};
     const u1 = subscribeViagensAdminConfig(setViagensConfig);
     const u2 = subscribeAllCarriersAdmin(setViagensCarriers);
     const u3 = subscribeAllTripsAdmin(setViagensTrips);
@@ -401,6 +389,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       u7();
     };
   }, [activeTab]);
+
+  useEffect(() => reloadViagensAdminData(), [reloadViagensAdminData]);
 
   const handleAdminModerateReviewItem = async (params: {
     targetEntityType: ReviewTargetEntityType;
@@ -420,6 +410,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setCatFeedback(
         `Avaliação ${params.reviewId} atualizada para "${params.targetStatus}".`
       );
+      void loadAdminReviews();
     } catch (err) {
       setCatFeedback(toUserFriendlyError(err, 'Erro ao moderar avaliação.'));
     } finally {
@@ -631,6 +622,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setCatFeedback(
         `Estado do perfil "${profile.displayName}" alterado para ${PUBLICATION_STATUS_LABELS[newStatus]}.`
       );
+      onRefreshAdminData?.();
     } catch (err) {
       setCatFeedback(
         toUserFriendlyError(err, 'Não foi possível alterar o estado do perfil.')
@@ -679,6 +671,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setCatFeedback(
         `Estado da empresa atualizado para ${PUBLICATION_STATUS_LABELS[newStatus]}.`
       );
+      onRefreshAdminData?.();
     } catch (err) {
       setCatFeedback(
         toUserFriendlyError(err, 'Erro ao atualizar estado da empresa.')
@@ -697,6 +690,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         adminId,
         adminName,
       });
+      onRefreshAdminData?.();
     } finally {
       setBusyCompanyId(null);
     }
@@ -2901,6 +2895,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 await adminModeratePropertyInDb(prop.id, {
                                   verificationStatus: nextStatus,
                                 });
+                                setAdminProperties((prev) =>
+                                  prev.map((item) =>
+                                    item.id === prop.id
+                                      ? { ...item, verificationStatus: nextStatus }
+                                      : item
+                                  )
+                                );
                                 setImoveisFeedback(
                                   `Verificação de ${prop.referenceCode} alterada para "${VERIFICATION_STATUS_LABELS[nextStatus]}".`
                                 );
@@ -2932,6 +2933,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 await adminModeratePropertyInDb(prop.id, {
                                   status: nextAvail,
                                 });
+                                setAdminProperties((prev) =>
+                                  prev.map((item) =>
+                                    item.id === prop.id ? { ...item, status: nextAvail } : item
+                                  )
+                                );
                                 setImoveisFeedback(
                                   `Disponibilidade de ${prop.referenceCode} atualizada para "${AVAILABILITY_STATUS_LABELS[nextAvail]}".`
                                 );
@@ -3004,6 +3010,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                     rep.id,
                                     st,
                                     `Moderado por ${adminName}`
+                                  );
+                                  setAdminPropertyReports((prev) =>
+                                    prev.map((item) =>
+                                      item.id === rep.id ? { ...item, status: st } : item
+                                    )
                                   );
                                   setImoveisFeedback(`Denúncia marcada como ${st}.`);
                                 } catch (err) {
@@ -3231,6 +3242,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             tickets={viagensTickets}
             transactions={viagensTransactions}
             auditLogs={viagensAuditLogs}
+            onRefresh={reloadViagensAdminData}
           />
         )}
 

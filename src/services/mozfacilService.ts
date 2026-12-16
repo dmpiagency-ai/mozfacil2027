@@ -7,11 +7,13 @@ import {
   updateDoc,
   query,
   where,
+  limit,
   runTransaction,
   writeBatch,
   serverTimestamp,
   Timestamp,
   increment,
+  DocumentReference,
 } from 'firebase/firestore';
 import { User as FirebaseUser } from 'firebase/auth';
 import {
@@ -2163,21 +2165,26 @@ export async function adminManageCategory(params: {
   const normalized = normalizeCategoryName(params.newDisplayName);
 
   try {
-    await updateDoc(doc(db, 'professional_categories', categoryId), {
-      originalName: clampStr(formattedName, VALIDATION_LIMITS.CATEGORY_NAME_MAX, 'Categoria'),
-      normalizedName: clampStr(normalized, VALIDATION_LIMITS.CATEGORY_NAME_MAX, 'categoria'),
-      parentCategoryId: params.category.parentCategoryId,
-      reviewStatus: params.newReviewStatus,
-      reviewerId: sanitizeId(params.adminId),
-      canonicalCategoryId: params.category.canonicalCategoryId,
-      activityField1Label: params.category.activityField1Label,
-      activityField1Placeholder: params.category.activityField1Placeholder,
-      activityField1Required: params.category.activityField1Required,
-      activityField2Label: params.category.activityField2Label,
-      activityField2Placeholder: params.category.activityField2Placeholder,
-      activityField2Required: params.category.activityField2Required,
-      updatedAt: serverTimestamp(),
-    });
+    const ops: Array<{ ref: DocumentReference; data: Record<string, unknown> }> = [
+      {
+        ref: doc(db, 'professional_categories', categoryId),
+        data: {
+          originalName: clampStr(formattedName, VALIDATION_LIMITS.CATEGORY_NAME_MAX, 'Categoria'),
+          normalizedName: clampStr(normalized, VALIDATION_LIMITS.CATEGORY_NAME_MAX, 'categoria'),
+          parentCategoryId: params.category.parentCategoryId,
+          reviewStatus: params.newReviewStatus,
+          reviewerId: sanitizeId(params.adminId),
+          canonicalCategoryId: params.category.canonicalCategoryId,
+          activityField1Label: params.category.activityField1Label,
+          activityField1Placeholder: params.category.activityField1Placeholder,
+          activityField1Required: params.category.activityField1Required,
+          activityField2Label: params.category.activityField2Label,
+          activityField2Placeholder: params.category.activityField2Placeholder,
+          activityField2Required: params.category.activityField2Required,
+          updatedAt: serverTimestamp(),
+        },
+      },
+    ];
 
     if (formattedName !== params.category.originalName) {
       if (params.category.categoryType === 'profession') {
@@ -2187,29 +2194,39 @@ export async function adminManageCategory(params: {
         );
         const profSnap = await getDocs(profQ);
         for (const pDoc of profSnap.docs) {
-          await updateDoc(pDoc.ref, {
-            primaryCategoryName: formattedName,
-            updatedAt: serverTimestamp(),
+          ops.push({
+            ref: pDoc.ref,
+            data: {
+              primaryCategoryName: formattedName,
+              updatedAt: serverTimestamp(),
+            },
           });
         }
       } else {
-        const specQ = query(
-          collection(db, 'professional_specialties'),
-          where('categoryId', '==', categoryId)
-        );
-        const specSnap = await getDocs(specQ);
+        const [specSnap, specProfSnap] = await Promise.all([
+          getDocs(
+            query(
+              collection(db, 'professional_specialties'),
+              where('categoryId', '==', categoryId)
+            )
+          ),
+          getDocs(
+            query(
+              collection(db, 'professional_profiles'),
+              where('specialtyIds', 'array-contains', categoryId)
+            )
+          ),
+        ]);
         for (const sDoc of specSnap.docs) {
-          await updateDoc(sDoc.ref, {
-            specialtyName: formattedName,
-            updatedAt: serverTimestamp(),
+          ops.push({
+            ref: sDoc.ref,
+            data: {
+              specialtyName: formattedName,
+              updatedAt: serverTimestamp(),
+            },
           });
         }
 
-        const specProfQ = query(
-          collection(db, 'professional_profiles'),
-          where('specialtyIds', 'array-contains', categoryId)
-        );
-        const specProfSnap = await getDocs(specProfQ);
         for (const pDoc of specProfSnap.docs) {
           const pData = pDoc.data() as ProfessionalProfile;
           if (pData.specialtyIds?.includes(categoryId)) {
@@ -2218,13 +2235,25 @@ export async function adminManageCategory(params: {
                 ? formattedName
                 : pData.specialtyNames?.[idx] || ''
             );
-            await updateDoc(pDoc.ref, {
-              specialtyNames: updatedSpecNames,
-              updatedAt: serverTimestamp(),
+            ops.push({
+              ref: pDoc.ref,
+              data: {
+                specialtyNames: updatedSpecNames,
+                updatedAt: serverTimestamp(),
+              },
             });
           }
         }
       }
+    }
+
+    const CHUNK_SIZE = 450;
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      for (const opItem of ops.slice(i, i + CHUNK_SIZE)) {
+        batch.update(opItem.ref, opItem.data);
+      }
+      await batch.commit();
     }
 
     const op: AuditOperation =
@@ -2340,64 +2369,85 @@ export async function adminMergeCategories(params: {
   const sourcePath = `professional_categories/${params.sourceCategory.id}`;
 
   try {
+    const ops: Array<{ ref: DocumentReference; data: Record<string, unknown> }> = [];
+
     // Ensure the canonical target category is officially approved and never inherits a pending/rejected state
     if (params.targetCategory.reviewStatus !== 'approved') {
-      await updateDoc(doc(db, 'professional_categories', params.targetCategory.id), {
-        originalName: params.targetCategory.originalName,
-        normalizedName: params.targetCategory.normalizedName,
-        parentCategoryId: params.targetCategory.parentCategoryId,
-        reviewStatus: 'approved',
-        reviewerId: sanitizeId(params.adminId),
-        canonicalCategoryId: '',
-        activityField1Label: params.targetCategory.activityField1Label,
-        activityField1Placeholder: params.targetCategory.activityField1Placeholder,
-        activityField1Required: params.targetCategory.activityField1Required,
-        activityField2Label: params.targetCategory.activityField2Label,
-        activityField2Placeholder: params.targetCategory.activityField2Placeholder,
-        activityField2Required: params.targetCategory.activityField2Required,
-        updatedAt: serverTimestamp(),
+      ops.push({
+        ref: doc(db, 'professional_categories', params.targetCategory.id),
+        data: {
+          originalName: params.targetCategory.originalName,
+          normalizedName: params.targetCategory.normalizedName,
+          parentCategoryId: params.targetCategory.parentCategoryId,
+          reviewStatus: 'approved',
+          reviewerId: sanitizeId(params.adminId),
+          canonicalCategoryId: '',
+          activityField1Label: params.targetCategory.activityField1Label,
+          activityField1Placeholder: params.targetCategory.activityField1Placeholder,
+          activityField1Required: params.targetCategory.activityField1Required,
+          activityField2Label: params.targetCategory.activityField2Label,
+          activityField2Placeholder: params.targetCategory.activityField2Placeholder,
+          activityField2Required: params.targetCategory.activityField2Required,
+          updatedAt: serverTimestamp(),
+        },
       });
     }
 
-    await updateDoc(doc(db, 'professional_categories', params.sourceCategory.id), {
-      originalName: params.sourceCategory.originalName,
-      normalizedName: params.sourceCategory.normalizedName,
-      parentCategoryId: params.sourceCategory.parentCategoryId,
-      reviewStatus: 'merged',
-      reviewerId: sanitizeId(params.adminId),
-      canonicalCategoryId: params.targetCategory.id,
-      activityField1Label: params.sourceCategory.activityField1Label,
-      activityField1Placeholder: params.sourceCategory.activityField1Placeholder,
-      activityField1Required: params.sourceCategory.activityField1Required,
-      activityField2Label: params.sourceCategory.activityField2Label,
-      activityField2Placeholder: params.sourceCategory.activityField2Placeholder,
-      activityField2Required: params.sourceCategory.activityField2Required,
-      updatedAt: serverTimestamp(),
+    ops.push({
+      ref: doc(db, 'professional_categories', params.sourceCategory.id),
+      data: {
+        originalName: params.sourceCategory.originalName,
+        normalizedName: params.sourceCategory.normalizedName,
+        parentCategoryId: params.sourceCategory.parentCategoryId,
+        reviewStatus: 'merged',
+        reviewerId: sanitizeId(params.adminId),
+        canonicalCategoryId: params.targetCategory.id,
+        activityField1Label: params.sourceCategory.activityField1Label,
+        activityField1Placeholder: params.sourceCategory.activityField1Placeholder,
+        activityField1Required: params.sourceCategory.activityField1Required,
+        activityField2Label: params.sourceCategory.activityField2Label,
+        activityField2Placeholder: params.sourceCategory.activityField2Placeholder,
+        activityField2Required: params.sourceCategory.activityField2Required,
+        updatedAt: serverTimestamp(),
+      },
     });
 
     let migratedCount = 0;
 
-    // 1. Targeted query for profiles using sourceCategory as primaryCategoryId
-    const profQ = query(
-      collection(db, 'professional_profiles'),
-      where('primaryCategoryId', '==', params.sourceCategory.id)
-    );
-    const profSnap = await getDocs(profQ);
+    // 1-3. Targeted indexed queries fetched in parallel and committed in writeBatch chunks
+    const [profSnap, specProfSnap, specSnap] = await Promise.all([
+      getDocs(
+        query(
+          collection(db, 'professional_profiles'),
+          where('primaryCategoryId', '==', params.sourceCategory.id)
+        )
+      ),
+      getDocs(
+        query(
+          collection(db, 'professional_profiles'),
+          where('specialtyIds', 'array-contains', params.sourceCategory.id)
+        )
+      ),
+      getDocs(
+        query(
+          collection(db, 'professional_specialties'),
+          where('categoryId', '==', params.sourceCategory.id)
+        )
+      ),
+    ]);
+
     for (const pDoc of profSnap.docs) {
-      await updateDoc(pDoc.ref, {
-        primaryCategoryId: params.targetCategory.id,
-        primaryCategoryName: params.targetCategory.originalName,
-        updatedAt: serverTimestamp(),
+      ops.push({
+        ref: pDoc.ref,
+        data: {
+          primaryCategoryId: params.targetCategory.id,
+          primaryCategoryName: params.targetCategory.originalName,
+          updatedAt: serverTimestamp(),
+        },
       });
       migratedCount++;
     }
 
-    // 2. Targeted array-contains query for profiles using sourceCategory in specialtyIds
-    const specProfQ = query(
-      collection(db, 'professional_profiles'),
-      where('specialtyIds', 'array-contains', params.sourceCategory.id)
-    );
-    const specProfSnap = await getDocs(specProfQ);
     for (const pDoc of specProfSnap.docs) {
       const pData = pDoc.data() as ProfessionalProfile;
       if (pData.specialtyIds?.includes(params.sourceCategory.id)) {
@@ -2415,27 +2465,36 @@ export async function adminMergeCategories(params: {
             updatedSpecNames.push(mappedName);
           }
         });
-        await updateDoc(pDoc.ref, {
-          specialtyIds: updatedSpecIds,
-          specialtyNames: updatedSpecNames,
-          updatedAt: serverTimestamp(),
+        ops.push({
+          ref: pDoc.ref,
+          data: {
+            specialtyIds: updatedSpecIds,
+            specialtyNames: updatedSpecNames,
+            updatedAt: serverTimestamp(),
+          },
         });
         migratedCount++;
       }
     }
 
-    // 3. Targeted query for professional_specialties records
-    const specQ = query(
-      collection(db, 'professional_specialties'),
-      where('categoryId', '==', params.sourceCategory.id)
-    );
-    const specSnap = await getDocs(specQ);
     for (const sDoc of specSnap.docs) {
-      await updateDoc(sDoc.ref, {
-        categoryId: params.targetCategory.id,
-        specialtyName: params.targetCategory.originalName,
-        updatedAt: serverTimestamp(),
+      ops.push({
+        ref: sDoc.ref,
+        data: {
+          categoryId: params.targetCategory.id,
+          specialtyName: params.targetCategory.originalName,
+          updatedAt: serverTimestamp(),
+        },
       });
+    }
+
+    const CHUNK_SIZE = 450;
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      for (const opItem of ops.slice(i, i + CHUNK_SIZE)) {
+        batch.update(opItem.ref, opItem.data);
+      }
+      await batch.commit();
     }
 
     await recordAuditLog({
@@ -4508,7 +4567,8 @@ export async function resolveReferralLinkByIdOrCode(params: {
       const q = query(
         collection(db, 'referral_links'),
         where('code', '==', cleanCode),
-        where('status', '==', 'active')
+        where('status', '==', 'active'),
+        limit(5)
       );
       const snap = await getDocs(q);
       if (!snap.empty) {
@@ -4521,7 +4581,8 @@ export async function resolveReferralLinkByIdOrCode(params: {
         const prefixedQ = query(
           collection(db, 'referral_links'),
           where('code', '==', `MF-${cleanCode}`),
-          where('status', '==', 'active')
+          where('status', '==', 'active'),
+          limit(5)
         );
         const prefixedSnap = await getDocs(prefixedQ);
         if (!prefixedSnap.empty) {
@@ -4610,7 +4671,8 @@ export async function resolveReferrerByPhoneE164(rawPhone: string): Promise<{
     const q = query(
       collection(db, 'referral_links'),
       where('referrerPhoneE164', '==', norm.e164),
-      where('status', '==', 'active')
+      where('status', '==', 'active'),
+      limit(5)
     );
     const snap = await getDocs(q);
     if (snap.empty) return null;
@@ -4741,6 +4803,17 @@ export async function recordReferralAttribution(params: {
         throw new Error(identityCheck.error);
       }
 
+      const targetCompId = identityCheck.targetCompanyId || '';
+      const targetProfId = identityCheck.targetProfessionalId || '';
+      const metricsEntityType = targetCompId ? 'company' : targetProfId ? 'professional' : null;
+      const metricsEntityId = targetCompId || targetProfId;
+      const metricsKey =
+        metricsEntityType && metricsEntityId
+          ? sanitizeId(`${metricsEntityType === 'company' ? 'company' : 'prof'}_${metricsEntityId}`)
+          : '';
+      const metricsRef = metricsKey ? doc(db, 'referral_public_metrics', metricsKey) : null;
+      const metricsSnap = metricsRef ? await tx.get(metricsRef) : null;
+
       const resolvedUplinePhone = clampStr(
         params.uplinePhoneE164 || linkData.referrerPhoneE164,
         VALIDATION_LIMITS.PHONE_MAX,
@@ -4754,8 +4827,8 @@ export async function recordReferralAttribution(params: {
         uplinePhoneE164: resolvedUplinePhone,
         referralLinkId: linkData.id,
         referralCode: linkData.code,
-        targetProfessionalId: identityCheck.targetProfessionalId || '',
-        targetCompanyId: identityCheck.targetCompanyId || '',
+        targetProfessionalId: targetProfId,
+        targetCompanyId: targetCompId,
         targetEntityType: identityCheck.targetEntityType || '',
         targetEntityId: identityCheck.targetEntityId || '',
         lifecycleState: initialState,
@@ -4771,6 +4844,24 @@ export async function recordReferralAttribution(params: {
       };
 
       tx.set(attributionRef, newAttributionDoc);
+
+      if (metricsRef && metricsEntityType && metricsEntityId) {
+        if (metricsSnap && metricsSnap.exists()) {
+          const prevCount = Number(metricsSnap.data()?.recommendationsCount || 0);
+          tx.update(metricsRef, {
+            recommendationsCount: prevCount + 1,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          tx.set(metricsRef, {
+            id: metricsKey,
+            entityType: metricsEntityType,
+            entityId: metricsEntityId,
+            recommendationsCount: 1,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
 
       const logId = sanitizeId(`log_rattr_${referredUserId}_${Date.now()}`);
       tx.set(doc(db, 'audit_logs', logId), {

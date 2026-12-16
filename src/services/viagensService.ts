@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -9,6 +10,7 @@ import {
   serverTimestamp,
   setDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
@@ -84,9 +86,10 @@ async function logViagensAudit(params: {
 export function subscribeViagensAdminConfig(
   onData: (config: ViagensAdminConfig) => void
 ): () => void {
-  return onSnapshot(
-    doc(db, 'viagens_config', 'official_settings'),
-    (snap) => {
+  let cancelled = false;
+  getDoc(doc(db, 'viagens_config', 'official_settings'))
+    .then((snap) => {
+      if (cancelled) return;
       if (!snap.exists()) {
         onData(VIAGENS_DEFAULT_ADMIN_CONFIG);
         return;
@@ -96,27 +99,35 @@ export function subscribeViagensAdminConfig(
         ...(snap.data() as Partial<ViagensAdminConfig>),
         id: 'official_settings',
       });
-    },
-    () => {
-      onData(VIAGENS_DEFAULT_ADMIN_CONFIG);
-    }
-  );
+    })
+    .catch(() => {
+      if (!cancelled) onData(VIAGENS_DEFAULT_ADMIN_CONFIG);
+    });
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function subscribeApprovedCarriers(
   onData: (carriers: ViagensCarrier[]) => void
 ): () => void {
-  return onSnapshot(
+  let cancelled = false;
+  getDocs(
     query(
       collection(db, 'viagens_carriers'),
       where('approvalStatus', '==', 'approved'),
-      limit(100)
-    ),
-    (snap) => {
-      onData(snap.docs.map((d) => ({ ...(d.data() as ViagensCarrier), id: d.id })));
-    },
-    () => {}
-  );
+      limit(40)
+    )
+  )
+    .then((snap) => {
+      if (!cancelled) {
+        onData(snap.docs.map((d) => ({ ...(d.data() as ViagensCarrier), id: d.id })));
+      }
+    })
+    .catch(() => {});
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function subscribeOwnerCarriers(
@@ -143,16 +154,19 @@ export function subscribeOwnerCarriers(
 export function subscribeAllCarriersAdmin(
   onData: (carriers: ViagensCarrier[]) => void
 ): () => void {
-  return onSnapshot(
-    query(collection(db, 'viagens_carriers'), limit(150)),
-    (snap) => {
+  let cancelled = false;
+  getDocs(query(collection(db, 'viagens_carriers'), limit(40)))
+    .then((snap) => {
+      if (cancelled) return;
       const list = snap.docs
         .map((d) => ({ ...(d.data() as ViagensCarrier), id: d.id }))
         .sort((a, b) => Date.parse(b.createdAtIso || '') - Date.parse(a.createdAtIso || ''));
       onData(list);
-    },
-    () => {}
-  );
+    })
+    .catch(() => {});
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function subscribeActiveTrips(
@@ -162,7 +176,7 @@ export function subscribeActiveTrips(
     query(
       collection(db, 'viagens_trips'),
       where('status', '==', 'active'),
-      limit(200)
+      limit(30)
     ),
     (snap) => {
       onData(snap.docs.map((d) => ({ ...(d.data() as ViagensTrip), id: d.id })));
@@ -183,7 +197,7 @@ export function subscribeCarrierTrips(
     query(
       collection(db, 'viagens_trips'),
       where('carrierOwnerId', '==', carrierOwnerId),
-      limit(150)
+      limit(30)
     ),
     (snap) => {
       const list = snap.docs
@@ -211,7 +225,7 @@ export function subscribeCarrierVehicles(
     query(
       collection(db, 'viagens_vehicles'),
       where('ownerId', '==', carrierOwnerId),
-      limit(50)
+      limit(30)
     ),
     (snap) => {
       onData(snap.docs.map((d) => ({ ...(d.data() as ViagensVehicle), id: d.id })));
@@ -232,7 +246,7 @@ export function subscribePassengerReservations(
     query(
       collection(db, 'viagens_reservations'),
       where('passengerUserId', '==', userId),
-      limit(150)
+      limit(30)
     ),
     (snap) => {
       const list = snap.docs
@@ -256,7 +270,7 @@ export function subscribeCarrierReservations(
     query(
       collection(db, 'viagens_reservations'),
       where('carrierOwnerId', '==', carrierOwnerId),
-      limit(200)
+      limit(30)
     ),
     (snap) => {
       const list = snap.docs
@@ -271,16 +285,19 @@ export function subscribeCarrierReservations(
 export function subscribeAllReservationsAdmin(
   onData: (list: ViagensReservation[]) => void
 ): () => void {
-  return onSnapshot(
-    query(collection(db, 'viagens_reservations'), limit(250)),
-    (snap) => {
+  let cancelled = false;
+  getDocs(query(collection(db, 'viagens_reservations'), limit(40)))
+    .then((snap) => {
+      if (cancelled) return;
       const list = snap.docs
         .map((d) => ({ ...(d.data() as ViagensReservation), id: d.id }))
         .sort((a, b) => Date.parse(b.createdAtIso || '') - Date.parse(a.createdAtIso || ''));
       onData(list);
-    },
-    () => {}
-  );
+    })
+    .catch(() => {});
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function subscribePassengerTickets(
@@ -295,7 +312,7 @@ export function subscribePassengerTickets(
     query(
       collection(db, 'viagens_tickets'),
       where('passengerUserId', '==', userId),
-      limit(150)
+      limit(30)
     ),
     (snap) => {
       const list = snap.docs
@@ -319,7 +336,7 @@ export function subscribeCarrierTickets(
     query(
       collection(db, 'viagens_tickets'),
       where('carrierOwnerId', '==', carrierOwnerId),
-      limit(200)
+      limit(30)
     ),
     (snap) => {
       const list = snap.docs
@@ -339,74 +356,93 @@ export function subscribeCarrierBoardingLogs(
     onData([]);
     return () => {};
   }
-  return onSnapshot(
+  let cancelled = false;
+  getDocs(
     query(
       collection(db, 'viagens_boarding_logs'),
       where('carrierOwnerId', '==', carrierOwnerId),
-      limit(120)
-    ),
-    (snap) => {
+      limit(30)
+    )
+  )
+    .then((snap) => {
+      if (cancelled) return;
       const list = snap.docs
         .map((d) => ({ ...(d.data() as ViagensBoardingValidationLog), id: d.id }))
         .sort((a, b) => Date.parse(b.createdAtIso || '') - Date.parse(a.createdAtIso || ''));
       onData(list);
-    },
-    () => {}
-  );
+    })
+    .catch(() => {});
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function subscribeAllTransactionsAdmin(
   onData: (txs: ViagensFinancialTransaction[]) => void
 ): () => void {
-  return onSnapshot(
-    query(collection(db, 'viagens_transactions'), limit(250)),
-    (snap) => {
+  let cancelled = false;
+  getDocs(query(collection(db, 'viagens_transactions'), limit(40)))
+    .then((snap) => {
+      if (cancelled) return;
       const list = snap.docs
         .map((d) => ({ ...(d.data() as ViagensFinancialTransaction), id: d.id }))
         .sort((a, b) => Date.parse(b.createdAtIso || '') - Date.parse(a.createdAtIso || ''));
       onData(list);
-    },
-    () => {}
-  );
+    })
+    .catch(() => {});
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function subscribeAllTripsAdmin(
   onData: (trips: ViagensTrip[]) => void
 ): () => void {
-  return onSnapshot(
-    query(collection(db, 'viagens_trips'), limit(200)),
-    (snap) => {
-      onData(snap.docs.map((d) => ({ ...(d.data() as ViagensTrip), id: d.id })));
-    },
-    () => {}
-  );
+  let cancelled = false;
+  getDocs(query(collection(db, 'viagens_trips'), limit(40)))
+    .then((snap) => {
+      if (!cancelled) {
+        onData(snap.docs.map((d) => ({ ...(d.data() as ViagensTrip), id: d.id })));
+      }
+    })
+    .catch(() => {});
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function subscribeAllTicketsAdmin(
   onData: (tickets: ViagensDigitalTicket[]) => void
 ): () => void {
-  return onSnapshot(
-    query(collection(db, 'viagens_tickets'), limit(200)),
-    (snap) => {
-      onData(snap.docs.map((d) => ({ ...(d.data() as ViagensDigitalTicket), id: d.id })));
-    },
-    () => {}
-  );
+  let cancelled = false;
+  getDocs(query(collection(db, 'viagens_tickets'), limit(40)))
+    .then((snap) => {
+      if (!cancelled) {
+        onData(snap.docs.map((d) => ({ ...(d.data() as ViagensDigitalTicket), id: d.id })));
+      }
+    })
+    .catch(() => {});
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function subscribeViagensAuditLogsAdmin(
   onData: (logs: ViagensAuditEntry[]) => void
 ): () => void {
-  return onSnapshot(
-    query(collection(db, 'viagens_audit_logs'), limit(200)),
-    (snap) => {
+  let cancelled = false;
+  getDocs(query(collection(db, 'viagens_audit_logs'), limit(50)))
+    .then((snap) => {
+      if (cancelled) return;
       const list = snap.docs
         .map((d) => ({ ...(d.data() as ViagensAuditEntry), id: d.id }))
         .sort((a, b) => Date.parse(b.createdAtIso || '') - Date.parse(a.createdAtIso || ''));
       onData(list);
-    },
-    () => {}
-  );
+    })
+    .catch(() => {});
+  return () => {
+    cancelled = true;
+  };
 }
 
 // =========================================================================
@@ -480,21 +516,26 @@ export async function saveCarrierProfile(params: {
   };
 
   try {
-    await setDoc(doc(db, 'viagens_carriers', id), carrierPayload, { merge: true });
-    await logViagensAudit({
-      actorId: uid,
-      actorName: params.actorName,
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'viagens_carriers', id), carrierPayload, { merge: true });
+    const auditId = cleanId(`vaud_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+    batch.set(doc(db, 'viagens_audit_logs', auditId), {
+      id: auditId,
+      actorId: cleanId(uid, 'system'),
+      actorName: (params.actorName || 'Utilizador').slice(0, 120),
       category: 'carrier',
       action: params.existingCarrier
         ? payoutChanged
           ? 'carrier_payout_updated_reverification_required'
           : 'carrier_profile_updated'
         : 'carrier_registered',
-      targetId: id,
-      details: payoutChanged
+      targetId: cleanId(id, 'target'),
+      details: (payoutChanged
         ? `Dados financeiros da transportadora "${carrierPayload.companyName}" alterados — verificação redefinida para pendente.`
-        : `Perfil da transportadora "${carrierPayload.companyName}" guardado.`,
+        : `Perfil da transportadora "${carrierPayload.companyName}" guardado.`).slice(0, 1000),
+      createdAtIso: nowIso,
     });
+    await batch.commit();
     return carrierPayload;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -1481,7 +1522,8 @@ export async function adminSaveViagensConfig(params: {
   const nowIso = new Date().toISOString();
 
   try {
-    await setDoc(doc(db, 'viagens_config', 'official_settings'), {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'viagens_config', 'official_settings'), {
       ...params.config,
       id: 'official_settings',
       creditsPerSeat: Math.max(1, Math.round(params.config.creditsPerSeat || 50)),
@@ -1490,14 +1532,18 @@ export async function adminSaveViagensConfig(params: {
       updatedAtIso: nowIso,
       updatedByAdminId: adminUid,
     });
-    await logViagensAudit({
-      actorId: adminUid,
-      actorName: params.adminName,
+    const auditId = cleanId(`vaud_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+    batch.set(doc(db, 'viagens_audit_logs', auditId), {
+      id: auditId,
+      actorId: cleanId(adminUid, 'system'),
+      actorName: (params.adminName || 'Utilizador').slice(0, 120),
       category: 'config',
       action: 'admin_config_updated',
       targetId: 'official_settings',
       details: `Configuração Viagens Moçambique atualizada (WhatsApp oficial: ${params.config.officialWhatsappNumber ? 'definido' : 'não definido'}).`,
+      createdAtIso: nowIso,
     });
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'viagens_config/official_settings');
   }
@@ -1516,7 +1562,8 @@ export async function adminSetCarrierApprovalAndPayout(params: {
   const path = `viagens_carriers/${params.carrier.id}`;
 
   try {
-    await setDoc(
+    const batch = writeBatch(db);
+    batch.set(
       doc(db, 'viagens_carriers', params.carrier.id),
       {
         approvalStatus: params.approvalStatus,
@@ -1527,14 +1574,18 @@ export async function adminSetCarrierApprovalAndPayout(params: {
       },
       { merge: true }
     );
-    await logViagensAudit({
-      actorId: adminUid,
-      actorName: params.adminName,
+    const auditId = cleanId(`vaud_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+    batch.set(doc(db, 'viagens_audit_logs', auditId), {
+      id: auditId,
+      actorId: cleanId(adminUid, 'system'),
+      actorName: (params.adminName || 'Utilizador').slice(0, 120),
       category: 'carrier',
       action: 'admin_carrier_verified',
-      targetId: params.carrier.id,
-      details: `Transportadora "${params.carrier.companyName}": estado=${params.approvalStatus}, conta verificada=${params.payoutVerified}.`,
+      targetId: cleanId(params.carrier.id, 'target'),
+      details: `Transportadora "${params.carrier.companyName}": estado=${params.approvalStatus}, conta verificada=${params.payoutVerified}.`.slice(0, 1000),
+      createdAtIso: nowIso,
     });
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1563,6 +1614,7 @@ export async function adminManageCarrierSubscription(params: {
 
   let nextHistory = existingHistory;
   let lastPaymentId = params.carrier.subscription?.lastPaymentId || '';
+  const batch = writeBatch(db);
 
   if (params.recordPayment) {
     const payId = cleanId(`vsub_${Date.now()}`);
@@ -1581,7 +1633,7 @@ export async function adminManageCarrierSubscription(params: {
       ...existingHistory,
     ].slice(0, 36);
 
-    await setDoc(doc(db, 'viagens_transactions', payId), {
+    batch.set(doc(db, 'viagens_transactions', payId), {
       id: payId,
       reservationId: '',
       tripId: '',
@@ -1603,7 +1655,7 @@ export async function adminManageCarrierSubscription(params: {
   }
 
   try {
-    await setDoc(
+    batch.set(
       doc(db, 'viagens_carriers', params.carrier.id),
       {
         subscription: {
@@ -1619,14 +1671,18 @@ export async function adminManageCarrierSubscription(params: {
       { merge: true }
     );
 
-    await logViagensAudit({
-      actorId: adminUid,
-      actorName: params.adminName,
+    const auditId = cleanId(`vaud_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+    batch.set(doc(db, 'viagens_audit_logs', auditId), {
+      id: auditId,
+      actorId: cleanId(adminUid, 'system'),
+      actorName: (params.adminName || 'Utilizador').slice(0, 120),
       category: 'carrier',
       action: 'admin_subscription_updated',
-      targetId: params.carrier.id,
-      details: `Mensalidade de "${params.carrier.companyName}": estado=${params.status}, validade=${params.startAtIso} até ${params.endAtIso}, valor=${params.monthlyFeeMzn} MT.`,
+      targetId: cleanId(params.carrier.id, 'target'),
+      details: `Mensalidade de "${params.carrier.companyName}": estado=${params.status}, validade=${params.startAtIso} até ${params.endAtIso}, valor=${params.monthlyFeeMzn} MT.`.slice(0, 1000),
+      createdAtIso: nowIso,
     });
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `viagens_carriers/${params.carrier.id}`);
   }

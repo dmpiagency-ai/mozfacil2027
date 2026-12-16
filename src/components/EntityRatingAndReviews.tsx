@@ -1,8 +1,13 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
-  onSnapshot,
+  DocumentData,
+  getDocs,
+  limit,
+  orderBy,
   query,
+  QueryDocumentSnapshot,
+  startAfter,
   where,
 } from 'firebase/firestore';
 import { User as FirebaseUser } from 'firebase/auth';
@@ -99,57 +104,80 @@ export const EntityRatingAndReviews: React.FC<EntityRatingAndReviewsProps> = ({
   const [moderationError, setModerationError] = useState<string | null>(null);
   const [moderationSuccess, setModerationSuccess] = useState<string | null>(null);
 
-  // Subscribe to the appropriate Firestore collection when externalReviews is not provided
-  useEffect(() => {
-    if (externalReviews !== undefined) {
-      setInternalLoading(false);
-      return;
-    }
+  const REVIEWS_PAGE_SIZE = 10;
+  const [lastReviewDoc, setLastReviewDoc] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMoreReviews, setHasMoreReviews] = useState<boolean>(false);
+  const [loadingMoreReviews, setLoadingMoreReviews] = useState<boolean>(false);
 
-    const cleanId = (targetEntityId ?? '').trim();
-    if (!cleanId) {
-      setInternalReviews([]);
-      setInternalLoading(false);
-      return;
-    }
-
-    setInternalLoading(true);
-    setSubscriptionError(null);
-
-    const isCompany = targetEntityType === 'company';
-    const collectionName = isCompany ? 'company_reviews' : 'professional_reviews';
-    const filterField = isCompany ? 'targetCompanyId' : 'targetProfessionalId';
-
-    const q = query(
-      collection(db, collectionName),
-      where(filterField, '==', cleanId),
-      where('status', '==', 'published')
-    );
-
-    const unsub = onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => d.data() as ProfessionalReview | CompanyReview)
-          .sort((a, b) => {
-            const ta = a.createdAt?.toMillis?.() ?? 0;
-            const tb = b.createdAt?.toMillis?.() ?? 0;
-            return tb - ta;
-          });
-        setInternalReviews(list);
+  const fetchReviewsPage = useCallback(
+    async (cursorDoc: QueryDocumentSnapshot<DocumentData> | null = null) => {
+      if (externalReviews !== undefined) {
         setInternalLoading(false);
-      },
-      (err) => {
+        return;
+      }
+
+      const cleanId = (targetEntityId ?? '').trim();
+      if (!cleanId) {
+        setInternalReviews([]);
+        setLastReviewDoc(null);
+        setHasMoreReviews(false);
+        setInternalLoading(false);
+        return;
+      }
+
+      if (cursorDoc) {
+        setLoadingMoreReviews(true);
+      } else {
+        setInternalLoading(true);
+      }
+      setSubscriptionError(null);
+
+      const isCompany = targetEntityType === 'company';
+      const collectionName = isCompany ? 'company_reviews' : 'professional_reviews';
+      const filterField = isCompany ? 'targetCompanyId' : 'targetProfessionalId';
+
+      try {
+        const constraints = [
+          where(filterField, '==', cleanId),
+          where('status', '==', 'published'),
+          orderBy('createdAt', 'desc'),
+          ...(cursorDoc ? [startAfter(cursorDoc)] : []),
+          limit(REVIEWS_PAGE_SIZE),
+        ];
+        const snap = await getDocs(query(collection(db, collectionName), ...constraints));
+        const pageItems = snap.docs.map(
+          (d) => d.data() as ProfessionalReview | CompanyReview
+        );
+        const lastVisible =
+          snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+        setHasMoreReviews(snap.docs.length === REVIEWS_PAGE_SIZE);
+        setLastReviewDoc(lastVisible);
+
+        if (cursorDoc) {
+          setInternalReviews((prev) => {
+            const seen = new Set(prev.map((item) => item.id));
+            return [...prev, ...pageItems.filter((item) => !seen.has(item.id))];
+          });
+        } else {
+          setInternalReviews(pageItems);
+        }
+      } catch (err) {
         console.error(`Erro ao carregar ${collectionName}:`, err);
         setSubscriptionError(
           'Não foi possível carregar as avaliações neste momento.'
         );
+      } finally {
         setInternalLoading(false);
+        setLoadingMoreReviews(false);
       }
-    );
+    },
+    [externalReviews, targetEntityId, targetEntityType]
+  );
 
-    return () => unsub();
-  }, [externalReviews, targetEntityId, targetEntityType]);
+  // Load initial bounded page when externalReviews is not provided
+  useEffect(() => {
+    void fetchReviewsPage(null);
+  }, [fetchReviewsPage]);
 
   const allReviews = useMemo(() => {
     const source =
@@ -270,6 +298,9 @@ export const EntityRatingAndReviews: React.FC<EntityRatingAndReviewsProps> = ({
       setSubmitSuccess(
         'A sua avaliação foi registada e publicada com sucesso!'
       );
+      if (externalReviews === undefined) {
+        void fetchReviewsPage(null);
+      }
     } catch (err) {
       setSubmitError(
         toUserFriendlyError(err, 'Erro ao submeter avaliação. Tente novamente.')
@@ -306,6 +337,9 @@ export const EntityRatingAndReviews: React.FC<EntityRatingAndReviewsProps> = ({
             : 'Removida'
         }".`
       );
+      if (externalReviews === undefined) {
+        void fetchReviewsPage(null);
+      }
     } catch (err) {
       setModerationError(
         toUserFriendlyError(err, 'Não foi possível moderar a avaliação.')
@@ -798,6 +832,18 @@ export const EntityRatingAndReviews: React.FC<EntityRatingAndReviewsProps> = ({
                 </div>
               );
             })}
+            {externalReviews === undefined && hasMoreReviews && (
+              <div className="pt-2 flex justify-center">
+                <button
+                  type="button"
+                  disabled={loadingMoreReviews}
+                  onClick={() => void fetchReviewsPage(lastReviewDoc)}
+                  className="px-4 py-2 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-xs font-bold text-stone-700 transition-all disabled:opacity-60"
+                >
+                  {loadingMoreReviews ? 'A carregar...' : 'Carregar mais avaliações'}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

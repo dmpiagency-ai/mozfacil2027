@@ -5,13 +5,16 @@ import {
   getDoc,
   getDocs,
   limit,
+  limitToLast,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
@@ -627,7 +630,12 @@ export function subscribeInteractiveRoomMessages(
 ): () => void {
   const safeRoomId = sanitizeInteractiveRoomId(roomId);
   const path = `meetingRooms/${safeRoomId}/messages`;
-  const q = query(collection(db, 'meetingRooms', safeRoomId, 'messages'), where('roomId', '==', safeRoomId));
+  const q = query(
+    collection(db, 'meetingRooms', safeRoomId, 'messages'),
+    where('roomId', '==', safeRoomId),
+    orderBy('createdAtMs', 'asc'),
+    limitToLast(100)
+  );
 
   return onSnapshot(
     q,
@@ -799,24 +807,26 @@ export async function softDeleteInteractiveRoomMessagesInDb(
 ): Promise<void> {
   const safeRoomId = sanitizeInteractiveRoomId(roomId);
   const deletedAtMs = Date.now();
-  await Promise.all(
-    messageIds.map(async (rawId) => {
-      const safeMsgId = sanitizeDocId(rawId, 'msg');
-      const path = `meetingRooms/${safeRoomId}/messages/${safeMsgId}`;
+  const uniqueIds = Array.from(new Set(messageIds.map((rawId) => sanitizeDocId(rawId, 'msg')).filter(Boolean)));
+  for (let i = 0; i < uniqueIds.length; i += 450) {
+    const chunk = uniqueIds.slice(i, i + 450);
+    const batch = writeBatch(db);
+    chunk.forEach((safeMsgId) => {
+      batch.update(doc(db, 'meetingRooms', safeRoomId, 'messages', safeMsgId), {
+        deletedAtMs,
+        updatedAtMs: deletedAtMs,
+      });
+    });
+    try {
+      await batch.commit();
+    } catch (error) {
       try {
-        await updateDoc(doc(db, 'meetingRooms', safeRoomId, 'messages', safeMsgId), {
-          deletedAtMs,
-          updatedAtMs: deletedAtMs,
-        });
-      } catch (error) {
-        try {
-          handleFirestoreError(error, OperationType.UPDATE, path);
-        } catch {
-          // Continue remaining deletes
-        }
+        handleFirestoreError(error, OperationType.UPDATE, `meetingRooms/${safeRoomId}/messages`);
+      } catch {
+        // Logged via handleFirestoreError
       }
-    })
-  );
+    }
+  }
 }
 
 export async function recoverInteractiveRoomMessagesInDb(
@@ -825,27 +835,33 @@ export async function recoverInteractiveRoomMessagesInDb(
 ): Promise<void> {
   const safeRoomId = sanitizeInteractiveRoomId(roomId);
   const nowMs = Date.now();
-  await Promise.all(
-    records.map(async (entry) => {
-      if (nowMs - entry.deletedAt > ROOM_DELETED_RECOVERY_LIMIT_MS) {
-        return;
-      }
-      const safeMsgId = sanitizeDocId(entry.message.id, 'msg');
-      const path = `meetingRooms/${safeRoomId}/messages/${safeMsgId}`;
-      try {
-        await updateDoc(doc(db, 'meetingRooms', safeRoomId, 'messages', safeMsgId), {
-          deletedAtMs: null,
-          updatedAtMs: nowMs,
-        });
-      } catch (error) {
-        try {
-          handleFirestoreError(error, OperationType.UPDATE, path);
-        } catch {
-          // Continue remaining restores
-        }
-      }
-    })
+  const validIds = Array.from(
+    new Set(
+      records
+        .filter((entry) => nowMs - entry.deletedAt <= ROOM_DELETED_RECOVERY_LIMIT_MS)
+        .map((entry) => sanitizeDocId(entry.message.id, 'msg'))
+        .filter(Boolean)
+    )
   );
+  for (let i = 0; i < validIds.length; i += 450) {
+    const chunk = validIds.slice(i, i + 450);
+    const batch = writeBatch(db);
+    chunk.forEach((safeMsgId) => {
+      batch.update(doc(db, 'meetingRooms', safeRoomId, 'messages', safeMsgId), {
+        deletedAtMs: null,
+        updatedAtMs: nowMs,
+      });
+    });
+    try {
+      await batch.commit();
+    } catch (error) {
+      try {
+        handleFirestoreError(error, OperationType.UPDATE, `meetingRooms/${safeRoomId}/messages`);
+      } catch {
+        // Logged via handleFirestoreError
+      }
+    }
+  }
 }
 
 export function subscribeInteractiveRoomMedia(
@@ -855,7 +871,12 @@ export function subscribeInteractiveRoomMedia(
 ): () => void {
   const safeRoomId = sanitizeInteractiveRoomId(roomId);
   const path = `meetingRooms/${safeRoomId}/media`;
-  const q = query(collection(db, 'meetingRooms', safeRoomId, 'media'), where('roomId', '==', safeRoomId));
+  const q = query(
+    collection(db, 'meetingRooms', safeRoomId, 'media'),
+    where('roomId', '==', safeRoomId),
+    orderBy('createdAtMs', 'desc'),
+    limit(50)
+  );
 
   return onSnapshot(
     q,

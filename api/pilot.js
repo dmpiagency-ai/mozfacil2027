@@ -26,6 +26,7 @@ import {
   getAdminAccessToken,
   getProjectAndDb,
   getRawFirestoreDoc,
+  runFirestoreQuery,
   verifyFirebaseIdToken,
 } from './_serverFirebase.js';
 
@@ -356,11 +357,45 @@ export default async function pilotHandler(req, res) {
         });
       }
       const walletSnap = await getRawFirestoreDoc(`pilot_wallets/${actor.uid}`, adminTok.token);
-      const ledgerAll = await listFirestoreCollectionDocs('pilot_credit_ledger', adminTok.token, 200);
-      const userLedger = ledgerAll
-        .filter((item) => item.userId === actor.uid)
-        .sort((a, b) => String(b.createdAtIso || '').localeCompare(String(a.createdAtIso || '')))
-        .slice(0, 30);
+      let userLedger = [];
+      try {
+        const ledgerRows = await runFirestoreQuery(
+          {
+            from: [{ collectionId: 'pilot_credit_ledger' }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'userId' },
+                op: 'EQUAL',
+                value: { stringValue: actor.uid },
+              },
+            },
+            orderBy: [{ field: { fieldPath: 'createdAtIso' }, direction: 'DESCENDING' }],
+            limit: 30,
+          },
+          adminTok.token
+        );
+        userLedger = ledgerRows.map((row) => row.data);
+      } catch {
+        // Fallback if composite index is still building: filtered query without orderBy, bounded to 30
+        const ledgerRows = await runFirestoreQuery(
+          {
+            from: [{ collectionId: 'pilot_credit_ledger' }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'userId' },
+                op: 'EQUAL',
+                value: { stringValue: actor.uid },
+              },
+            },
+            limit: 30,
+          },
+          adminTok.token
+        ).catch(() => []);
+        userLedger = ledgerRows
+          .map((row) => row.data)
+          .sort((a, b) => String(b.createdAtIso || '').localeCompare(String(a.createdAtIso || '')))
+          .slice(0, 30);
+      }
 
       return res.status(200).json({
         ok: true,
@@ -391,12 +426,39 @@ export default async function pilotHandler(req, res) {
           error: 'Apenas administradores verificados podem aceder à monitorização do piloto.',
         });
       }
-      const [users, events, wallets, invites, ledger] = await Promise.all([
-        listFirestoreCollectionDocs('users', adminTok.token, 500),
-        listFirestoreCollectionDocs('pilot_monitoring_events', adminTok.token, 500),
-        listFirestoreCollectionDocs('pilot_wallets', adminTok.token, 500),
-        listFirestoreCollectionDocs('pilot_invites', adminTok.token, 100),
-        listFirestoreCollectionDocs('pilot_credit_ledger', adminTok.token, 200),
+      const [users, events, wallets, invitesRows, ledgerRows] = await Promise.all([
+        listFirestoreCollectionDocs('users', adminTok.token, 200),
+        runFirestoreQuery(
+          {
+            from: [{ collectionId: 'pilot_monitoring_events' }],
+            orderBy: [{ field: { fieldPath: 'createdAtIso' }, direction: 'DESCENDING' }],
+            limit: 200,
+          },
+          adminTok.token
+        )
+          .then((rows) => rows.map((r) => r.data))
+          .catch(() => listFirestoreCollectionDocs('pilot_monitoring_events', adminTok.token, 200)),
+        listFirestoreCollectionDocs('pilot_wallets', adminTok.token, 200),
+        runFirestoreQuery(
+          {
+            from: [{ collectionId: 'pilot_invites' }],
+            orderBy: [{ field: { fieldPath: 'createdAtIso' }, direction: 'DESCENDING' }],
+            limit: 50,
+          },
+          adminTok.token
+        )
+          .then((rows) => rows.map((r) => r.data))
+          .catch(() => listFirestoreCollectionDocs('pilot_invites', adminTok.token, 50)),
+        runFirestoreQuery(
+          {
+            from: [{ collectionId: 'pilot_credit_ledger' }],
+            orderBy: [{ field: { fieldPath: 'createdAtIso' }, direction: 'DESCENDING' }],
+            limit: 50,
+          },
+          adminTok.token
+        )
+          .then((rows) => rows.map((r) => r.data))
+          .catch(() => listFirestoreCollectionDocs('pilot_credit_ledger', adminTok.token, 50)),
       ]);
 
       const summary = buildPilotMonitoringSummary({ users, events, wallets });
@@ -406,10 +468,10 @@ export default async function pilotHandler(req, res) {
         pilotEnabled: cfg.pilotEnabled,
         inviteRequired: cfg.inviteRequired,
         summary,
-        invites: invites
+        invites: invitesRows
           .sort((a, b) => String(b.createdAtIso || '').localeCompare(String(a.createdAtIso || '')))
           .slice(0, 50),
-        recentLedger: ledger
+        recentLedger: ledgerRows
           .sort((a, b) => String(b.createdAtIso || '').localeCompare(String(a.createdAtIso || '')))
           .slice(0, 50),
       });

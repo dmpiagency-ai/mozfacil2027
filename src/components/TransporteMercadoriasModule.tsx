@@ -150,8 +150,14 @@ export default function TransporteMercadoriasModule({
     let loaded = false;
     const u1 = S.subscribeCargoCompanies(setCompanies);
     const u2 = S.subscribeCargoVehicles(null, setVehicles);
-    const u3 = S.subscribeCargoSubscriptions(setSubscriptions);
-    const u4 = S.subscribeAllCargoProposals(setProposals);
+    const u3 = S.subscribeCargoSubscriptions(setSubscriptions, {
+      companyMf: currentUserMfCode,
+      isAdmin,
+    });
+    const u4 = S.subscribeAllCargoProposals(setProposals, {
+      companyMf: currentUserMfCode,
+      isAdmin,
+    });
     const u5 = S.subscribeCargoNotifications(
       currentUserMfCode || currentUserPhone,
       (list) => {
@@ -161,7 +167,28 @@ export default function TransporteMercadoriasModule({
       }
     );
     const u6 = S.subscribeCargoRequests(null, setRequests);
-    const u7 = S.subscribeCargoServices(null, setServices);
+    let companySvcs: CargoService[] = [];
+    let clientSvcs: CargoService[] = [];
+    const mergeServices = () => {
+      const map = new Map<string, CargoService>();
+      [...companySvcs, ...clientSvcs].forEach((s) => map.set(s.id, s));
+      setServices(Array.from(map.values()).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
+    };
+    const u7 = isAdmin
+      ? S.subscribeCargoServices(null, setServices)
+      : currentUserMfCode
+      ? S.subscribeCargoServices(currentUserMfCode, (list) => {
+          companySvcs = list;
+          mergeServices();
+        })
+      : () => {};
+    const u8 =
+      !isAdmin && currentUserMfCode
+        ? S.subscribeCargoServicesByClient(currentUserMfCode, (list) => {
+            clientSvcs = list;
+            mergeServices();
+          })
+        : () => {};
     return () => {
       u1();
       u2();
@@ -170,8 +197,9 @@ export default function TransporteMercadoriasModule({
       u5();
       u6();
       u7();
+      u8();
     };
-  }, [currentUserMfCode, currentUserPhone]);
+  }, [currentUserMfCode, currentUserPhone, isAdmin]);
 
   const myProposals = useMemo(
     () =>

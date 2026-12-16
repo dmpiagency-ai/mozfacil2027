@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { User as FirebaseUser } from 'firebase/auth';
-import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import {
   ArrowLeft,
   Building2,
@@ -134,69 +134,100 @@ export const CompanyProfileDetail: React.FC<CompanyProfileDetailProps> = ({
     currentUserId && (company.ownerId === currentUserId || isAdmin)
   );
 
-  // Real-time persisted referral attributions targeting this company profile
-  useEffect(() => {
-    const attrQuery = query(
-      collection(db, 'referral_attributions'),
-      where('targetCompanyId', '==', company.id),
-      limit(200)
-    );
-    const unsub = onSnapshot(
-      attrQuery,
-      (snap) => {
-        setCompanyAttributions(snap.docs.map((d) => d.data() as ReferralAttribution));
-      },
-      () => {}
-    );
-    return () => unsub();
-  }, [company.id]);
+  const [publicRecommendationsCount, setPublicRecommendationsCount] = useState<number>(0);
 
-  // Real-time active referral links targeting this company profile
+  // Load non-PII public recommendation counter + strictly private attributions (referrer/admin only)
   useEffect(() => {
-    const linksQuery = query(
-      collection(db, 'referral_links'),
-      where('targetCompanyId', '==', company.id),
-      where('status', '==', 'active'),
-      limit(200)
-    );
-    const unsub = onSnapshot(
-      linksQuery,
-      (snap) => {
-        setCompanyActiveLinks(snap.docs.map((d) => d.data() as ReferralLink));
-      },
-      () => {}
-    );
-    return () => unsub();
-  }, [company.id]);
+    let active = true;
+    const loadMetricsAndLinks = async () => {
+      try {
+        const metricsPromise = getDoc(doc(db, 'referral_public_metrics', `company_${company.id}`));
+        const linksPromise = getDocs(
+          query(
+            collection(db, 'referral_links'),
+            where('targetCompanyId', '==', company.id),
+            where('status', '==', 'active'),
+            limit(25)
+          )
+        );
+        const attrPromise = isAdmin
+          ? getDocs(
+              query(
+                collection(db, 'referral_attributions'),
+                where('targetCompanyId', '==', company.id),
+                limit(25)
+              )
+            )
+          : effectiveViewerUid
+            ? getDocs(
+                query(
+                  collection(db, 'referral_attributions'),
+                  where('referrerUserId', '==', effectiveViewerUid),
+                  where('targetCompanyId', '==', company.id),
+                  limit(25)
+                )
+              )
+            : Promise.resolve(null);
+        const rewardsPromise = effectiveViewerUid
+          ? getDocs(
+              query(
+                collection(db, 'referral_rewards'),
+                where('referrerUserId', '==', effectiveViewerUid),
+                limit(25)
+              )
+            )
+          : Promise.resolve(null);
 
-  // Real-time referral rewards credited to the authenticated referrer (never to the company entity itself)
-  useEffect(() => {
-    if (!effectiveViewerUid) {
-      setViewerRewards([]);
-      return;
-    }
-    const rewardsQuery = query(
-      collection(db, 'referral_rewards'),
-      where('referrerUserId', '==', effectiveViewerUid),
-      limit(100)
-    );
-    const unsub = onSnapshot(
-      rewardsQuery,
-      (snap) => {
-        setViewerRewards(snap.docs.map((d) => d.data() as ReferralRewardRecord));
-      },
-      () => {}
-    );
-    return () => unsub();
-  }, [effectiveViewerUid]);
+        const [metricsSnap, linksSnap, attrSnap, rewardsSnap] = await Promise.all([
+          metricsPromise.catch(() => null),
+          linksPromise.catch(() => null),
+          attrPromise.catch(() => null),
+          rewardsPromise.catch(() => null),
+        ]);
+        if (!active) return;
 
-  const companyRecommendationMetrics = computeEntityRecommendationMetrics({
+        if (metricsSnap?.exists()) {
+          setPublicRecommendationsCount(Number(metricsSnap.data()?.recommendationsCount || 0));
+        } else {
+          setPublicRecommendationsCount(0);
+        }
+        if (linksSnap) {
+          setCompanyActiveLinks(linksSnap.docs.map((d) => d.data() as ReferralLink));
+        }
+        if (attrSnap) {
+          setCompanyAttributions(attrSnap.docs.map((d) => d.data() as ReferralAttribution));
+        } else {
+          setCompanyAttributions([]);
+        }
+        if (rewardsSnap) {
+          setViewerRewards(rewardsSnap.docs.map((d) => d.data() as ReferralRewardRecord));
+        } else {
+          setViewerRewards([]);
+        }
+      } catch {
+        // Non-blocking fallback
+      }
+    };
+    void loadMetricsAndLinks();
+    return () => {
+      active = false;
+    };
+  }, [company.id, effectiveViewerUid, isAdmin]);
+
+  const rawCompanyRecommendationMetrics = computeEntityRecommendationMetrics({
     targetEntityType: 'company',
     targetEntityId: company.id,
     attributions: companyAttributions,
     links: companyActiveLinks,
     rewards: viewerRewards,
   });
+  const companyRecommendationMetrics = {
+    ...rawCompanyRecommendationMetrics,
+    referredRegistrationsCount: Math.max(
+      rawCompanyRecommendationMetrics.referredRegistrationsCount,
+      publicRecommendationsCount
+    ),
+  };
 
   const companyReviewUrl = buildCompanyReviewUrl(company.id);
 

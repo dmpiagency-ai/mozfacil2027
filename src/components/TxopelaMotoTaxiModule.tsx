@@ -25,9 +25,15 @@ import {
 import {
   collection,
   doc,
-  onSnapshot,
+  DocumentData,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  QueryDocumentSnapshot,
   setDoc,
   serverTimestamp,
+  startAfter,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import {
@@ -415,92 +421,110 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
     ? getNeighborhoodsByDistrict(province, district)
     : [];
 
-  // Real-time Firestore listener for txopela_providers
-  useEffect(() => {
-    const unsub = onSnapshot(
-      collection(db, 'txopela_providers'),
-      (snap) => {
-        if (snap.empty) return;
-        const remoteList: TxopelaProvider[] = [];
-        snap.forEach((docSnap) => {
-          const data = docSnap.data() as Partial<TxopelaProvider>;
-          if (data && data.fullName) {
-            remoteList.push({
-              id: data.id || docSnap.id,
-              ownerId: data.ownerId ? String(data.ownerId) : undefined,
-              ownerPhoneE164: data.ownerPhoneE164
-                ? String(data.ownerPhoneE164)
-                : undefined,
-              mfCode: data.mfCode ? String(data.mfCode) : undefined,
-              fullName: String(data.fullName),
-              vehicleType:
-                data.vehicleType === 'Txopela (Tuk-Tuk)'
-                  ? 'Txopela (Tuk-Tuk)'
-                  : 'Moto Táxi',
-              plateNumber: String(data.plateNumber || 'AA-12-34-MC'),
-              brand: String(data.brand || 'Bajaj'),
-              vehicleModel: data.vehicleModel
-                ? String(data.vehicleModel)
-                : undefined,
-              province: String(data.province || 'Maputo Cidade'),
-              district: String(data.district || 'Centro'),
-              neighborhood: String(data.neighborhood || 'Centro'),
-              streetOrAvenue: (data as { streetOrAvenue?: string }).streetOrAvenue
-                ? String((data as { streetOrAvenue?: string }).streetOrAvenue)
-                : undefined,
-              gpsLocation: data.gpsLocation ? String(data.gpsLocation) : undefined,
-              servicesDescription: String(
-                data.servicesDescription ||
-                  'Transporte de passageiros, entregas e moto-táxi.'
-              ),
-              openingTime: String(data.openingTime || '06:00'),
-              closingTime: String(data.closingTime || '20:00'),
-              workingDays: Array.isArray(data.workingDays)
-                ? data.workingDays
-                : ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'],
-              phone: String(data.phone || '+258 84 620 4410'),
-              whatsapp: String(data.whatsapp || '258846204410'),
-              emergencyContactName: data.emergencyContactName
-                ? String(data.emergencyContactName)
-                : undefined,
-              emergencyContactPhone: data.emergencyContactPhone
-                ? String(data.emergencyContactPhone)
-                : undefined,
-              emergencyContactRelation: data.emergencyContactRelation
-                ? String(data.emergencyContactRelation)
-                : undefined,
-              biStatus: data.biStatus,
-              licenseStatus: data.licenseStatus,
-              vehicleStatus: data.vehicleStatus,
-              photo: String(
-                data.photo || '/assets/aistudio/explore_mod6_txopela.jpg'
-              ),
-              vehiclePhoto: data.vehiclePhoto ? String(data.vehiclePhoto) : undefined,
-              rating: Number(data.rating) || 4.9,
-              ratingCount: typeof data.ratingCount === 'number' ? data.ratingCount : 0,
-              recommendationsCount:
-                typeof data.recommendationsCount === 'number'
-                  ? data.recommendationsCount
-                  : undefined,
-              roundsTotal: typeof data.roundsTotal === 'number' ? data.roundsTotal : undefined,
-              tripsCount: Number(data.tripsCount) || 0,
-              baseFareMzn: Number(data.baseFareMzn) || 100,
-              verified:
-                typeof data.verified === 'boolean'
-                  ? data.verified
-                  : resolveDriverVerificationBreakdown({
-                      hasBasicProfile: true,
-                      mfCode: data.mfCode ? String(data.mfCode) : undefined,
-                      biStatus: data.biStatus,
-                      licenseStatus: data.licenseStatus,
-                      vehicleStatus: data.vehicleStatus,
-                      biUploaded: Boolean((data as Record<string, unknown>).biFrontUploaded),
-                      licenseUploaded: Boolean((data as Record<string, unknown>).driverLicenseUploaded),
-                      vehicleUploaded: Boolean((data as Record<string, unknown>).vehiclePhotoUploaded),
-                    }).overallTier === 'verified_full',
-            });
-          }
+  const TXOPELA_PAGE_SIZE = 24;
+  const [lastProviderDoc, setLastProviderDoc] =
+    useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMoreProviders, setHasMoreProviders] = useState(false);
+  const [loadingMoreProviders, setLoadingMoreProviders] = useState(false);
+
+  const mapTxopelaDocs = (docs: QueryDocumentSnapshot<DocumentData>[]) => {
+    const remoteList: TxopelaProvider[] = [];
+    docs.forEach((docSnap) => {
+      const data = docSnap.data() as Partial<TxopelaProvider>;
+      if (data && data.fullName) {
+        remoteList.push({
+          id: data.id || docSnap.id,
+          ownerId: data.ownerId ? String(data.ownerId) : undefined,
+          ownerPhoneE164: data.ownerPhoneE164
+            ? String(data.ownerPhoneE164)
+            : undefined,
+          mfCode: data.mfCode ? String(data.mfCode) : undefined,
+          fullName: String(data.fullName),
+          vehicleType:
+            data.vehicleType === 'Txopela (Tuk-Tuk)'
+              ? 'Txopela (Tuk-Tuk)'
+              : 'Moto Táxi',
+          plateNumber: String(data.plateNumber || 'AA-12-34-MC'),
+          brand: String(data.brand || 'Bajaj'),
+          vehicleModel: data.vehicleModel
+            ? String(data.vehicleModel)
+            : undefined,
+          province: String(data.province || 'Maputo Cidade'),
+          district: String(data.district || 'Centro'),
+          neighborhood: String(data.neighborhood || 'Centro'),
+          streetOrAvenue: (data as { streetOrAvenue?: string }).streetOrAvenue
+            ? String((data as { streetOrAvenue?: string }).streetOrAvenue)
+            : undefined,
+          gpsLocation: data.gpsLocation ? String(data.gpsLocation) : undefined,
+          servicesDescription: String(
+            data.servicesDescription ||
+              'Transporte de passageiros, entregas e moto-táxi.'
+          ),
+          openingTime: String(data.openingTime || '06:00'),
+          closingTime: String(data.closingTime || '20:00'),
+          workingDays: Array.isArray(data.workingDays)
+            ? data.workingDays
+            : ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'],
+          phone: String(data.phone || '+258 84 620 4410'),
+          whatsapp: String(data.whatsapp || '258846204410'),
+          emergencyContactName: data.emergencyContactName
+            ? String(data.emergencyContactName)
+            : undefined,
+          emergencyContactPhone: data.emergencyContactPhone
+            ? String(data.emergencyContactPhone)
+            : undefined,
+          emergencyContactRelation: data.emergencyContactRelation
+            ? String(data.emergencyContactRelation)
+            : undefined,
+          biStatus: data.biStatus,
+          licenseStatus: data.licenseStatus,
+          vehicleStatus: data.vehicleStatus,
+          photo: String(
+            data.photo || '/assets/aistudio/explore_mod6_txopela.jpg'
+          ),
+          vehiclePhoto: data.vehiclePhoto ? String(data.vehiclePhoto) : undefined,
+          rating: Number(data.rating) || 4.9,
+          ratingCount: typeof data.ratingCount === 'number' ? data.ratingCount : 0,
+          recommendationsCount:
+            typeof data.recommendationsCount === 'number'
+              ? data.recommendationsCount
+              : undefined,
+          roundsTotal: typeof data.roundsTotal === 'number' ? data.roundsTotal : undefined,
+          tripsCount: Number(data.tripsCount) || 0,
+          baseFareMzn: Number(data.baseFareMzn) || 100,
+          verified:
+            typeof data.verified === 'boolean'
+              ? data.verified
+              : resolveDriverVerificationBreakdown({
+                  hasBasicProfile: true,
+                  mfCode: data.mfCode ? String(data.mfCode) : undefined,
+                  biStatus: data.biStatus,
+                  licenseStatus: data.licenseStatus,
+                  vehicleStatus: data.vehicleStatus,
+                  biUploaded: Boolean((data as Record<string, unknown>).biFrontUploaded),
+                  licenseUploaded: Boolean((data as Record<string, unknown>).driverLicenseUploaded),
+                  vehicleUploaded: Boolean((data as Record<string, unknown>).vehiclePhotoUploaded),
+                }).overallTier === 'verified_full',
         });
+      }
+    });
+    return remoteList;
+  };
+
+  // Paginated Firestore loader for txopela_providers
+  useEffect(() => {
+    let active = true;
+    const loadInitialProviders = async () => {
+      try {
+        const snap = await getDocs(
+          query(
+            collection(db, 'txopela_providers'),
+            orderBy('createdAt', 'desc'),
+            limit(TXOPELA_PAGE_SIZE)
+          )
+        );
+        if (!active) return;
+        const remoteList = mapTxopelaDocs(snap.docs);
         if (remoteList.length > 0) {
           setProviders((prev) => {
             const byId = new Map<string, TxopelaProvider>();
@@ -514,11 +538,49 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
             return Array.from(byId.values());
           });
         }
-      },
-      () => {}
-    );
-    return () => unsub();
+        setLastProviderDoc(snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null);
+        setHasMoreProviders(snap.docs.length === TXOPELA_PAGE_SIZE);
+      } catch {
+        // Non-blocking fallback
+      }
+    };
+    void loadInitialProviders();
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const loadMoreTxopelaProviders = async () => {
+    if (!lastProviderDoc || loadingMoreProviders) return;
+    setLoadingMoreProviders(true);
+    try {
+      const nextSnap = await getDocs(
+        query(
+          collection(db, 'txopela_providers'),
+          orderBy('createdAt', 'desc'),
+          startAfter(lastProviderDoc),
+          limit(TXOPELA_PAGE_SIZE)
+        )
+      );
+      const nextList = mapTxopelaDocs(nextSnap.docs);
+      if (nextList.length > 0) {
+        setProviders((prev) => {
+          const byId = new Map<string, TxopelaProvider>();
+          prev.forEach((p) => byId.set(p.id, p));
+          nextList.forEach((p) => byId.set(p.id, p));
+          return Array.from(byId.values());
+        });
+      }
+      setLastProviderDoc(
+        nextSnap.docs.length > 0 ? nextSnap.docs[nextSnap.docs.length - 1] : null
+      );
+      setHasMoreProviders(nextSnap.docs.length === TXOPELA_PAGE_SIZE);
+    } catch {
+      // Non-blocking fallback
+    } finally {
+      setLoadingMoreProviders(false);
+    }
+  };
 
   // Real-time Firestore listener for verified driver recommendations
   useEffect(() => {
@@ -2220,6 +2282,18 @@ export const TxopelaMotoTaxiModule: React.FC<TxopelaMotoTaxiModuleProps> = ({
               </div>
             );
           })}
+        </div>
+      )}
+      {hasMoreProviders && (
+        <div className="pt-2 flex justify-center">
+          <button
+            type="button"
+            disabled={loadingMoreProviders}
+            onClick={() => void loadMoreTxopelaProviders()}
+            className="px-5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-[#0A2F5A] font-extrabold text-xs shadow-xs cursor-pointer disabled:opacity-60"
+          >
+            {loadingMoreProviders ? 'A carregar...' : 'Carregar mais motoristas'}
+          </button>
         </div>
       )}
 

@@ -46,6 +46,9 @@ interface CompaniesDirectoryProps {
   onRegisterCompany: () => void;
   onEditCompany?: (company: CompanyProfile) => void;
   isAdmin: boolean;
+  hasMoreCompanies?: boolean;
+  loadingMoreCompanies?: boolean;
+  onLoadMoreCompanies?: () => void;
 }
 
 export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
@@ -56,6 +59,9 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
   onSelectCompany,
   onRegisterCompany,
   onEditCompany,
+  hasMoreCompanies = false,
+  loadingMoreCompanies = false,
+  onLoadMoreCompanies,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -556,7 +562,8 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
         )}
 
         {filteredCompanies.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-2.5 lg:gap-3.5">
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-2.5 lg:gap-3.5">
             {filteredCompanies.map(({ company: c, coords, distanceKm }) => {
               const cleanWhatsapp = (c.whatsapp || c.phone).replace(/\D/g, '');
               const cleanPhone = c.phone.replace(/[^\d+]/g, '');
@@ -706,6 +713,19 @@ export const CompaniesDirectory: React.FC<CompaniesDirectoryProps> = ({
               );
             })}
           </div>
+          {hasMoreCompanies && onLoadMoreCompanies && (
+            <div className="pt-2 flex justify-center">
+              <button
+                type="button"
+                disabled={loadingMoreCompanies}
+                onClick={onLoadMoreCompanies}
+                className="px-5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-[#0D316E] font-extrabold text-xs shadow-xs disabled:opacity-60"
+              >
+                {loadingMoreCompanies ? 'A carregar...' : 'Carregar mais empresas'}
+              </button>
+            </div>
+          )}
+          </>
         ) : (
           <div className="bg-white rounded-2xl p-6 border border-slate-200 text-center space-y-2.5 max-w-md mx-auto my-2">
             <Building2 className="w-9 h-9 text-slate-300 mx-auto" />

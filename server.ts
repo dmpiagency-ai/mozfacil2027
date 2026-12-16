@@ -8,6 +8,10 @@ import turnCredentialsHandler from './api/turn-credentials.js';
 import motoSeguroSmsHandler from './api/moto-seguro-sms.js';
 import motoSeguroPinHandler from './api/moto-seguro-pin.js';
 import motoSeguroFamilyTrackingHandler from './api/moto-seguro-family-tracking.js';
+import motoSeguroTripHandler from './api/moto-seguro-trip.js';
+import mfIdentityHandler from './api/mf-identity.js';
+import mfProfileShareHandler from './api/mf-profile-share.js';
+import pilotHandler from './api/pilot.js';
 
 async function startServer() {
   const app = express();
@@ -38,6 +42,22 @@ async function startServer() {
 
   app.all('/api/moto-seguro-family-tracking', async (req, res) => {
     await motoSeguroFamilyTrackingHandler(req, res);
+  });
+
+  app.all('/api/moto-seguro-trip', async (req, res) => {
+    await motoSeguroTripHandler(req, res);
+  });
+
+  app.all('/api/mf-identity', async (req, res) => {
+    await mfIdentityHandler(req, res);
+  });
+
+  app.all('/api/mf-profile-share', async (req, res) => {
+    await mfProfileShareHandler(req, res);
+  });
+
+  app.all('/api/pilot', async (req, res) => {
+    await pilotHandler(req, res);
   });
 
   if (process.env.NODE_ENV !== 'production') {

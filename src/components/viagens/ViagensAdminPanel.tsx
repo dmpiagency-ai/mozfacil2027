@@ -41,6 +41,7 @@ interface ViagensAdminPanelProps {
   tickets: ViagensDigitalTicket[];
   transactions: ViagensFinancialTransaction[];
   auditLogs: ViagensAuditEntry[];
+  onRefresh?: () => void;
 }
 
 export const ViagensAdminPanel: React.FC<ViagensAdminPanelProps> = ({
@@ -52,6 +53,7 @@ export const ViagensAdminPanel: React.FC<ViagensAdminPanelProps> = ({
   tickets,
   transactions,
   auditLogs,
+  onRefresh,
 }) => {
   const [subTab, setSubTab] = useState<AdminSubTab>('carriers');
   const [busy, setBusy] = useState(false);
@@ -127,6 +129,7 @@ export const ViagensAdminPanel: React.FC<ViagensAdminPanelProps> = ({
         type: 'ok',
         text: 'Configurações oficiais (WhatsApp MF e contas de recebimento) guardadas com sucesso.',
       });
+      onRefresh?.();
     } catch (err) {
       setFeedback({ type: 'err', text: toUserFriendlyError(err, 'Erro ao guardar configurações.') });
     } finally {
@@ -152,6 +155,7 @@ export const ViagensAdminPanel: React.FC<ViagensAdminPanelProps> = ({
         type: 'ok',
         text: `Transportadora ${carrier.companyName} atualizada (${approvalStatus} / contas verificadas=${payoutVerified ? 'sim' : 'não'}).`,
       });
+      onRefresh?.();
     } catch (err) {
       setFeedback({ type: 'err', text: toUserFriendlyError(err, 'Erro ao atualizar transportadora.') });
     } finally {
@@ -186,6 +190,7 @@ export const ViagensAdminPanel: React.FC<ViagensAdminPanelProps> = ({
         type: 'ok',
         text: `Mensalidade da transportadora ${target.companyName} atualizada para ${subStatus}.`,
       });
+      onRefresh?.();
     } catch (err) {
       setFeedback({ type: 'err', text: toUserFriendlyError(err, 'Erro ao atualizar mensalidade.') });
     } finally {
@@ -208,6 +213,7 @@ export const ViagensAdminPanel: React.FC<ViagensAdminPanelProps> = ({
           ? 'Taxa MOZFÁCIL confirmada! A Etapa 3 (Transportadora) foi desbloqueada para o passageiro.'
           : 'Referência da Taxa MOZFÁCIL recusada.',
       });
+      onRefresh?.();
     } catch (err) {
       setFeedback({ type: 'err', text: toUserFriendlyError(err, 'Erro ao validar taxa MOZFÁCIL.') });
     } finally {
@@ -226,6 +232,7 @@ export const ViagensAdminPanel: React.FC<ViagensAdminPanelProps> = ({
         refundStage1Credits: true,
       });
       setFeedback({ type: 'ok', text: 'Taxa de reserva reembolsada e lugares libertados.' });
+      onRefresh?.();
     } catch (err) {
       setFeedback({ type: 'err', text: toUserFriendlyError(err, 'Erro ao reembolsar taxa de reserva.') });
     } finally {

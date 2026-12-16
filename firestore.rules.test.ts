@@ -933,3 +933,62 @@ export const ONDE_DORMIR_SECURITY_TESTS: DirtyDozenTestCase[] = [
     expectedResult: 'PERMISSION_DENIED',
   },
 ];
+
+export const FIRESTORE_OPTIMIZATION_SECURITY_TESTS: DirtyDozenTestCase[] = [
+  {
+    id: 58,
+    name: 'Referral PII Isolation: Unauthenticated visitor attempts to read private referral_attributions',
+    collection: 'referral_attributions',
+    operation: 'list',
+    authUid: null,
+    emailVerified: false,
+    docId: 'attr_any',
+    expectedResult: 'PERMISSION_DENIED',
+  },
+  {
+    id: 59,
+    name: 'Meeting Payments: User attempts to read another user meeting payment receipt',
+    collection: 'meeting_payments',
+    operation: 'get',
+    authUid: 'outsider_uid_9',
+    emailVerified: true,
+    docId: 'pay_victim_1',
+    expectedResult: 'PERMISSION_DENIED',
+  },
+  {
+    id: 60,
+    name: 'Rent-a-Car Availability: Unrelated user attempts to hijack existing vehicle reservation slot',
+    collection: 'rentacar_availability',
+    operation: 'update',
+    authUid: 'outsider_uid_9',
+    emailVerified: true,
+    docId: 'slot_victim_1',
+    payload: {
+      status: 'CANCELADA',
+    },
+    expectedResult: 'PERMISSION_DENIED',
+  },
+  {
+    id: 61,
+    name: 'Counter Tampering: Signed-in user attempts to jump imoveis_listings viewsCount by +9999',
+    collection: 'imoveis_listings',
+    operation: 'update',
+    authUid: 'visitor_uid_1',
+    emailVerified: true,
+    docId: 'prop_1',
+    payload: {
+      viewsCount: 9999,
+    },
+    expectedResult: 'PERMISSION_DENIED',
+  },
+  {
+    id: 62,
+    name: 'Cargo Isolation: Non-participant attempts to read private cargo_services contract',
+    collection: 'cargo_services',
+    operation: 'get',
+    authUid: 'outsider_uid_9',
+    emailVerified: true,
+    docId: 'csvc_1',
+    expectedResult: 'PERMISSION_DENIED',
+  },
+];

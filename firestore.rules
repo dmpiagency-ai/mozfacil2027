@@ -47,6 +47,16 @@ service cloud.firestore {
       );
     }
 
+    function callerMfCode() {
+      return (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        'mfCode' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+      )
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.mfCode
+        : '';
+    }
+
     // =========================================================================
     // 2. ENTITY VALIDATION BLUEPRINTS
     // =========================================================================
@@ -918,13 +928,20 @@ service cloud.firestore {
               'availabilityStatus', 'operationalState', 'updatedAt'
             ])
           ) ||
-          // Action 3: Anyone increments videoViews and viewsCount on a published profile (when user accesses video)
+          // Action 3: Signed-in viewer increments videoViews / viewsCount by at most +1 on a published profile
           (
+            isSignedIn() &&
             existing().publicationStatus == 'published' &&
             incoming().id == existing().id &&
             incoming().ownerId == existing().ownerId &&
             incoming().publicationStatus == existing().publicationStatus &&
             incoming().phoneVerified == existing().phoneVerified &&
+            incoming().videoViews is int &&
+            incoming().viewsCount is int &&
+            incoming().videoViews >= existing().videoViews &&
+            incoming().videoViews <= existing().videoViews + 1 &&
+            incoming().viewsCount >= existing().viewsCount &&
+            incoming().viewsCount <= existing().viewsCount + 1 &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'videoViews', 'viewsCount', 'updatedAt'
             ])
@@ -1242,12 +1259,19 @@ service cloud.firestore {
               'operationalState', 'updatedAt'
             ])
           ) ||
-          // Action 3: Anyone increments videoViews and viewsCount when accessing video
+          // Action 3: Signed-in viewer increments videoViews / viewsCount by at most +1 on a published company
           (
+            isSignedIn() &&
             existing().publicationStatus == 'published' &&
             incoming().id == existing().id &&
             incoming().ownerId == existing().ownerId &&
             incoming().publicationStatus == existing().publicationStatus &&
+            incoming().videoViews is int &&
+            incoming().viewsCount is int &&
+            incoming().videoViews >= existing().videoViews &&
+            incoming().videoViews <= existing().videoViews + 1 &&
+            incoming().viewsCount >= existing().viewsCount &&
+            incoming().viewsCount <= existing().viewsCount + 1 &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'videoViews', 'viewsCount', 'updatedAt'
             ])
@@ -1722,18 +1746,20 @@ service cloud.firestore {
     }
 
     match /referral_attributions/{referredUserId} {
-      // Attribution & recommendation record: visible to the referred user, their upline referrer, Admin,
-      // or when querying persisted recommendation counts for a specific targetProfessionalId or targetCompanyId.
-      allow read: if resource == null ||
-        existing().targetProfessionalId != '' ||
-        ('targetCompanyId' in existing() && existing().targetCompanyId != '') ||
-        (
-          isSignedIn() && (
-            request.auth.uid == referredUserId ||
-            existing().referrerUserId == request.auth.uid ||
-            isAdmin()
-          )
-        );
+      // Strictly private: only the referred user, their direct referrer, or Admin can read attribution records (never public PII)
+      allow get: if isSignedIn() && (
+        (resource == null && request.auth.uid == referredUserId) ||
+        (resource != null && (
+          request.auth.uid == referredUserId ||
+          existing().referrerUserId == request.auth.uid
+        )) ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().referredUserId == request.auth.uid ||
+        existing().referrerUserId == request.auth.uid ||
+        isAdmin()
+      );
 
       // Duplicate attribution prevented by `!exists(...)` on deterministic ID `referredUserId`.
       // Clicking a link or registering NEVER allows creating a record in 'qualified' or 'rewarded' state!
@@ -2452,13 +2478,58 @@ service cloud.firestore {
         allow read: if resource == null || resource.data.roomId == roomId;
 
         allow create, update: if isValidInteractiveRoomMedia(roomId, mediaId, incoming());
-        allow delete: if isValidId(roomId) && isValidId(mediaId);
+        allow delete: if isAdmin() || (
+          isSignedIn() &&
+          isValidId(roomId) &&
+          isValidId(mediaId) &&
+          (
+            ('uploadedByPeerId' in existing() && existing().uploadedByPeerId == request.auth.uid) ||
+            ('ownerId' in existing() && existing().ownerId == request.auth.uid)
+          )
+        );
       }
+    }
+
+    // Non-PII public recommendation counters per entity (replaces public reads on referral_attributions)
+    match /referral_public_metrics/{entityKey} {
+      allow get: if resource == null || (resource.data.recommendationsCount is int);
+      allow list: if resource.data.recommendationsCount is int;
+      allow create: if isVerifiedUser() &&
+        isValidId(entityKey) &&
+        incoming().keys().hasAll(['id', 'entityType', 'entityId', 'recommendationsCount', 'updatedAt']) &&
+        incoming().keys().hasOnly(['id', 'entityType', 'entityId', 'recommendationsCount', 'updatedAt']) &&
+        incoming().id == entityKey &&
+        incoming().entityType in ['professional', 'company'] &&
+        isValidId(incoming().entityId) &&
+        (
+          isAdmin() ||
+          (
+            incoming().recommendationsCount == 1 &&
+            existsAfter(/databases/$(database)/documents/referral_attributions/$(request.auth.uid))
+          )
+        );
+      allow update: if isVerifiedUser() &&
+        isValidId(entityKey) &&
+        incoming().id == existing().id &&
+        incoming().entityType == existing().entityType &&
+        incoming().entityId == existing().entityId &&
+        incoming().keys().hasOnly(['id', 'entityType', 'entityId', 'recommendationsCount', 'updatedAt']) &&
+        (
+          isAdmin() ||
+          (
+            incoming().recommendationsCount == existing().recommendationsCount + 1 &&
+            existsAfter(/databases/$(database)/documents/referral_attributions/$(request.auth.uid))
+          )
+        );
+      allow delete: if isAdmin();
     }
 
     match /meeting_minutes/{minuteId} {
       allow read: if resource == null || resource.data.id is string;
-      allow create, update: if isValidId(minuteId);
+      allow create, update: if isValidId(minuteId) &&
+        incoming().id == minuteId &&
+        (!('title' in incoming()) || (incoming().title is string && incoming().title.size() <= 200)) &&
+        (!('summary' in incoming()) || (incoming().summary is string && incoming().summary.size() <= 8000));
       allow delete: if isAdmin();
     }
 
@@ -2520,7 +2591,11 @@ service cloud.firestore {
           'completed',
           'overdue'
         ];
-      allow delete: if isValidId(itemId);
+      allow delete: if isAdmin() || (
+        isSignedIn() &&
+        'createdByUid' in existing() &&
+        existing().createdByUid == request.auth.uid
+      );
     }
 
     match /meeting_ai_settings/{meetingId} {
@@ -2533,8 +2608,27 @@ service cloud.firestore {
     }
 
     match /meeting_payments/{paymentId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && isValidId(paymentId);
+      allow get: if isSignedIn() && (
+        (resource == null && isValidId(paymentId)) ||
+        (resource != null && (existing().userId == request.auth.uid || isAdmin()))
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(paymentId) &&
+        incoming().id == paymentId &&
+        incoming().userId == request.auth.uid &&
+        (!('status' in incoming()) || incoming().status == 'pending') &&
+        (!('amountMzn' in incoming()) || (incoming().amountMzn is number && incoming().amountMzn >= 0 && incoming().amountMzn <= 1000000));
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        isValidId(paymentId) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        (!('status' in existing()) || existing().status == 'pending') &&
+        (!('status' in incoming()) || incoming().status == 'pending')
+      );
       allow delete: if isAdmin();
     }
 
@@ -2601,9 +2695,12 @@ service cloud.firestore {
     // 10. HEARTLINK, ONDE DORMIR, RENT-A-CAR, MOZ MODA & TXOPELA COLLECTIONS
     // =========================================================================
     match /heartlink_profiles/{profileId} {
-      allow read: if resource == null || resource.data.id is string;
-      allow create, update: if isValidId(profileId) &&
+      allow get: if resource == null || resource.data.id is string;
+      allow list: if resource.data.id is string;
+      allow create: if isSignedIn() &&
+        isValidId(profileId) &&
         incoming().id == profileId &&
+        incoming().ownerId == request.auth.uid &&
         incoming().name is string &&
         incoming().name.size() >= 2 &&
         incoming().name.size() <= 120 &&
@@ -2621,43 +2718,121 @@ service cloud.firestore {
         !('biNumber' in incoming()) &&
         !('privatePhone' in incoming()) &&
         !('phone' in incoming());
-      allow delete: if isAdmin();
+      allow update: if isSignedIn() &&
+        isValidId(profileId) &&
+        incoming().id == existing().id &&
+        (
+          isAdmin() ||
+          (
+            (!('ownerId' in existing()) || existing().ownerId == request.auth.uid) &&
+            incoming().ownerId == request.auth.uid &&
+            incoming().name is string &&
+            incoming().name.size() >= 2 &&
+            incoming().name.size() <= 120 &&
+            incoming().age is number &&
+            incoming().age >= 18 &&
+            incoming().age <= 85 &&
+            incoming().city is string &&
+            incoming().city.size() <= 100 &&
+            incoming().province is string &&
+            incoming().province.size() <= 80 &&
+            !('bi' in incoming()) &&
+            !('biNumber' in incoming()) &&
+            !('privatePhone' in incoming()) &&
+            !('phone' in incoming())
+          )
+        );
+      allow delete: if isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid);
     }
 
     match /heartlink_bonds/{bondId} {
-      allow read: if resource == null || resource.data.id is string;
-      allow create, update: if isValidId(bondId) &&
+      allow read: if isSignedIn() && (
+        existing().user1 == request.auth.uid ||
+        existing().user2 == request.auth.uid ||
+        ('ownerId' in existing() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(bondId) &&
         incoming().id == bondId &&
         incoming().category in ['amizade', 'namoro', 'casamento'] &&
         incoming().user1 is string &&
-        incoming().user2 is string;
+        incoming().user2 is string &&
+        (
+          incoming().user1 == request.auth.uid ||
+          incoming().user2 == request.auth.uid ||
+          ('ownerId' in incoming() && incoming().ownerId == request.auth.uid) ||
+          isAdmin()
+        );
+      allow update: if isSignedIn() &&
+        isValidId(bondId) &&
+        incoming().id == existing().id && (
+          isAdmin() ||
+          existing().user1 == request.auth.uid ||
+          existing().user2 == request.auth.uid ||
+          ('ownerId' in existing() && existing().ownerId == request.auth.uid)
+        );
       allow delete: if isAdmin();
     }
 
     match /heartlink_messages/{messageId} {
-      allow read: if resource == null || resource.data.id is string;
-      allow create, update: if isValidId(messageId) &&
+      allow read: if isSignedIn() && (
+        ('senderUid' in existing() && existing().senderUid == request.auth.uid) ||
+        ('recipientUid' in existing() && existing().recipientUid == request.auth.uid) ||
+        ('ownerId' in existing() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(messageId) &&
         incoming().id == messageId &&
         incoming().conversationKey is string &&
+        incoming().conversationKey.size() <= 160 &&
         incoming().text is string &&
         incoming().text.size() >= 1 &&
-        incoming().text.size() <= 2000;
+        incoming().text.size() <= 2000 &&
+        (
+          !('senderUid' in incoming()) ||
+          incoming().senderUid == request.auth.uid ||
+          isAdmin()
+        );
+      allow update: if isSignedIn() &&
+        isValidId(messageId) && (
+          isAdmin() ||
+          ('senderUid' in existing() && existing().senderUid == request.auth.uid) ||
+          ('recipientUid' in existing() && existing().recipientUid == request.auth.uid)
+        );
       allow delete: if isAdmin();
     }
 
     match /heartlink_notifications/{notifId} {
-      allow read: if resource == null || resource.data.id is string;
-      allow create, update: if isValidId(notifId) &&
+      allow read: if isSignedIn() && (
+        ('recipientUid' in existing() && existing().recipientUid == request.auth.uid) ||
+        ('senderUid' in existing() && existing().senderUid == request.auth.uid) ||
+        ('ownerId' in existing() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(notifId) &&
         incoming().id == notifId &&
         incoming().profileId is string &&
-        incoming().senderName is string;
+        incoming().senderName is string &&
+        incoming().senderName.size() <= 120;
+      allow update: if isSignedIn() &&
+        isValidId(notifId) && (
+          isAdmin() ||
+          ('recipientUid' in existing() && existing().recipientUid == request.auth.uid) ||
+          ('ownerId' in existing() && existing().ownerId == request.auth.uid)
+        );
       allow delete: if isAdmin();
     }
 
     match /accommodations/{accId} {
-      allow read: if resource == null || resource.data.id is string;
-      allow create, update: if isValidId(accId) &&
+      allow get: if resource == null || resource.data.id is string;
+      allow list: if resource.data.id is string;
+      allow create: if isSignedIn() &&
+        isValidId(accId) &&
         incoming().id == accId &&
+        incoming().ownerId == request.auth.uid &&
         incoming().name is string &&
         incoming().name.size() >= 3 &&
         incoming().name.size() <= 160 &&
@@ -2671,11 +2846,24 @@ service cloud.firestore {
         incoming().otpVerified == true &&
         !('ownerBi' in incoming()) &&
         !('biNumber' in incoming());
+      allow update: if isSignedIn() &&
+        isValidId(accId) &&
+        incoming().id == existing().id &&
+        (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().ownerId == existing().ownerId &&
+            !('ownerBi' in incoming()) &&
+            !('biNumber' in incoming())
+          )
+        );
       allow delete: if isAdmin();
     }
 
     match /rentacar_vehicles/{vehicleId} {
-      allow read: if resource == null || resource.data.id is string;
+      allow get: if resource == null || resource.data.id is string;
+      allow list: if resource.data.id is string;
       allow create: if isSignedIn() &&
         isValidId(vehicleId) &&
         incoming().id == vehicleId &&
@@ -2692,20 +2880,30 @@ service cloud.firestore {
         incoming().ownerBiUploaded == true &&
         incoming().livreteUploaded == true &&
         incoming().vehiclePhotoUploaded == true &&
-        (!('ownerId' in incoming()) || isAdmin() || incoming().ownerId == request.auth.uid) &&
+        (incoming().ownerId == request.auth.uid || isAdmin()) &&
         !('ownerBi' in incoming()) &&
         !('biNumber' in incoming());
-      allow update: if isValidId(vehicleId) && (
+      allow update: if isSignedIn() && isValidId(vehicleId) && (
         isAdmin() ||
         (
-          isSignedIn() &&
-          (!('ownerId' in existing()) || existing().ownerId == request.auth.uid) &&
+          existing().ownerId == request.auth.uid &&
+          incoming().ownerId == existing().ownerId &&
           incoming().id == vehicleId &&
           !('ownerBi' in incoming()) &&
           !('biNumber' in incoming())
         ) ||
-        incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount']) ||
-        incoming().diff(existing()).affectedKeys().hasOnly(['bookingsCount'])
+        (
+          incoming().id == existing().id &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount']) &&
+          incoming().viewsCount is int &&
+          incoming().viewsCount == existing().viewsCount + 1
+        ) ||
+        (
+          incoming().id == existing().id &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['bookingsCount']) &&
+          incoming().bookingsCount is int &&
+          incoming().bookingsCount == existing().bookingsCount + 1
+        )
       );
       allow delete: if isAdmin();
 
@@ -2721,9 +2919,15 @@ service cloud.firestore {
     }
 
     match /rentacar_renters/{renterId} {
-      allow get: if isValidId(renterId) && (isSignedIn() || isAdmin());
+      allow get: if isValidId(renterId) && (
+        isAdmin() ||
+        (isSignedIn() && (resource == null || existing().ownerId == request.auth.uid))
+      );
       allow list: if isAdmin();
-      allow create, update: if isValidId(renterId) &&
+      allow create, update: if isSignedIn() &&
+        isValidId(renterId) &&
+        (incoming().ownerId == request.auth.uid || isAdmin()) &&
+        (resource == null || existing().ownerId == request.auth.uid || isAdmin()) &&
         incoming().code == renterId &&
         incoming().name is string &&
         incoming().name.size() >= 4 &&
@@ -2742,9 +2946,12 @@ service cloud.firestore {
     }
 
     match /moz_moda_items/{itemId} {
-      allow read: if resource == null || resource.data.id is string;
-      allow create, update: if isValidId(itemId) &&
+      allow get: if resource == null || resource.data.id is string;
+      allow list: if resource.data.id is string;
+      allow create: if isSignedIn() &&
+        isValidId(itemId) &&
         incoming().id == itemId &&
+        (incoming().ownerId == request.auth.uid || isAdmin()) &&
         incoming().title is string &&
         incoming().title.size() >= 2 &&
         incoming().title.size() <= 180 &&
@@ -2762,7 +2969,22 @@ service cloud.firestore {
         incoming().termsAccepted == true &&
         incoming().privacyPolicyAccepted == true &&
         !('biNumber' in incoming());
-      allow delete: if isAdmin();
+      allow update: if isSignedIn() &&
+        isValidId(itemId) &&
+        incoming().id == existing().id && (
+          isAdmin() ||
+          (
+            (!('ownerId' in existing()) || existing().ownerId == request.auth.uid) &&
+            incoming().ownerId == request.auth.uid &&
+            !('biNumber' in incoming())
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount']) &&
+            incoming().viewsCount is int &&
+            incoming().viewsCount == existing().viewsCount + 1
+          )
+        );
+      allow delete: if isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid);
     }
 
     function isValidTxopelaRecommendation(data) {
@@ -2792,8 +3014,10 @@ service cloud.firestore {
     }
 
     match /txopela_providers/{providerId} {
-      allow read: if resource == null || resource.data.id is string;
-      allow create: if isValidId(providerId) &&
+      allow get: if resource == null || resource.data.id is string;
+      allow list: if resource.data.id is string;
+      allow create: if isSignedIn() &&
+        isValidId(providerId) &&
         incoming().id == providerId &&
         incoming().fullName is string &&
         incoming().fullName.size() >= 4 &&
@@ -2803,7 +3027,7 @@ service cloud.firestore {
         incoming().plateNumber.size() <= 20 &&
         incoming().province is string &&
         incoming().province.size() <= 80 &&
-        (!('ownerId' in incoming()) || (isSignedIn() && incoming().ownerId == request.auth.uid)) &&
+        incoming().ownerId == request.auth.uid &&
         (!('mfCode' in incoming()) || incoming().mfCode == '' || isValidSequentialMfCode(incoming().mfCode)) &&
         incoming().securityVerified == true &&
         incoming().biFrontUploaded == true &&
@@ -2816,12 +3040,11 @@ service cloud.firestore {
         incoming().privacyPolicyAccepted == true &&
         !('biNumber' in incoming()) &&
         !('emergencyContactPhone' in incoming());
-      allow update: if isValidId(providerId) && (
+      allow update: if isSignedIn() && isValidId(providerId) && (
         isAdmin() ||
         (
-          isSignedIn() &&
           (!('ownerId' in existing()) || existing().ownerId == request.auth.uid) &&
-          (!('ownerId' in incoming()) || incoming().ownerId == request.auth.uid) &&
+          incoming().ownerId == request.auth.uid &&
           (!('mfCode' in incoming()) || incoming().mfCode == '' || isValidSequentialMfCode(incoming().mfCode)) &&
           incoming().id == providerId &&
           incoming().fullName is string &&
@@ -2873,7 +3096,11 @@ service cloud.firestore {
     }
 
     match /txopela_recommendation_phone_guards/{guardId} {
-      allow get: if isSignedIn() && isValidId(guardId);
+      allow get: if isAdmin() || (
+        isSignedIn() &&
+        isValidId(guardId) &&
+        (resource == null || existing().recommenderUserId == request.auth.uid)
+      );
       allow list: if isAdmin();
       allow create: if isSignedIn() &&
         isValidId(guardId) &&
@@ -2922,8 +3149,20 @@ service cloud.firestore {
           !('propertyDocDataUrl' in incoming())
         ) ||
         (
-          incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount']) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['inquiriesCount'])
+          isSignedIn() &&
+          incoming().id == existing().id &&
+          (
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount']) &&
+              incoming().viewsCount is int &&
+              incoming().viewsCount == existing().viewsCount + 1
+            ) ||
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['inquiriesCount']) &&
+              incoming().inquiriesCount is int &&
+              incoming().inquiriesCount == existing().inquiriesCount + 1
+            )
+          )
         )
       );
 
@@ -2964,9 +3203,17 @@ service cloud.firestore {
         incoming().message.size() <= 2000 &&
         incoming().status == 'pendente';
       allow update: if isSignedIn() &&
-        isValidId(inquiryId) && (
+        isValidId(inquiryId) &&
+        incoming().id == existing().id &&
+        incoming().requesterId == existing().requesterId &&
+        incoming().ownerId == existing().ownerId && (
           isAdmin() ||
-          existing().ownerId == request.auth.uid
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'ownerReply', 'repliedAtMs', 'updatedAtMs', 'updatedAt'
+            ])
+          )
         );
       allow delete: if isAdmin();
     }
@@ -3034,7 +3281,8 @@ service cloud.firestore {
     }
 
     match /rentacar_availability/{slotId} {
-      allow read: if resource == null || resource.data.id is string;
+      allow get: if resource == null || resource.data.id is string;
+      allow list: if resource.data.id is string;
       allow create: if isSignedIn() &&
         isValidId(slotId) &&
         incoming().keys().hasOnly([
@@ -3046,7 +3294,12 @@ service cloud.firestore {
           'status'
         ]) &&
         incoming().id == slotId &&
-        incoming().status == 'PENDENTE';
+        isValidId(incoming().bookingId) &&
+        incoming().status == 'PENDENTE' &&
+        (
+          isAdmin() ||
+          existsAfter(/databases/$(database)/documents/rentacar_bookings/$(incoming().bookingId))
+        );
       allow update: if isSignedIn() &&
         isValidId(slotId) &&
         incoming().keys().hasOnly([
@@ -3059,6 +3312,7 @@ service cloud.firestore {
         ]) &&
         incoming().id == existing().id &&
         incoming().vehicleId == existing().vehicleId &&
+        incoming().bookingId == existing().bookingId &&
         incoming().status in [
           'PENDENTE',
           'ACEITE',
@@ -3068,7 +3322,17 @@ service cloud.firestore {
           'EM_UTILIZACAO',
           'CONCLUIDA',
           'CANCELADA'
-        ];
+        ] &&
+        (
+          isAdmin() ||
+          (
+            exists(/databases/$(database)/documents/rentacar_bookings/$(existing().bookingId)) &&
+            (
+              get(/databases/$(database)/documents/rentacar_bookings/$(existing().bookingId)).data.ownerId == request.auth.uid ||
+              get(/databases/$(database)/documents/rentacar_bookings/$(existing().bookingId)).data.requesterId == request.auth.uid
+            )
+          )
+        );
       allow delete: if isAdmin();
     }
 
@@ -3909,7 +4173,8 @@ service cloud.firestore {
               (incoming().publicationStatus == existing().publicationStatus ||
                 incoming().publicationStatus in ['pending_review', 'suspended', 'closed'] ||
                 (existing().docValidationStatus == 'approved' && incoming().publicationStatus == 'published'))) ||
-            (incoming().verifiedBadge == existing().verifiedBadge &&
+            (isSignedIn() &&
+              incoming().verifiedBadge == existing().verifiedBadge &&
               incoming().publicationStatus == existing().publicationStatus &&
               incoming().docValidationStatus == existing().docValidationStatus &&
               incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount', 'inquiriesCount', 'favoritesCount', 'reviewsCount', 'averageRating']))
@@ -3952,11 +4217,23 @@ service cloud.firestore {
         incoming().id == inquiryId && incoming().requesterId == request.auth.uid &&
         incoming().isNonBindingInfoRequest == true && incoming().status == 'pendente' &&
         incoming().message is string && incoming().message.size() >= 3;
-      allow update: if isSignedIn() && (
-        isAdmin() ||
-        existing().ownerId == request.auth.uid ||
-        (existing().requesterId == request.auth.uid && incoming().status == 'cancelado')
-      );
+      allow update: if isSignedIn() &&
+        incoming().id == existing().id &&
+        incoming().requesterId == existing().requesterId &&
+        incoming().ownerId == existing().ownerId && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'ownerReply', 'repliedAtMs', 'updatedAtMs'
+            ])
+          ) ||
+          (
+            existing().requesterId == request.auth.uid &&
+            incoming().status == 'cancelado' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAtMs'])
+          )
+        );
       allow delete: if isAdmin();
     }
 
@@ -4044,6 +4321,165 @@ service cloud.firestore {
     match /pilot_monitoring_events/{eventId} {
       allow read: if isAdmin();
       allow write: if false;
+    }
+
+    // =========================================================================
+    // MÓDULO TRANSPORTE DE MERCADORIAS (`cargo_*`)
+    // =========================================================================
+    match /cargo_companies/{companyId} {
+      allow get: if resource == null || resource.data.id is string;
+      allow list: if resource.data.id is string;
+      allow create: if isSignedIn() &&
+        isValidId(companyId) &&
+        incoming().id == companyId &&
+        incoming().mf is string &&
+        (isAdmin() || incoming().mf == callerMfCode() || ('ownerId' in incoming() && incoming().ownerId == request.auth.uid));
+      allow update: if isSignedIn() &&
+        isValidId(companyId) &&
+        incoming().id == existing().id && (
+          isAdmin() ||
+          existing().mf == callerMfCode() ||
+          ('ownerId' in existing() && existing().ownerId == request.auth.uid) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalTrips', 'rating', 'reviewsCount', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /cargo_vehicles/{vehicleId} {
+      allow get: if resource == null || resource.data.id is string;
+      allow list: if resource.data.id is string;
+      allow create, update: if isSignedIn() &&
+        isValidId(vehicleId) &&
+        incoming().id == vehicleId && (
+          isAdmin() ||
+          incoming().companyMf == callerMfCode() ||
+          ('ownerId' in incoming() && incoming().ownerId == request.auth.uid)
+        );
+      allow delete: if isAdmin() || (isSignedIn() && existing().companyMf == callerMfCode());
+    }
+
+    match /cargo_subscriptions/{subId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.companyMf == callerMfCode() ||
+        ('ownerId' in resource.data && resource.data.ownerId == request.auth.uid)
+      );
+      allow create, update: if isSignedIn() &&
+        isValidId(subId) &&
+        incoming().id == subId &&
+        (isAdmin() || incoming().companyMf == callerMfCode());
+      allow delete: if isAdmin();
+    }
+
+    match /cargo_requests/{requestId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+        isValidId(requestId) &&
+        incoming().id == requestId &&
+        (isAdmin() || incoming().clientMf == callerMfCode() || ('clientUid' in incoming() && incoming().clientUid == request.auth.uid));
+      allow update: if isSignedIn() &&
+        isValidId(requestId) &&
+        incoming().id == existing().id &&
+        (
+          isAdmin() ||
+          existing().clientMf == callerMfCode() ||
+          ('clientUid' in existing() && existing().clientUid == request.auth.uid) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'proposalsReceptionOpen', 'receptionClosedAt', 'updatedAt'
+          ])
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /cargo_proposals/{proposalId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.companyMf == callerMfCode() ||
+        (
+          exists(/databases/$(database)/documents/cargo_requests/$(resource.data.requestId)) &&
+          get(/databases/$(database)/documents/cargo_requests/$(resource.data.requestId)).data.clientMf == callerMfCode()
+        )
+      );
+      allow create: if isSignedIn() &&
+        isValidId(proposalId) &&
+        incoming().id == proposalId &&
+        (isAdmin() || incoming().companyMf == callerMfCode());
+      allow update: if isSignedIn() &&
+        isValidId(proposalId) &&
+        incoming().id == existing().id && (
+          isAdmin() ||
+          existing().companyMf == callerMfCode() ||
+          (
+            exists(/databases/$(database)/documents/cargo_requests/$(existing().requestId)) &&
+            get(/databases/$(database)/documents/cargo_requests/$(existing().requestId)).data.clientMf == callerMfCode()
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /cargo_notifications/{notifId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.recipientMf == callerMfCode() ||
+        resource.data.senderMf == callerMfCode()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(notifId) &&
+        incoming().id == notifId &&
+        (isAdmin() || incoming().senderMf == callerMfCode());
+      allow update: if isSignedIn() &&
+        isValidId(notifId) &&
+        incoming().id == existing().id &&
+        (isAdmin() || existing().recipientMf == callerMfCode());
+      allow delete: if isAdmin();
+    }
+
+    match /cargo_services/{serviceId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.companyMf == callerMfCode() ||
+        resource.data.clientMf == callerMfCode()
+      );
+      allow create, update: if isSignedIn() &&
+        isValidId(serviceId) &&
+        incoming().id == serviceId && (
+          isAdmin() ||
+          incoming().companyMf == callerMfCode() ||
+          incoming().clientMf == callerMfCode()
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /cargo_reviews/{reviewId} {
+      allow get: if resource == null || resource.data.id is string;
+      allow list: if resource.data.id is string;
+      allow create: if isSignedIn() &&
+        isValidId(reviewId) &&
+        !exists(/databases/$(database)/documents/cargo_reviews/$(reviewId)) &&
+        incoming().id == reviewId &&
+        (isAdmin() || incoming().clientMf == callerMfCode());
+      allow update, delete: if isAdmin();
+    }
+
+    match /cargo_history/{histId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.companyMf == callerMfCode() ||
+        resource.data.clientMf == callerMfCode()
+      );
+      allow create: if isSignedIn() &&
+        isValidId(histId) &&
+        incoming().id == histId;
+      allow update, delete: if false;
+    }
+
+    match /cargo_admin_config/{configId} {
+      allow read: if resource == null || resource.data != null;
+      allow write: if isAdmin();
     }
   }
 }

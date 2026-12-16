@@ -18,6 +18,7 @@ import {
   extractBearerToken,
   getAdminAccessToken,
   getRawFirestoreDoc,
+  lookupFirebaseTokenAccount,
   verifyFirebaseIdToken,
 } from './_serverFirebase.js';
 
@@ -405,6 +406,107 @@ export default async function mfIdentityHandler(req, res) {
       await commitFirestoreWrites(writes, adminToken);
 
       return res.status(200).json({ ok: true, phone: newPhone });
+    }
+
+    if (action === 'confirm_trusted_contact') {
+      const trustedPhoneE164 = String(body.trustedPhoneE164 || '').trim();
+      const secondaryIdToken = String(body.secondaryIdToken || '').trim();
+      if (!trustedPhoneE164 || !secondaryIdToken) {
+        return res.status(400).json({
+          ok: false,
+          message: 'Telefone da Pessoa de Confiança e prova OTP são obrigatórios.',
+        });
+      }
+
+      let secondaryAccount;
+      try {
+        secondaryAccount = await lookupFirebaseTokenAccount(secondaryIdToken);
+      } catch {
+        return res.status(401).json({
+          ok: false,
+          message: 'Token OTP da Pessoa de Confiança inválido ou expirado.',
+        });
+      }
+
+      if (
+        !secondaryAccount.phoneNumber ||
+        secondaryAccount.phoneNumber !== trustedPhoneE164
+      ) {
+        return res.status(403).json({
+          ok: false,
+          message:
+            'O número verificado por OTP não coincide com o número da Pessoa de Confiança.',
+        });
+      }
+
+      const privateRefPath = `users/${actor.uid}/private_identity/details`;
+      const privateSnap = await getRawFirestoreDoc(privateRefPath, adminToken);
+      const existingPrivate = privateSnap.exists ? privateSnap.data : {};
+      const nowIso = new Date().toISOString();
+
+      const confirmedContact = {
+        ...(existingPrivate.trustedContact || {}),
+        name: String(body.trustedName || existingPrivate.trustedContact?.name || '')
+          .trim()
+          .slice(0, 120),
+        phoneE164: trustedPhoneE164,
+        phoneCountryCode: String(
+          body.countryCode || existingPrivate.trustedContact?.phoneCountryCode || '+258'
+        ).trim(),
+        relationship: String(
+          body.trustedRelationship || existingPrivate.trustedContact?.relationship || 'Outro'
+        )
+          .trim()
+          .slice(0, 60),
+        status: 'confirmed',
+        confirmedAtIso: nowIso,
+      };
+
+      const nextPrivate = {
+        ...existingPrivate,
+        userId: actor.uid,
+        trustedContact: confirmedContact,
+        updatedAtIso: nowIso,
+      };
+
+      await commitFirestoreWrites(
+        [
+          privateSnap.exists
+            ? {
+                currentDocument: { updateTime: privateSnap.updateTime },
+                update: {
+                  name: docResourceName(privateRefPath),
+                  fields: encodeFirestoreFields(nextPrivate),
+                },
+              }
+            : {
+                currentDocument: { exists: false },
+                update: {
+                  name: docResourceName(privateRefPath),
+                  fields: encodeFirestoreFields(nextPrivate),
+                },
+              },
+        ],
+        adminToken
+      );
+
+      await appendServerAuditLog(
+        {
+          actorId: actor.uid,
+          actorName: confirmedContact.name || 'Pessoa de Confiança',
+          operation: 'TRUSTED_CONTACT_CONFIRMED',
+          targetCollection: 'users',
+          targetRecordId: actor.uid,
+          details: 'Pessoa de Confiança confirmada no servidor após validação OTP.',
+        },
+        adminToken
+      );
+
+      return res.status(200).json({
+        ok: true,
+        status: 'confirmed',
+        confirmedAtIso: nowIso,
+      });
     }
 
     return res.status(400).json({ ok: false, message: 'Acção não suportada.' });
