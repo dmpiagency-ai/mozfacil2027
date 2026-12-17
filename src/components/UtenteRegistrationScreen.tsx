@@ -127,6 +127,8 @@ import {
   Users,
   Mail,
   KeyRound,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 interface UtenteRegistrationScreenProps {
@@ -299,6 +301,9 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
   const [pilotAuthMode, setPilotAuthMode] = useState<'login' | 'register' | 'reset'>('login');
   const [pilotEmail, setPilotEmail] = useState('');
   const [pilotPassword, setPilotPassword] = useState('');
+  const [pilotConfirmPassword, setPilotConfirmPassword] = useState('');
+  const [showPilotPassword, setShowPilotPassword] = useState(false);
+  const [showPilotConfirmPassword, setShowPilotConfirmPassword] = useState(false);
   const [pilotFullName, setPilotFullName] = useState('');
   const [pilotInviteCode, setPilotInviteCode] = useState('');
   const [pilotAuthBusy, setPilotAuthBusy] = useState(false);
@@ -1229,6 +1234,14 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
         const msg = await sendPilotPasswordReset(pilotEmail);
         setPilotAuthMsg(msg);
       } else if (pilotAuthMode === 'register') {
+        if (pilotPassword.length < 6) {
+          setPilotAuthError('A palavra-passe deve ter pelo menos 6 caracteres.');
+          return;
+        }
+        if (pilotPassword !== pilotConfirmPassword) {
+          setPilotAuthError('As palavras-passe não coincidem. Verifique e tente novamente.');
+          return;
+        }
         await registerPilotWithEmailPassword({
           email: pilotEmail,
           password: pilotPassword,
@@ -1408,6 +1421,9 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                           type="button"
                           onClick={() => {
                             setPilotAuthMode('login');
+                            setPilotConfirmPassword('');
+                            setShowPilotPassword(false);
+                            setShowPilotConfirmPassword(false);
                             setPilotAuthError(null);
                             setPilotAuthMsg(null);
                           }}
@@ -1423,6 +1439,8 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                           type="button"
                           onClick={() => {
                             setPilotAuthMode('register');
+                            setShowPilotPassword(false);
+                            setShowPilotConfirmPassword(false);
                             setPilotAuthError(null);
                             setPilotAuthMsg(null);
                           }}
@@ -1438,6 +1456,9 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                           type="button"
                           onClick={() => {
                             setPilotAuthMode('reset');
+                            setPilotConfirmPassword('');
+                            setShowPilotPassword(false);
+                            setShowPilotConfirmPassword(false);
                             setPilotAuthError(null);
                             setPilotAuthMsg(null);
                           }}
@@ -1491,9 +1512,9 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                               Palavra-passe *
                             </label>
                             <div className="relative">
-                              <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
+                              <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                               <input
-                                type="password"
+                                type={showPilotPassword ? 'text' : 'password'}
                                 required
                                 autoComplete={
                                   pilotAuthMode === 'register' ? 'new-password' : 'current-password'
@@ -1502,9 +1523,78 @@ export const UtenteRegistrationScreen: React.FC<UtenteRegistrationScreenProps> =
                                 value={pilotPassword}
                                 onChange={(e) => setPilotPassword(e.target.value)}
                                 placeholder="Mínimo 6 caracteres"
-                                className="w-full min-h-[44px] pl-9 pr-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                                className="w-full min-h-[44px] pl-9 pr-11 py-2 rounded-xl border border-slate-300 bg-white text-sm"
                               />
+                              <button
+                                type="button"
+                                onClick={() => setShowPilotPassword((prev) => !prev)}
+                                aria-label={
+                                  showPilotPassword
+                                    ? 'Ocultar palavra-passe'
+                                    : 'Visualizar palavra-passe'
+                                }
+                                aria-pressed={showPilotPassword}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-500 hover:text-[#0D316E] hover:bg-slate-100 transition-colors cursor-pointer"
+                              >
+                                {showPilotPassword ? (
+                                  <EyeOff className="w-4 h-4" />
+                                ) : (
+                                  <Eye className="w-4 h-4" />
+                                )}
+                              </button>
                             </div>
+                          </div>
+                        )}
+
+                        {pilotAuthMode === 'register' && (
+                          <div>
+                            <label className="block text-xs font-bold text-[#0D316E] mb-1">
+                              Confirmar palavra-passe *
+                            </label>
+                            <div className="relative">
+                              <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                              <input
+                                type={showPilotConfirmPassword ? 'text' : 'password'}
+                                required
+                                autoComplete="new-password"
+                                minLength={6}
+                                value={pilotConfirmPassword}
+                                onChange={(e) => setPilotConfirmPassword(e.target.value)}
+                                placeholder="Repita a palavra-passe"
+                                className={`w-full min-h-[44px] pl-9 pr-11 py-2 rounded-xl border bg-white text-sm ${
+                                  pilotConfirmPassword.length > 0 &&
+                                  pilotPassword !== pilotConfirmPassword
+                                    ? 'border-red-400 focus:outline-red-500'
+                                    : pilotConfirmPassword.length >= 6 &&
+                                        pilotPassword === pilotConfirmPassword
+                                      ? 'border-emerald-400'
+                                      : 'border-slate-300'
+                                }`}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowPilotConfirmPassword((prev) => !prev)}
+                                aria-label={
+                                  showPilotConfirmPassword
+                                    ? 'Ocultar confirmação da palavra-passe'
+                                    : 'Visualizar confirmação da palavra-passe'
+                                }
+                                aria-pressed={showPilotConfirmPassword}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-500 hover:text-[#0D316E] hover:bg-slate-100 transition-colors cursor-pointer"
+                              >
+                                {showPilotConfirmPassword ? (
+                                  <EyeOff className="w-4 h-4" />
+                                ) : (
+                                  <Eye className="w-4 h-4" />
+                                )}
+                              </button>
+                            </div>
+                            {pilotConfirmPassword.length > 0 &&
+                              pilotPassword !== pilotConfirmPassword && (
+                                <p className="mt-1 text-[11px] font-semibold text-red-600">
+                                  As palavras-passe não coincidem.
+                                </p>
+                              )}
                           </div>
                         )}
 
