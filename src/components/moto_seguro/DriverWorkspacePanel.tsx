@@ -152,8 +152,11 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
   const [passengerMfInput, setPassengerMfInput] = useState('');
   const [lookedUpPassenger, setLookedUpPassenger] =
     useState<PassengerSafeOperationalSummary | null>(null);
+  const [lookupPhotoFailed, setLookupPhotoFailed] = useState(false);
+  const [activeTripPhotoFailed, setActiveTripPhotoFailed] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [isLookingUp, setIsLookingUp] = useState(false);
+  const lookupSeqRef = React.useRef(0);
 
   const [origin, setOrigin] = useState('');
   const [destination, setDestination] = useState('');
@@ -242,12 +245,18 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
 
   const handleLookupPassenger = async (rawCode?: string) => {
     const code = (rawCode ?? passengerMfInput).trim().toUpperCase();
+    const seq = ++lookupSeqRef.current;
     setLookupError(null);
     setLookedUpPassenger(null);
-    if (!code) return;
+    setLookupPhotoFailed(false);
+    if (!code) {
+      setIsLookingUp(false);
+      return;
+    }
     setIsLookingUp(true);
     try {
       const res = await lookupPassengerByMfCodeForDriver(code);
+      if (seq !== lookupSeqRef.current) return;
       if (!res.found || !res.passenger) {
         setLookupError(
           res.errorMessage ||
@@ -257,9 +266,45 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
         setLookedUpPassenger(res.passenger);
       }
     } finally {
-      setIsLookingUp(false);
+      if (seq === lookupSeqRef.current) {
+        setIsLookingUp(false);
+      }
     }
   };
+
+  // Auto-lookup passenger identity when driver types a complete sequential MF code (MF-1, MF-12, ...)
+  useEffect(() => {
+    const clean = passengerMfInput.trim().toUpperCase();
+    if (!/^MF-[1-9][0-9]*$/.test(clean)) {
+      return;
+    }
+    if (lookedUpPassenger?.mfCode === clean) {
+      return;
+    }
+    let cancelled = false;
+    let rafId = 0;
+    const startedAt = performance.now();
+    const waitThenLookup = (now: number) => {
+      if (cancelled) return;
+      if (now - startedAt >= 450) {
+        void handleLookupPassenger(clean);
+        return;
+      }
+      rafId = window.requestAnimationFrame(waitThenLookup);
+    };
+    rafId = window.requestAnimationFrame(waitThenLookup);
+    return () => {
+      cancelled = true;
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [passengerMfInput]);
+
+  useEffect(() => {
+    setActiveTripPhotoFailed(false);
+  }, [activeTrip?.id, activeTrip?.passengerPhotoUrl]);
 
   const handleCreateTrip = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -876,21 +921,24 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
                     required
                     value={passengerMfInput}
                     onChange={(e) => {
+                      lookupSeqRef.current += 1;
                       setPassengerMfInput(e.target.value.toUpperCase());
                       setLookupError(null);
                       setLookedUpPassenger(null);
+                      setLookupPhotoFailed(false);
+                      setIsLookingUp(false);
                     }}
                     placeholder="Ex.: MF-12"
-                    className="flex-1 h-10 px-3 rounded-xl border border-slate-300 font-mono font-bold text-xs uppercase text-[#0A2F5A] focus:outline-none focus:border-[#FF6B00]"
+                    className="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-300 font-mono font-bold text-xs uppercase text-[#0A2F5A] focus:outline-none focus:border-[#FF6B00]"
                   />
                   <button
                     type="button"
                     disabled={isLookingUp}
                     onClick={() => void handleLookupPassenger()}
-                    className="h-10 px-3 rounded-xl bg-[#0A2F5A] text-white font-extrabold text-xs inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    className="min-h-[44px] px-3.5 rounded-xl bg-[#0A2F5A] text-white font-extrabold text-xs inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap disabled:opacity-60"
                   >
                     <Search className="w-3.5 h-3.5" />
-                    <span>{isLookingUp ? '...' : 'Validar'}</span>
+                    <span>{isLookingUp ? 'A validar...' : 'Validar'}</span>
                   </button>
                 </div>
               </div>
@@ -951,26 +999,54 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
               </div>
             </div>
 
-            {lookedUpPassenger && (
-              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  <UserCheck className="w-4 h-4 text-emerald-700 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="font-extrabold text-[#0A2F5A] truncate">
-                      {lookedUpPassenger.displayName} ({lookedUpPassenger.mfCode})
-                    </p>
-                    <p className="text-[11px] font-semibold text-slate-600">
-                      Identidade MF confirmada para viagem segura
+            {lookedUpPassenger && (() => {
+              const initials = (lookedUpPassenger.displayName || 'MF')
+                .split(/\s+/)
+                .filter(Boolean)
+                .slice(0, 2)
+                .map((w) => w[0]?.toUpperCase() || '')
+                .join('') || 'MF';
+              const accountStatusLabel =
+                lookedUpPassenger.accountStatus === 'active'
+                  ? 'Conta ativa'
+                  : lookedUpPassenger.accountStatus === 'pending'
+                    ? 'Conta pendente'
+                    : 'Conta inativa';
+              return (
+                <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center gap-3 text-xs">
+                  <div className="w-12 h-12 rounded-full overflow-hidden bg-[#0A2F5A] text-white border-2 border-emerald-300 flex items-center justify-center shrink-0 font-black text-sm">
+                    {lookedUpPassenger.photoUrl && !lookupPhotoFailed ? (
+                      <img
+                        src={lookedUpPassenger.photoUrl}
+                        alt={`Foto de ${lookedUpPassenger.displayName}`}
+                        referrerPolicy="no-referrer"
+                        onError={() => setLookupPhotoFailed(true)}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span aria-hidden="true">{initials}</span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <p className="font-extrabold text-[#0A2F5A] text-sm truncate">
+                        {lookedUpPassenger.displayName}
+                      </p>
+                      <UserCheck className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+                    </div>
+                    <p className="text-[11px] font-semibold text-slate-600 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                      <span className="font-mono font-extrabold text-[#0A2F5A]">
+                        {lookedUpPassenger.mfCode}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-bold text-emerald-700">{accountStatusLabel}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>Identidade MF confirmada para viagem segura</span>
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[11px] font-bold text-emerald-700">
-                    Identidade MF activa
-                  </span>
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             {(lookupError || tripCreateError) && (
               <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700 space-y-2">
@@ -1021,27 +1097,52 @@ export const DriverWorkspacePanel: React.FC<DriverWorkspacePanelProps> = ({
             return (
               <div className="bg-white rounded-3xl border-2 border-[#0A2F5A] p-4 shadow-md space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-lg bg-[#0A2F5A] text-white font-mono font-black text-xs">
-                        {activeTrip.tripCode}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-orange-50 border border-[#FF6B00]/40 text-[#FF6B00] font-extrabold text-[11px]">
-                        {formatMotoSeguroTripStateForUser(activeTrip.state)}
-                      </span>
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-full overflow-hidden bg-[#0A2F5A] text-white border border-slate-200 flex items-center justify-center shrink-0 font-black text-xs mt-0.5">
+                      {activeTrip.passengerPhotoUrl && !activeTripPhotoFailed ? (
+                        <img
+                          src={activeTrip.passengerPhotoUrl}
+                          alt={`Foto de ${activeTrip.passengerName}`}
+                          referrerPolicy="no-referrer"
+                          onError={() => setActiveTripPhotoFailed(true)}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span aria-hidden="true">
+                          {(activeTrip.passengerName || 'MF')
+                            .split(/\s+/)
+                            .filter(Boolean)
+                            .slice(0, 2)
+                            .map((w) => w[0]?.toUpperCase() || '')
+                            .join('') || 'MF'}
+                        </span>
+                      )}
                     </div>
-                    <p className="text-xs sm:text-sm font-black text-[#0A2F5A] mt-1">
-                      Passageiro: {activeTrip.passengerName} ({activeTrip.passengerMfCode})
-                    </p>
-                    <p className="text-xs text-slate-600">
-                      {activeTrip.origin} → {activeTrip.destination} · Partida prevista:{' '}
-                      <strong>
-                        {activeTrip.scheduledDepartureDate
-                          ? `${activeTrip.scheduledDepartureDate} · `
-                          : ''}
-                        {activeTrip.scheduledDepartureTime}
-                      </strong>
-                    </p>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2.5 py-0.5 rounded-lg bg-[#0A2F5A] text-white font-mono font-black text-xs">
+                          {activeTrip.tripCode}
+                        </span>
+                        <span className="text-xs font-extrabold text-[#FF6B00]">
+                          {formatMotoSeguroTripStateForUser(activeTrip.state)}
+                        </span>
+                      </div>
+                      <p className="text-xs sm:text-sm font-black text-[#0A2F5A] mt-1 truncate">
+                        Passageiro: {activeTrip.passengerName}{' '}
+                        <span className="font-mono font-bold text-slate-600">
+                          ({activeTrip.passengerMfCode})
+                        </span>
+                      </p>
+                      <p className="text-xs text-slate-600">
+                        {activeTrip.origin} → {activeTrip.destination} · Partida prevista:{' '}
+                        <strong>
+                          {activeTrip.scheduledDepartureDate
+                            ? `${activeTrip.scheduledDepartureDate} · `
+                            : ''}
+                          {activeTrip.scheduledDepartureTime}
+                        </strong>
+                      </p>
+                    </div>
                   </div>
 
                   {activeTrip.roundAwarded && (

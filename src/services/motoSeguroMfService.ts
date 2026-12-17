@@ -124,6 +124,7 @@ export async function lookupPassengerByMfCodeForDriver(rawMfCode: string): Promi
         passenger?: {
           mfCode?: string;
           displayName?: string;
+          photoUrl?: string;
           accountStatus?: string;
         };
       }>({
@@ -146,6 +147,7 @@ export async function lookupPassengerByMfCodeForDriver(rawMfCode: string): Promi
         passenger: buildPassengerOperationalSummaryForDriver({
           mfCode: res.data.passenger.mfCode,
           displayName: res.data.passenger.displayName,
+          ...(res.data.passenger.photoUrl ? { photoUrl: res.data.passenger.photoUrl } : {}),
           accountStatus: res.data.passenger.accountStatus || 'active',
         }),
       };

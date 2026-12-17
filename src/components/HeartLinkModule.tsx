@@ -579,8 +579,13 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   const [newProfPhotoSourceLabel, setNewProfPhotoSourceLabel] = useState<string | null>(null);
   const [showProfileCameraCapture, setShowProfileCameraCapture] = useState(false);
   const [profileCameraError, setProfileCameraError] = useState<string | null>(null);
+  const [profileCamPhase, setProfileCamPhase] = useState<'live' | 'countdown' | 'preview'>('live');
+  const [profileCountdown, setProfileCountdown] = useState<number | null>(null);
+  const [profileDraftPhotoUrl, setProfileDraftPhotoUrl] = useState<string | null>(null);
+  const [profileCamFacing, setProfileCamFacing] = useState<'user' | 'environment'>('user');
   const profileCameraVideoRef = useRef<HTMLVideoElement | null>(null);
   const profileCameraStreamRef = useRef<MediaStream | null>(null);
+  const profileCountdownTimerRef = useRef<number | null>(null);
   const profileCameraFileInputRef = useRef<HTMLInputElement | null>(null);
   const profileGalleryFileInputRef = useRef<HTMLInputElement | null>(null);
   const [newProfPrivatePhone, setNewProfPrivatePhone] = useState('');
@@ -689,6 +694,24 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     null
   );
   const [datingRoomShowCameraPanel, setDatingRoomShowCameraPanel] = useState<boolean>(false);
+  const [roomCaptureMode, setRoomCaptureMode] = useState<'photo' | 'video' | null>(null);
+  const [roomCapturePhase, setRoomCapturePhase] = useState<
+    'idle' | 'countdown' | 'recording' | 'preview'
+  >('idle');
+  const [roomCountdown, setRoomCountdown] = useState<number | null>(null);
+  const [roomRecordingSeconds, setRoomRecordingSeconds] = useState<number>(0);
+  const [roomCaptureError, setRoomCaptureError] = useState<string | null>(null);
+  const [roomDraftMedia, setRoomDraftMedia] = useState<{
+    type: 'photo' | 'video';
+    url: string;
+    title: string;
+    isObjectUrl?: boolean;
+  } | null>(null);
+  const roomCountdownTimerRef = useRef<number | null>(null);
+  const roomRecordingTimerRef = useRef<number | null>(null);
+  const roomMediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const roomRecordedChunksRef = useRef<Blob[]>([]);
+  const roomCaptureCancelledRef = useRef<boolean>(false);
   const [datingRoomShortcutsMenuOpen, setDatingRoomShortcutsMenuOpen] = useState<boolean>(true);
   const [datingRoomShowGifts, setDatingRoomShowGifts] = useState<boolean>(false);
   const [datingRoomShowMore, setDatingRoomShowMore] = useState<boolean>(false);
@@ -1122,6 +1145,30 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
         }
       });
       localObjectUrlsRef.current = [];
+      if (profileCountdownTimerRef.current) {
+        window.clearInterval(profileCountdownTimerRef.current);
+        profileCountdownTimerRef.current = null;
+      }
+      if (roomCountdownTimerRef.current) {
+        window.clearInterval(roomCountdownTimerRef.current);
+        roomCountdownTimerRef.current = null;
+      }
+      if (roomRecordingTimerRef.current) {
+        window.clearInterval(roomRecordingTimerRef.current);
+        roomRecordingTimerRef.current = null;
+      }
+      if (roomMediaRecorderRef.current && roomMediaRecorderRef.current.state !== 'inactive') {
+        roomCaptureCancelledRef.current = true;
+        try {
+          roomMediaRecorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      if (profileCameraStreamRef.current) {
+        profileCameraStreamRef.current.getTracks().forEach((t) => t.stop());
+        profileCameraStreamRef.current = null;
+      }
     };
   }, []);
 
@@ -1919,13 +1966,81 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     });
   };
 
-  const handleRoomGalleryFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const clearRoomCaptureTimers = () => {
+    if (roomCountdownTimerRef.current) {
+      window.clearInterval(roomCountdownTimerRef.current);
+      roomCountdownTimerRef.current = null;
+    }
+    if (roomRecordingTimerRef.current) {
+      window.clearInterval(roomRecordingTimerRef.current);
+      roomRecordingTimerRef.current = null;
+    }
+  };
+
+  const revokeRoomDraftIfObjectUrl = (
+    draft: { url: string; isObjectUrl?: boolean } | null
+  ) => {
+    if (draft?.isObjectUrl && draft.url) {
+      try {
+        URL.revokeObjectURL(draft.url);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const resetRoomCaptureSession = (keepCameraPanelOpen = false) => {
+    clearRoomCaptureTimers();
+    roomCaptureCancelledRef.current = true;
+    if (roomMediaRecorderRef.current && roomMediaRecorderRef.current.state !== 'inactive') {
+      try {
+        roomMediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    roomMediaRecorderRef.current = null;
+    roomRecordedChunksRef.current = [];
+    setRoomDraftMedia((prev) => {
+      revokeRoomDraftIfObjectUrl(prev);
+      return null;
+    });
+    setRoomCaptureMode(null);
+    setRoomCapturePhase('idle');
+    setRoomCountdown(null);
+    setRoomRecordingSeconds(0);
+    setRoomCaptureError(null);
+    if (keepCameraPanelOpen) {
+      setDatingRoomShowCameraPanel(true);
+    }
+  };
+
+  const handleRoomGalleryFileUpload = (
+    e: React.ChangeEvent<HTMLInputElement>,
+    requirePreview = false
+  ) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const isVideo = file.type.startsWith('video/');
     const objectUrl = URL.createObjectURL(file);
-    localObjectUrlsRef.current.push(objectUrl);
     const cleanTitle = file.name.replace(/\.[^/.]+$/, '') || (isVideo ? 'Vídeo' : 'Foto');
+    if (requirePreview) {
+      setRoomDraftMedia((prev) => {
+        revokeRoomDraftIfObjectUrl(prev);
+        return {
+          type: isVideo ? 'video' : 'photo',
+          url: objectUrl,
+          title: cleanTitle,
+          isObjectUrl: true,
+        };
+      });
+      setRoomCaptureMode(isVideo ? 'video' : 'photo');
+      setRoomCapturePhase('preview');
+      setDatingRoomShowCameraPanel(false);
+      e.target.value = '';
+      return;
+    }
+    localObjectUrlsRef.current.push(objectUrl);
     const newItem: GalleryMediaItem = {
       id: `local-room-${Date.now()}`,
       type: isVideo ? 'video' : 'photo',
@@ -1946,7 +2061,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     setCameraFacingMode((prev) => (prev === 'user' ? 'environment' : 'user'));
   };
 
-  const handleCapturePhotoFromRoomCamera = () => {
+  const executeRoomPhotoSnap = () => {
     const videoEl = localVideoRef.current;
     if (
       datingRoomCamOn &&
@@ -1961,22 +2076,217 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       canvas.height = videoEl.videoHeight;
       const ctx = canvas.getContext('2d');
       if (ctx) {
+        if (cameraFacingMode === 'user') {
+          ctx.translate(canvas.width, 0);
+          ctx.scale(-1, 1);
+        }
         ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
         const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
-        const capturedItem: GalleryMediaItem = {
-          id: `cam-snap-${Date.now()}`,
-          type: 'photo',
-          category: 'foto',
-          title: 'Foto da Câmara',
-          url: dataUrl,
-        };
-        setGalleryItems((prev) => [capturedItem, ...prev]);
-        handleShareMediaToRoom(capturedItem);
-        setDatingRoomShowCameraPanel(false);
+        setRoomDraftMedia((prev) => {
+          revokeRoomDraftIfObjectUrl(prev);
+          return {
+            type: 'photo',
+            url: dataUrl,
+            title: 'Foto da Câmara',
+          };
+        });
+        setRoomCapturePhase('preview');
         return;
       }
     }
+    setRoomCapturePhase('idle');
+    setRoomCaptureMode(null);
     roomCameraCaptureInputRef.current?.click();
+  };
+
+  const executeRoomVideoRecordingStart = () => {
+    const stream = localStreamRef.current;
+    if (!stream || typeof MediaRecorder === 'undefined') {
+      setRoomCapturePhase('idle');
+      setRoomCaptureMode(null);
+      roomCameraVideoInputRef.current?.click();
+      return;
+    }
+
+    const mimeCandidates = [
+      'video/webm;codecs=vp9,opus',
+      'video/webm;codecs=vp8,opus',
+      'video/webm',
+      'video/mp4',
+    ];
+    const supportedMime =
+      typeof MediaRecorder.isTypeSupported === 'function'
+        ? mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m))
+        : undefined;
+
+    try {
+      const recorder = supportedMime
+        ? new MediaRecorder(stream, { mimeType: supportedMime })
+        : new MediaRecorder(stream);
+      roomRecordedChunksRef.current = [];
+      roomCaptureCancelledRef.current = false;
+      roomMediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          roomRecordedChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        if (roomRecordingTimerRef.current) {
+          window.clearInterval(roomRecordingTimerRef.current);
+          roomRecordingTimerRef.current = null;
+        }
+        if (roomCaptureCancelledRef.current) {
+          roomRecordedChunksRef.current = [];
+          return;
+        }
+        const blobType = recorder.mimeType || supportedMime || 'video/webm';
+        const blob = new Blob(roomRecordedChunksRef.current, { type: blobType });
+        roomRecordedChunksRef.current = [];
+        if (blob.size === 0) {
+          setRoomCaptureError('A gravação ficou vazia. Tente gravar novamente.');
+          setRoomCapturePhase('idle');
+          setRoomCaptureMode(null);
+          return;
+        }
+        const videoUrl = URL.createObjectURL(blob);
+        setRoomDraftMedia((prev) => {
+          revokeRoomDraftIfObjectUrl(prev);
+          return {
+            type: 'video',
+            url: videoUrl,
+            title: 'Vídeo da Câmara',
+            isObjectUrl: true,
+          };
+        });
+        setRoomCapturePhase('preview');
+      };
+
+      recorder.onerror = () => {
+        clearRoomCaptureTimers();
+        setRoomCaptureError('Não foi possível gravar o vídeo ao vivo. Tente novamente.');
+        setRoomCapturePhase('idle');
+        setRoomCaptureMode(null);
+      };
+
+      recorder.start(250);
+      setRoomRecordingSeconds(0);
+      setRoomCapturePhase('recording');
+      roomRecordingTimerRef.current = window.setInterval(() => {
+        setRoomRecordingSeconds((s) => s + 1);
+      }, 1000);
+    } catch {
+      setRoomCapturePhase('idle');
+      setRoomCaptureMode(null);
+      roomCameraVideoInputRef.current?.click();
+    }
+  };
+
+  const startRoomCaptureWithCountdown = (mode: 'photo' | 'video') => {
+    setRoomCaptureError(null);
+    clearRoomCaptureTimers();
+    const videoEl = localVideoRef.current;
+    const hasLiveCamera =
+      datingRoomCamOn &&
+      localCameraReady &&
+      localCameraStatus === 'live' &&
+      Boolean(videoEl && videoEl.videoWidth > 0 && videoEl.videoHeight > 0);
+
+    if (mode === 'photo' && !hasLiveCamera) {
+      roomCameraCaptureInputRef.current?.click();
+      return;
+    }
+    if (
+      mode === 'video' &&
+      (!hasLiveCamera || !localStreamRef.current || typeof MediaRecorder === 'undefined')
+    ) {
+      roomCameraVideoInputRef.current?.click();
+      return;
+    }
+
+    setRoomDraftMedia((prev) => {
+      revokeRoomDraftIfObjectUrl(prev);
+      return null;
+    });
+    setDatingRoomShowCameraPanel(false);
+    setLocalPipHidden(false);
+    setStageFocus('local');
+    setRoomCaptureMode(mode);
+    setRoomCapturePhase('countdown');
+    setRoomCountdown(3);
+
+    let remaining = 3;
+    roomCountdownTimerRef.current = window.setInterval(() => {
+      remaining -= 1;
+      if (remaining > 0) {
+        setRoomCountdown(remaining);
+      } else {
+        clearRoomCaptureTimers();
+        setRoomCountdown(null);
+        if (mode === 'photo') {
+          executeRoomPhotoSnap();
+        } else {
+          executeRoomVideoRecordingStart();
+        }
+      }
+    }, 1000);
+  };
+
+  const handleCapturePhotoFromRoomCamera = () => {
+    startRoomCaptureWithCountdown('photo');
+  };
+
+  const handleStartVideoFromRoomCamera = () => {
+    startRoomCaptureWithCountdown('video');
+  };
+
+  const handleStopRoomVideoRecording = () => {
+    if (roomRecordingTimerRef.current) {
+      window.clearInterval(roomRecordingTimerRef.current);
+      roomRecordingTimerRef.current = null;
+    }
+    const recorder = roomMediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      roomCaptureCancelledRef.current = false;
+      try {
+        recorder.stop();
+      } catch {
+        setRoomCapturePhase('idle');
+        setRoomCaptureMode(null);
+      }
+    }
+  };
+
+  const handleRetakeRoomCapture = () => {
+    const modeToRepeat = roomCaptureMode || roomDraftMedia?.type || 'photo';
+    setRoomDraftMedia((prev) => {
+      revokeRoomDraftIfObjectUrl(prev);
+      return null;
+    });
+    startRoomCaptureWithCountdown(modeToRepeat);
+  };
+
+  const handleConfirmRoomDraftMedia = () => {
+    if (!roomDraftMedia) return;
+    if (roomDraftMedia.isObjectUrl) {
+      localObjectUrlsRef.current.push(roomDraftMedia.url);
+    }
+    const confirmedItem: GalleryMediaItem = {
+      id: `cam-${roomDraftMedia.type}-${Date.now()}`,
+      type: roomDraftMedia.type,
+      category: roomDraftMedia.type === 'video' ? 'video' : 'foto',
+      title: roomDraftMedia.title,
+      url: roomDraftMedia.url,
+      ...(roomDraftMedia.isObjectUrl ? { isLocalObjectUrl: true } : {}),
+    };
+    setGalleryItems((prev) => [confirmedItem, ...prev]);
+    handleShareMediaToRoom(confirmedItem);
+    setRoomDraftMedia(null);
+    setRoomCaptureMode(null);
+    setRoomCapturePhase('idle');
+    setRoomRecordingSeconds(0);
   };
 
   const handleShareMediaInChat = (item: GalleryMediaItem) => {
@@ -2148,6 +2458,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
   };
 
   const closeDatingRoomMeeting = () => {
+    resetRoomCaptureSession(false);
     clearRoomEphemeralSession();
     clearEphemeralObjectUrls();
     ephemeralRoomChannelRef.current?.postMessage({
@@ -2313,23 +2624,37 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     e.target.value = '';
   };
 
+  const clearProfileCountdown = () => {
+    if (profileCountdownTimerRef.current) {
+      window.clearInterval(profileCountdownTimerRef.current);
+      profileCountdownTimerRef.current = null;
+    }
+    setProfileCountdown(null);
+  };
+
   const stopProfileCameraStream = () => {
+    clearProfileCountdown();
     if (profileCameraStreamRef.current) {
       profileCameraStreamRef.current.getTracks().forEach((t) => t.stop());
       profileCameraStreamRef.current = null;
     }
   };
 
-  const handleOpenProfileLiveCamera = async () => {
+  const handleOpenProfileLiveCamera = async (targetFacing?: 'user' | 'environment') => {
+    const facing = targetFacing ?? profileCamFacing;
     setProfileCameraError(null);
     setCreateProfileError(null);
+    stopProfileCameraStream();
+    setProfileDraftPhotoUrl(null);
+    setProfileCamPhase('live');
     if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 640 } },
+          video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 640 } },
           audio: false,
         });
         profileCameraStreamRef.current = stream;
+        setProfileCamFacing(facing);
         setShowProfileCameraCapture(true);
         window.requestAnimationFrame(() => {
           if (profileCameraVideoRef.current) {
@@ -2345,9 +2670,12 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     profileCameraFileInputRef.current?.click();
   };
 
-  const handleCapturePhotoFromLiveCamera = async () => {
+  const executeProfilePhotoSnap = () => {
     const videoEl = profileCameraVideoRef.current;
-    if (!videoEl) return;
+    if (!videoEl) {
+      setProfileCamPhase('live');
+      return;
+    }
     const canvas = document.createElement('canvas');
     const w = videoEl.videoWidth || 640;
     const h = videoEl.videoHeight || 640;
@@ -2355,16 +2683,67 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
     canvas.height = h;
     const ctx = canvas.getContext('2d');
     if (ctx) {
+      if (profileCamFacing === 'user') {
+        ctx.translate(w, 0);
+        ctx.scale(-1, 1);
+      }
       ctx.drawImage(videoEl, 0, 0, w, h);
       const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-      stopProfileCameraStream();
-      setShowProfileCameraCapture(false);
-      await processProfilePhotoDataUrl(dataUrl, 'camera', 'Selfie capturada ao vivo');
+      setProfileDraftPhotoUrl(dataUrl);
+      setProfileCamPhase('preview');
+    } else {
+      setProfileCamPhase('live');
     }
+  };
+
+  const handleCapturePhotoFromLiveCamera = () => {
+    if (profileCamPhase === 'countdown') return;
+    setProfileCameraError(null);
+    clearProfileCountdown();
+    setProfileCamPhase('countdown');
+    setProfileCountdown(3);
+    let remaining = 3;
+    profileCountdownTimerRef.current = window.setInterval(() => {
+      remaining -= 1;
+      if (remaining > 0) {
+        setProfileCountdown(remaining);
+      } else {
+        clearProfileCountdown();
+        executeProfilePhotoSnap();
+      }
+    }, 1000);
+  };
+
+  const handleCancelProfileCountdown = () => {
+    clearProfileCountdown();
+    setProfileCamPhase('live');
+  };
+
+  const handleRetakeProfilePhoto = () => {
+    setProfileDraftPhotoUrl(null);
+    setProfileCamPhase('live');
+    if (profileCameraStreamRef.current && profileCameraVideoRef.current) {
+      profileCameraVideoRef.current.srcObject = profileCameraStreamRef.current;
+      profileCameraVideoRef.current.play().catch(() => {});
+    } else {
+      void handleOpenProfileLiveCamera(profileCamFacing);
+    }
+  };
+
+  const handleConfirmProfilePhoto = async () => {
+    if (!profileDraftPhotoUrl) return;
+    const confirmedDataUrl = profileDraftPhotoUrl;
+    stopProfileCameraStream();
+    setProfileDraftPhotoUrl(null);
+    setProfileCamPhase('live');
+    setShowProfileCameraCapture(false);
+    await processProfilePhotoDataUrl(confirmedDataUrl, 'camera', 'Selfie capturada ao vivo');
   };
 
   const handleCloseProfileLiveCamera = () => {
     stopProfileCameraStream();
+    setProfileDraftPhotoUrl(null);
+    setProfileCamPhase('live');
     setShowProfileCameraCapture(false);
   };
 
@@ -4075,38 +4454,118 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 className="hidden"
               />
 
-              {/* Live WebRTC Camera Capture Box (when user clicks "Tirar Foto") */}
+              {/* Live WebRTC Camera Capture Box with 3-2-1 Countdown & Preview/Retake */}
               {showProfileCameraCapture ? (
-                <div className="rounded-2xl overflow-hidden bg-neutral-950 border border-rose-300 p-2.5 space-y-2">
+                <div className="rounded-2xl overflow-hidden bg-neutral-950 border border-rose-300 p-3 space-y-2.5">
                   <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-black">
                     <video
                       ref={profileCameraVideoRef}
                       autoPlay
                       playsInline
                       muted
-                      className="w-full h-full object-cover"
+                      className={`w-full h-full object-cover ${
+                        profileCamFacing === 'user' ? 'scale-x-[-1]' : ''
+                      } ${profileCamPhase === 'preview' ? 'hidden' : ''}`}
                     />
+                    {profileCamPhase === 'preview' && profileDraftPhotoUrl && (
+                      <img
+                        src={profileDraftPhotoUrl}
+                        alt="Pré-visualização da foto capturada"
+                        className="w-full h-full object-cover"
+                      />
+                    )}
+
+                    {/* Contagem regressiva 3-2-1 sobre o visor */}
+                    {profileCamPhase === 'countdown' && profileCountdown !== null && (
+                      <div
+                        aria-live="assertive"
+                        className="absolute inset-0 bg-black/55 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 text-white"
+                      >
+                        <span className="text-xs font-bold tracking-wide text-amber-200">
+                          Prepare-se...
+                        </span>
+                        <span className="text-7xl font-black tabular-nums leading-none drop-shadow-lg motion-safe:transition-transform motion-safe:duration-150">
+                          {profileCountdown}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Rótulo discreto no modo pré-visualização */}
+                    {profileCamPhase === 'preview' && (
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-3 py-2 text-white text-[11px] font-bold">
+                        Gostou da foto? Pode usar agora ou voltar a tirar.
+                      </div>
+                    )}
+
+                    {/* Botão alternar câmara (Frontal / Exterior) durante visualização ao vivo */}
+                    {profileCamPhase === 'live' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleOpenProfileLiveCamera(
+                            profileCamFacing === 'user' ? 'environment' : 'user'
+                          )
+                        }
+                        aria-label="Alternar câmara frontal ou traseira"
+                        className="absolute top-2 right-2 min-h-[36px] px-2.5 rounded-xl bg-black/65 hover:bg-black/80 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>{profileCamFacing === 'user' ? 'Frontal' : 'Exterior'}</span>
+                      </button>
+                    )}
                   </div>
+
                   {profileCameraError && (
                     <p className="text-[11px] text-rose-300 font-bold">{profileCameraError}</p>
                   )}
-                  <div className="grid grid-cols-2 gap-2">
+
+                  {profileCamPhase === 'preview' ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={handleRetakeProfilePhoto}
+                        className="min-h-[44px] px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                        <span>Voltar a tirar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleConfirmProfilePhoto()}
+                        className="min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      >
+                        <Check className="w-4 h-4 shrink-0" />
+                        <span>Usar esta foto</span>
+                      </button>
+                    </div>
+                  ) : profileCamPhase === 'countdown' ? (
                     <button
                       type="button"
-                      onClick={handleCapturePhotoFromLiveCamera}
-                      className="h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                      onClick={handleCancelProfileCountdown}
+                      className="w-full min-h-[44px] rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <Camera className="w-3.5 h-3.5" />
-                      <span>Capturar Foto</span>
+                      <X className="w-4 h-4" />
+                      <span>Cancelar contagem</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={handleCloseProfileLiveCamera}
-                      className="h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center justify-center cursor-pointer"
-                    >
-                      Cancelar
-                    </button>
-                  </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={handleCapturePhotoFromLiveCamera}
+                        className="min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      >
+                        <Camera className="w-4 h-4 shrink-0" />
+                        <span>Tirar Foto (3s)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCloseProfileLiveCamera}
+                        className="min-h-[44px] px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center justify-center cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="flex items-center gap-3">
@@ -4141,8 +4600,8 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={handleOpenProfileLiveCamera}
-                        className="h-8.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-[11px] inline-flex items-center gap-1.5 cursor-pointer shadow-2xs transition"
+                        onClick={() => void handleOpenProfileLiveCamera()}
+                        className="min-h-[40px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-2xs transition"
                       >
                         <Camera className="w-3.5 h-3.5 shrink-0" />
                         <span>Tirar Foto</span>
@@ -4526,7 +4985,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               ref={roomGalleryInputRef}
               type="file"
               accept="image/*,video/*"
-              onChange={handleRoomGalleryFileUpload}
+              onChange={(e) => handleRoomGalleryFileUpload(e, false)}
               className="hidden"
             />
             <input
@@ -4534,7 +4993,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               type="file"
               accept="image/*"
               capture={cameraFacingMode}
-              onChange={handleRoomGalleryFileUpload}
+              onChange={(e) => handleRoomGalleryFileUpload(e, true)}
               className="hidden"
             />
             <input
@@ -4542,7 +5001,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               type="file"
               accept="video/*"
               capture={cameraFacingMode}
-              onChange={handleRoomGalleryFileUpload}
+              onChange={(e) => handleRoomGalleryFileUpload(e, true)}
               className="hidden"
             />
 
@@ -5366,25 +5825,25 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       <button
                         type="button"
                         onClick={handleCapturePhotoFromRoomCamera}
-                        className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition"
+                        className="min-h-[44px] px-2.5 sm:px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition"
                       >
                         <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                        <span>Fotografar</span>
+                        <span>Fotografar (3s)</span>
                       </button>
 
                       <button
                         type="button"
-                        onClick={() => roomCameraVideoInputRef.current?.click()}
-                        className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition"
+                        onClick={handleStartVideoFromRoomCamera}
+                        className="min-h-[44px] px-2.5 sm:px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition"
                       >
                         <Film className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                        <span>Gravar Vídeo</span>
+                        <span>Gravar Vídeo (3s)</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={handleSwitchCameraFacingMode}
-                        className={`h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                        className={`min-h-[44px] px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition ${
                           cameraFacingMode === 'environment'
                             ? 'bg-amber-500 text-neutral-950'
                             : 'bg-white/10 hover:bg-white/20 text-white'
@@ -5406,7 +5865,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                               : 'local'
                           );
                         }}
-                        className={`h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                        className={`min-h-[44px] px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition ${
                           cameraOnMainStage
                             ? 'bg-emerald-600 text-white'
                             : 'bg-white/10 hover:bg-white/20 text-white'
@@ -5425,7 +5884,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                             setDatingRoomCamOn((v) => !v);
                           }
                         }}
-                        className={`h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition col-span-2 sm:col-span-1 ${
+                        className={`min-h-[44px] px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition col-span-2 sm:col-span-1 ${
                           datingRoomCamOn
                             ? 'bg-emerald-600/90 hover:bg-emerald-600 text-white'
                             : 'bg-red-600/90 hover:bg-red-600 text-white'
@@ -5442,6 +5901,149 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                             <span>Desligada</span>
                           </>
                         )}
+                      </button>
+                    </div>
+                    {roomCaptureError && (
+                      <p className="text-[11px] font-bold text-rose-300">{roomCaptureError}</p>
+                    )}
+                  </div>
+                )}
+
+                {/* Contagem regressiva 3-2-1 da Câmara / Vídeo na Sala de Namoro */}
+                {roomCapturePhase === 'countdown' && roomCountdown !== null && (
+                  <div
+                    role="status"
+                    aria-live="assertive"
+                    className="absolute inset-0 z-40 bg-black/55 backdrop-blur-[2px] flex flex-col items-center justify-center gap-4 p-4 text-white"
+                  >
+                    <p className="text-sm font-extrabold text-amber-200">
+                      {roomCaptureMode === 'video'
+                        ? 'A iniciar gravação de vídeo em...'
+                        : 'A tirar fotografia em...'}
+                    </p>
+                    <span className="text-8xl font-black tabular-nums leading-none drop-shadow-2xl motion-safe:transition-transform motion-safe:duration-150">
+                      {roomCountdown}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => resetRoomCaptureSession(true)}
+                      className="min-h-[44px] px-5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                      <span>Cancelar</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Barra de Gravação Ao Vivo com Temporizador e Botão Parar */}
+                {roomCapturePhase === 'recording' && (
+                  <div className="absolute inset-x-3 bottom-3 z-40 rounded-2xl bg-[#14060c]/95 backdrop-blur-xl border border-rose-500/50 p-3 flex flex-wrap items-center justify-between gap-2.5 shadow-2xl">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className="w-3 h-3 rounded-full bg-red-500 animate-pulse shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="text-xs font-black text-white">A gravar vídeo</span>
+                      <span className="text-sm font-mono font-black tabular-nums text-amber-300">
+                        {String(Math.floor(roomRecordingSeconds / 60)).padStart(2, '0')}:
+                        {String(roomRecordingSeconds % 60).padStart(2, '0')}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => resetRoomCaptureSession(true)}
+                        className="min-h-[44px] px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleStopRoomVideoRecording}
+                        className="min-h-[48px] px-4 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-md"
+                      >
+                        <Square className="w-3.5 h-3.5 fill-current shrink-0" />
+                        <span>Parar gravação</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Modal de Pré-visualização (Foto ou Vídeo) com Opção "Voltar a tirar / gravar" */}
+                {roomCapturePhase === 'preview' && roomDraftMedia && (
+                  <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={
+                      roomDraftMedia.type === 'video'
+                        ? 'Pré-visualização do vídeo gravado'
+                        : 'Pré-visualização da foto capturada'
+                    }
+                    className="absolute inset-0 z-50 bg-black/92 backdrop-blur-md flex flex-col p-3 sm:p-4 gap-3"
+                  >
+                    <div className="flex items-center justify-between gap-2 shrink-0">
+                      <div>
+                        <p className="text-sm font-black text-white">
+                          {roomDraftMedia.type === 'video'
+                            ? 'Pré-visualização do Vídeo'
+                            : 'Pré-visualização da Foto'}
+                        </p>
+                        <p className="text-[11px] text-white/75">
+                          Se não gostou, pode voltar a {roomDraftMedia.type === 'video' ? 'gravar' : 'tirar'} antes de partilhar na sala.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => resetRoomCaptureSession(true)}
+                        aria-label="Fechar pré-visualização"
+                        className="min-w-[44px] min-h-[44px] rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="flex-1 min-h-0 rounded-2xl overflow-hidden bg-black border border-white/15 flex items-center justify-center">
+                      {roomDraftMedia.type === 'video' ? (
+                        <video
+                          src={roomDraftMedia.url}
+                          controls
+                          playsInline
+                          autoPlay
+                          className="w-full h-full object-contain"
+                        />
+                      ) : (
+                        <img
+                          src={roomDraftMedia.url}
+                          alt="Pré-visualização da foto da sala"
+                          className="w-full h-full object-contain"
+                        />
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleRetakeRoomCapture}
+                        className="min-h-[48px] px-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      >
+                        <RotateCcw className="w-4 h-4 shrink-0" />
+                        <span>
+                          {roomDraftMedia.type === 'video'
+                            ? 'Não gostei · Gravar de novo'
+                            : 'Não gostei · Voltar a tirar'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleConfirmRoomDraftMedia}
+                        className="min-h-[48px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shadow-md"
+                      >
+                        <Check className="w-4 h-4 shrink-0" />
+                        <span>
+                          {roomDraftMedia.type === 'video'
+                            ? 'Usar e partilhar vídeo'
+                            : 'Usar e partilhar foto'}
+                        </span>
                       </button>
                     </div>
                   </div>

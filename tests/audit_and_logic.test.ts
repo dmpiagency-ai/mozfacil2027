@@ -8359,6 +8359,81 @@ async function runAuditAndLogicTests() {
   console.log('✓ SECÇÃO 33 (OTIMIZAÇÃO FIRESTORE) VALIDADA COM SUCESSO!');
 
   console.log(
+    '\n=== 34. MOTO SEGURO MF LOOKUP VISUAL + HEARTLINK CONTAGEM 3-2-1 E RECAPTURA FOTO/VÍDEO ==='
+  );
+  const { sanitizeSafePhotoUrl } = await import('../api/moto-seguro-trip.js');
+  assert.strictEqual(
+    sanitizeSafePhotoUrl('https://cdn.example.com/avatar.jpg'),
+    'https://cdn.example.com/avatar.jpg',
+    'sanitizeSafePhotoUrl deve aceitar URL HTTPS segura'
+  );
+  assert.strictEqual(
+    sanitizeSafePhotoUrl('/assets/profile.png'),
+    '/assets/profile.png',
+    'sanitizeSafePhotoUrl deve aceitar caminho local /assets/'
+  );
+  assert.strictEqual(
+    sanitizeSafePhotoUrl('javascript:alert(1)'),
+    '',
+    'sanitizeSafePhotoUrl deve rejeitar javascript:'
+  );
+  assert.strictEqual(
+    sanitizeSafePhotoUrl('/assets/../etc/passwd'),
+    '',
+    'sanitizeSafePhotoUrl deve rejeitar path traversal'
+  );
+  assert.strictEqual(
+    sanitizeSafePhotoUrl('https://user:pass@evil.example.com/a.jpg'),
+    '',
+    'sanitizeSafePhotoUrl deve rejeitar credenciais embutidas na URL'
+  );
+  assert.strictEqual(
+    sanitizeSafePhotoUrl('data:image/svg+xml;base64,PHN2Zz4='),
+    '',
+    'sanitizeSafePhotoUrl deve rejeitar SVG data URI'
+  );
+
+  const motoTripLookupApiSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'api/moto-seguro-trip.js'),
+    'utf-8'
+  );
+  const driverWorkspaceLookupSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/moto_seguro/DriverWorkspacePanel.tsx'),
+    'utf-8'
+  );
+  const heartLinkCaptureSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/HeartLinkModule.tsx'),
+    'utf-8'
+  );
+
+  assert(
+    motoTripLookupApiSrc.includes("action === 'lookup_passenger'") &&
+      motoTripLookupApiSrc.includes('sanitizeSafePhotoUrl(') &&
+      driverWorkspaceLookupSrc.includes('lookupSeqRef') &&
+      driverWorkspaceLookupSrc.includes('lookedUpPassenger.photoUrl') &&
+      driverWorkspaceLookupSrc.includes('activeTrip.passengerPhotoUrl') &&
+      driverWorkspaceLookupSrc.includes('referrerPolicy="no-referrer"'),
+    'Moto Seguro MF deve validar Código MF com foto sanitizada, projeção mínima e fallback visual'
+  );
+
+  assert(
+    heartLinkCaptureSrc.includes('profileCamPhase') &&
+      heartLinkCaptureSrc.includes('profileCountdown') &&
+      heartLinkCaptureSrc.includes('handleRetakeProfilePhoto') &&
+      heartLinkCaptureSrc.includes('handleConfirmProfilePhoto') &&
+      heartLinkCaptureSrc.includes('startRoomCaptureWithCountdown') &&
+      heartLinkCaptureSrc.includes('executeRoomVideoRecordingStart') &&
+      heartLinkCaptureSrc.includes('handleStopRoomVideoRecording') &&
+      heartLinkCaptureSrc.includes('handleRetakeRoomCapture') &&
+      heartLinkCaptureSrc.includes('handleConfirmRoomDraftMedia') &&
+      heartLinkCaptureSrc.includes('URL.revokeObjectURL'),
+    'HeartLink deve suportar contagem 3-2-1, gravação de vídeo ao vivo com parar, pré-visualização obrigatória e voltar a tirar/gravar com limpeza de ObjectURL'
+  );
+  console.log(
+    '✓ SECÇÃO 34 (MOTO SEGURO MF LOOKUP VISUAL + HEARTLINK 3-2-1 & RECAPTURA) VALIDADA COM SUCESSO!'
+  );
+
+  console.log(
     '\n✓ FASE 5 CONCLUÍDA: TODOS OS CENÁRIOS OBRIGATÓRIOS E TESTES DE INTEGRAÇÃO PASSARAM COM SUCESSO!'
   );
   console.log('\nTODOS OS TESTES PASSARAM COM SUCESSO!');

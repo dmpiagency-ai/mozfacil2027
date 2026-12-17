@@ -23,6 +23,29 @@ import {
 import { hashTripPinServer } from './moto-seguro-pin.js';
 
 const MOZ_SEQ_MF_REGEX = /^MF-[1-9][0-9]*$/;
+
+export function sanitizeSafePhotoUrl(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s) && s.length <= 2048) {
+    try {
+      const parsed = new URL(s);
+      if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && !parsed.username && !parsed.password) {
+        return parsed.toString();
+      }
+    } catch {
+      return '';
+    }
+    return '';
+  }
+  if (s.startsWith('/assets/') && !s.includes('..') && !/[\s<>"'`]/.test(s) && s.length <= 512) {
+    return s;
+  }
+  if (/^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(s) && s.length <= 512000) {
+    return s;
+  }
+  return '';
+}
 const PIN_TTL_MS = 15 * 60 * 1000;
 
 const ALLOWED_TRANSITIONS = {
@@ -192,12 +215,29 @@ export default async function motoSeguroTripHandler(req, res) {
           message: 'Código MF não encontrado ou conta suspensa.',
         });
       }
+      let safePhotoUrl = sanitizeSafePhotoUrl(mfSnap.data.photoUrl);
+      let resolvedDisplayName = String(mfSnap.data.displayName || '').trim();
+      const passengerUid = String(mfSnap.data.userId || '').trim();
+      if (passengerUid && (!safePhotoUrl || !resolvedDisplayName)) {
+        const userSnap = await getRawFirestoreDoc(`users/${passengerUid}`, adminToken);
+        if (userSnap.exists && userSnap.data) {
+          if (!safePhotoUrl) {
+            safePhotoUrl = sanitizeSafePhotoUrl(
+              userSnap.data.photoUrl || userSnap.data.photoURL || userSnap.data.avatarUrl
+            );
+          }
+          if (!resolvedDisplayName && userSnap.data.displayName) {
+            resolvedDisplayName = String(userSnap.data.displayName).trim();
+          }
+        }
+      }
       return res.status(200).json({
         ok: true,
         found: true,
         passenger: {
           mfCode: String(mfSnap.data.mfCode).toUpperCase(),
-          displayName: String(mfSnap.data.displayName || 'Utente MozFácil'),
+          displayName: resolvedDisplayName || 'Utente MozFácil',
+          ...(safePhotoUrl ? { photoUrl: safePhotoUrl } : {}),
           accountStatus: String(mfSnap.data.accountStatus || 'active'),
         },
       });
@@ -277,7 +317,15 @@ export default async function motoSeguroTripHandler(req, res) {
         passengerUserId: passengerUid,
         passengerMfCode,
         passengerName: String(passengerMfSnap.data.displayName || passengerUser.displayName || 'Utente MF'),
-        ...(passengerUser.photoUrl ? { passengerPhotoUrl: String(passengerUser.photoUrl) } : {}),
+        ...(sanitizeSafePhotoUrl(
+          passengerUser.photoUrl || passengerUser.photoURL || passengerUser.avatarUrl
+        )
+          ? {
+              passengerPhotoUrl: sanitizeSafePhotoUrl(
+                passengerUser.photoUrl || passengerUser.photoURL || passengerUser.avatarUrl
+              ),
+            }
+          : {}),
         origin,
         destination,
         ...(scheduledDepartureDate ? { scheduledDepartureDate } : {}),
