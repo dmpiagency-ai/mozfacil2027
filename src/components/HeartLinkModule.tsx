@@ -2210,7 +2210,8 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
       revokeRoomDraftIfObjectUrl(prev);
       return null;
     });
-    setDatingRoomShowCameraPanel(false);
+    closeAllRoomDrawers();
+    setDatingRoomShortcutsMenuOpen(false);
     setLocalPipHidden(false);
     setStageFocus('local');
     setRoomCaptureMode(mode);
@@ -4358,11 +4359,8 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
               <div>
                 <h3 className="font-black text-base text-neutral-900 flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-rose-600" />
-                  <span>Cadastro de Perfil HeartLink</span>
+                  <span>Cadastro HeartLink</span>
                 </h3>
-                <p className="text-[11px] text-neutral-500">
-                  Complete a Foto de Perfil e a Verificação de Segurança para publicar.
-                </p>
               </div>
               <button
                 type="button"
@@ -4475,25 +4473,15 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       />
                     )}
 
-                    {/* Contagem regressiva 3-2-1 sobre o visor */}
+                    {/* Contagem regressiva 3-2-1 discreta no topo sem tapar nem desfocar o rosto */}
                     {profileCamPhase === 'countdown' && profileCountdown !== null && (
                       <div
                         aria-live="assertive"
-                        className="absolute inset-0 bg-black/55 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 text-white"
+                        className="pointer-events-none absolute top-3 inset-x-0 flex justify-center"
                       >
-                        <span className="text-xs font-bold tracking-wide text-amber-200">
-                          Prepare-se...
-                        </span>
-                        <span className="text-7xl font-black tabular-nums leading-none drop-shadow-lg motion-safe:transition-transform motion-safe:duration-150">
+                        <span className="w-14 h-14 rounded-full bg-black/55 border-2 border-white/80 text-white text-3xl font-black tabular-nums leading-none flex items-center justify-center shadow-lg">
                           {profileCountdown}
                         </span>
-                      </div>
-                    )}
-
-                    {/* Rótulo discreto no modo pré-visualização */}
-                    {profileCamPhase === 'preview' && (
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-3 py-2 text-white text-[11px] font-bold">
-                        Gostou da foto? Pode usar agora ou voltar a tirar.
                       </div>
                     )}
 
@@ -4507,7 +4495,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                           )
                         }
                         aria-label="Alternar câmara frontal ou traseira"
-                        className="absolute top-2 right-2 min-h-[36px] px-2.5 rounded-xl bg-black/65 hover:bg-black/80 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        className="absolute top-2.5 right-2.5 min-h-[38px] px-2.5 rounded-full bg-black/55 hover:bg-black/75 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                         <span>{profileCamFacing === 'user' ? 'Frontal' : 'Exterior'}</span>
@@ -4535,7 +4523,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         className="min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
                         <Check className="w-4 h-4 shrink-0" />
-                        <span>Usar esta foto</span>
+                        <span>Usar foto</span>
                       </button>
                     </div>
                   ) : profileCamPhase === 'countdown' ? (
@@ -4545,7 +4533,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       className="w-full min-h-[44px] rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <X className="w-4 h-4" />
-                      <span>Cancelar contagem</span>
+                      <span>Cancelar</span>
                     </button>
                   ) : (
                     <div className="grid grid-cols-2 gap-2">
@@ -4555,7 +4543,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         className="min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
                         <Camera className="w-4 h-4 shrink-0" />
-                        <span>Tirar Foto (3s)</span>
+                        <span>Tirar foto</span>
                       </button>
                       <button
                         type="button"
@@ -4582,22 +4570,22 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   </div>
 
                   <div className="flex-1 min-w-0 space-y-1.5">
-                    <p className="text-[11px] text-neutral-700 font-semibold leading-snug">
-                      {newProfSelfieStatus ? (
-                        <span className="text-emerald-700 font-extrabold block">
-                          {newProfSelfieStatus}
-                        </span>
-                      ) : (
-                        'Tire uma selfie agora ou selecione/puxe uma foto da sua galeria.'
-                      )}
-                      {newProfPhotoSourceLabel && (
-                        <span className="text-[10px] text-neutral-500 block truncate">
-                          {newProfPhotoSourceLabel}
-                        </span>
-                      )}
-                    </p>
+                    {(newProfSelfieStatus || newProfPhotoSourceLabel) && (
+                      <p className="text-[11px] text-neutral-700 font-semibold leading-snug">
+                        {newProfSelfieStatus && (
+                          <span className="text-emerald-700 font-extrabold block">
+                            {newProfSelfieStatus}
+                          </span>
+                        )}
+                        {newProfPhotoSourceLabel && (
+                          <span className="text-[10px] text-neutral-500 block truncate">
+                            {newProfPhotoSourceLabel}
+                          </span>
+                        )}
+                      </p>
+                    )}
 
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                       <button
                         type="button"
                         onClick={() => void handleOpenProfileLiveCamera()}
@@ -5182,15 +5170,21 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   <div
                     role="button"
                     tabIndex={0}
-                    onClick={() => setStageFocus(sharedRoomMedia ? 'media' : 'partner')}
+                    onClick={() => {
+                      if (roomCapturePhase !== 'idle') return;
+                      setStageFocus(sharedRoomMedia ? 'media' : 'partner');
+                    }}
                     onKeyDown={(e) => {
+                      if (roomCapturePhase !== 'idle') return;
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
                         setStageFocus(sharedRoomMedia ? 'media' : 'partner');
                       }
                     }}
                     aria-label="Voltar ao vídeo principal"
-                    className="relative w-full h-full bg-[#090306] flex items-center justify-center overflow-hidden cursor-pointer"
+                    className={`relative w-full h-full bg-[#090306] flex items-center justify-center overflow-hidden ${
+                      roomCapturePhase === 'idle' ? 'cursor-pointer' : ''
+                    }`}
                   >
                     {datingRoomCamOn && (
                       <video
@@ -5215,7 +5209,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         }`}
                       />
                     )}
-                    {datingRoomCamOn && !datingRoomShortcutsMenuOpen && (
+                    {datingRoomCamOn && !datingRoomShortcutsMenuOpen && roomCapturePhase === 'idle' && (
                       <button
                         type="button"
                         onPointerDown={(e) => e.stopPropagation()}
@@ -5276,8 +5270,8 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   </>
                 )}
 
-                {/* Quadrado Secundário Arrastável e Redimensionável (Par ou Mídia Partilhada — arraste para mover, alça inferior para redimensionar, toque troca o destaque) */}
-                {sharedRoomMedia && (
+                {/* Quadrado Secundário Arrastável e Redimensionável (oculto durante captura para nunca tapar a imagem) */}
+                {sharedRoomMedia && roomCapturePhase === 'idle' && (
                   <div
                     role="button"
                     tabIndex={0}
@@ -5388,179 +5382,177 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   </div>
                 )}
 
-                {/* Menu Flutuante Compacto de Atalhos em Grelha 2 Colunas (Nunca vaza na base nem sobrepõe o PiP) */}
-                {datingRoomShortcutsMenuOpen && (
-                  <div className="absolute top-2 left-2 z-30 w-[206px] sm:w-[236px] rounded-2xl bg-[#240910]/95 backdrop-blur-xl border-[1.5px] border-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.35)] p-1.5 sm:p-2 grid grid-cols-2 gap-1.5">
-                    {/* 1. Chat */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = !datingRoomShowChat;
-                        closeAllRoomDrawers();
-                        setDatingRoomShortcutsMenuOpen(false);
-                        setDatingRoomShowChat(next);
-                        if (next) setUnreadDatingChatCount(0);
-                      }}
-                      className={`h-8.5 sm:h-9 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-between gap-1 cursor-pointer transition ${
-                        datingRoomShowChat
-                          ? 'bg-gradient-to-r from-amber-500/40 via-amber-600/25 to-amber-700/15 border border-amber-400/70 text-white shadow-inner'
-                          : 'bg-[#2f0d15]/90 hover:bg-amber-500/20 border border-white/10 text-white'
-                      }`}
-                    >
-                      <span className="flex items-center gap-1.5 min-w-0">
-                        <MessageCircle className="w-3.5 h-3.5 text-amber-400 fill-amber-400/20 shrink-0" />
-                        <span className="truncate">Chat</span>
-                      </span>
-                      {unreadDatingChatCount > 0 && (
-                        <span className="w-4 h-4 rounded-full bg-amber-400 text-neutral-950 text-[9px] font-black flex items-center justify-center shrink-0">
-                          {unreadDatingChatCount}
-                        </span>
-                      )}
-                    </button>
+                {/* Barra Deslizante Horizontal de Atalhos (Slide compacto no topo sem tapar o centro do vídeo) */}
+                {datingRoomShortcutsMenuOpen && roomCapturePhase === 'idle' && (
+                  <div className="absolute top-2 inset-x-2 z-30 rounded-2xl bg-[#18070e]/85 backdrop-blur-lg border border-white/15 px-2 py-1.5 shadow-xl">
+                    <div className="flex items-center gap-1.5 overflow-x-auto snap-x snap-mandatory no-scrollbar">
+                      {/* 1. Câmara */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !datingRoomShowCameraPanel;
+                          closeAllRoomDrawers();
+                          setDatingRoomShortcutsMenuOpen(false);
+                          setDatingRoomShowCameraPanel(next);
+                        }}
+                        className={`snap-start min-h-[38px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition ${
+                          datingRoomShowCameraPanel || cameraOnMainStage
+                            ? 'bg-amber-400 text-neutral-950'
+                            : 'bg-white/10 hover:bg-white/20 text-white'
+                        }`}
+                      >
+                        <Camera className="w-3.5 h-3.5 shrink-0" />
+                        <span>Câmara</span>
+                      </button>
 
-                    {/* 2. Coração */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = !showMobileReactionsMenu;
-                        closeAllRoomDrawers();
-                        setDatingRoomShortcutsMenuOpen(false);
-                        handleSendReactionInDatingRoom('❤️');
-                        setShowMobileReactionsMenu(next);
-                      }}
-                      className={`h-8.5 sm:h-9 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
-                        showMobileReactionsMenu
-                          ? 'bg-gradient-to-r from-amber-500/40 via-amber-600/25 to-amber-700/15 border border-amber-400/70 text-white'
-                          : 'bg-[#2f0d15]/90 hover:bg-amber-500/20 border border-white/10 text-white'
-                      }`}
-                    >
-                      <Heart className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span className="truncate">Coração</span>
-                    </button>
+                      {/* 2. Chat */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !datingRoomShowChat;
+                          closeAllRoomDrawers();
+                          setDatingRoomShortcutsMenuOpen(false);
+                          setDatingRoomShowChat(next);
+                          if (next) setUnreadDatingChatCount(0);
+                        }}
+                        className={`snap-start min-h-[38px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition ${
+                          datingRoomShowChat
+                            ? 'bg-amber-400 text-neutral-950'
+                            : 'bg-white/10 hover:bg-white/20 text-white'
+                        }`}
+                      >
+                        <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>Chat</span>
+                        {unreadDatingChatCount > 0 && (
+                          <span className="w-4 h-4 rounded-full bg-rose-600 text-white text-[9px] font-black flex items-center justify-center shrink-0">
+                            {unreadDatingChatCount}
+                          </span>
+                        )}
+                      </button>
 
-                    {/* 3. Câmara */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = !datingRoomShowCameraPanel;
-                        closeAllRoomDrawers();
-                        setDatingRoomShortcutsMenuOpen(false);
-                        setDatingRoomShowCameraPanel(next);
-                      }}
-                      className={`h-8.5 sm:h-9 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
-                        datingRoomShowCameraPanel || cameraOnMainStage
-                          ? 'bg-gradient-to-r from-amber-500/40 via-amber-600/25 to-amber-700/15 border border-amber-400/70 text-white'
-                          : 'bg-[#2f0d15]/90 hover:bg-amber-500/20 border border-white/10 text-white'
-                      }`}
-                    >
-                      <Camera className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span className="truncate">Câmara</span>
-                    </button>
+                      {/* 3. Galeria */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !datingRoomShowGallery;
+                          closeAllRoomDrawers();
+                          setDatingRoomShortcutsMenuOpen(false);
+                          setDatingRoomShowGallery(next);
+                        }}
+                        className={`snap-start min-h-[38px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition ${
+                          datingRoomShowGallery || Boolean(sharedRoomMedia)
+                            ? 'bg-amber-400 text-neutral-950'
+                            : 'bg-white/10 hover:bg-white/20 text-white'
+                        }`}
+                      >
+                        <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>Galeria</span>
+                      </button>
 
-                    {/* 4. Galeria */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = !datingRoomShowGallery;
-                        closeAllRoomDrawers();
-                        setDatingRoomShortcutsMenuOpen(false);
-                        setDatingRoomShowGallery(next);
-                      }}
-                      className={`h-8.5 sm:h-9 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
-                        datingRoomShowGallery || Boolean(sharedRoomMedia)
-                          ? 'bg-gradient-to-r from-amber-500/40 via-amber-600/25 to-amber-700/15 border border-amber-400/70 text-white'
-                          : 'bg-[#2f0d15]/90 hover:bg-amber-500/20 border border-white/10 text-white'
-                      }`}
-                    >
-                      <ImageIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span className="truncate">Galeria</span>
-                    </button>
+                      {/* 4. Coração */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !showMobileReactionsMenu;
+                          closeAllRoomDrawers();
+                          setDatingRoomShortcutsMenuOpen(false);
+                          handleSendReactionInDatingRoom('❤️');
+                          setShowMobileReactionsMenu(next);
+                        }}
+                        className={`snap-start min-h-[38px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition ${
+                          showMobileReactionsMenu
+                            ? 'bg-amber-400 text-neutral-950'
+                            : 'bg-white/10 hover:bg-white/20 text-white'
+                        }`}
+                      >
+                        <Heart className="w-3.5 h-3.5 shrink-0" />
+                        <span>Coração</span>
+                      </button>
 
-                    {/* 5. KYF */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = !datingRoomQyfOpen;
-                        closeAllRoomDrawers();
-                        setDatingRoomShortcutsMenuOpen(false);
-                        setDatingRoomQyfOpen(next);
-                      }}
-                      className={`h-8.5 sm:h-9 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
-                        datingRoomQyfOpen
-                          ? 'bg-gradient-to-r from-amber-500/40 via-amber-600/25 to-amber-700/15 border border-amber-400/70 text-white'
-                          : 'bg-[#2f0d15]/90 hover:bg-amber-500/20 border border-white/10 text-white'
-                      }`}
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span className="truncate">KYF</span>
-                    </button>
+                      {/* 5. Presentes */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !datingRoomShowGifts;
+                          closeAllRoomDrawers();
+                          setDatingRoomShortcutsMenuOpen(false);
+                          setDatingRoomShowGifts(next);
+                        }}
+                        className={`snap-start min-h-[38px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition ${
+                          datingRoomShowGifts
+                            ? 'bg-amber-400 text-neutral-950'
+                            : 'bg-white/10 hover:bg-white/20 text-white'
+                        }`}
+                      >
+                        <Gift className="w-3.5 h-3.5 shrink-0" />
+                        <span>Presentes</span>
+                      </button>
 
-                    {/* 6. Confirmar */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = !showConfirmOptionsMenu;
-                        closeAllRoomDrawers();
-                        setDatingRoomShortcutsMenuOpen(false);
-                        setShowConfirmOptionsMenu(next);
-                      }}
-                      className={`h-8.5 sm:h-9 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-between gap-1 cursor-pointer transition ${
-                        showConfirmOptionsMenu || datingRoomMatchConfirmed
-                          ? 'bg-gradient-to-r from-amber-500/40 via-amber-600/25 to-amber-700/15 border border-amber-400/70 text-white'
-                          : 'bg-[#2f0d15]/90 hover:bg-amber-500/20 border border-white/10 text-white'
-                      }`}
-                    >
-                      <span className="flex items-center gap-1.5 min-w-0">
-                        <Handshake className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                        <span className="truncate">Confirmar</span>
-                      </span>
-                      {datingRoomConfirmedType && (
-                        <Check className="w-3 h-3 text-emerald-400 shrink-0" />
-                      )}
-                    </button>
+                      {/* 6. KYF */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !datingRoomQyfOpen;
+                          closeAllRoomDrawers();
+                          setDatingRoomShortcutsMenuOpen(false);
+                          setDatingRoomQyfOpen(next);
+                        }}
+                        className={`snap-start min-h-[38px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition ${
+                          datingRoomQyfOpen
+                            ? 'bg-amber-400 text-neutral-950'
+                            : 'bg-white/10 hover:bg-white/20 text-white'
+                        }`}
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                        <span>KYF</span>
+                      </button>
 
-                    {/* 7. Presentes */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = !datingRoomShowGifts;
-                        closeAllRoomDrawers();
-                        setDatingRoomShortcutsMenuOpen(false);
-                        setDatingRoomShowGifts(next);
-                      }}
-                      className={`h-8.5 sm:h-9 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
-                        datingRoomShowGifts
-                          ? 'bg-gradient-to-r from-amber-500/40 via-amber-600/25 to-amber-700/15 border border-amber-400/70 text-white'
-                          : 'bg-[#2f0d15]/90 hover:bg-amber-500/20 border border-white/10 text-white'
-                      }`}
-                    >
-                      <Gift className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span className="truncate">Presentes</span>
-                    </button>
+                      {/* 7. Confirmar */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !showConfirmOptionsMenu;
+                          closeAllRoomDrawers();
+                          setDatingRoomShortcutsMenuOpen(false);
+                          setShowConfirmOptionsMenu(next);
+                        }}
+                        className={`snap-start min-h-[38px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition ${
+                          showConfirmOptionsMenu || datingRoomMatchConfirmed
+                            ? 'bg-amber-400 text-neutral-950'
+                            : 'bg-white/10 hover:bg-white/20 text-white'
+                        }`}
+                      >
+                        <Handshake className="w-3.5 h-3.5 shrink-0" />
+                        <span>Confirmar</span>
+                        {datingRoomConfirmedType && (
+                          <Check className="w-3 h-3 text-emerald-400 shrink-0" />
+                        )}
+                      </button>
 
-                    {/* 8. Mais */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = !datingRoomShowMore;
-                        closeAllRoomDrawers();
-                        setDatingRoomShortcutsMenuOpen(false);
-                        setDatingRoomShowMore(next);
-                      }}
-                      className={`h-8.5 sm:h-9 px-2.5 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
-                        datingRoomShowMore
-                          ? 'bg-gradient-to-r from-amber-500/40 via-amber-600/25 to-amber-700/15 border border-amber-400/70 text-white'
-                          : 'bg-[#2f0d15]/90 hover:bg-amber-500/20 border border-white/10 text-white'
-                      }`}
-                    >
-                      <MoreHorizontal className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span className="truncate">Mais</span>
-                    </button>
+                      {/* 8. Mais */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !datingRoomShowMore;
+                          closeAllRoomDrawers();
+                          setDatingRoomShortcutsMenuOpen(false);
+                          setDatingRoomShowMore(next);
+                        }}
+                        className={`snap-start min-h-[38px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition ${
+                          datingRoomShowMore
+                            ? 'bg-amber-400 text-neutral-950'
+                            : 'bg-white/10 hover:bg-white/20 text-white'
+                        }`}
+                      >
+                        <MoreHorizontal className="w-3.5 h-3.5 shrink-0" />
+                        <span>Mais</span>
+                      </button>
+                    </div>
                   </div>
                 )}
 
-                {/* Banner Flutuante Efêmero de Presente / Coração na Sala (Auto-desaparece suavemente sem ficar suspenso) */}
-                {activeRoomGiftBanner && !datingRoomShortcutsMenuOpen && (
+                {/* Banner Flutuante Efêmero de Presente / Coração na Sala (oculto durante captura) */}
+                {activeRoomGiftBanner && !datingRoomShortcutsMenuOpen && roomCapturePhase === 'idle' && (
                   <button
                     key={`${activeRoomGiftBanner.emoji}-${activeRoomGiftBanner.label}`}
                     type="button"
@@ -5575,8 +5567,8 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   </button>
                 )}
 
-                {/* Quadrado Picture-in-Picture (PiP) Arrastável — Suporta Toque/Arrasto Livre, Alternar Câmara e Swap entre Ecrãs */}
-                {activeStageFocus === 'local' ? (
+                {/* Quadrado Picture-in-Picture (PiP) Arrastável — oculto durante contagem/gravação/pré-visualização */}
+                {roomCapturePhase === 'idle' && (activeStageFocus === 'local' ? (
                   <div
                     role="button"
                     tabIndex={0}
@@ -5801,49 +5793,34 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       </div>
                     </div>
                   </div>
-                )}
+                ))}
 
-                {/* Gaveta Rápida de Câmara na Sala de Namoro */}
-                {datingRoomShowCameraPanel && (
-                  <div className="absolute inset-x-2 sm:inset-x-3 bottom-2.5 sm:bottom-3 z-30 bg-[#14060c]/95 backdrop-blur-xl border border-white/20 rounded-2xl p-2.5 sm:p-3 flex flex-col gap-2 shadow-2xl overflow-hidden">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
-                        <span className="text-xs font-black text-white">Câmara</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setDatingRoomShowCameraPanel(false)}
-                        aria-label="Fechar controlos de câmara"
-                        className="w-7 h-7 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 sm:gap-2">
+                {/* Slide Horizontal Compacto de Câmara na Base (nunca cobre o centro da imagem) */}
+                {datingRoomShowCameraPanel && roomCapturePhase === 'idle' && (
+                  <div className="absolute inset-x-2 sm:inset-x-3 bottom-2.5 z-30 bg-[#14060c]/85 backdrop-blur-lg border border-white/15 rounded-2xl px-2 py-2 shadow-2xl">
+                    <div className="flex items-center gap-1.5 overflow-x-auto snap-x snap-mandatory no-scrollbar">
                       <button
                         type="button"
                         onClick={handleCapturePhotoFromRoomCamera}
-                        className="min-h-[44px] px-2.5 sm:px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition"
+                        className="snap-start min-h-[44px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-xs font-black whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition"
                       >
-                        <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                        <span>Fotografar (3s)</span>
+                        <Camera className="w-4 h-4 shrink-0" />
+                        <span>Foto</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={handleStartVideoFromRoomCamera}
-                        className="min-h-[44px] px-2.5 sm:px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition"
+                        className="snap-start min-h-[44px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition"
                       >
-                        <Film className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                        <span>Gravar Vídeo (3s)</span>
+                        <Film className="w-4 h-4 shrink-0" />
+                        <span>Vídeo</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={handleSwitchCameraFacingMode}
-                        className={`min-h-[44px] px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                        className={`snap-start min-h-[44px] px-3 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition ${
                           cameraFacingMode === 'environment'
                             ? 'bg-amber-500 text-neutral-950'
                             : 'bg-white/10 hover:bg-white/20 text-white'
@@ -5865,7 +5842,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                               : 'local'
                           );
                         }}
-                        className={`min-h-[44px] px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                        className={`snap-start min-h-[44px] px-3 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition ${
                           cameraOnMainStage
                             ? 'bg-emerald-600 text-white'
                             : 'bg-white/10 hover:bg-white/20 text-white'
@@ -5884,7 +5861,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                             setDatingRoomCamOn((v) => !v);
                           }
                         }}
-                        className={`min-h-[44px] px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1.5 cursor-pointer transition col-span-2 sm:col-span-1 ${
+                        className={`snap-start min-h-[44px] px-3 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition ${
                           datingRoomCamOn
                             ? 'bg-emerald-600/90 hover:bg-emerald-600 text-white'
                             : 'bg-red-600/90 hover:bg-red-600 text-white'
@@ -5902,74 +5879,82 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                           </>
                         )}
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setDatingRoomShowCameraPanel(false)}
+                        aria-label="Fechar controlos de câmara"
+                        className="snap-start min-w-[44px] min-h-[44px] rounded-xl bg-white/10 hover:bg-white/20 text-white shrink-0 flex items-center justify-center cursor-pointer ml-auto"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
                     </div>
                     {roomCaptureError && (
-                      <p className="text-[11px] font-bold text-rose-300">{roomCaptureError}</p>
+                      <p className="mt-1.5 text-[11px] font-bold text-rose-300">{roomCaptureError}</p>
                     )}
                   </div>
                 )}
 
-                {/* Contagem regressiva 3-2-1 da Câmara / Vídeo na Sala de Namoro */}
+                {/* Contagem regressiva 3-2-1 limpa no topo sem tapar nem desfocar a imagem */}
                 {roomCapturePhase === 'countdown' && roomCountdown !== null && (
-                  <div
-                    role="status"
-                    aria-live="assertive"
-                    className="absolute inset-0 z-40 bg-black/55 backdrop-blur-[2px] flex flex-col items-center justify-center gap-4 p-4 text-white"
-                  >
-                    <p className="text-sm font-extrabold text-amber-200">
-                      {roomCaptureMode === 'video'
-                        ? 'A iniciar gravação de vídeo em...'
-                        : 'A tirar fotografia em...'}
-                    </p>
-                    <span className="text-8xl font-black tabular-nums leading-none drop-shadow-2xl motion-safe:transition-transform motion-safe:duration-150">
-                      {roomCountdown}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => resetRoomCaptureSession(true)}
-                      className="min-h-[44px] px-5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                  <>
+                    <div
+                      role="status"
+                      aria-live="assertive"
+                      className="pointer-events-none absolute top-3 inset-x-0 z-40 flex justify-center"
                     >
-                      <X className="w-4 h-4" />
-                      <span>Cancelar</span>
-                    </button>
-                  </div>
+                      <span className="w-16 h-16 rounded-full bg-black/55 border-2 border-white/85 text-white text-4xl font-black tabular-nums leading-none flex items-center justify-center shadow-xl">
+                        {roomCountdown}
+                      </span>
+                    </div>
+                    <div className="absolute bottom-3 inset-x-0 z-40 flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() => resetRoomCaptureSession(true)}
+                        className="min-h-[44px] px-4 rounded-full bg-black/65 hover:bg-black/80 border border-white/25 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-lg"
+                      >
+                        <X className="w-4 h-4" />
+                        <span>Cancelar</span>
+                      </button>
+                    </div>
+                  </>
                 )}
 
-                {/* Barra de Gravação Ao Vivo com Temporizador e Botão Parar */}
+                {/* Indicador compacto de Gravação Ao Vivo (canto superior) + Botão Parar na base */}
                 {roomCapturePhase === 'recording' && (
-                  <div className="absolute inset-x-3 bottom-3 z-40 rounded-2xl bg-[#14060c]/95 backdrop-blur-xl border border-rose-500/50 p-3 flex flex-wrap items-center justify-between gap-2.5 shadow-2xl">
-                    <div className="flex items-center gap-2.5">
+                  <>
+                    <div className="pointer-events-none absolute top-3 left-3 z-40 px-3 py-1.5 rounded-full bg-black/65 border border-white/20 flex items-center gap-2 shadow-lg">
                       <span
-                        className="w-3 h-3 rounded-full bg-red-500 animate-pulse shrink-0"
+                        className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shrink-0"
                         aria-hidden="true"
                       />
-                      <span className="text-xs font-black text-white">A gravar vídeo</span>
-                      <span className="text-sm font-mono font-black tabular-nums text-amber-300">
+                      <span className="text-xs font-mono font-black tabular-nums text-white">
                         {String(Math.floor(roomRecordingSeconds / 60)).padStart(2, '0')}:
                         {String(roomRecordingSeconds % 60).padStart(2, '0')}
                       </span>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="absolute bottom-3 inset-x-0 z-40 flex items-center justify-center gap-2.5 px-3">
                       <button
                         type="button"
                         onClick={() => resetRoomCaptureSession(true)}
-                        className="min-h-[44px] px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                        aria-label="Cancelar gravação"
+                        className="min-w-[44px] min-h-[44px] rounded-full bg-black/65 hover:bg-black/80 border border-white/20 text-white flex items-center justify-center cursor-pointer shadow-lg"
                       >
-                        Cancelar
+                        <X className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
                         onClick={handleStopRoomVideoRecording}
-                        className="min-h-[48px] px-4 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-md"
+                        className="min-h-[48px] px-5 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-black inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shadow-xl"
                       >
                         <Square className="w-3.5 h-3.5 fill-current shrink-0" />
-                        <span>Parar gravação</span>
+                        <span>Parar</span>
                       </button>
                     </div>
-                  </div>
+                  </>
                 )}
 
-                {/* Modal de Pré-visualização (Foto ou Vídeo) com Opção "Voltar a tirar / gravar" */}
+                {/* Pré-visualização Limpa (Foto ou Vídeo) sem textos longos + Voltar a tirar / Usar */}
                 {roomCapturePhase === 'preview' && roomDraftMedia && (
                   <div
                     role="dialog"
@@ -5979,30 +5964,18 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                         ? 'Pré-visualização do vídeo gravado'
                         : 'Pré-visualização da foto capturada'
                     }
-                    className="absolute inset-0 z-50 bg-black/92 backdrop-blur-md flex flex-col p-3 sm:p-4 gap-3"
+                    className="absolute inset-0 z-50 bg-black flex flex-col"
                   >
-                    <div className="flex items-center justify-between gap-2 shrink-0">
-                      <div>
-                        <p className="text-sm font-black text-white">
-                          {roomDraftMedia.type === 'video'
-                            ? 'Pré-visualização do Vídeo'
-                            : 'Pré-visualização da Foto'}
-                        </p>
-                        <p className="text-[11px] text-white/75">
-                          Se não gostou, pode voltar a {roomDraftMedia.type === 'video' ? 'gravar' : 'tirar'} antes de partilhar na sala.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => resetRoomCaptureSession(true)}
-                        aria-label="Fechar pré-visualização"
-                        className="min-w-[44px] min-h-[44px] rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => resetRoomCaptureSession(true)}
+                      aria-label="Fechar pré-visualização"
+                      className="absolute top-3 right-3 z-10 min-w-[44px] min-h-[44px] rounded-full bg-black/60 hover:bg-black/80 border border-white/20 text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
 
-                    <div className="flex-1 min-h-0 rounded-2xl overflow-hidden bg-black border border-white/15 flex items-center justify-center">
+                    <div className="flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden">
                       {roomDraftMedia.type === 'video' ? (
                         <video
                           src={roomDraftMedia.url}
@@ -6020,7 +5993,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       )}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2.5 shrink-0">
+                    <div className="p-3 bg-gradient-to-t from-black/90 via-black/70 to-transparent grid grid-cols-2 gap-2.5 shrink-0">
                       <button
                         type="button"
                         onClick={handleRetakeRoomCapture}
@@ -6028,9 +6001,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       >
                         <RotateCcw className="w-4 h-4 shrink-0" />
                         <span>
-                          {roomDraftMedia.type === 'video'
-                            ? 'Não gostei · Gravar de novo'
-                            : 'Não gostei · Voltar a tirar'}
+                          {roomDraftMedia.type === 'video' ? 'Gravar de novo' : 'Voltar a tirar'}
                         </span>
                       </button>
                       <button
@@ -6040,9 +6011,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                       >
                         <Check className="w-4 h-4 shrink-0" />
                         <span>
-                          {roomDraftMedia.type === 'video'
-                            ? 'Usar e partilhar vídeo'
-                            : 'Usar e partilhar foto'}
+                          {roomDraftMedia.type === 'video' ? 'Usar vídeo' : 'Usar foto'}
                         </span>
                       </button>
                     </div>
@@ -6050,7 +6019,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 )}
 
                 {/* Gaveta de Galeria na Área de Vídeo (Fotos, Itens e Vídeos para Assistir Juntos) */}
-                {datingRoomShowGallery && (
+                {datingRoomShowGallery && roomCapturePhase === 'idle' && (
                   <div className="absolute inset-x-2 sm:inset-x-3 bottom-2.5 sm:bottom-3 z-30 max-h-[68%] bg-[#14060c]/95 backdrop-blur-xl border border-white/20 rounded-2xl p-2.5 sm:p-3 flex flex-col gap-2 shadow-2xl overflow-hidden">
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <div className="flex items-center gap-1 min-w-0 overflow-x-auto no-scrollbar">
@@ -6158,25 +6127,10 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   </div>
                 )}
 
-                {/* Gaveta de Presentes na Sala de Namoro */}
-                {datingRoomShowGifts && (
-                  <div className="absolute inset-x-2 sm:inset-x-3 bottom-2.5 sm:bottom-3 z-30 bg-[#14060c]/95 backdrop-blur-xl border-2 border-amber-400/70 rounded-2xl p-2.5 sm:p-3 flex flex-col gap-2 shadow-2xl overflow-hidden">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Gift className="w-4 h-4 text-amber-400" />
-                        <span className="text-xs font-black text-white">Presentes</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setDatingRoomShowGifts(false)}
-                        aria-label="Fechar presentes"
-                        className="w-7 h-7 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 sm:gap-2">
+                {/* Slide Horizontal Compacto de Presentes na base */}
+                {datingRoomShowGifts && roomCapturePhase === 'idle' && (
+                  <div className="absolute inset-x-2 sm:inset-x-3 bottom-2.5 z-30 bg-[#14060c]/85 backdrop-blur-lg border border-white/15 rounded-2xl px-2 py-2 shadow-2xl">
+                    <div className="flex items-center gap-1.5 overflow-x-auto snap-x snap-mandatory no-scrollbar">
                       {(
                         [
                           { emoji: '🌹', label: 'Rosa' },
@@ -6191,20 +6145,26 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                           key={gift.label}
                           type="button"
                           onClick={() => handleSendGiftInDatingRoom(gift)}
-                          className="h-14 sm:h-16 rounded-xl bg-[#2a0c14] hover:bg-amber-500/20 border border-amber-400/30 hover:border-amber-400 flex flex-col items-center justify-center gap-0.5 cursor-pointer transition"
+                          className="snap-start min-h-[48px] px-3 rounded-xl bg-[#2a0c14] hover:bg-amber-500/20 border border-amber-400/30 hover:border-amber-400 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition"
                         >
-                          <span className="text-lg sm:text-xl">{gift.emoji}</span>
-                          <span className="text-[10.5px] sm:text-[11px] font-black text-white truncate max-w-full px-1">
-                            {gift.label}
-                          </span>
+                          <span className="text-base">{gift.emoji}</span>
+                          <span className="text-xs font-bold text-white">{gift.label}</span>
                         </button>
                       ))}
+                      <button
+                        type="button"
+                        onClick={() => setDatingRoomShowGifts(false)}
+                        aria-label="Fechar presentes"
+                        className="snap-start min-w-[44px] min-h-[48px] rounded-xl bg-white/10 hover:bg-white/20 text-white shrink-0 flex items-center justify-center cursor-pointer ml-auto"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
                 )}
 
                 {/* Painel Compacto de Link de Convite para Convidados */}
-                {datingRoomShowInvite && (
+                {datingRoomShowInvite && roomCapturePhase === 'idle' && (
                   <div className="absolute top-2.5 right-2.5 z-30 w-72 sm:w-80 max-w-[calc(100%-20px)] rounded-2xl bg-[#14060c]/95 backdrop-blur-xl border border-amber-400/70 p-3 shadow-2xl space-y-2.5">
                     {(() => {
                       const roomTitleText = `HeartLink · ${activeDatingRoomPartner.name}`;
@@ -6343,7 +6303,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 )}
 
                 {/* Vista Limpa de Participantes na Sala (acionada ao clicar no contador da barra superior) */}
-                {datingRoomShowParticipants && (
+                {datingRoomShowParticipants && roomCapturePhase === 'idle' && (
                   <div className="absolute top-2.5 right-2.5 z-30 w-64 sm:w-72 max-w-[calc(100%-20px)] rounded-2xl bg-[#14060c]/95 backdrop-blur-xl border border-amber-400/70 p-3 shadow-2xl space-y-2.5">
                     {(() => {
                       const roomParticipantsCount = Math.max(
@@ -6441,25 +6401,10 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                   </div>
                 )}
 
-                {/* Gaveta "Mais" (Créditos, Câmara no Palco, Opções da Sala) */}
-                {datingRoomShowMore && (
-                  <div className="absolute inset-x-2 sm:inset-x-3 bottom-2.5 sm:bottom-3 z-30 bg-[#14060c]/95 backdrop-blur-xl border-2 border-amber-400/70 rounded-2xl p-2.5 sm:p-3 flex flex-col gap-2 shadow-2xl overflow-hidden">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <MoreHorizontal className="w-4 h-4 text-amber-400" />
-                        <span className="text-xs font-black text-white">Mais</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setDatingRoomShowMore(false)}
-                        aria-label="Fechar menu Mais"
-                        className="w-7 h-7 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2">
+                {/* Slide Horizontal Compacto "Mais" na base */}
+                {datingRoomShowMore && roomCapturePhase === 'idle' && (
+                  <div className="absolute inset-x-2 sm:inset-x-3 bottom-2.5 z-30 bg-[#14060c]/85 backdrop-blur-lg border border-white/15 rounded-2xl px-2 py-2 shadow-2xl">
+                    <div className="flex items-center gap-1.5 overflow-x-auto snap-x snap-mandatory no-scrollbar">
                       <button
                         type="button"
                         onClick={() => {
@@ -6469,10 +6414,10 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                             profile: activeDatingRoomPartner,
                           });
                         }}
-                        className="h-9 sm:h-10 px-2 sm:px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-[10.5px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1 cursor-pointer transition truncate"
+                        className="snap-start min-h-[44px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-xs font-black whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition"
                       >
                         <Coins className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{creditsBalance.toFixed(1)} Cr · Recarregar</span>
+                        <span>{creditsBalance.toFixed(1)} Cr · Recarregar</span>
                       </button>
 
                       <button
@@ -6488,12 +6433,10 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                           );
                           setDatingRoomShowMore(false);
                         }}
-                        className="h-9 sm:h-10 px-2 sm:px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[10.5px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1 cursor-pointer transition truncate"
+                        className="snap-start min-h-[44px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition"
                       >
                         <Maximize2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                        <span className="truncate">
-                          {cameraOnMainStage ? 'Par no Palco' : 'Câmara no Palco'}
-                        </span>
+                        <span>{cameraOnMainStage ? 'Par no Palco' : 'Câmara no Palco'}</span>
                       </button>
 
                       <button
@@ -6502,12 +6445,10 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                           handleSwitchCameraFacingMode();
                           setDatingRoomShowMore(false);
                         }}
-                        className="h-9 sm:h-10 px-2 sm:px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[10.5px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1 cursor-pointer transition truncate"
+                        className="snap-start min-h-[44px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition"
                       >
                         <RefreshCw className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                        <span className="truncate">
-                          Câmara: {cameraFacingMode === 'user' ? 'Frontal' : 'Exterior'}
-                        </span>
+                        <span>{cameraFacingMode === 'user' ? 'Frontal' : 'Exterior'}</span>
                       </button>
 
                       <button
@@ -6516,17 +6457,26 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                           handleCloseSharedRoomMedia();
                           setDatingRoomShowMore(false);
                         }}
-                        className="h-9 sm:h-10 px-2 sm:px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[10.5px] sm:text-xs font-black whitespace-nowrap flex items-center justify-center gap-1 cursor-pointer transition truncate"
+                        className="snap-start min-h-[44px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition"
                       >
                         <MonitorUp className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                        <span className="truncate">Limpar Palco</span>
+                        <span>Limpar Palco</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setDatingRoomShowMore(false)}
+                        aria-label="Fechar menu Mais"
+                        className="snap-start min-w-[44px] min-h-[44px] rounded-xl bg-white/10 hover:bg-white/20 text-white shrink-0 flex items-center justify-center cursor-pointer ml-auto"
+                      >
+                        <X className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
                 )}
 
                 {/* Painéis Flutuantes de KYF e Confirmar acionados pelo Menu de Atalhos */}
-                {(datingRoomQyfOpen || showConfirmOptionsMenu) && (
+                {(datingRoomQyfOpen || showConfirmOptionsMenu) && roomCapturePhase === 'idle' && (
                   <div className="absolute bottom-2.5 left-2.5 right-2.5 z-30 flex flex-col gap-2 pointer-events-none">
                     {datingRoomQyfOpen && (
                       <div className="p-2.5 sm:p-3.5 rounded-2xl bg-[#180710]/95 backdrop-blur-xl border-[1.5px] sm:border-2 border-amber-400/70 text-white space-y-1 max-w-md w-full shadow-2xl pointer-events-auto overflow-hidden">
@@ -6632,7 +6582,7 @@ export const HeartLinkModule: React.FC<HeartLinkModuleProps> = ({
                 )}
 
                 {/* Gaveta Compacta de Chat na Sala de Namoro — estilo WhatsApp com menu vertical (⋮) */}
-                {datingRoomShowChat && (
+                {datingRoomShowChat && roomCapturePhase === 'idle' && (
                   <div className="absolute inset-x-2 sm:inset-x-3 bottom-2 sm:bottom-2.5 z-30 h-[54%] max-h-[275px] sm:max-h-[330px] min-h-[185px] rounded-2xl bg-[#14060c]/95 backdrop-blur-xl border-[1.5px] border-amber-400/70 flex flex-col shadow-2xl overflow-hidden">
                     {(() => {
                       const activeRoomTargetMsg =
