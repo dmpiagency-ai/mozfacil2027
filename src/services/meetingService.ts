@@ -1681,6 +1681,7 @@ export async function upsertParticipantPresenceInFirestore(
       ref,
       {
         ...presence,
+        roomId: cleanCode,
         peerId: cleanPeerId,
         lastHeartbeat: typeof presence.lastHeartbeat === 'number' ? presence.lastHeartbeat : Date.now(),
         updatedAt: serverTimestamp(),
@@ -1714,9 +1715,13 @@ export function subscribeToRoomParticipantsInFirestore(
   const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   if (!cleanCode) return () => {};
   try {
-    const colRef = collection(db, 'meetingRooms', cleanCode, 'participants');
+    const q = query(
+      collection(db, 'meetingRooms', cleanCode, 'participants'),
+      where('roomId', '==', cleanCode),
+      limit(60)
+    );
     return onSnapshot(
-      colRef,
+      q,
       (snap) => {
         const rawList: MeetingPresenceRecord[] = [];
         const now = Date.now();
@@ -1815,6 +1820,7 @@ export async function sendWebRtcSignalViaFirestore(
     const ref = doc(db, 'meetingRooms', cleanCode, 'signals', sigId);
     await setDoc(ref, {
       id: sigId,
+      roomId: cleanCode,
       roomCode: cleanCode,
       type: signal.type,
       senderPeerId: signal.senderPeerId,
@@ -1849,9 +1855,13 @@ export function subscribeToWebRtcSignalsInFirestore(
   let initialSnapshotHandled = false;
 
   try {
-    const colRef = collection(db, 'meetingRooms', cleanCode, 'signals');
+    const q = query(
+      collection(db, 'meetingRooms', cleanCode, 'signals'),
+      where('roomId', '==', cleanCode),
+      limit(100)
+    );
     return onSnapshot(
-      colRef,
+      q,
       (snap) => {
         const isLiveUpdate = initialSnapshotHandled;
         initialSnapshotHandled = true;

@@ -1035,6 +1035,7 @@ export async function upsertInteractiveRoomParticipantInDb(
     await setDoc(
       doc(db, 'meetingRooms', safeRoomId, 'participants', safePeerId),
       {
+        roomId: safeRoomId,
         peerId: safePeerId,
         name: (participant.name || 'Convidado').slice(0, 120),
         roleLabel: (participant.roleLabel || 'Participante').slice(0, 60),
@@ -1075,8 +1076,13 @@ export function subscribeInteractiveRoomParticipants(
 ): () => void {
   const safeRoomId = sanitizeInteractiveRoomId(roomId);
   const path = `meetingRooms/${safeRoomId}/participants`;
-  return onSnapshot(
+  const q = query(
     collection(db, 'meetingRooms', safeRoomId, 'participants'),
+    where('roomId', '==', safeRoomId),
+    limit(60)
+  );
+  return onSnapshot(
+    q,
     (snap) => {
       const nowMs = Date.now();
       const STALE_MS = 90_000;
@@ -1166,8 +1172,14 @@ export function subscribeInteractiveRoomSignals(
   const mountCutoffMs = Date.now() - 4 * 60_000;
   let initialDone = false;
 
-  return onSnapshot(
+  const q = query(
     collection(db, 'meetingRooms', safeRoomId, 'signals'),
+    where('roomId', '==', safeRoomId),
+    limit(100)
+  );
+
+  return onSnapshot(
+    q,
     (snap) => {
       const isLive = initialDone;
       initialDone = true;

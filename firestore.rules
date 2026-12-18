@@ -48,13 +48,30 @@ service cloud.firestore {
     }
 
     function callerMfCode() {
-      return (
-        isSignedIn() &&
-        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-        'mfCode' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data
-      )
-        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.mfCode
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return (isSignedIn() && exists(userPath) && 'mfCode' in get(userPath).data)
+        ? get(userPath).data.mfCode
         : '';
+    }
+
+    function strLen(val, min, max) {
+      return val is string && val.size() >= min && val.size() <= max;
+    }
+
+    function strMax(val, max) {
+      return val is string && val.size() <= max;
+    }
+
+    function optStr(data, key, max) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= max);
+    }
+
+    function optBool(data, key) {
+      return !(key in data) || data[key] == null || data[key] is bool;
+    }
+
+    function optNum(data, key) {
+      return !(key in data) || data[key] == null || data[key] is int || data[key] is float;
     }
 
     // =========================================================================
@@ -62,18 +79,19 @@ service cloud.firestore {
     // =========================================================================
 
     function hasValidCurrentConsentFields(data, expectedUserId, expectedEntityId) {
+      let rec = getAfter(/databases/$(database)/documents/consent_records/$(data.latestConsentRecordId)).data;
       return data.termsAccepted == true &&
         data.privacyPolicyAccepted == true &&
         data.termsVersion == '2026.1' &&
         data.privacyPolicyVersion == '2026.1' &&
         isValidId(data.latestConsentRecordId) &&
         data.consentAcceptedAt == request.time &&
-        getAfter(/databases/$(database)/documents/consent_records/$(data.latestConsentRecordId)).data.userId == expectedUserId &&
-        getAfter(/databases/$(database)/documents/consent_records/$(data.latestConsentRecordId)).data.entityId == expectedEntityId &&
-        getAfter(/databases/$(database)/documents/consent_records/$(data.latestConsentRecordId)).data.termsAccepted == true &&
-        getAfter(/databases/$(database)/documents/consent_records/$(data.latestConsentRecordId)).data.privacyPolicyAccepted == true &&
-        getAfter(/databases/$(database)/documents/consent_records/$(data.latestConsentRecordId)).data.termsVersion == '2026.1' &&
-        getAfter(/databases/$(database)/documents/consent_records/$(data.latestConsentRecordId)).data.privacyPolicyVersion == '2026.1';
+        rec.userId == expectedUserId &&
+        rec.entityId == expectedEntityId &&
+        rec.termsAccepted == true &&
+        rec.privacyPolicyAccepted == true &&
+        rec.termsVersion == '2026.1' &&
+        rec.privacyPolicyVersion == '2026.1';
     }
 
     function isValidUser(data) {
@@ -97,31 +115,31 @@ service cloud.firestore {
       ]) &&
       isValidId(data.id) &&
       (data.id == request.auth.uid || isAdmin()) &&
-      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
-      data.email is string && data.email.size() <= 120 &&
-      data.phone is string && data.phone.size() <= 40 &&
-      data.whatsapp is string && data.whatsapp.size() <= 40 &&
-      data.province is string && data.province.size() <= 80 &&
-      data.district is string && data.district.size() <= 80 &&
-      data.neighborhood is string && data.neighborhood.size() <= 100 &&
-      (!('blockOrQuarter' in data) || (data.blockOrQuarter is string && data.blockOrQuarter.size() <= 80)) &&
-      (!('streetOrAvenue' in data) || (data.streetOrAvenue is string && data.streetOrAvenue.size() <= 200)) &&
+      strLen(data.displayName, 1, 120) &&
+      strMax(data.email, 120) &&
+      strMax(data.phone, 40) &&
+      strMax(data.whatsapp, 40) &&
+      strMax(data.province, 80) &&
+      strMax(data.district, 80) &&
+      strMax(data.neighborhood, 100) &&
+      optStr(data, 'blockOrQuarter', 80) &&
+      optStr(data, 'streetOrAvenue', 200) &&
       (!('mfCode' in data) || data.mfCode == '' || isValidSequentialMfCode(data.mfCode)) &&
       (!('mfSequenceNumber' in data) || (data.mfSequenceNumber is number && data.mfSequenceNumber >= 1 && data.mfSequenceNumber <= 100000000)) &&
       (!('accountStatus' in data) || (data.accountStatus is string && data.accountStatus in ['active', 'pending', 'inactive'])) &&
       (!('primaryPhoneStatus' in data) || (data.primaryPhoneStatus is string && data.primaryPhoneStatus in ['pending', 'confirmed'])) &&
-      (!('primaryPhoneCountryCode' in data) || (data.primaryPhoneCountryCode is string && data.primaryPhoneCountryCode.size() <= 10)) &&
-      (!('referredByMfCode' in data) || (data.referredByMfCode is string && data.referredByMfCode.size() <= 40)) &&
+      optStr(data, 'primaryPhoneCountryCode', 10) &&
+      optStr(data, 'referredByMfCode', 40) &&
       (!('mfIssuedAt' in data) || data.mfIssuedAt is timestamp) &&
-      (!('safetySharingAutoEnabled' in data) || data.safetySharingAutoEnabled is bool) &&
+      optBool(data, 'safetySharingAutoEnabled') &&
       (!('phoneVerificationStatus' in data) || (data.phoneVerificationStatus is string && data.phoneVerificationStatus in ['pending', 'verified'])) &&
       (!('lastLoginAt' in data) || data.lastLoginAt is timestamp) &&
-      (!('pilotInviteCode' in data) || (data.pilotInviteCode is string && data.pilotInviteCode.size() <= 40)) &&
+      optStr(data, 'pilotInviteCode', 40) &&
       data.termsAccepted is bool &&
-      (!('privacyPolicyAccepted' in data) || data.privacyPolicyAccepted is bool) &&
-      (!('termsVersion' in data) || (data.termsVersion is string && data.termsVersion.size() <= 40)) &&
-      (!('privacyPolicyVersion' in data) || (data.privacyPolicyVersion is string && data.privacyPolicyVersion.size() <= 40)) &&
-      (!('marketingConsentAccepted' in data) || data.marketingConsentAccepted is bool) &&
+      optBool(data, 'privacyPolicyAccepted') &&
+      optStr(data, 'termsVersion', 40) &&
+      optStr(data, 'privacyPolicyVersion', 40) &&
+      optBool(data, 'marketingConsentAccepted') &&
       (!('latestConsentRecordId' in data) || isValidId(data.latestConsentRecordId)) &&
       (!('consentAcceptedAt' in data) || data.consentAcceptedAt is timestamp) &&
       data.creditsBalance is number && data.creditsBalance >= 0 && data.creditsBalance <= 1000000 &&
@@ -147,7 +165,7 @@ service cloud.firestore {
       data.userId == request.auth.uid &&
       isValidId(data.targetProfileId) &&
       data.id == (data.userId + '_' + data.targetProfileId) &&
-      data.targetProfileName is string && data.targetProfileName.size() >= 1 && data.targetProfileName.size() <= 120 &&
+      strLen(data.targetProfileName, 1, 120) &&
       data.creditsDebited == 1 &&
       data.amountMzn == 1 &&
       data.createdAt is timestamp;
@@ -157,7 +175,7 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'email', 'createdAt']) &&
       data.keys().hasOnly(['id', 'email', 'createdAt']) &&
       isValidId(data.id) &&
-      data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+      strLen(data.email, 3, 120) &&
       data.createdAt is timestamp;
     }
 
@@ -178,47 +196,47 @@ service cloud.firestore {
       isValidId(data.ownerId) &&
       (data.ownerId == request.auth.uid || isAdmin()) &&
       data.profileType is string && data.profileType in ['independent', 'service_provider', 'street_vendor'] &&
-      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
-      data.responsibleName is string && data.responsibleName.size() <= 120 &&
-      data.responsibleRole is string && data.responsibleRole.size() <= 80 &&
-      data.nuit is string && data.nuit.size() <= 30 &&
-      data.photoUrl is string && data.photoUrl.size() <= 250000 &&
-      data.primaryCategoryId is string && data.primaryCategoryId.size() <= 128 &&
-      data.primaryCategoryName is string && data.primaryCategoryName.size() <= 100 &&
+      strLen(data.displayName, 1, 120) &&
+      strMax(data.responsibleName, 120) &&
+      strMax(data.responsibleRole, 80) &&
+      strMax(data.nuit, 30) &&
+      strMax(data.photoUrl, 250000) &&
+      strMax(data.primaryCategoryId, 128) &&
+      strMax(data.primaryCategoryName, 100) &&
       data.specialtyIds is list && data.specialtyIds.size() <= 10 &&
       (data.specialtyIds.size() == 0 || (data.specialtyIds[0] is string && data.specialtyIds[0].size() <= 128)) &&
       data.specialtyNames is list && data.specialtyNames.size() <= 10 &&
       (data.specialtyNames.size() == 0 || (data.specialtyNames[0] is string && data.specialtyNames[0].size() <= 100)) &&
       data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 80 &&
-      data.description is string && data.description.size() <= 2000 &&
-      data.phone is string && data.phone.size() <= 40 &&
-      data.whatsapp is string && data.whatsapp.size() <= 40 &&
-      data.email is string && data.email.size() <= 120 &&
+      strMax(data.description, 2000) &&
+      strMax(data.phone, 40) &&
+      strMax(data.whatsapp, 40) &&
+      strMax(data.email, 120) &&
       data.phoneVerified is bool &&
       data.authorizedPublication is bool &&
-      data.province is string && data.province.size() <= 80 &&
-      data.district is string && data.district.size() <= 80 &&
-      data.locality is string && data.locality.size() <= 100 &&
-      data.neighborhood is string && data.neighborhood.size() <= 100 &&
-      data.streetOrReference is string && data.streetOrReference.size() <= 250 &&
-      data.nearestStop is string && data.nearestStop.size() <= 200 &&
+      strMax(data.province, 80) &&
+      strMax(data.district, 80) &&
+      strMax(data.locality, 100) &&
+      strMax(data.neighborhood, 100) &&
+      strMax(data.streetOrReference, 250) &&
+      strMax(data.nearestStop, 200) &&
       data.hasGps is bool &&
       data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
       data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
       data.coverageAreaType is string && data.coverageAreaType in ['neighborhood', 'district', 'province', 'national', 'selected_locations'] &&
-      data.coverageLocations is string && data.coverageLocations.size() <= 500 &&
+      strMax(data.coverageLocations, 500) &&
       data.deliveryMode is string && data.deliveryMode in ['customer_location', 'professional_location', 'both', 'mobile_route'] &&
       data.availabilityStatus is string && data.availabilityStatus in ['available', 'unavailable'] &&
       data.operationalState is string && data.operationalState in ['on', 'off', 'stop'] &&
-      data.workingDaysSummary is string && data.workingDaysSummary.size() <= 200 &&
-      data.openingTime is string && data.openingTime.size() <= 20 &&
-      data.closingTime is string && data.closingTime.size() <= 20 &&
-      data.activityField1Label is string && data.activityField1Label.size() <= 100 &&
-      data.activityField1Value is string && data.activityField1Value.size() <= 500 &&
-      data.activityField2Label is string && data.activityField2Label.size() <= 100 &&
-      data.activityField2Value is string && data.activityField2Value.size() <= 500 &&
+      strMax(data.workingDaysSummary, 200) &&
+      strMax(data.openingTime, 20) &&
+      strMax(data.closingTime, 20) &&
+      strMax(data.activityField1Label, 100) &&
+      strMax(data.activityField1Value, 500) &&
+      strMax(data.activityField2Label, 100) &&
+      strMax(data.activityField2Value, 500) &&
       data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
-      data.rejectionReason is string && data.rejectionReason.size() <= 500 &&
+      strMax(data.rejectionReason, 500) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -262,20 +280,20 @@ service cloud.firestore {
         'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.id) &&
-      data.originalName is string && data.originalName.size() >= 2 && data.originalName.size() <= 100 &&
-      data.normalizedName is string && data.normalizedName.size() >= 2 && data.normalizedName.size() <= 100 &&
+      strLen(data.originalName, 2, 100) &&
+      strLen(data.normalizedName, 2, 100) &&
       data.categoryType is string && data.categoryType in ['profession', 'specialty'] &&
-      data.parentCategoryId is string && data.parentCategoryId.size() <= 128 &&
+      strMax(data.parentCategoryId, 128) &&
       data.reviewStatus is string && data.reviewStatus in ['pending', 'approved', 'rejected', 'merged'] &&
       isValidId(data.creatorId) &&
       (data.creatorId == request.auth.uid || isAdmin()) &&
-      data.reviewerId is string && data.reviewerId.size() <= 128 &&
-      data.canonicalCategoryId is string && data.canonicalCategoryId.size() <= 128 &&
-      data.activityField1Label is string && data.activityField1Label.size() <= 100 &&
-      data.activityField1Placeholder is string && data.activityField1Placeholder.size() <= 150 &&
+      strMax(data.reviewerId, 128) &&
+      strMax(data.canonicalCategoryId, 128) &&
+      strMax(data.activityField1Label, 100) &&
+      strMax(data.activityField1Placeholder, 150) &&
       data.activityField1Required is bool &&
-      data.activityField2Label is string && data.activityField2Label.size() <= 100 &&
-      data.activityField2Placeholder is string && data.activityField2Placeholder.size() <= 150 &&
+      strMax(data.activityField2Label, 100) &&
+      strMax(data.activityField2Placeholder, 150) &&
       data.activityField2Required is bool &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
@@ -295,7 +313,7 @@ service cloud.firestore {
       isValidId(data.ownerId) &&
       (data.ownerId == request.auth.uid || isAdmin()) &&
       isValidId(data.categoryId) &&
-      data.specialtyName is string && data.specialtyName.size() >= 1 && data.specialtyName.size() <= 100 &&
+      strLen(data.specialtyName, 1, 100) &&
       data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
@@ -316,9 +334,9 @@ service cloud.firestore {
       isValidId(data.profileId) &&
       isValidId(data.ownerId) &&
       (data.ownerId == request.auth.uid || isAdmin()) &&
-      data.serviceName is string && data.serviceName.size() >= 2 && data.serviceName.size() <= 120 &&
-      data.description is string && data.description.size() <= 1000 &&
-      data.conditions is string && data.conditions.size() <= 500 &&
+      strLen(data.serviceName, 2, 120) &&
+      strMax(data.description, 1000) &&
+      strMax(data.conditions, 500) &&
       data.price is number && data.price >= 0 && data.price <= 100000000 &&
       data.hasFixedPrice is bool &&
       data.deliveryMethod is string && data.deliveryMethod in ['customer_location', 'professional_location', 'both', 'remote'] &&
@@ -342,8 +360,8 @@ service cloud.firestore {
       isValidId(data.ownerId) &&
       (data.ownerId == request.auth.uid || isAdmin()) &&
       data.fileType is string && data.fileType in ['profile_photo', 'work_photo', 'certificate'] &&
-      data.caption is string && data.caption.size() <= 200 &&
-      data.storageRef is string && data.storageRef.size() >= 1 && data.storageRef.size() <= 300000 &&
+      strMax(data.caption, 200) &&
+      strLen(data.storageRef, 1, 300000) &&
       data.uploadStatus is string && data.uploadStatus in ['completed', 'pending', 'failed'] &&
       data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
       data.createdAt is timestamp &&
@@ -366,11 +384,11 @@ service cloud.firestore {
       isValidId(data.ownerId) &&
       (data.ownerId == request.auth.uid || isAdmin()) &&
       data.dayOfWeek is number && data.dayOfWeek >= 0 && data.dayOfWeek <= 6 &&
-      data.dayLabel is string && data.dayLabel.size() >= 2 && data.dayLabel.size() <= 40 &&
+      strLen(data.dayLabel, 2, 40) &&
       data.isOpen is bool &&
-      data.openingTime is string && data.openingTime.size() >= 1 && data.openingTime.size() <= 10 &&
-      data.closingTime is string && data.closingTime.size() >= 1 && data.closingTime.size() <= 10 &&
-      data.notes is string && data.notes.size() <= 200 &&
+      strLen(data.openingTime, 1, 10) &&
+      strLen(data.closingTime, 1, 10) &&
+      strMax(data.notes, 200) &&
       data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
@@ -388,7 +406,7 @@ service cloud.firestore {
       isValidId(data.id) &&
       isValidId(data.actorId) &&
       data.actorId == request.auth.uid &&
-      data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+      strLen(data.actorName, 1, 120) &&
       data.operation is string && (
         data.operation in [
           'utente_registered', 'consultation_debit',
@@ -418,9 +436,9 @@ service cloud.firestore {
           ]
         )
       ) &&
-      data.targetCollection is string && data.targetCollection.size() >= 1 && data.targetCollection.size() <= 80 &&
+      strLen(data.targetCollection, 1, 80) &&
       isValidId(data.targetRecordId) &&
-      data.details is string && data.details.size() >= 1 && data.details.size() <= 1000 &&
+      strLen(data.details, 1, 1000) &&
       data.createdAt is timestamp;
     }
 
@@ -440,41 +458,41 @@ service cloud.firestore {
       isValidId(data.ownerId) &&
       (data.ownerId == request.auth.uid || isAdmin()) &&
       data.entityType is string && data.entityType in ['private_company', 'public_institution', 'state_institution', 'ngo', 'agency'] &&
-      data.officialName is string && data.officialName.size() >= 1 && data.officialName.size() <= 120 &&
-      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
-      data.nuit is string && data.nuit.size() <= 30 &&
-      data.logoUrl is string && data.logoUrl.size() <= 250000 &&
-      data.photoUrl is string && data.photoUrl.size() <= 250000 &&
-      data.videoUrl is string && data.videoUrl.size() <= 500 &&
+      strLen(data.officialName, 1, 120) &&
+      strLen(data.displayName, 1, 120) &&
+      strMax(data.nuit, 30) &&
+      strMax(data.logoUrl, 250000) &&
+      strMax(data.photoUrl, 250000) &&
+      strMax(data.videoUrl, 500) &&
       data.videoViews is number && data.videoViews >= 0 &&
       data.viewsCount is number && data.viewsCount >= 0 &&
       isValidId(data.primaryCategoryId) &&
-      data.primaryCategoryName is string && data.primaryCategoryName.size() <= 100 &&
-      data.subcategory is string && data.subcategory.size() <= 100 &&
-      data.description is string && data.description.size() <= 2000 &&
-      data.responsibleName is string && data.responsibleName.size() <= 120 &&
-      data.responsibleRole is string && data.responsibleRole.size() <= 80 &&
-      data.phone is string && data.phone.size() <= 40 &&
-      data.whatsapp is string && data.whatsapp.size() <= 40 &&
-      data.email is string && data.email.size() <= 120 &&
+      strMax(data.primaryCategoryName, 100) &&
+      strMax(data.subcategory, 100) &&
+      strMax(data.description, 2000) &&
+      strMax(data.responsibleName, 120) &&
+      strMax(data.responsibleRole, 80) &&
+      strMax(data.phone, 40) &&
+      strMax(data.whatsapp, 40) &&
+      strMax(data.email, 120) &&
       data.phoneVerified is bool &&
       data.companyVerified is bool &&
       data.authorizedPublication is bool &&
-      data.province is string && data.province.size() <= 80 &&
-      data.district is string && data.district.size() <= 80 &&
-      data.locality is string && data.locality.size() <= 100 &&
-      data.neighborhood is string && data.neighborhood.size() <= 100 &&
-      data.streetOrReference is string && data.streetOrReference.size() <= 250 &&
-      data.nearestStop is string && data.nearestStop.size() <= 200 &&
+      strMax(data.province, 80) &&
+      strMax(data.district, 80) &&
+      strMax(data.locality, 100) &&
+      strMax(data.neighborhood, 100) &&
+      strMax(data.streetOrReference, 250) &&
+      strMax(data.nearestStop, 200) &&
       data.hasGps is bool &&
       data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
       data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
       data.operationalState is string && data.operationalState in ['on', 'off', 'stop'] &&
-      data.workingDaysSummary is string && data.workingDaysSummary.size() <= 200 &&
-      data.openingTime is string && data.openingTime.size() <= 20 &&
-      data.closingTime is string && data.closingTime.size() <= 20 &&
+      strMax(data.workingDaysSummary, 200) &&
+      strMax(data.openingTime, 20) &&
+      strMax(data.closingTime, 20) &&
       data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
-      data.rejectionReason is string && data.rejectionReason.size() <= 500 &&
+      strMax(data.rejectionReason, 500) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -505,9 +523,9 @@ service cloud.firestore {
         'reviewStatus', 'creatorId', 'subcategories', 'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.id) &&
-      data.originalName is string && data.originalName.size() >= 2 && data.originalName.size() <= 100 &&
-      data.normalizedName is string && data.normalizedName.size() >= 2 && data.normalizedName.size() <= 100 &&
-      data.entityType is string && data.entityType.size() <= 50 &&
+      strLen(data.originalName, 2, 100) &&
+      strLen(data.normalizedName, 2, 100) &&
+      strMax(data.entityType, 50) &&
       data.subcategories is list && data.subcategories.size() <= 50 &&
       data.reviewStatus is string && data.reviewStatus in ['pending', 'approved', 'rejected', 'merged'] &&
       isValidId(data.creatorId) &&
@@ -526,9 +544,9 @@ service cloud.firestore {
       isValidId(data.companyId) &&
       isValidId(data.ownerId) &&
       (data.ownerId == request.auth.uid || isAdmin()) &&
-      data.serviceName is string && data.serviceName.size() >= 2 && data.serviceName.size() <= 120 &&
-      data.description is string && data.description.size() <= 1000 &&
-      data.conditions is string && data.conditions.size() <= 500 &&
+      strLen(data.serviceName, 2, 120) &&
+      strMax(data.description, 1000) &&
+      strMax(data.conditions, 500) &&
       data.price is number && data.price >= 0 && data.price <= 100000000 &&
       data.hasFixedPrice is bool &&
       data.deliveryMethod is string && data.deliveryMethod in ['customer_location', 'professional_location', 'both', 'remote'] &&
@@ -548,11 +566,11 @@ service cloud.firestore {
       isValidId(data.ownerId) &&
       (data.ownerId == request.auth.uid || isAdmin()) &&
       data.dayOfWeek is number && data.dayOfWeek >= 0 && data.dayOfWeek <= 6 &&
-      data.dayLabel is string && data.dayLabel.size() >= 2 && data.dayLabel.size() <= 40 &&
+      strLen(data.dayLabel, 2, 40) &&
       data.isOpen is bool &&
-      data.openingTime is string && data.openingTime.size() >= 1 && data.openingTime.size() <= 10 &&
-      data.closingTime is string && data.closingTime.size() <= 10 &&
-      data.notes is string && data.notes.size() <= 200 &&
+      strLen(data.openingTime, 1, 10) &&
+      strMax(data.closingTime, 10) &&
+      strMax(data.notes, 200) &&
       data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
       data.updatedAt is timestamp;
     }
@@ -567,8 +585,8 @@ service cloud.firestore {
       isValidId(data.ownerId) &&
       (data.ownerId == request.auth.uid || isAdmin()) &&
       data.fileType is string && data.fileType in ['profile_photo', 'work_photo', 'certificate', 'video', 'logo', 'cover', 'photo'] &&
-      data.caption is string && data.caption.size() <= 200 &&
-      data.storageRef is string && data.storageRef.size() >= 1 && data.storageRef.size() <= 300000 &&
+      strMax(data.caption, 200) &&
+      strLen(data.storageRef, 1, 300000) &&
       data.uploadStatus is string && data.uploadStatus in ['completed', 'pending', 'failed'] &&
       data.publicationStatus is string && data.publicationStatus in ['draft', 'pending_review', 'published', 'rejected', 'suspended'] &&
       data.updatedAt is timestamp;
@@ -584,9 +602,9 @@ service cloud.firestore {
       isValidId(data.ownerId) &&
       (data.ownerId == request.auth.uid || isAdmin()) &&
       data.docType is string && data.docType in ['nuit_doc', 'alvara', 'statutes', 'br_publication', 'tax_clearance', 'responsible_id', 'other'] &&
-      data.title is string && data.title.size() <= 120 &&
-      data.fileName is string && data.fileName.size() <= 120 &&
-      data.storageRef is string && data.storageRef.size() >= 1 && data.storageRef.size() <= 300000 &&
+      strMax(data.title, 120) &&
+      strMax(data.fileName, 120) &&
+      strLen(data.storageRef, 1, 300000) &&
       data.verificationStatus is string && data.verificationStatus in ['pending', 'verified', 'rejected'] &&
       data.updatedAt is timestamp;
     }
@@ -1489,8 +1507,8 @@ service cloud.firestore {
         'contributorId', 'publicationStatus', 'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.id) &&
-      data.placeName is string && data.placeName.size() >= 2 && data.placeName.size() <= 120 &&
-      data.normalizedPlaceName is string && data.normalizedPlaceName.size() >= 2 && data.normalizedPlaceName.size() <= 120 &&
+      strLen(data.placeName, 2, 120) &&
+      strLen(data.normalizedPlaceName, 2, 120) &&
       data.placeCategory is string && data.placeCategory in [
         'escola_publica',
         'hospital_centro_saude',
@@ -1499,27 +1517,27 @@ service cloud.firestore {
         'posto_administrativo_municipio',
         'outro'
       ] &&
-      (!('customCategoryName' in data) || (data.customCategoryName is string && data.customCategoryName.size() <= 100)) &&
+      optStr(data, 'customCategoryName', 100) &&
       data.hasGps is bool &&
       data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
       data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
       data.gpsAccuracyMeters is number && data.gpsAccuracyMeters >= 0 && data.gpsAccuracyMeters <= 100000 &&
-      data.province is string && data.province.size() <= 80 &&
-      data.district is string && data.district.size() <= 80 &&
-      data.locality is string && data.locality.size() <= 100 &&
-      data.neighborhood is string && data.neighborhood.size() <= 100 &&
-      data.streetOrAvenue is string && data.streetOrAvenue.size() <= 200 &&
-      data.nearestChapaStop is string && data.nearestChapaStop.size() <= 150 &&
-      data.nearbyInstitutions is string && data.nearbyInstitutions.size() <= 300 &&
-      data.referenceDescription is string && data.referenceDescription.size() <= 500 &&
-      data.secretaryPhone is string && data.secretaryPhone.size() <= 40 &&
+      strMax(data.province, 80) &&
+      strMax(data.district, 80) &&
+      strMax(data.locality, 100) &&
+      strMax(data.neighborhood, 100) &&
+      strMax(data.streetOrAvenue, 200) &&
+      strMax(data.nearestChapaStop, 150) &&
+      strMax(data.nearbyInstitutions, 300) &&
+      strMax(data.referenceDescription, 500) &&
+      strMax(data.secretaryPhone, 40) &&
       data.operationalState is string && data.operationalState in ['on', 'off'] &&
-      data.photoUrl is string && data.photoUrl.size() <= 250000 &&
-      (!('termsAccepted' in data) || data.termsAccepted is bool) &&
-      (!('privacyPolicyAccepted' in data) || data.privacyPolicyAccepted is bool) &&
-      (!('termsVersion' in data) || (data.termsVersion is string && data.termsVersion.size() <= 40)) &&
-      (!('privacyPolicyVersion' in data) || (data.privacyPolicyVersion is string && data.privacyPolicyVersion.size() <= 40)) &&
-      (!('marketingConsentAccepted' in data) || data.marketingConsentAccepted is bool) &&
+      strMax(data.photoUrl, 250000) &&
+      optBool(data, 'termsAccepted') &&
+      optBool(data, 'privacyPolicyAccepted') &&
+      optStr(data, 'termsVersion', 40) &&
+      optStr(data, 'privacyPolicyVersion', 40) &&
+      optBool(data, 'marketingConsentAccepted') &&
       (!('latestConsentRecordId' in data) || isValidId(data.latestConsentRecordId)) &&
       (!('consentAcceptedAt' in data) || data.consentAcceptedAt is timestamp) &&
       isValidId(data.contributorId) &&
@@ -1625,16 +1643,16 @@ service cloud.firestore {
         'linkType', 'status', 'clicksCount', 'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.id) &&
-      data.code is string && data.code.size() >= 4 && data.code.size() <= 40 &&
+      strLen(data.code, 4, 40) &&
       isValidId(data.referrerUserId) &&
-      data.referrerDisplayName is string && data.referrerDisplayName.size() >= 1 && data.referrerDisplayName.size() <= 120 &&
-      data.referrerPhoneE164 is string && data.referrerPhoneE164.size() <= 40 &&
-      data.targetProfessionalId is string && data.targetProfessionalId.size() <= 128 &&
-      data.targetProfessionalName is string && data.targetProfessionalName.size() <= 120 &&
-      (!('targetCompanyId' in data) || (data.targetCompanyId is string && data.targetCompanyId.size() <= 128)) &&
-      (!('targetCompanyName' in data) || (data.targetCompanyName is string && data.targetCompanyName.size() <= 160)) &&
+      strLen(data.referrerDisplayName, 1, 120) &&
+      strMax(data.referrerPhoneE164, 40) &&
+      strMax(data.targetProfessionalId, 128) &&
+      strMax(data.targetProfessionalName, 120) &&
+      optStr(data, 'targetCompanyId', 128) &&
+      optStr(data, 'targetCompanyName', 160) &&
       (!('targetEntityType' in data) || (data.targetEntityType is string && data.targetEntityType in ['', 'professional', 'employee', 'company'])) &&
-      (!('targetEntityId' in data) || (data.targetEntityId is string && data.targetEntityId.size() <= 128)) &&
+      optStr(data, 'targetEntityId', 128) &&
       data.linkType is string && data.linkType in ['platform_invite', 'professional_recommendation', 'company_recommendation'] &&
       (
         (data.linkType == 'platform_invite' && data.targetProfessionalId == '' && (!('targetCompanyId' in data) || data.targetCompanyId == '')) ||
@@ -1724,23 +1742,23 @@ service cloud.firestore {
       isValidId(data.referrerUserId) &&
       // Anti-self-referral invariant enforced at database rule level
       data.referrerUserId != data.referredUserId &&
-      data.uplinePhoneE164 is string && data.uplinePhoneE164.size() <= 40 &&
+      strMax(data.uplinePhoneE164, 40) &&
       isValidId(data.referralLinkId) &&
-      data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 40 &&
-      data.targetProfessionalId is string && data.targetProfessionalId.size() <= 128 &&
-      (!('targetCompanyId' in data) || (data.targetCompanyId is string && data.targetCompanyId.size() <= 128)) &&
+      strLen(data.referralCode, 4, 40) &&
+      strMax(data.targetProfessionalId, 128) &&
+      optStr(data, 'targetCompanyId', 128) &&
       (!('targetEntityType' in data) || (data.targetEntityType is string && data.targetEntityType in ['', 'professional', 'employee', 'company'])) &&
-      (!('targetEntityId' in data) || (data.targetEntityId is string && data.targetEntityId.size() <= 128)) &&
+      optStr(data, 'targetEntityId', 128) &&
       data.lifecycleState is string && data.lifecycleState in [
         'pending_attribution', 'attributed', 'qualified', 'rejected', 'rewarded'
       ] &&
       data.uplineLocked is bool &&
-      data.qualifyingPaymentId is string && data.qualifyingPaymentId.size() <= 128 &&
-      data.rewardId is string && data.rewardId.size() <= 128 &&
-      data.rejectionReason is string && data.rejectionReason.size() <= 500 &&
-      data.previousReferrerUserId is string && data.previousReferrerUserId.size() <= 128 &&
-      data.uplineOverriddenByAdminId is string && data.uplineOverriddenByAdminId.size() <= 128 &&
-      data.uplineOverrideReason is string && data.uplineOverrideReason.size() <= 500 &&
+      strMax(data.qualifyingPaymentId, 128) &&
+      strMax(data.rewardId, 128) &&
+      strMax(data.rejectionReason, 500) &&
+      strMax(data.previousReferrerUserId, 128) &&
+      strMax(data.uplineOverriddenByAdminId, 128) &&
+      strMax(data.uplineOverrideReason, 500) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -1885,9 +1903,9 @@ service cloud.firestore {
       data.paymentState is string && data.paymentState in [
         'pending', 'processing', 'verified', 'failed', 'refunded', 'cancelled'
       ] &&
-      data.externalReference is string && data.externalReference.size() <= 120 &&
-      data.verifiedByActorId is string && data.verifiedByActorId.size() <= 128 &&
-      data.failureOrRefundReason is string && data.failureOrRefundReason.size() <= 500 &&
+      strMax(data.externalReference, 120) &&
+      strMax(data.verifiedByActorId, 128) &&
+      strMax(data.failureOrRefundReason, 500) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -1956,10 +1974,10 @@ service cloud.firestore {
       data.referrerUserId != data.referredUserId &&
       data.id == ('reward_' + data.referredUserId) &&
       data.referralAttributionId == data.referredUserId &&
-      data.targetProfessionalId is string && data.targetProfessionalId.size() <= 128 &&
-      (!('targetCompanyId' in data) || (data.targetCompanyId is string && data.targetCompanyId.size() <= 128)) &&
+      strMax(data.targetProfessionalId, 128) &&
+      optStr(data, 'targetCompanyId', 128) &&
       (!('targetEntityType' in data) || (data.targetEntityType is string && data.targetEntityType in ['', 'professional', 'employee', 'company'])) &&
-      (!('targetEntityId' in data) || (data.targetEntityId is string && data.targetEntityId.size() <= 128)) &&
+      optStr(data, 'targetEntityId', 128) &&
       isValidId(data.paymentId) &&
       data.rewardCredits is number && data.rewardCredits >= 1 && data.rewardCredits <= 1000 &&
       data.rewardAmountMzn == data.rewardCredits &&
@@ -2026,7 +2044,7 @@ service cloud.firestore {
       data.requireFirstVerifiedRealMoneyPayment == true &&
       data.excludePromotionalCredits == true &&
       data.currency == 'MZN' &&
-      data.notes is string && data.notes.size() <= 1000 &&
+      strMax(data.notes, 1000) &&
       isValidId(data.updatedByAdminId) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
@@ -2081,10 +2099,10 @@ service cloud.firestore {
         (data.direction == 'credit' && data.balanceAfter == data.balanceBefore + data.creditsDelta)
       ) &&
       data.amountMznEquivalent == data.creditsDelta &&
-      data.referenceCollection is string && data.referenceCollection.size() >= 1 && data.referenceCollection.size() <= 80 &&
+      strLen(data.referenceCollection, 1, 80) &&
       isValidId(data.referenceDocumentId) &&
       isValidId(data.actorId) &&
-      data.notes is string && data.notes.size() <= 500 &&
+      strMax(data.notes, 500) &&
       data.createdAt is timestamp;
     }
 
@@ -2133,7 +2151,7 @@ service cloud.firestore {
       ]) &&
       isValidId(data.id) &&
       isValidId(data.reviewerUserId) &&
-      data.reviewerDisplayName is string && data.reviewerDisplayName.size() >= 1 && data.reviewerDisplayName.size() <= 120 &&
+      strLen(data.reviewerDisplayName, 1, 120) &&
       isValidId(data.targetProfessionalId) &&
       isValidId(data.targetProfessionalOwnerId) &&
       // Strict entity separation: never allow a company review inside /professional_reviews
@@ -2144,13 +2162,13 @@ service cloud.firestore {
       data.id == (data.reviewerUserId + '_' + data.targetProfessionalId) &&
       data.consultationId == (data.reviewerUserId + '_' + data.targetProfessionalId) &&
       data.rating is int && data.rating >= 1 && data.rating <= 5 &&
-      data.comment is string && data.comment.size() <= 600 &&
+      strMax(data.comment, 600) &&
       // Explicit domain invariant: a review is subjective customer feedback, NOT proof of professional competence
       data.isCompetenceProof == false &&
       data.status is string && data.status in ['published', 'flagged', 'removed'] &&
       (!('moderatedAt' in data) || data.moderatedAt == null || data.moderatedAt is timestamp) &&
-      (!('moderatedByAdminId' in data) || (data.moderatedByAdminId is string && data.moderatedByAdminId.size() <= 128)) &&
-      (!('moderationNotes' in data) || (data.moderationNotes is string && data.moderationNotes.size() <= 500)) &&
+      optStr(data, 'moderatedByAdminId', 128) &&
+      optStr(data, 'moderationNotes', 500) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -2221,7 +2239,7 @@ service cloud.firestore {
       ]) &&
       isValidId(data.id) &&
       isValidId(data.reviewerUserId) &&
-      data.reviewerDisplayName is string && data.reviewerDisplayName.size() >= 1 && data.reviewerDisplayName.size() <= 120 &&
+      strLen(data.reviewerDisplayName, 1, 120) &&
       data.targetEntityType == 'company' &&
       isValidId(data.targetEntityId) &&
       isValidId(data.targetCompanyId) &&
@@ -2231,13 +2249,13 @@ service cloud.firestore {
       data.reviewerUserId != data.targetCompanyOwnerId &&
       data.id == (data.reviewerUserId + '_' + data.targetCompanyId) &&
       data.rating is int && data.rating >= 1 && data.rating <= 5 &&
-      data.comment is string && data.comment.size() <= 600 &&
+      strMax(data.comment, 600) &&
       // Explicit domain invariant: ratings are subjective user feedback, NOT proof of legal/business legitimacy
       data.isCompetenceProof == false &&
       data.status is string && data.status in ['published', 'flagged', 'removed'] &&
       (!('moderatedAt' in data) || data.moderatedAt == null || data.moderatedAt is timestamp) &&
-      (!('moderatedByAdminId' in data) || (data.moderatedByAdminId is string && data.moderatedByAdminId.size() <= 128)) &&
-      (!('moderationNotes' in data) || (data.moderationNotes is string && data.moderationNotes.size() <= 500)) &&
+      optStr(data, 'moderatedByAdminId', 128) &&
+      optStr(data, 'moderationNotes', 500) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -2361,16 +2379,16 @@ service cloud.firestore {
         ]) &&
         data.id == messageId &&
         data.roomId == roomId &&
-        data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
-        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120 &&
-        data.text is string && data.text.size() <= 4000 &&
-        data.time is string && data.time.size() >= 1 && data.time.size() <= 40 &&
+        strLen(data.senderId, 1, 128) &&
+        strLen(data.senderName, 1, 120) &&
+        strMax(data.text, 4000) &&
+        strLen(data.time, 1, 40) &&
         data.createdAtMs is int &&
         (!('deletedAtMs' in data) || data.deletedAtMs == null || data.deletedAtMs is int) &&
         (!('updatedAtMs' in data) || data.updatedAtMs is int) &&
-        (!('edited' in data) || data.edited is bool) &&
-        (!('forwarded' in data) || data.forwarded is bool) &&
-        (!('reaction' in data) || data.reaction == null || (data.reaction is string && data.reaction.size() <= 16));
+        optBool(data, 'edited') &&
+        optBool(data, 'forwarded') &&
+        optStr(data, 'reaction', 16);
     }
 
     function isValidInteractiveRoomMedia(roomId, mediaId, data) {
@@ -2384,12 +2402,12 @@ service cloud.firestore {
         data.id == mediaId &&
         data.roomId == roomId &&
         data.type is string && data.type in ['photo', 'video'] &&
-        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
-        data.url is string && data.url.size() >= 1 && data.url.size() <= 900000 &&
-        (!('subtitle' in data) || data.subtitle == null || (data.subtitle is string && data.subtitle.size() <= 200)) &&
-        (!('priceLabel' in data) || data.priceLabel == null || (data.priceLabel is string && data.priceLabel.size() <= 80)) &&
-        (!('uploadedByPeerId' in data) || (data.uploadedByPeerId is string && data.uploadedByPeerId.size() <= 128)) &&
-        (!('uploadedByName' in data) || (data.uploadedByName is string && data.uploadedByName.size() <= 120)) &&
+        strLen(data.title, 1, 200) &&
+        strLen(data.url, 1, 900000) &&
+        optStr(data, 'subtitle', 200) &&
+        optStr(data, 'priceLabel', 80) &&
+        optStr(data, 'uploadedByPeerId', 128) &&
+        optStr(data, 'uploadedByName', 120) &&
         (!('photos' in data) || (data.photos is list && data.photos.size() <= 10)) &&
         data.createdAtMs is int;
     }
@@ -2400,8 +2418,8 @@ service cloud.firestore {
       // Creating a meeting room sets the initial status ('waiting', 'active', or 'ended')
       allow create: if isValidId(roomId) &&
         (!('status' in incoming()) || incoming().status in ['waiting', 'active', 'ended']) &&
-        (!('allowScreenCapture' in incoming()) || incoming().allowScreenCapture is bool) &&
-        (!('createdBy' in incoming()) || (incoming().createdBy is string && incoming().createdBy.size() <= 128));
+        optBool(incoming(), 'allowScreenCapture') &&
+        optStr(incoming(), 'createdBy', 128);
 
       // Updating a meeting room:
       // 1. createdBy cannot be overwritten once non-empty.
@@ -2434,23 +2452,23 @@ service cloud.firestore {
       allow delete: if isAdmin();
 
       match /participants/{peerId} {
-        allow read: if resource == null || resource.data.peerId is string;
+        allow read: if resource == null || resource.data.roomId == roomId;
 
         allow create, update: if isValidId(roomId) &&
           isValidId(peerId) &&
+          incoming().roomId == roomId &&
           incoming().peerId == peerId &&
-          incoming().name is string &&
-          incoming().name.size() >= 1 &&
-          incoming().name.size() <= 120;
+          strLen(incoming().name, 1, 120);
 
         allow delete: if isValidId(roomId) && isValidId(peerId);
       }
 
       match /signals/{signalId} {
-        allow read: if resource == null || resource.data.type is string;
+        allow read: if resource == null || resource.data.roomId == roomId;
 
         allow create, update: if isValidId(roomId) &&
           isValidId(signalId) &&
+          incoming().roomId == roomId &&
           incoming().type in [
             'webrtc_offer',
             'webrtc_answer',
@@ -2528,8 +2546,8 @@ service cloud.firestore {
       allow read: if resource == null || resource.data.id is string;
       allow create, update: if isValidId(minuteId) &&
         incoming().id == minuteId &&
-        (!('title' in incoming()) || (incoming().title is string && incoming().title.size() <= 200)) &&
-        (!('summary' in incoming()) || (incoming().summary is string && incoming().summary.size() <= 8000));
+        optStr(incoming(), 'title', 200) &&
+        optStr(incoming(), 'summary', 8000);
       allow delete: if isAdmin();
     }
 
@@ -2545,12 +2563,8 @@ service cloud.firestore {
         allow create, update: if isValidId(meetingId) &&
           isValidId(segmentId) &&
           incoming().id == segmentId &&
-          incoming().speakerName is string &&
-          incoming().speakerName.size() >= 1 &&
-          incoming().speakerName.size() <= 120 &&
-          incoming().text is string &&
-          incoming().text.size() >= 1 &&
-          incoming().text.size() <= 4000;
+          strLen(incoming().speakerName, 1, 120) &&
+          strLen(incoming().text, 1, 4000);
         allow delete: if isAdmin();
       }
     }
@@ -2559,12 +2573,8 @@ service cloud.firestore {
       allow read: if resource == null || resource.data.id is string;
       allow create, update: if isValidId(segmentId) &&
         incoming().id == segmentId &&
-        incoming().speakerName is string &&
-        incoming().speakerName.size() >= 1 &&
-        incoming().speakerName.size() <= 120 &&
-        incoming().text is string &&
-        incoming().text.size() >= 1 &&
-        incoming().text.size() <= 4000;
+        strLen(incoming().speakerName, 1, 120) &&
+        strLen(incoming().text, 1, 4000);
       allow delete: if isAdmin();
     }
 
@@ -2572,8 +2582,7 @@ service cloud.firestore {
       allow read: if resource == null || resource.data.meetingId is string;
       allow create, update: if isValidId(meetingId) &&
         incoming().meetingId == meetingId &&
-        incoming().objective is string &&
-        incoming().objective.size() <= 4000;
+        strMax(incoming().objective, 4000);
       allow delete: if isAdmin();
     }
 
@@ -2581,9 +2590,7 @@ service cloud.firestore {
       allow read: if resource == null || resource.data.id is string;
       allow create, update: if isValidId(itemId) &&
         incoming().id == itemId &&
-        incoming().description is string &&
-        incoming().description.size() >= 1 &&
-        incoming().description.size() <= 1000 &&
+        strLen(incoming().description, 1, 1000) &&
         incoming().status in [
           'awaiting_confirmation',
           'confirmed',
@@ -2645,9 +2652,7 @@ service cloud.firestore {
         incoming().id == uid &&
         incoming().ownerId == uid &&
         incoming().registrationType == 'utente' &&
-        incoming().displayName is string &&
-        incoming().displayName.size() >= 1 &&
-        incoming().displayName.size() <= 120 &&
+        strLen(incoming().displayName, 1, 120) &&
         incoming().phone is string &&
         incoming().whatsapp is string &&
         incoming().registrationStatus in ['draft', 'submitted', 'approved', 'rejected'] &&
@@ -2686,8 +2691,7 @@ service cloud.firestore {
       allow create, update: if isAdmin() &&
         isValidId(moduleId) &&
         incoming().moduleId == moduleId &&
-        incoming().externalUrl is string &&
-        incoming().externalUrl.size() <= 1000;
+        strMax(incoming().externalUrl, 1000);
       allow delete: if isAdmin();
     }
 
@@ -2701,16 +2705,12 @@ service cloud.firestore {
         isValidId(profileId) &&
         incoming().id == profileId &&
         incoming().ownerId == request.auth.uid &&
-        incoming().name is string &&
-        incoming().name.size() >= 2 &&
-        incoming().name.size() <= 120 &&
+        strLen(incoming().name, 2, 120) &&
         incoming().age is number &&
         incoming().age >= 18 &&
         incoming().age <= 85 &&
-        incoming().city is string &&
-        incoming().city.size() <= 100 &&
-        incoming().province is string &&
-        incoming().province.size() <= 80 &&
+        strMax(incoming().city, 100) &&
+        strMax(incoming().province, 80) &&
         incoming().securityVerified == true &&
         incoming().selfieVerified == true &&
         incoming().age18Confirmed == true &&
@@ -2726,16 +2726,12 @@ service cloud.firestore {
           (
             (!('ownerId' in existing()) || existing().ownerId == request.auth.uid) &&
             incoming().ownerId == request.auth.uid &&
-            incoming().name is string &&
-            incoming().name.size() >= 2 &&
-            incoming().name.size() <= 120 &&
+            strLen(incoming().name, 2, 120) &&
             incoming().age is number &&
             incoming().age >= 18 &&
             incoming().age <= 85 &&
-            incoming().city is string &&
-            incoming().city.size() <= 100 &&
-            incoming().province is string &&
-            incoming().province.size() <= 80 &&
+            strMax(incoming().city, 100) &&
+            strMax(incoming().province, 80) &&
             !('bi' in incoming()) &&
             !('biNumber' in incoming()) &&
             !('privatePhone' in incoming()) &&
@@ -2785,11 +2781,8 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
         isValidId(messageId) &&
         incoming().id == messageId &&
-        incoming().conversationKey is string &&
-        incoming().conversationKey.size() <= 160 &&
-        incoming().text is string &&
-        incoming().text.size() >= 1 &&
-        incoming().text.size() <= 2000 &&
+        strMax(incoming().conversationKey, 160) &&
+        strLen(incoming().text, 1, 2000) &&
         (
           !('senderUid' in incoming()) ||
           incoming().senderUid == request.auth.uid ||
@@ -2815,8 +2808,7 @@ service cloud.firestore {
         isValidId(notifId) &&
         incoming().id == notifId &&
         incoming().profileId is string &&
-        incoming().senderName is string &&
-        incoming().senderName.size() <= 120;
+        strMax(incoming().senderName, 120);
       allow update: if isSignedIn() &&
         isValidId(notifId) && (
           isAdmin() ||
@@ -2833,11 +2825,8 @@ service cloud.firestore {
         isValidId(accId) &&
         incoming().id == accId &&
         incoming().ownerId == request.auth.uid &&
-        incoming().name is string &&
-        incoming().name.size() >= 3 &&
-        incoming().name.size() <= 160 &&
-        incoming().province is string &&
-        incoming().province.size() <= 80 &&
+        strLen(incoming().name, 3, 160) &&
+        strMax(incoming().province, 80) &&
         incoming().priceMin is number &&
         incoming().priceMin >= 500 &&
         incoming().securityVerified == true &&
@@ -2867,14 +2856,9 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
         isValidId(vehicleId) &&
         incoming().id == vehicleId &&
-        incoming().model is string &&
-        incoming().model.size() >= 3 &&
-        incoming().model.size() <= 160 &&
-        incoming().plateNumber is string &&
-        incoming().plateNumber.size() >= 5 &&
-        incoming().plateNumber.size() <= 20 &&
-        incoming().province is string &&
-        incoming().province.size() <= 80 &&
+        strLen(incoming().model, 3, 160) &&
+        strLen(incoming().plateNumber, 5, 20) &&
+        strMax(incoming().province, 80) &&
         (!('ratePerDay' in incoming()) || (incoming().ratePerDay is number && incoming().ratePerDay >= 0)) &&
         incoming().securityVerified == true &&
         incoming().ownerBiUploaded == true &&
@@ -2929,15 +2913,9 @@ service cloud.firestore {
         (incoming().ownerId == request.auth.uid || isAdmin()) &&
         (resource == null || existing().ownerId == request.auth.uid || isAdmin()) &&
         incoming().code == renterId &&
-        incoming().name is string &&
-        incoming().name.size() >= 4 &&
-        incoming().name.size() <= 140 &&
-        incoming().bi is string &&
-        incoming().bi.size() >= 7 &&
-        incoming().bi.size() <= 20 &&
-        incoming().phone is string &&
-        incoming().phone.size() >= 9 &&
-        incoming().phone.size() <= 25 &&
+        strLen(incoming().name, 4, 140) &&
+        strLen(incoming().bi, 7, 20) &&
+        strLen(incoming().phone, 9, 25) &&
         incoming().securityVerified == true &&
         incoming().biFrontLoaded == true &&
         incoming().biBackLoaded == true &&
@@ -2952,14 +2930,9 @@ service cloud.firestore {
         isValidId(itemId) &&
         incoming().id == itemId &&
         (incoming().ownerId == request.auth.uid || isAdmin()) &&
-        incoming().title is string &&
-        incoming().title.size() >= 2 &&
-        incoming().title.size() <= 180 &&
-        incoming().boutiqueName is string &&
-        incoming().boutiqueName.size() >= 2 &&
-        incoming().boutiqueName.size() <= 140 &&
-        incoming().province is string &&
-        incoming().province.size() <= 80 &&
+        strLen(incoming().title, 2, 180) &&
+        strLen(incoming().boutiqueName, 2, 140) &&
+        strMax(incoming().province, 80) &&
         incoming().priceMzn is number &&
         incoming().priceMzn >= 50 &&
         incoming().securityVerified == true &&
@@ -3000,15 +2973,11 @@ service cloud.firestore {
       isValidId(data.providerId) &&
       isValidId(data.ownerId) &&
       isValidId(data.recommenderUserId) &&
-      data.recommenderName is string &&
-      data.recommenderName.size() >= 1 &&
-      data.recommenderName.size() <= 120 &&
-      data.comment is string &&
-      data.comment.size() <= 400 &&
+      strLen(data.recommenderName, 1, 120) &&
+      strMax(data.comment, 400) &&
       data.status is string &&
       data.status in ['valid', 'removed'] &&
-      data.createdAtIso is string &&
-      data.createdAtIso.size() <= 40 &&
+      strMax(data.createdAtIso, 40) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -3019,14 +2988,9 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
         isValidId(providerId) &&
         incoming().id == providerId &&
-        incoming().fullName is string &&
-        incoming().fullName.size() >= 4 &&
-        incoming().fullName.size() <= 140 &&
-        incoming().plateNumber is string &&
-        incoming().plateNumber.size() >= 5 &&
-        incoming().plateNumber.size() <= 20 &&
-        incoming().province is string &&
-        incoming().province.size() <= 80 &&
+        strLen(incoming().fullName, 4, 140) &&
+        strLen(incoming().plateNumber, 5, 20) &&
+        strMax(incoming().province, 80) &&
         incoming().ownerId == request.auth.uid &&
         (!('mfCode' in incoming()) || incoming().mfCode == '' || isValidSequentialMfCode(incoming().mfCode)) &&
         incoming().securityVerified == true &&
@@ -3047,14 +3011,9 @@ service cloud.firestore {
           incoming().ownerId == request.auth.uid &&
           (!('mfCode' in incoming()) || incoming().mfCode == '' || isValidSequentialMfCode(incoming().mfCode)) &&
           incoming().id == providerId &&
-          incoming().fullName is string &&
-          incoming().fullName.size() >= 4 &&
-          incoming().fullName.size() <= 140 &&
-          incoming().plateNumber is string &&
-          incoming().plateNumber.size() >= 5 &&
-          incoming().plateNumber.size() <= 20 &&
-          incoming().province is string &&
-          incoming().province.size() <= 80 &&
+          strLen(incoming().fullName, 4, 140) &&
+          strLen(incoming().plateNumber, 5, 20) &&
+          strMax(incoming().province, 80) &&
           !('biNumber' in incoming()) &&
           !('emergencyContactPhone' in incoming())
         )
@@ -3127,7 +3086,7 @@ service cloud.firestore {
         incoming().id == propertyId &&
         incoming().ownerId == request.auth.uid &&
         incoming().purpose in ['rent_house', 'buy_house', 'buy_land'] &&
-        incoming().title is string && incoming().title.size() >= 3 && incoming().title.size() <= 180 &&
+        strLen(incoming().title, 3, 180) &&
         incoming().province is string && incoming().province.size() >= 2 &&
         incoming().planTier in ['gratuito', 'basico', 'premium', 'patrocinado'] &&
         incoming().verificationStatus == 'pendente_analise' &&
@@ -3198,9 +3157,7 @@ service cloud.firestore {
         isValidId(inquiryId) &&
         incoming().id == inquiryId &&
         incoming().requesterId == request.auth.uid &&
-        incoming().message is string &&
-        incoming().message.size() >= 1 &&
-        incoming().message.size() <= 2000 &&
+        strLen(incoming().message, 1, 2000) &&
         incoming().status == 'pendente';
       allow update: if isSignedIn() &&
         isValidId(inquiryId) &&
@@ -3251,9 +3208,7 @@ service cloud.firestore {
         incoming().requesterId == request.auth.uid &&
         incoming().vehicleId is string &&
         incoming().vehicleId.size() >= 2 &&
-        incoming().clientName is string &&
-        incoming().clientName.size() >= 2 &&
-        incoming().clientName.size() <= 120 &&
+        strLen(incoming().clientName, 2, 120) &&
         incoming().clientPhone is string &&
         incoming().clientPhone.size() >= 6 &&
         incoming().status == 'PENDENTE';
@@ -3395,10 +3350,10 @@ service cloud.firestore {
     function isValidViagensCarrierData(data) {
       return isValidId(data.id) &&
         isValidId(data.ownerId) &&
-        data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 140 &&
-        data.nuit is string && data.nuit.size() >= 5 && data.nuit.size() <= 30 &&
-        data.licenseNumber is string && data.licenseNumber.size() >= 2 && data.licenseNumber.size() <= 60 &&
-        data.province is string && data.province.size() >= 2 && data.province.size() <= 80 &&
+        strLen(data.companyName, 2, 140) &&
+        strLen(data.nuit, 5, 30) &&
+        strLen(data.licenseNumber, 2, 60) &&
+        strLen(data.province, 2, 80) &&
         data.approvalStatus is string && data.approvalStatus in ['pending', 'approved', 'rejected', 'suspended'] &&
         data.payoutVerified is bool &&
         data.payoutVerificationStatus is string && data.payoutVerificationStatus in ['pending', 'verified', 'rejected'];
@@ -3408,8 +3363,7 @@ service cloud.firestore {
       allow read: if resource == null || resource.data.id is string;
       allow create, update, delete: if isAdmin() && isValidId(configId) &&
         incoming().id == configId &&
-        incoming().officialWhatsappNumber is string &&
-        incoming().officialWhatsappNumber.size() <= 40 &&
+        strMax(incoming().officialWhatsappNumber, 40) &&
         incoming().creditsPerSeat is number &&
         incoming().creditsPerSeat >= 1 &&
         incoming().defaultMonthlyFeeMzn is number &&
@@ -3470,8 +3424,8 @@ service cloud.firestore {
         incoming().id == vehicleId &&
         isValidId(incoming().carrierId) &&
         (incoming().ownerId == request.auth.uid || isAdmin()) &&
-        incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 120 &&
-        incoming().plateNumber is string && incoming().plateNumber.size() >= 4 && incoming().plateNumber.size() <= 30 &&
+        strLen(incoming().name, 2, 120) &&
+        strLen(incoming().plateNumber, 4, 30) &&
         incoming().totalSeats is number && incoming().totalSeats >= 4 && incoming().totalSeats <= 80 &&
         incoming().seatLayout is string && incoming().seatLayout in ['coach_2_2', 'coaster_2_1', 'minibus_3_row'];
 
@@ -3497,10 +3451,10 @@ service cloud.firestore {
         isValidId(tripId) &&
         incoming().id == tripId &&
         isValidId(incoming().carrierId) &&
-        incoming().originProvince is string && incoming().originProvince.size() >= 2 && incoming().originProvince.size() <= 80 &&
-        incoming().destinationProvince is string && incoming().destinationProvince.size() >= 2 && incoming().destinationProvince.size() <= 80 &&
-        incoming().departureDate is string && incoming().departureDate.size() >= 8 && incoming().departureDate.size() <= 20 &&
-        incoming().departureTime is string && incoming().departureTime.size() >= 4 && incoming().departureTime.size() <= 10 &&
+        strLen(incoming().originProvince, 2, 80) &&
+        strLen(incoming().destinationProvince, 2, 80) &&
+        strLen(incoming().departureDate, 8, 20) &&
+        strLen(incoming().departureTime, 4, 10) &&
         incoming().pricePerSeatMzn is number && incoming().pricePerSeatMzn >= 1 &&
         incoming().totalSeats is number && incoming().totalSeats >= 4 && incoming().totalSeats <= 80 &&
         incoming().status == 'active' &&
@@ -3576,7 +3530,7 @@ service cloud.firestore {
                 incoming().stage == 'stage1_mozfacil_pending' &&
                 incoming().stage1Status == 'pending_verification' &&
                 incoming().stage2Status == 'unpaid' &&
-                incoming().stage1OperationRef is string && incoming().stage1OperationRef.size() >= 5 && incoming().stage1OperationRef.size() <= 120
+                strLen(incoming().stage1OperationRef, 5, 120)
               ) ||
               (
                 existing().stage1Status in ['unpaid', 'pending_verification', 'rejected'] &&
@@ -3593,7 +3547,7 @@ service cloud.firestore {
                 incoming().stage1Status == 'confirmed' &&
                 incoming().stage == 'stage2_carrier_pending' &&
                 incoming().stage2Status == 'pending_verification' &&
-                incoming().stage2OperationRef is string && incoming().stage2OperationRef.size() >= 5 && incoming().stage2OperationRef.size() <= 120
+                strLen(incoming().stage2OperationRef, 5, 120)
               ) ||
               (
                 existing().stage != 'confirmed_ticket_issued' &&
@@ -3610,8 +3564,8 @@ service cloud.firestore {
               (
                 incoming().stage == 'confirmed_ticket_issued' &&
                 incoming().stage2Status == 'confirmed' &&
-                incoming().ticketId is string && incoming().ticketId.size() >= 5 && incoming().ticketId.size() <= 128 &&
-                incoming().mfCode is string && incoming().mfCode.size() >= 6 && incoming().mfCode.size() <= 40
+                strLen(incoming().ticketId, 5, 128) &&
+                strLen(incoming().mfCode, 6, 40)
               ) ||
               (
                 incoming().stage == 'stage1_mozfacil_confirmed' &&
@@ -3684,8 +3638,8 @@ service cloud.firestore {
         isValidId(incoming().carrierId) &&
         isValidId(incoming().carrierOwnerId) &&
         isValidId(incoming().passengerUserId) &&
-        incoming().mfCode is string && incoming().mfCode.size() >= 6 && incoming().mfCode.size() <= 40 &&
-        incoming().qrPayload is string && incoming().qrPayload.size() >= 6 && incoming().qrPayload.size() <= 500 &&
+        strLen(incoming().mfCode, 6, 40) &&
+        strLen(incoming().qrPayload, 6, 500) &&
         incoming().stage1Status == 'confirmed' &&
         incoming().stage2Status == 'confirmed' &&
         incoming().status == 'valid' &&
@@ -3745,8 +3699,8 @@ service cloud.firestore {
         incoming().id == logId &&
         incoming().actorId == request.auth.uid &&
         incoming().category in ['carrier', 'financial', 'reservation', 'boarding', 'config'] &&
-        incoming().action is string && incoming().action.size() >= 2 && incoming().action.size() <= 100 &&
-        incoming().details is string && incoming().details.size() >= 1 && incoming().details.size() <= 1000;
+        strLen(incoming().action, 2, 100) &&
+        strLen(incoming().details, 1, 1000);
 
       allow update, delete: if false;
     }
@@ -4137,7 +4091,7 @@ service cloud.firestore {
     // =========================================================================
 
     function isValidOndeDormirEstablishment(data) {
-      return data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+      return strLen(data.name, 2, 160) &&
         data.ownerId is string && data.province is string &&
         data.verifiedBadge is bool && data.isFeatured is bool &&
         data.docValidationStatus in ['pending', 'under_review', 'approved', 'rejected'] &&
@@ -4192,7 +4146,7 @@ service cloud.firestore {
           incoming().ownerId == request.auth.uid &&
           (resource == null || existing().ownerId == request.auth.uid) &&
           incoming().documentType in ['alvara', 'licenca_exercicio'] &&
-          incoming().fileDataUrl is string && incoming().fileDataUrl.size() <= 850000 &&
+          strMax(incoming().fileDataUrl, 850000) &&
           incoming().status in ['pending', 'under_review'])
       );
       allow delete: if isAdmin();
@@ -4286,10 +4240,10 @@ service cloud.firestore {
       allow create, update: if isSignedIn() &&
         isValidId(bairroId) &&
         incoming().id == bairroId &&
-        incoming().province is string && incoming().province.size() >= 2 && incoming().province.size() <= 80 &&
-        incoming().district is string && incoming().district.size() >= 2 && incoming().district.size() <= 80 &&
-        incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 100 &&
-        incoming().normalizedName is string && incoming().normalizedName.size() >= 2 && incoming().normalizedName.size() <= 100;
+        strLen(incoming().province, 2, 80) &&
+        strLen(incoming().district, 2, 80) &&
+        strLen(incoming().name, 2, 100) &&
+        strLen(incoming().normalizedName, 2, 100);
       allow delete: if isAdmin();
     }
 
